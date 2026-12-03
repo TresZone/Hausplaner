@@ -10,6 +10,12 @@ import { DEFAULT_VIEW, type ViewState } from './viewport';
 
 export type ToolId = 'select' | 'wall' | 'door' | 'window' | 'furniture' | 'site';
 
+/**
+ * Tool that is active when the app starts and after a project is replaced (new, opened, example).
+ * "Select" is safe: a tap or click never creates anything by accident.
+ */
+export const DEFAULT_TOOL: ToolId = 'select';
+
 /** Which views are visible: only the plan, plan and 3D side by side, or only 3D. */
 export type ViewMode = '2d' | 'split' | '3d';
 
@@ -116,7 +122,7 @@ export class EditorStore extends Store<EditorState> {
 
   constructor(activeFloorId: Id, options: EditorStoreOptions = {}) {
     super({
-      tool: 'wall',
+      tool: DEFAULT_TOOL,
       viewMode: options.viewMode ?? 'split',
       activeFloorId,
       selectedIds: [],
