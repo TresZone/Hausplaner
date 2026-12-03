@@ -39,7 +39,7 @@ import type { Floor, Id, Opening, PlacedObject, Project, Roof, Room, Site, SiteA
 import { boundsOf } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
 import { roundToStep } from '../utils/math';
-import { DEFAULT_TOOL, type EditorStore } from './editorState';
+import type { EditorStore } from './editorState';
 import { fitBounds, zoomAt } from './viewport';
 
 /** The two stores every part of the app works with. Passed around explicitly (no globals). */
@@ -237,12 +237,12 @@ export function setFacadeMaterial(services: EditorServices, material: MaterialCh
 
 /**
  * Replaces the current project (new / opened file / example). Clears undo history and selection
- * and switches back to the "Select" tool, so a first tap never draws a wall by accident.
+ * and switches back to the start tool (default "Select", so a first tap never draws a wall by accident).
  */
 export function loadProject(services: EditorServices, project: Project): void {
   services.project.load(project);
   services.editor.set({
-    tool: DEFAULT_TOOL,
+    tool: services.editor.get().startTool,
     activeFloorId: project.floors[0]?.id ?? '',
     selectedIds: [],
     placingItemId: null,

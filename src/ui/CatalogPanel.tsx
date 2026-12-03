@@ -9,23 +9,31 @@ import { ItemSymbol } from './ItemSymbol';
 
 const size = (item: CatalogItem) => `${item.width} × ${item.depth} cm`;
 
+/** Furniture has its own categories; stairs have their own tool ("Treppe") with a short list. */
+const FURNITURE_CATEGORIES = CATEGORIES.filter((entry) => entry.id !== 'stairs');
+const FURNITURE = CATALOG.filter((item) => item.category !== 'stairs');
+const STAIRS = CATALOG.filter((item) => item.category === 'stairs');
+
 /**
- * Furniture catalog with categories and search.
+ * Furniture catalog with categories and search, or the list of stairs (kind "stairs").
  * Mouse in the plan: the chosen item follows the pointer until it is placed with a click.
  * Touch or 3D view: the item is inserted right away in the middle of the view and can then be dragged.
  */
-export function CatalogPanel({ onInserted }: { onInserted?: () => void }) {
+export function CatalogPanel({ kind = 'furniture', onInserted }: { kind?: 'furniture' | 'stairs'; onInserted?: () => void }) {
   const services = useServices();
   const { editor } = services;
-  const category = useStore(editor, (s) => s.catalogCategory);
+  const storedCategory = useStore(editor, (s) => s.catalogCategory);
+  const category = storedCategory === 'stairs' ? 'living' : storedCategory;
+  const stairs = kind === 'stairs';
   const placingItemId = useStore(editor, (s) => s.placingItemId);
   const [query, setQuery] = useState('');
 
   const items = useMemo(() => {
+    if (stairs) return STAIRS;
     const search = query.trim().toLowerCase();
-    if (search) return CATALOG.filter((item) => item.name.toLowerCase().includes(search));
-    return CATALOG.filter((item) => item.category === category);
-  }, [category, query]);
+    if (search) return FURNITURE.filter((item) => item.name.toLowerCase().includes(search));
+    return FURNITURE.filter((item) => item.category === category);
+  }, [category, query, stairs]);
 
   const choose = (item: CatalogItem, pointerType: string) => {
     const touch = pointerType === 'touch' || pointerType === 'pen' || window.matchMedia('(pointer: coarse)').matches;
@@ -40,20 +48,23 @@ export function CatalogPanel({ onInserted }: { onInserted?: () => void }) {
 
   return (
     <div className="panel-content catalog">
-      <h2>Möbel</h2>
-      <label className="catalog-search">
-        <Icon name="search" size={18} />
-        <input
-          type="search"
-          placeholder="Suchen, z. B. Bett"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Möbel suchen"
-        />
-      </label>
-      {!query && (
+      <h2>{stairs ? 'Treppen' : 'Möbel'}</h2>
+      {stairs && <p className="note">Jede Treppe reicht genau bis zum Geschoss darüber; die Öffnung in der Decke entsteht von selbst.</p>}
+      {!stairs && (
+        <label className="catalog-search">
+          <Icon name="search" size={18} />
+          <input
+            type="search"
+            placeholder="Suchen, z. B. Bett"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Möbel suchen"
+          />
+        </label>
+      )}
+      {!stairs && !query && (
         <div className="chips" role="tablist" aria-label="Kategorien">
-          {CATEGORIES.map((entry) => (
+          {FURNITURE_CATEGORIES.map((entry) => (
             <button
               key={entry.id}
               role="tab"
@@ -84,7 +95,7 @@ export function CatalogPanel({ onInserted }: { onInserted?: () => void }) {
       </ul>
       {items.length === 0 && <p className="note">Nichts gefunden.</p>}
       <p className="note">
-        {placingItemId ? 'Jetzt in den Plan klicken. Esc bricht ab.' : 'Antippen fügt das Möbelstück ein.'}
+        {placingItemId ? 'Jetzt in den Plan klicken. Esc bricht ab.' : stairs ? 'Antippen fügt die Treppe ein.' : 'Antippen fügt das Möbelstück ein.'}
       </p>
     </div>
   );
