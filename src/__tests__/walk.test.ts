@@ -90,3 +90,39 @@ describe('walking physics', () => {
     expect(horizontal(2.4)).toBeLessThan(95);
   });
 });
+
+describe('walking controls (laptop)', () => {
+  it('turns with the arrow keys and Q / E, so no touchpad is needed', async () => {
+    const { walkInput } = await import('../viewer3d/walk/WalkMode');
+    expect(walkInput(new Set(['ArrowRight'])).turn).toBe(1);
+    expect(walkInput(new Set(['KeyQ'])).turn).toBe(-1);
+    expect(walkInput(new Set(['ArrowLeft'])).right).toBe(0);
+    expect(walkInput(new Set(['KeyA'])).right).toBe(-1);
+    expect(walkInput(new Set(['ArrowUp'])).forward).toBe(1);
+    expect(walkInput(new Set(), { x: 0.5, y: -1 })).toEqual({ forward: -1, right: 0.5, turn: 0 });
+  });
+
+  it('keeps the real walking speed when the computer manages only a few frames per second', async () => {
+    const { physicsSteps } = await import('../viewer3d/walk/WalkMode');
+    const sum = (steps: number[]) => steps.reduce((a, b) => a + b, 0);
+    // 8 frames per second: before, every frame moved only 0.05 s worth (less than half the speed)
+    expect(sum(physicsSteps(0.125))).toBeCloseTo(0.125, 9);
+    expect(Math.max(...physicsSteps(0.125))).toBeLessThanOrEqual(1 / 30 + 1e-9);
+    expect(physicsSteps(1 / 60)).toHaveLength(1);
+    // After a pause (tab in the background) no huge jump
+    expect(sum(physicsSteps(5))).toBeCloseTo(0.25, 9);
+    expect(physicsSteps(0)).toEqual([]);
+  });
+
+  it('walks the same distance at 10 and at 60 frames per second', async () => {
+    const { physicsSteps } = await import('../viewer3d/walk/WalkMode');
+    const walk = (fps: number) => {
+      let body = { position: { x: 0, y: 0 }, feet: 0, velocityY: 0, onGround: true };
+      for (let frame = 0; frame < fps; frame++) {
+        for (const step of physicsSteps(1 / fps)) body = stepBody(body, { direction: { x: 1, y: 0 }, run: false, jump: false }, [], step);
+      }
+      return body.position.x;
+    };
+    expect(walk(10)).toBeCloseTo(walk(60), 2);
+  });
+});

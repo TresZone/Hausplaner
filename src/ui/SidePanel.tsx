@@ -16,17 +16,24 @@ export function SidePanel() {
   const { editor } = useServices();
   const compact = useMediaQuery(COMPACT_QUERY);
   const selectionTitle = useSelectionTitle();
-  const showCatalog = useStore(editor, (s) => s.tool === 'furniture');
+  const catalog = useStore(editor, (s) => (s.tool === 'furniture' || s.tool === 'stairs' ? s.tool : null));
+  const showCatalog = catalog !== null;
   const [expanded, setExpanded] = useState(false);
   // The catalog opens the sheet; leaving the furniture tool closes it again
   useEffect(() => setExpanded(showCatalog), [showCatalog]);
 
-  const content = showCatalog ? <CatalogPanel onInserted={() => setExpanded(false)} /> : <PropertiesPanel />;
-  const title = showCatalog ? 'Möbel' : selectionTitle;
+  // Changing between furniture and stairs keeps the sheet open
+  useEffect(() => {
+    if (catalog) setExpanded(true);
+  }, [catalog]);
+
+  const content = catalog ? <CatalogPanel kind={catalog} onInserted={() => setExpanded(false)} /> : <PropertiesPanel />;
+  const catalogTitle = catalog === 'stairs' ? 'Treppen' : 'Möbel';
+  const title = catalog ? catalogTitle : selectionTitle;
 
   if (!compact) {
     return (
-      <aside className="panel" aria-label={showCatalog ? 'Möbelkatalog' : 'Eigenschaften'}>
+      <aside className="panel" aria-label={catalog ? catalogTitle : 'Eigenschaften'}>
         {content}
       </aside>
     );

@@ -1,4 +1,4 @@
-import type { Theme, ToolId } from '../editor2d/editorState';
+import { DEFAULT_TOOL, type Theme, type ToolId, type ViewMode } from '../editor2d/editorState';
 import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
 
 /** Small user preferences kept in the browser (not part of the project file). */
@@ -21,14 +21,27 @@ function write(key: string, value: string): void {
   }
 }
 
-/** Saved theme, otherwise the operating system's setting. */
-export function loadTheme(): Theme {
+/** Light, dark, or "system": follow the device (also when it switches in the evening). */
+export type ThemeSetting = Theme | 'system';
+
+export function loadThemeSetting(): ThemeSetting {
   const saved = read(THEME_KEY);
-  if (saved === 'light' || saved === 'dark') return saved;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return saved === 'light' || saved === 'dark' ? saved : 'system';
 }
 
-export const saveTheme = (theme: Theme): void => write(THEME_KEY, theme);
+export const systemTheme = (): Theme =>
+  window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+
+/** Saved theme, otherwise the operating system's setting. */
+export function loadTheme(): Theme {
+  const setting = loadThemeSetting();
+  return setting === 'system' ? systemTheme() : setting;
+}
+
+export const saveTheme = (theme: ThemeSetting): void => write(THEME_KEY, theme);
+
+/** Forgets which tool tips were shown, so each one appears again the next time its tool is chosen. */
+export const resetHints = (): void => write(HINTS_KEY, '');
 
 export function hintSeen(tool: ToolId): boolean {
   return (read(HINTS_KEY) ?? '').split(',').includes(tool);
@@ -75,3 +88,63 @@ export function loadViewPreferences(): Partial<ViewPreferences> {
 }
 
 export const saveViewPreferences = (preferences: ViewPreferences): void => write(VIEW_KEY, JSON.stringify(preferences));
+
+// ------------------------------------------------------------------ settings page ("Einstellungen")
+
+/** What happens when the app starts: continue the last plan, ask first, or always start empty. */
+export type StartupBehavior = 'restore' | 'ask' | 'new';
+/** View at start: "auto" = plan only on phones, plan and 3D side by side on larger screens. */
+export type StartView = 'auto' | ViewMode;
+
+export interface AppSettings {
+  readonly startTool: ToolId;
+  readonly startup: StartupBehavior;
+  readonly startView: StartView;
+  /** Look speed while walking (mouse, touchpad, swipe); 1 = normal. */
+  readonly lookSensitivity: number;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  startTool: DEFAULT_TOOL,
+  startup: 'restore',
+  startView: 'auto',
+  lookSensitivity: 1,
+};
+
+export const LOOK_SENSITIVITY_MIN = 0.3;
+export const LOOK_SENSITIVITY_MAX = 3;
+
+const SETTINGS_KEY = 'hausplaner.settings';
+const TOOL_IDS: readonly ToolId[] = ['select', 'wall', 'door', 'window', 'furniture', 'stairs', 'site'];
+
+/** Reads saved settings; unknown or broken values fall back to the defaults one by one. */
+export function parseSettings(text: string | null): AppSettings {
+  let data: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(text ?? '{}');
+    if (parsed && typeof parsed === 'object') data = parsed as Record<string, unknown>;
+  } catch {
+    // Broken entry: use the defaults
+  }
+  const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+    allowed.includes(value as T) ? (value as T) : fallback;
+  const sensitivity = typeof data.lookSensitivity === 'number' && Number.isFinite(data.lookSensitivity)
+    ? Math.min(LOOK_SENSITIVITY_MAX, Math.max(LOOK_SENSITIVITY_MIN, data.lookSensitivity))
+    : DEFAULT_SETTINGS.lookSensitivity;
+  return {
+    startTool: pick(data.startTool, TOOL_IDS, DEFAULT_SETTINGS.startTool),
+    startup: pick(data.startup, ['restore', 'ask', 'new'] as const, DEFAULT_SETTINGS.startup),
+    startView: pick(data.startView, ['auto', '2d', 'split', '3d'] as const, DEFAULT_SETTINGS.startView),
+    lookSensitivity: sensitivity,
+  };
+}
+
+export const loadSettings = (): AppSettings => parseSettings(read(SETTINGS_KEY));
+export const saveSettings = (settings: AppSettings): void => write(SETTINGS_KEY, JSON.stringify(settings));
+
+/** View the app opens with. */
+export function resolveStartView(setting: StartView, compact: boolean): ViewMode {
+  if (setting !== 'auto') return setting;
+  // Small screens start with the plan only; 2D + 3D side by side would be too cramped
+  return compact ? '2d' : 'split';
+}
