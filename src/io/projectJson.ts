@@ -1,3 +1,4 @@
+import { isDoorFinish, isDoorStyle } from '../catalog/doors';
 import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import {
@@ -29,6 +30,8 @@ type Migration = (data: Json) => Json;
 const migrations: Record<number, Migration> = {
   // Version 2 (Phase 7) adds the garden; floors, stairs and roofs need no conversion.
   1: (data) => ({ ...data, site: { areas: [] } }),
+  // Version 3 adds door designs and finishes; doors without them are shown automatically as before.
+  2: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -105,6 +108,8 @@ function readFloor(value: unknown, index: number): Floor {
       sillHeight: num(opening.sillHeight, 0),
       ...(opening.swingFlipped === true ? { swingFlipped: true } : {}),
       ...(opening.hingeFlipped === true ? { hingeFlipped: true } : {}),
+      ...(isDoorStyle(opening.doorStyle) ? { doorStyle: opening.doorStyle } : {}),
+      ...(isDoorFinish(opening.doorFinish) ? { doorFinish: opening.doorFinish } : {}),
     }));
   const storedRooms: Room[] = list(value.rooms).map((room, i) => ({
     id: str(room.id, `room_imported_${i}`),

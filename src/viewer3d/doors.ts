@@ -1,0 +1,359 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { DOOR_LINING, DOOR_OPEN_ANGLE, type DoorLayout } from '../catalog/doors';
+import { perp } from '../utils/vec2';
+import { CM } from './meshBuilder';
+
+/**
+ * 3D doors (built from the layout in catalog/doors.ts): a lining with casings around the wall opening
+ * (static, merged for all doors) and a leaf that turns around its hinge. The leaf is a small group, so
+ * opening and closing only changes one rotation – nothing has to be rebuilt.
+ *
+ * Leaf coordinates while building (cm): x from the hinge (0) to the latch edge, y up from the floor,
+ * z across the leaf: 0 is the face on the side the door opens to, −thickness the other face.
+ */
+
+/** userData key of a leaf's pivot: `{ id, sign }`, turned by `sign * angle` around its y axis. */
+export const DOOR_PIVOT = 'doorPivot';
+
+export interface DoorPivotData {
+  readonly id: string;
+  /** Rotation of the pivot for an opening angle a is `sign * a` (depends on the leaf's mirror side). */
+  readonly sign: 1 | -1;
+}
+
+export interface DoorMaterials {
+  readonly leaf: THREE.Material;
+  readonly glass: THREE.Material;
+  readonly handle: THREE.Material;
+}
+
+/** Width of the casings (architraves) on the wall faces and how far they stand out (cm). */
+const CASING_WIDTH = 7;
+const CASING_DEPTH = 1.2;
+/** Height of door handles above the floor (cm), as usual in Germany. */
+const HANDLE_HEIGHT = 105;
+const HANDLE_FROM_EDGE = 6.5;
+
+interface Parts {
+  leaf: THREE.BufferGeometry[];
+  glass: THREE.BufferGeometry[];
+  metal: THREE.BufferGeometry[];
+}
+
+/** Box between two corners (cm), with texture coordinates in meters and the wood grain running up. */
+function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): THREE.BufferGeometry {
+  const geometry = new THREE.BoxGeometry(Math.abs(x1 - x0) * CM, Math.abs(y1 - y0) * CM, Math.abs(z1 - z0) * CM);
+  geometry.translate(((x0 + x1) / 2) * CM, ((y0 + y1) / 2) * CM, ((z0 + z1) / 2) * CM);
+  return geometry;
+}
+
+/** Cylinder along an axis, centered at (x, y, z) cm. */
+function cylinder(radius: number, length: number, axis: 'x' | 'y' | 'z', x: number, y: number, z: number): THREE.BufferGeometry {
+  const geometry = new THREE.CylinderGeometry(radius * CM, radius * CM, length * CM, 16);
+  if (axis === 'x') geometry.rotateZ(Math.PI / 2);
+  if (axis === 'z') geometry.rotateX(Math.PI / 2);
+  geometry.translate(x * CM, y * CM, z * CM);
+  return geometry;
+}
+
+/** World-size texture coordinates (meters) with the grain along the height on the large faces. */
+function doorUVs(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const uv = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i++) {
+    const nx = Math.abs(normal.getX(i));
+    const ny = Math.abs(normal.getY(i));
+    const nz = Math.abs(normal.getZ(i));
+    if (ny >= nx && ny >= nz) {
+      uv[i * 2] = position.getX(i);
+      uv[i * 2 + 1] = position.getZ(i);
+    } else if (nx >= nz) {
+      uv[i * 2] = position.getZ(i);
+      uv[i * 2 + 1] = position.getY(i);
+    } else {
+      uv[i * 2] = position.getX(i);
+      uv[i * 2 + 1] = position.getY(i);
+    }
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geometry;
+}
+
+function merge(geometries: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+  if (geometries.length === 0) return null;
+  const merged = mergeGeometries(geometries);
+  for (const geometry of geometries) geometry.dispose();
+  return merged;
+}
+
+// ---------------------------------------------------------------- leaf designs
+
+/** Plain leaf. */
+function flatLeaf(parts: Parts, w: number, b: number, h: number, t: number): void {
+  parts.leaf.push(box(0, w, b, b + h, -t, 0));
+}
+
+/**
+ * Frame of stiles and rails at full thickness around recessed fields; `fields` lists the field rectangles
+ * [x0, x1, y0, y1]. Each field gets a raised center panel when `raised` is set.
+ */
+function framedLeaf(parts: Parts, w: number, b: number, h: number, t: number, fields: Array<[number, number, number, number]>, raised: boolean): void {
+  // Thin core behind the fields: recessed by 1.2 cm on both faces
+  parts.leaf.push(box(0, w, b, b + h, -t + 1.2, -1.2));
+  // Solid frame: horizontal bands between the fields, vertical bands between fields in a row
+  const ys = [...new Set(fields.flatMap(([, , y0, y1]) => [y0, y1]))].sort((p, q) => p - q);
+  const bands: Array<[number, number]> = [];
+  let cursor = b;
+  for (const y of ys) {
+    const inField = fields.some(([, , y0, y1]) => y > y0 + 1e-6 && y <= y1 + 1e-6 && cursor >= y0 - 1e-6);
+    if (!inField && y - cursor > 1e-6) bands.push([cursor, y]);
+    cursor = y;
+  }
+  if (b + h - cursor > 1e-6) bands.push([cursor, b + h]);
+  for (const [y0, y1] of bands) parts.leaf.push(box(0, w, y0, y1, -t, 0));
+  // Vertical parts of the frame next to each field
+  for (const [x0, x1, y0, y1] of fields) {
+    const left = fields.filter(([, fx1, fy0]) => fy0 === y0 && fx1 <= x0 + 1e-6).reduce((max, [, fx1]) => Math.max(max, fx1), 0);
+    // Vertical parts reach a little into the bands above and below, so no light seams show
+    if (x0 - left > 1e-6) parts.leaf.push(box(left, x0, y0 - 0.1, y1 + 0.1, -t, 0));
+    const isLast = !fields.some(([fx0, , fy0]) => fy0 === y0 && fx0 >= x1 - 1e-6);
+    if (isLast && w - x1 > 1e-6) parts.leaf.push(box(x1, w, y0 - 0.1, y1 + 0.1, -t, 0));
+    if (raised) {
+      const inset = Math.min(4, (x1 - x0) / 4, (y1 - y0) / 4);
+      parts.leaf.push(box(x0 + inset, x1 - inset, y0 + inset, y1 - inset, -t + 0.6, -0.6));
+    }
+  }
+}
+
+/** Classic door with four raised fields (two narrow ones at the top). */
+function panelLeaf(parts: Parts, w: number, b: number, h: number, t: number): void {
+  const stile = Math.min(12, w / 6);
+  const middle = (w - 2 * stile) / 2;
+  const mullion = Math.min(10, middle / 3);
+  const fieldWidth = middle - mullion / 2;
+  const bottomRail = Math.min(22, h / 8);
+  const topRail = Math.min(12, h / 12);
+  const lock = b + Math.min(h * 0.55, HANDLE_HEIGHT + 10);
+  const lockRail = 14;
+  const columns: Array<[number, number]> = [
+    [stile, stile + fieldWidth],
+    [w - stile - fieldWidth, w - stile],
+  ];
+  const fields: Array<[number, number, number, number]> = [];
+  for (const [x0, x1] of columns) {
+    fields.push([x0, x1, b + bottomRail, lock - lockRail / 2]);
+    fields.push([x0, x1, lock + lockRail / 2, b + h - topRail]);
+  }
+  framedLeaf(parts, w, b, h, t, fields, true);
+}
+
+/** Large frosted glass inset with glazing beads, solid at the bottom. */
+function glassLeaf(parts: Parts, w: number, b: number, h: number, t: number): void {
+  const stile = Math.min(13, w / 5);
+  const x0 = stile;
+  const x1 = w - stile;
+  const y0 = b + Math.min(24, h / 7);
+  const y1 = b + h - Math.min(13, h / 12);
+  framedLeaf(parts, w, b, h, t, [[x0, x1, y0, y1]], false);
+  // No core behind the glass: replace the framed leaf's core with core pieces around the glass
+  const core = parts.leaf.shift();
+  core?.dispose();
+  parts.glass.push(box(x0, x1, y0, y1, -t / 2 - 0.4, -t / 2 + 0.4));
+  // Glazing beads on both faces
+  const bead = 1.6;
+  for (const [z0, z1] of [[-1.6, -0.2], [-t + 0.2, -t + 1.6]] as const) {
+    parts.leaf.push(box(x0, x1, y0, y0 + bead, z0, z1), box(x0, x1, y1 - bead, y1, z0, z1));
+    parts.leaf.push(box(x0, x0 + bead, y0 + bead, y1 - bead, z0, z1), box(x1 - bead, x1, y0 + bead, y1 - bead, z0, z1));
+  }
+}
+
+/** Country style: vertical boards with small gaps and two cross ledges on both faces. */
+function countryLeaf(parts: Parts, w: number, b: number, h: number, t: number): void {
+  parts.leaf.push(box(0.4, w - 0.4, b, b + h, -t + 1, -1));
+  const count = Math.max(3, Math.round(w / 12));
+  const width = w / count;
+  for (let i = 0; i < count; i++) parts.leaf.push(box(i * width + 0.3, (i + 1) * width - 0.3, b, b + h, -t, 0));
+  const ledge = Math.min(12, h / 10);
+  for (const y of [b + h * 0.12, b + h * 0.88 - ledge]) {
+    parts.leaf.push(box(3, w - 3, y, y + ledge, 0, 1.2), box(3, w - 3, y, y + ledge, -t - 1.2, -t));
+  }
+}
+
+/** Front door: thick leaf with a narrow vertical glass strip. */
+function entranceLeaf(parts: Parts, w: number, b: number, h: number, t: number): void {
+  const strip = Math.min(13, w / 6);
+  const x0 = Math.max(10, w * 0.2);
+  const x1 = x0 + strip;
+  const y0 = b + Math.min(30, h / 6);
+  const y1 = b + h - Math.min(30, h / 6);
+  parts.leaf.push(box(0, x0, b, b + h, -t, 0), box(x1, w, b, b + h, -t, 0));
+  // Pieces overlap a little, so no light seams show between them
+  parts.leaf.push(box(x0 - 0.1, x1 + 0.1, b, y0, -t, 0), box(x0 - 0.1, x1 + 0.1, y1, b + h, -t, 0));
+  parts.glass.push(box(x0, x1, y0, y1, -t / 2 - 0.5, -t / 2 + 0.5));
+  // Three thin stainless steel inlays across the solid part, on both faces
+  for (const y of [b + h * 0.35, b + h * 0.5, b + h * 0.65]) {
+    parts.metal.push(box(x1 + 4, w - 4, y, y + 0.5, 0, 0.2), box(x1 + 4, w - 4, y, y + 0.5, -t - 0.2, -t));
+  }
+}
+
+// ---------------------------------------------------------------- handles and hinges
+
+/** Lever handle with round rose and key rose on one face; `out` = +1 for the z = 0 face, −1 for the other. */
+function lever(parts: Parts, x: number, y: number, face: number, out: 1 | -1): void {
+  const z = (d: number) => face + out * d;
+  parts.metal.push(cylinder(2.6, 1, 'z', x, y, z(0.5)));
+  parts.metal.push(cylinder(1, 5.2, 'z', x, y, z(3.4)));
+  parts.metal.push(cylinder(1, 13, 'x', x - 6, y, z(5.6)));
+  parts.metal.push(cylinder(2.2, 0.8, 'z', x, y - 8.5, z(0.4)));
+}
+
+/** Long vertical bar handle (front door, outside). */
+function barHandle(parts: Parts, x: number, b: number, h: number, face: number, out: 1 | -1): void {
+  const top = b + Math.min(h - 25, 170);
+  const bottom = Math.max(b + 40, top - 110);
+  parts.metal.push(cylinder(1.6, top - bottom, 'y', x, (top + bottom) / 2, face + out * 7));
+  for (const y of [bottom + 12, top - 12]) parts.metal.push(cylinder(1.1, 7, 'z', x, y, face + out * 3.5));
+  // Lock cylinder
+  parts.metal.push(cylinder(1.8, 1, 'z', x + 2, HANDLE_HEIGHT - 2, face + out * 0.5));
+}
+
+function hinges(parts: Parts, b: number, h: number, count: number): void {
+  const ys = count === 3 ? [b + 25, b + h / 2, b + h - 30] : [b + 25, b + h - 30];
+  for (const y of ys) parts.metal.push(cylinder(0.8, 11, 'y', -0.2, y, 0.6));
+}
+
+/** All parts of a leaf in leaf coordinates (cm). */
+export function leafParts(layout: DoorLayout): Parts {
+  const parts: Parts = { leaf: [], glass: [], metal: [] };
+  const { width: w, height: h, thickness: t, bottom: b } = layout;
+  switch (layout.style) {
+    case 'panels':
+      panelLeaf(parts, w, b, h, t);
+      break;
+    case 'glass':
+      glassLeaf(parts, w, b, h, t);
+      break;
+    case 'country':
+      countryLeaf(parts, w, b, h, t);
+      break;
+    case 'entrance':
+      entranceLeaf(parts, w, b, h, t);
+      break;
+    default:
+      flatLeaf(parts, w, b, h, t);
+  }
+  const handleX = w - HANDLE_FROM_EDGE;
+  const handleY = Math.min(HANDLE_HEIGHT, b + h - 20);
+  if (layout.style === 'entrance' && layout.outside !== 0) {
+    // Bar outside, lever inside
+    const outsideFront = layout.outside === 1;
+    barHandle(parts, w - 9, b, h, outsideFront ? 0 : -t, outsideFront ? 1 : -1);
+    lever(parts, handleX, handleY, outsideFront ? -t : 0, outsideFront ? -1 : 1);
+  } else {
+    lever(parts, handleX, handleY, 0, 1);
+    lever(parts, handleX, handleY, -t, -1);
+  }
+  hinges(parts, b, h, layout.style === 'entrance' ? 3 : 2);
+  return parts;
+}
+
+/**
+ * Lining (covers the sides and the top of the wall opening) and casings on both wall faces, in floor
+ * coordinates (meters). Front doors get a casing only inside: outside the plaster runs into the reveal.
+ */
+export function doorFrameGeometry(layout: DoorLayout, wallHeight: number): THREE.BufferGeometry | null {
+  const w = layout.openingWidth;
+  const h = Math.min(layout.openingHeight, wallHeight);
+  const t = layout.wallThickness;
+  const lining = Math.min(DOOR_LINING, w / 6);
+  const lintel = h < wallHeight - 0.01;
+  const pieces: THREE.BufferGeometry[] = [
+    box(-w / 2, -w / 2 + lining, 0, h, -t / 2, t / 2),
+    box(w / 2 - lining, w / 2, 0, h, -t / 2, t / 2),
+  ];
+  if (lintel) pieces.push(box(-w / 2 + lining, w / 2 - lining, h - lining, h, -t / 2, t / 2));
+  const reach = w / 2 - lining + CASING_WIDTH;
+  const casingTop = Math.min(h - lining + CASING_WIDTH, wallHeight);
+  // Local z runs along perp(direction) (keeps the frame right-handed); the swing side is +z or −z
+  const normal = perp(layout.direction);
+  const swingZ = normal.x * layout.swing.x + normal.y * layout.swing.y >= 0 ? 1 : -1;
+  for (const face of [1, -1] as const) {
+    // Front doors get a casing only inside: outside, the plaster runs into the reveal
+    if (layout.style === 'entrance' && layout.outside === face) continue;
+    const side = face * swingZ;
+    const z0 = Math.min(side * (t / 2), side * (t / 2 + CASING_DEPTH));
+    const z1 = Math.max(side * (t / 2), side * (t / 2 + CASING_DEPTH));
+    pieces.push(box(-reach, -w / 2 + lining, 0, casingTop, z0, z1));
+    pieces.push(box(w / 2 - lining, reach, 0, casingTop, z0, z1));
+    if (lintel) pieces.push(box(-w / 2 + lining, w / 2 - lining, h - lining, casingTop, z0, z1));
+  }
+  const geometry = merge(pieces);
+  if (!geometry) return null;
+  // Same placement as the window frames: rotate local x onto the wall, then move to the opening
+  geometry.rotateY(Math.atan2(-layout.direction.y, layout.direction.x));
+  geometry.translate(layout.center.x * CM, 0, layout.center.y * CM);
+  return doorUVs(geometry);
+}
+
+/**
+ * The turning part of a door: an outer group at the hinge, aligned with the closed leaf, and inside it the
+ * pivot (see DOOR_PIVOT) that holds the leaf, its glass and its fittings. Built opened by `angle`.
+ */
+export function buildDoorLeaf(layout: DoorLayout, materials: DoorMaterials, angle = DOOR_OPEN_ANGLE): THREE.Group {
+  const holder = new THREE.Group();
+  holder.name = `door-leaf:${layout.openingId}`;
+  holder.position.set(layout.hinge.x * CM, 0, layout.hinge.y * CM);
+  // Local x points along the closed leaf; local z is then perp(closed) in the plan
+  holder.rotation.y = Math.atan2(-layout.closed.y, layout.closed.x);
+  const localZ = perp(layout.closed);
+  const sign: 1 | -1 = localZ.x * layout.swing.x + localZ.y * layout.swing.y >= 0 ? 1 : -1;
+
+  const pivot = new THREE.Group();
+  pivot.name = `door-pivot:${layout.openingId}`;
+  const data: DoorPivotData = { id: layout.openingId, sign: sign === 1 ? -1 : 1 };
+  pivot.userData[DOOR_PIVOT] = data;
+  pivot.rotation.y = data.sign * angle;
+  holder.add(pivot);
+
+  const parts = leafParts(layout);
+  // Leaf coordinates have the swing side at +z; mirror z when the swing side is local −z
+  const place = (geometries: THREE.BufferGeometry[]) => {
+    if (sign === -1) {
+      for (const geometry of geometries) {
+        geometry.scale(1, 1, -1);
+        flipWinding(geometry);
+      }
+    }
+    return merge(geometries);
+  };
+  const add = (geometries: THREE.BufferGeometry[], material: THREE.Material, name: string, castShadow: boolean) => {
+    const geometry = place(geometries);
+    if (!geometry) return;
+    const mesh = new THREE.Mesh(name === 'door-panel' ? doorUVs(geometry) : geometry, material);
+    mesh.name = name;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    pivot.add(mesh);
+  };
+  add(parts.leaf, materials.leaf, 'door-panel', true);
+  add(parts.glass, materials.glass, 'door-glass', false);
+  add(parts.metal, materials.handle, 'door-handle', false);
+  return holder;
+}
+
+/** Mirroring a geometry turns its faces inside out: swap two corners of every triangle and flip normals. */
+function flipWinding(geometry: THREE.BufferGeometry): void {
+  const index = geometry.getIndex();
+  if (index) {
+    const array = index.array;
+    for (let i = 0; i + 2 < array.length; i += 3) {
+      const swap = array[i + 1]!;
+      array[i + 1] = array[i + 2]!;
+      array[i + 2] = swap;
+    }
+    index.needsUpdate = true;
+  }
+  // scale(1, 1, −1) already mirrored the normals' z component correctly; nothing else to do
+}

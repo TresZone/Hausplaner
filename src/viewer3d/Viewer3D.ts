@@ -26,6 +26,8 @@ import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairRai
 import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache } from './textureCache';
 import { type WalkStatus, WalkMode } from './walk/WalkMode';
+import { DoorStates } from './walk/doors';
+import { DOOR_PIVOT, type DoorPivotData } from './doors';
 
 /**
  * Rough guess whether the device is weak (phones, tablets, small laptops).
@@ -82,6 +84,8 @@ interface CachedGroup {
 }
 /** Pointer movement (px) before a press on furniture becomes a drag. */
 const DRAG_THRESHOLD_PX = 5;
+/** Two clicks or taps on the same door within this time (ms) open or close it in the orbit view. */
+const DOUBLE_TAP_MS = 400;
 
 /** Furniture being dragged across the floor in the 3D view. */
 interface ObjectDrag {
@@ -148,6 +152,10 @@ export class Viewer3D {
   /** True once the user moved the camera; until then it is re-fitted when the view size changes. */
   private cameraTouched = false;
   private readonly walk: WalkMode;
+  /** How far each door is open (view state, not saved) and the turning parts of the doors in the scene. */
+  private readonly doorStates = new DoorStates();
+  private doorPivots: Array<{ readonly object: THREE.Object3D; readonly data: DoorPivotData }> = [];
+  private lastDoorTap: { readonly id: string; readonly time: number } | null = null;
   private readonly timer = new THREE.Timer();
   private lastFrameTime = 0;
   private slowFrames = 0;
@@ -210,7 +218,7 @@ export class Viewer3D {
       }
       services.editor.set({ walking: status.active });
       onWalkStatus(status);
-    });
+    }, this.doorStates);
 
     this.applyViewSettings(true);
     // Test hook for automated screenshots (open the app with #debug3d)
@@ -292,6 +300,26 @@ export class Viewer3D {
   /** Jump button pressed (true) or released (false). */
   setJump(held: boolean): void {
     this.walk.setJump(held);
+  }
+
+  /** Door button while walking: opens or closes the door in front of the player. */
+  toggleDoor(): void {
+    if (this.walk.toggleDoor()) this.requestRender();
+  }
+
+  /** Turns every door leaf in the scene to its current angle. */
+  private applyDoorAngles(): void {
+    for (const { object, data } of this.doorPivots) object.rotation.y = data.sign * this.doorStates.angle(data.id);
+  }
+
+  /** Id of the door leaf under the pointer (any floor shown). */
+  private pickDoor(event: PointerEvent): string | null {
+    if (!this.content || this.doorPivots.length === 0) return null;
+    this.setPointerFromEvent(event);
+    const hit = this.raycaster.intersectObjects(this.doorPivots.map((pivot) => pivot.object), true)[0];
+    let object: THREE.Object3D | null = hit?.object ?? null;
+    while (object && !object.userData[DOOR_PIVOT]) object = object.parent;
+    return object ? (object.userData[DOOR_PIVOT] as DoorPivotData).id : null;
   }
 
   /** Moves the camera so that the whole floor is visible from a raised front-left angle. */
@@ -453,6 +481,16 @@ export class Viewer3D {
     if (press && press.pointerId === event.pointerId) {
       this.emptyPress = null;
       const clicked = Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD_PX;
+      if (clicked && event.type === 'pointerup') {
+        // Double click / double tap on a door opens or closes it
+        const door = this.pickDoor(event);
+        const now = performance.now();
+        if (door && this.lastDoorTap?.id === door && now - this.lastDoorTap.time < DOUBLE_TAP_MS) {
+          this.doorStates.toggle(door);
+          this.lastDoorTap = null;
+          this.requestRender();
+        } else this.lastDoorTap = door ? { id: door, time: now } : null;
+      }
       if (clicked && event.type === 'pointerup' && this.services.editor.get().selectedIds.length > 0) {
         this.services.editor.set({ selectedIds: [] });
       }
@@ -747,6 +785,12 @@ export class Viewer3D {
     }
     this.content = content;
     this.scene.add(this.content);
+    this.doorPivots = [];
+    content.traverse((object) => {
+      const data = object.userData[DOOR_PIVOT] as DoorPivotData | undefined;
+      if (data) this.doorPivots.push({ object, data });
+    });
+    this.applyDoorAngles();
     this.lighting.fitTo(this.planBounds(true));
     if (this.walk.isActive) this.walk.updateWorld(project);
 
@@ -776,9 +820,16 @@ export class Viewer3D {
   private renderFrame(): void {
     if (this.width === 0 || this.height === 0) return;
     if (this.needsRebuild) this.rebuild();
+    const dt = this.timer.update().getDelta();
+    // Doors swing open or shut (a pause before the first frame must not make them jump)
+    if (this.doorStates.step(Math.min(dt, 0.1))) {
+      this.applyDoorAngles();
+      this.shadowsDirty = true;
+      this.requestRender();
+    }
     if (this.walk.isActive) {
       // Walking needs a continuous loop (physics and gravity run every frame)
-      this.walk.update(this.timer.update().getDelta());
+      this.walk.update(dt);
       this.requestRender();
     } else {
       // With damping the camera keeps gliding for a few frames; update() emits 'change' while it moves

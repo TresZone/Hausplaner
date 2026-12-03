@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { DoorFinishInfo } from '../catalog/doors';
 import { findSurfaceMaterial, type SurfaceMaterial } from '../catalog/materials';
 import type { RenderMode } from './renderSettings';
 import type { TextureCache } from './textureCache';
@@ -47,6 +48,34 @@ export class SurfaceMaterials {
       material.name = key;
       this.cache.set(key, material);
     }
+    return material;
+  }
+
+  /**
+   * Door leaf and frame. Lacquer is smooth and needs no texture; wood gets a fine, tinted grain
+   * running up the door (see viewer3d/doors.ts for the texture coordinates).
+   */
+  door(finish: DoorFinishInfo): THREE.MeshStandardMaterial {
+    const key = `door-${finish.id}|door`;
+    let material = this.cache.get(key);
+    if (material) return material;
+    material = new THREE.MeshStandardMaterial({
+      color: finish.color,
+      roughness: this.mode === 'planning' ? 0.7 : finish.roughness,
+      metalness: 0,
+    });
+    material.name = key;
+    if (this.mode === 'realistic' && finish.wood) {
+      const owner = material;
+      this.textures.use({ pattern: 'woodGrain', color: '#ffffff', roughness: finish.roughness }, Math.min(this.textureSize, 256), owner, (set) => {
+        owner.map = set.map;
+        owner.normalMap = set.normalMap;
+        owner.roughnessMap = set.roughnessMap;
+        owner.roughness = 1;
+        for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(1 / 0.6, 1 / 0.6);
+      });
+    }
+    this.cache.set(key, material);
     return material;
   }
 
