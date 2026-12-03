@@ -1,0 +1,71 @@
+import { useState } from 'react';
+import { formatMeters } from '../utils/format';
+import { parseNumber } from '../utils/format';
+import { useStore } from '../utils/store';
+import { useServices } from './AppContext';
+import { Icon } from './icons';
+
+/**
+ * Shown while drawing walls: current length, a field to type an exact length
+ * (handy on phones without keyboard shortcuts) and a "Fertig" button.
+ */
+export function DrawBar() {
+  const { editor } = useServices();
+  const active = useStore(editor, (s) => s.chainActive && s.tool === 'wall');
+  const draft = useStore(editor, (s) => s.draft);
+  const siteCorners = useStore(editor, (s) => (s.tool === 'site' ? s.siteDraftPoints : 0));
+  const [text, setText] = useState('');
+  if (siteCorners > 0) {
+    return (
+      <div className="drawbar" role="group" aria-label="Fläche zeichnen">
+        <span className="drawbar-length">
+          {siteCorners} {siteCorners === 1 ? 'Ecke' : 'Ecken'}
+        </span>
+        <button onClick={() => editor.request({ type: 'cancelSiteArea' })} title="Fläche verwerfen (Esc)">
+          Abbrechen
+        </button>
+        <button
+          className="primary"
+          disabled={siteCorners < 3}
+          onClick={() => editor.request({ type: 'finishSiteArea' })}
+          title="Fläche schließen (Enter, Doppelklick oder lange drücken)"
+        >
+          Fertig
+        </button>
+      </div>
+    );
+  }
+  if (!active) return null;
+
+  const apply = () => {
+    const value = parseNumber(text);
+    if (value !== null && value >= 1) editor.request({ type: 'applyLength', length: value });
+    setText('');
+  };
+
+  return (
+    <div className="drawbar" role="group" aria-label="Wand zeichnen">
+      <span className="drawbar-length">{draft ? formatMeters(draft.length) : 'Nächster Punkt …'}</span>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          apply();
+        }}
+      >
+        <input
+          inputMode="decimal"
+          placeholder="Länge in cm"
+          aria-label="Länge der nächsten Wand in Zentimetern"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="submit" className="icon-button" disabled={!text} title="Wand mit dieser Länge zeichnen" aria-label="Länge übernehmen">
+          <Icon name="check" />
+        </button>
+      </form>
+      <button className="primary" onClick={() => editor.request({ type: 'finishChain' })} title="Wandzug beenden (Esc, Doppelklick, Rechtsklick oder lange drücken)">
+        Fertig
+      </button>
+    </div>
+  );
+}

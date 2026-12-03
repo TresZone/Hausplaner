@@ -1,0 +1,147 @@
+import type { Vec2 } from '../utils/vec2';
+
+export type { Vec2 };
+export type Id = string;
+
+/**
+ * Version of the JSON format. Increase it whenever the structure changes and add a
+ * migration step in io/projectJson.ts so that older files can still be opened.
+ */
+export const MODEL_VERSION = 2;
+
+/**
+ * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
+ * All objects are immutable: changes create new objects (see model/commands.ts).
+ *
+ * Units: centimeters. Plan coordinates: x to the right, y downwards (3D will map plan-y to world-z).
+ */
+export interface Project {
+  readonly version: number;
+  readonly id: Id;
+  readonly name: string;
+  readonly floors: readonly Floor[];
+  readonly materials: readonly Material[];
+  /** Garden and outdoor surfaces around the house (Phase 7). */
+  readonly site: Site;
+}
+
+export interface Floor {
+  readonly id: Id;
+  readonly name: string;
+  /** Height of the finished floor above ground level (cm). */
+  readonly elevation: number;
+  /** Default storey height (cm), used for new walls and later for ceilings. */
+  readonly height: number;
+  readonly walls: readonly Wall[];
+  /** Doors and windows. */
+  readonly openings: readonly Opening[];
+  /** Rooms, detected automatically from the walls. */
+  readonly rooms: readonly Room[];
+  /** Furniture and other placed objects (Phase 5); stairs are objects too (catalog category "stairs"). */
+  readonly objects: readonly PlacedObject[];
+  /** Roof on top of this floor's walls (Phase 7); usually only on the top floor. */
+  readonly roof?: Roof;
+}
+
+export type RoofKind = 'gable' | 'shed' | 'flat';
+
+/**
+ * Roof over the rectangle around a floor's outer walls (Phase 7).
+ * Gable (Satteldach): two slopes meeting at the ridge. Shed (Pultdach): one slope. Flat (Flachdach).
+ */
+export interface Roof {
+  readonly kind: RoofKind;
+  /** Slope in degrees (ignored for flat roofs). */
+  readonly pitch: number;
+  /** How far the roof reaches past the outer walls (cm). */
+  readonly overhang: number;
+  /** Direction of the ridge in the plan: along x (left–right) or y (top–bottom). Shed roofs rise across it. */
+  readonly ridge: 'x' | 'y';
+  /** Shed roofs: the high side is at the larger coordinate instead of the smaller one. */
+  readonly flipped?: boolean;
+  readonly materialId?: Id;
+}
+
+export type SiteAreaKind = 'lawn' | 'terrace' | 'paving' | 'gravel' | 'bed' | 'water';
+
+/** A surface of the garden drawn as a polygon on the ground (plan cm). */
+export interface SiteArea {
+  readonly id: Id;
+  readonly kind: SiteAreaKind;
+  readonly polygon: readonly Vec2[];
+}
+
+export interface Site {
+  readonly areas: readonly SiteArea[];
+}
+
+/** A straight wall segment. start/end lie on the wall's center line. */
+export interface Wall {
+  readonly id: Id;
+  readonly start: Vec2;
+  readonly end: Vec2;
+  /** Wall thickness (cm). */
+  readonly thickness: number;
+  /** Wall height (cm). */
+  readonly height: number;
+  /** Material of the left (+normal) and right (−normal) face (Phase 6). */
+  readonly materialLeftId?: Id;
+  readonly materialRightId?: Id;
+}
+
+export type OpeningKind = 'door' | 'window';
+
+/** Door or window cut into a wall. */
+export interface Opening {
+  readonly id: Id;
+  readonly wallId: Id;
+  readonly kind: OpeningKind;
+  /** Distance from the wall's start point to the opening's center, along the wall (cm). */
+  readonly offset: number;
+  readonly width: number;
+  readonly height: number;
+  /** Height of the lower edge above the floor; 0 for doors (cm). */
+  readonly sillHeight: number;
+  /** Doors: leaf opens to the wall's right (−normal) side instead of the left (+normal) side. */
+  readonly swingFlipped?: boolean;
+  /** Doors: hinge at the jamb nearer to the wall's end instead of its start. */
+  readonly hingeFlipped?: boolean;
+}
+
+/**
+ * Room detected automatically from closed wall loops (see model/rooms.ts).
+ * The polygon follows the inner wall faces, so its area is the net floor area.
+ * Name and materials are kept when the walls change and the room is detected again.
+ */
+export interface Room {
+  readonly id: Id;
+  readonly name: string;
+  readonly polygon: readonly Vec2[];
+  readonly floorMaterialId?: Id;
+  readonly ceilingMaterialId?: Id;
+}
+
+/** Piece of furniture or decoration: an instance of a catalog item (see catalog/catalog.ts). */
+export interface PlacedObject {
+  readonly id: Id;
+  readonly catalogId: string;
+  /** Center of the object's footprint in the plan (cm). */
+  readonly position: Vec2;
+  /** Height of the object's base above the floor (cm). */
+  readonly elevation: number;
+  /** Rotation around the vertical axis in degrees, clockwise in the plan; 0 = front faces down (+y). */
+  readonly rotation: number;
+  /** Size relative to the catalog item: x = width, y = depth (plan), z = height. */
+  readonly scale: { readonly x: number; readonly y: number; readonly z: number };
+  /** Lamps only: brightness relative to the catalog lamp (1 = 100 %, 0 = off). Missing = 1. */
+  readonly brightness?: number;
+}
+
+/** Surface material (Phase 6). */
+export interface Material {
+  readonly id: Id;
+  readonly name: string;
+  /** CSS hex color, e.g. "#d9d4c7". */
+  readonly color: string;
+  readonly roughness: number;
+}

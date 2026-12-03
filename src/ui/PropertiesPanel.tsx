@@ -1,0 +1,718 @@
+import { useEffect, useState } from 'react';
+import { findCatalogItem } from '../catalog/catalog';
+import { DEFAULT_MATERIALS } from '../catalog/materials';
+import { objectSize } from '../catalog/placement';
+import {
+  activeFloor,
+  deleteSelection,
+  duplicateObjects,
+  floorArea,
+  openingStartDistance,
+  renameRoom,
+  resetObjectSize,
+  removeFloor,
+  renameFloor,
+  resolveSelection,
+  rotateObjects,
+  selectionCount,
+  setFloorHeight,
+  setRoof,
+  setSiteAreaKind,
+  setLampBrightness,
+  setObjectProperties,
+  setOpeningProperties,
+  setOpeningStartDistance,
+  setWallLength,
+  setWallProperties,
+  setFacadeMaterial,
+  setRoomSurfaceMaterial,
+  setRoomWallsMaterial,
+  setWallSideMaterial,
+  type EditorServices,
+} from '../editor2d/actions';
+import { wallLength } from '../model/queries';
+import { roomAreaSquareMeters } from '../model/rooms';
+import { wallSideRooms } from '../model/surfaces';
+import type { Floor, Opening, PlacedObject, Roof, RoofKind, Room, SiteArea, Wall } from '../model/types';
+import { DEFAULT_ROOF, MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
+import { floorAbove, floorsBottomUp } from '../model/stairs';
+import { SITE_KINDS, siteKindInfo } from '../editor2d/renderer';
+import { polygonArea } from '../utils/geometry';
+import { polygonPerimeter } from '../utils/geometry';
+import { formatMeters, formatSquareMeters } from '../utils/format';
+import { useStore } from '../utils/store';
+import { useServices } from './AppContext';
+import { Icon } from './icons';
+import { MaterialPicker } from './MaterialPicker';
+import { NumberField } from './NumberField';
+
+/** Same value for all items -> that value, otherwise null ("mixed"). */
+/** The shared material id of several surfaces, or "mixed" when they differ. */
+function commonMaterial(values: readonly (string | undefined)[]): string | undefined | 'mixed' {
+  const first = values[0];
+  return values.every((value) => value === first) ? first : 'mixed';
+}
+
+const WALL_GROUPS = ['paint', 'plaster', 'tiles', 'wood'] as const;
+const FLOOR_GROUPS = ['wood', 'tiles', 'textile', 'plaster'] as const;
+const CEILING_GROUPS = ['paint', 'wood', 'plaster'] as const;
+const FACADE_GROUPS = ['plaster', 'paint', 'wood'] as const;
+
+/** Material rows for the two sides of the selected walls. */
+function WallMaterials({ services, walls }: { services: EditorServices; walls: readonly Wall[] }) {
+  const floor = activeFloor(services);
+  const ids = walls.map((wall) => wall.id);
+  const sides = walls.map((wall) => wallSideRooms(wall, floor.rooms));
+  const sideLabel = (side: 'left' | 'right', letter: string) => {
+    if (walls.length !== 1) return `Seite ${letter}`;
+    const room = sides[0]![side];
+    return `Seite ${letter} · ${room ? room.name : 'Außen'}`;
+  };
+  const fallback = (side: 'left' | 'right') =>
+    sides.every((rooms) => !rooms[side]) ? DEFAULT_MATERIALS.facade : DEFAULT_MATERIALS.wall;
+  return (
+    <>
+      <h3>Oberflächen</h3>
+      <MaterialPicker
+        label={sideLabel('left', 'A')}
+        value={commonMaterial(walls.map((wall) => wall.materialLeftId))}
+        fallbackId={fallback('left')}
+        groups={WALL_GROUPS}
+        onChange={(material, mergeKey) => setWallSideMaterial(services, ids, 'left', material, mergeKey)}
+      />
+      <MaterialPicker
+        label={sideLabel('right', 'B')}
+        value={commonMaterial(walls.map((wall) => wall.materialRightId))}
+        fallbackId={fallback('right')}
+        groups={WALL_GROUPS}
+        onChange={(material, mergeKey) => setWallSideMaterial(services, ids, 'right', material, mergeKey)}
+      />
+      <p className="note">Seite A und B sind die beiden Wandflächen. Die Farben sieht man in der 3D-Ansicht.</p>
+    </>
+  );
+}
+
+function common<T>(items: readonly T[], pick: (item: T) => number): number | null {
+  const first = items[0];
+  if (first === undefined) return null;
+  const value = pick(first);
+  return items.every((item) => pick(item) === value) ? value : null;
+}
+
+const round1 = (value: number) => Math.round(value * 10) / 10;
+
+/** Title for the panel header / collapsed bottom sheet. */
+export function useSelectionTitle(): string {
+  const services = useServices();
+  useStore(services.project, (s) => s.project);
+  const selectedIds = useStore(services.editor, (s) => s.selectedIds);
+  const floor = activeFloor(services);
+  const selection = resolveSelection(floor, selectedIds, services.project.project.site);
+  const { walls, openings, rooms, objects, siteAreas } = selection;
+  const count = selectionCount(selection);
+  if (count === 0) return `${floor.name} · ${formatSquareMeters(floorArea(floor))}`;
+  if (count === 1 && siteAreas[0]) return siteKindInfo(siteAreas[0].kind).name;
+  if (count === 1 && objects[0]) return findCatalogItem(objects[0].catalogId).name;
+  if (count === 1 && rooms[0]) return rooms[0].name;
+  if (count === 1 && walls[0]) return 'Wand';
+  if (count === 1 && openings[0]) return openings[0].kind === 'door' ? 'Tür' : 'Fenster';
+  return `${count} Elemente ausgewählt`;
+}
+
+export function PropertiesPanel() {
+  const services = useServices();
+  useStore(services.project, (s) => s.project); // re-render on model changes
+  const selectedIds = useStore(services.editor, (s) => s.selectedIds);
+  useStore(services.editor, (s) => s.activeFloorId);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setError(null), [selectedIds]);
+
+  const floor = activeFloor(services);
+  const selection = resolveSelection(floor, selectedIds, services.project.project.site);
+  const count = selectionCount(selection);
+
+  /** Runs a change of doors/windows and shows a message if it does not fit. */
+  const tryOpening = (ok: boolean) =>
+    setError(ok ? null : 'Passt so nicht: Die Öffnung muss ganz in der Wand liegen und darf nichts anderes überlappen.');
+
+  let content;
+  if (count === 0) content = <FloorSummary services={services} />;
+  else if (selection.walls.length === count) content = <WallProperties services={services} walls={selection.walls} />;
+  else if (selection.openings.length === count)
+    content = <OpeningProperties services={services} openings={selection.openings} onResult={tryOpening} />;
+  else if (selection.objects.length === count)
+    content = <ObjectProperties services={services} objects={selection.objects} />;
+  else if (selection.siteAreas.length === count)
+    content = <SiteAreaProperties services={services} areas={selection.siteAreas} />;
+  else if (selection.rooms.length === 1 && count === 1 && selection.rooms[0])
+    content = <RoomProperties services={services} room={selection.rooms[0]} />;
+  else content = <h2>{count} Elemente</h2>;
+
+  return (
+    <div className="panel-content" key={selectedIds.join(',')}>
+      {content}
+      {error && <p className="error">{error}</p>}
+      {count > 0 && selection.rooms.length < count && (
+        <button className="danger" onClick={() => deleteSelection(services)} title="Löschen (Entf)">
+          <Icon name="trash" />
+          Löschen
+        </button>
+      )}
+    </div>
+  );
+}
+
+function FloorSummary({ services }: { services: EditorServices }) {
+  const floor = activeFloor(services);
+  const totalLength = floor.walls.reduce((sum, wall) => sum + wallLength(wall), 0);
+  const project = services.project.project;
+  const isTop = floorAbove(project, floor) === undefined;
+  return (
+    <>
+      <h2>{floor.name}</h2>
+      <FloorSettings services={services} floor={floor} />
+      <dl className="facts">
+        <dt>Wände</dt>
+        <dd>{floor.walls.length}</dd>
+        <dt>Wandlänge gesamt</dt>
+        <dd>{formatMeters(totalLength)}</dd>
+        <dt>Türen / Fenster</dt>
+        <dd>
+          {floor.openings.filter((o) => o.kind === 'door').length} /{' '}
+          {floor.openings.filter((o) => o.kind === 'window').length}
+        </dd>
+        <dt>Möbel</dt>
+        <dd>{floor.objects.length}</dd>
+      </dl>
+      {floor.rooms.length > 0 && (
+        <>
+          <h3>Räume</h3>
+          <ul className="rooms">
+            {floor.rooms.map((room) => (
+              <li key={room.id}>
+                <button className="link" onClick={() => services.editor.set({ tool: 'select', selectedIds: [room.id] })}>
+                  {room.name}
+                </button>
+                <span>{formatSquareMeters(roomAreaSquareMeters(room))}</span>
+              </li>
+            ))}
+            <li className="total">
+              <span>Summe Nettofläche</span>
+              <span>{formatSquareMeters(floorArea(floor))}</span>
+            </li>
+          </ul>
+        </>
+      )}
+      {floor.rooms.length === 0 && (
+        <p className="note">Räume erscheinen automatisch, sobald Wände einen Bereich ganz umschließen.</p>
+      )}
+      {floor.walls.length > 0 && (
+        <>
+          <h3>Außen</h3>
+          <FacadeMaterial services={services} />
+          <p className="note">Böden, Wände und Decken einzelner Räume änderst du, wenn du den Raum auswählst.</p>
+        </>
+      )}
+      {isTop ? (
+        <RoofSettings services={services} floor={floor} />
+      ) : (
+        <p className="note">Das Dach stellst du im obersten Geschoss ein.</p>
+      )}
+      <details className="help">
+        <summary>Tastenkürzel und Gesten</summary>
+        <ul>
+          <li><b>V</b> Auswählen · <b>W</b> Wand · <b>T</b> Tür · <b>N</b> Fenster · <b>M</b> Möbel · <b>G</b> Garten</li>
+          <li><b>R</b> Möbel um 90° drehen · <b>Strg+D</b> duplizieren</li>
+          <li>Beim Zeichnen Länge in cm tippen + <b>Enter</b></li>
+          <li><b>Shift</b> halten: Magnet kurz aus</li>
+          <li><b>Entf</b> löschen · <b>Strg+Z</b> / <b>Strg+Y</b></li>
+          <li><b>Strg+S</b> speichern · <b>Strg+O</b> öffnen · <b>F</b> ganzen Plan zeigen</li>
+          <li>Mausrad zoomen · rechte Maustaste oder <b>Leertaste</b> + ziehen verschiebt</li>
+          <li>Touch: zwei Finger zoomen und verschieben · lange drücken beendet die Wand</li>
+        </ul>
+      </details>
+    </>
+  );
+}
+
+function WallProperties({ services, walls }: { services: EditorServices; walls: readonly Wall[] }) {
+  const ids = walls.map((wall) => wall.id);
+  const single = walls.length === 1 ? walls[0] : undefined;
+  return (
+    <>
+      <h2>{single ? 'Wand' : `${walls.length} Wände`}</h2>
+      {single && (
+        <NumberField
+          label="Länge"
+          value={round1(wallLength(single))}
+          unit="cm"
+          min={1}
+          onCommit={(value) => setWallLength(services, single.id, value)}
+        />
+      )}
+      <NumberField
+        label="Dicke"
+        value={common(walls, (wall) => wall.thickness)}
+        unit="cm"
+        min={1}
+        onCommit={(thickness) => setWallProperties(services, ids, { thickness })}
+      />
+      <NumberField
+        label="Höhe"
+        value={common(walls, (wall) => wall.height)}
+        unit="cm"
+        min={1}
+        onCommit={(height) => setWallProperties(services, ids, { height })}
+      />
+      {single && (
+        <dl className="facts">
+          <dt>Start</dt>
+          <dd>
+            {Math.round(single.start.x)} / {Math.round(single.start.y)} cm
+          </dd>
+          <dt>Ende</dt>
+          <dd>
+            {Math.round(single.end.x)} / {Math.round(single.end.y)} cm
+          </dd>
+        </dl>
+      )}
+      <WallMaterials services={services} walls={walls} />
+    </>
+  );
+}
+
+function OpeningProperties({
+  services,
+  openings,
+  onResult,
+}: {
+  services: EditorServices;
+  openings: readonly Opening[];
+  onResult: (ok: boolean) => void;
+}) {
+  const ids = openings.map((opening) => opening.id);
+  const single = openings.length === 1 ? openings[0] : undefined;
+  const allDoors = openings.every((opening) => opening.kind === 'door');
+  const allWindows = openings.every((opening) => opening.kind === 'window');
+  const title = single
+    ? single.kind === 'door'
+      ? 'Tür'
+      : 'Fenster'
+    : allDoors
+      ? `${openings.length} Türen`
+      : allWindows
+        ? `${openings.length} Fenster`
+        : `${openings.length} Öffnungen`;
+
+  return (
+    <>
+      <h2>{title}</h2>
+      <NumberField
+        label="Breite"
+        value={common(openings, (o) => o.width)}
+        unit="cm"
+        min={10}
+        onCommit={(width) => onResult(setOpeningProperties(services, ids, { width }))}
+      />
+      <NumberField
+        label="Höhe"
+        value={common(openings, (o) => o.height)}
+        unit="cm"
+        min={10}
+        onCommit={(height) => onResult(setOpeningProperties(services, ids, { height }))}
+      />
+      {allWindows && (
+        <NumberField
+          label="Höhe über Boden"
+          value={common(openings, (o) => o.sillHeight)}
+          unit="cm"
+          onCommit={(sillHeight) => onResult(setOpeningProperties(services, ids, { sillHeight }))}
+        />
+      )}
+      {single && (
+        <NumberField
+          label="Abstand zum Wandanfang"
+          value={round1(openingStartDistance(single))}
+          unit="cm"
+          onCommit={(value) => onResult(setOpeningStartDistance(services, single, value))}
+        />
+      )}
+      {single?.kind === 'door' && (
+        <div className="button-row">
+          <button onClick={() => setOpeningProperties(services, ids, { swingFlipped: !single.swingFlipped })}>
+            <Icon name="swapSide" />
+            Öffnet zur anderen Seite
+          </button>
+          <button onClick={() => setOpeningProperties(services, ids, { hingeFlipped: !single.hingeFlipped })}>
+            <Icon name="hinge" />
+            Scharnier wechseln
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ObjectProperties({ services, objects }: { services: EditorServices; objects: readonly PlacedObject[] }) {
+  const ids = objects.map((object) => object.id);
+  const single = objects.length === 1 ? objects[0] : undefined;
+  const sizes = objects.map((object) => objectSize(object));
+  const set = (values: Parameters<typeof setObjectProperties>[2]) => setObjectProperties(services, ids, values);
+  const commonSize = (pick: (size: (typeof sizes)[number]) => number) => common(sizes, pick);
+  return (
+    <>
+      <h2>{single ? findCatalogItem(single.catalogId).name : `${objects.length} Möbel`}</h2>
+      <NumberField label="Breite" value={commonSize((size) => round1(size.width))} unit="cm" min={1} onCommit={(width) => set({ width })} />
+      <NumberField label="Tiefe" value={commonSize((size) => round1(size.depth))} unit="cm" min={1} onCommit={(depth) => set({ depth })} />
+      <NumberField label="Höhe" value={commonSize((size) => round1(size.height))} unit="cm" min={1} onCommit={(height) => set({ height })} />
+      <NumberField label="Drehung" value={common(objects, (object) => object.rotation)} unit="°" onCommit={(rotation) => set({ rotation })} />
+      <NumberField
+        label="Höhe über Boden"
+        value={common(objects, (object) => object.elevation)}
+        unit="cm"
+        onCommit={(elevation) => set({ elevation })}
+      />
+      {objects.every((object) => findCatalogItem(object.catalogId).stair) && (
+        <p className="note">
+          Die Treppe führt ins Geschoss darüber; dort entsteht automatisch eine Deckenöffnung. Ihre Höhe folgt der
+          Geschosshöhe.
+        </p>
+      )}
+      {objects.every((object) => findCatalogItem(object.catalogId).light) && (
+        <LampBrightness services={services} objects={objects} />
+      )}
+      <div className="button-pair">
+        <button onClick={() => rotateObjects(services, ids, -90)} title="90° nach links drehen (Shift+R)">
+          <Icon name="rotateLeft" />
+          90°
+        </button>
+        <button onClick={() => rotateObjects(services, ids, 90)} title="90° nach rechts drehen (R)">
+          <Icon name="rotateRight" />
+          90°
+        </button>
+      </div>
+      <div className="button-row">
+        <button onClick={() => duplicateObjects(services, ids)} title="Duplizieren (Strg+D)">
+          <Icon name="duplicate" />
+          Duplizieren
+        </button>
+        <button onClick={() => resetObjectSize(services, ids)} title="Größe aus dem Katalog wiederherstellen">
+          <Icon name="resetSize" />
+          Originalgröße
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** Brightness slider for selected lamps (0 % = off … 300 %). */
+function LampBrightness({ services, objects }: { services: EditorServices; objects: readonly PlacedObject[] }) {
+  const ids = objects.map((object) => object.id);
+  const value = common(objects, (object) => object.brightness ?? 1);
+  const realistic = useStore(services.editor, (s) => s.renderMode === 'realistic');
+  const lampMode = useStore(services.editor, (s) => s.lampMode);
+  const percent = Math.round((value ?? 1) * 100);
+  const mergeKey = `brightness-${ids.join(',')}`;
+  return (
+    <div className="lamp-brightness">
+      <label className="light-label" htmlFor="lamp-brightness">
+        <Icon name="lamp" size={18} /> Helligkeit
+        <output className="light-value">{value === null ? 'verschieden' : percent === 0 ? 'aus' : `${percent} %`}</output>
+      </label>
+      <input
+        id="lamp-brightness"
+        type="range"
+        min={0}
+        max={300}
+        step={5}
+        value={percent}
+        onChange={(e) => setLampBrightness(services, ids, Number(e.target.value) / 100, mergeKey)}
+        aria-label="Helligkeit der Lampe in Prozent"
+      />
+      {(!realistic || lampMode === 'off') && (
+        <p className="note">
+          Das Licht der Lampen siehst du in der 3D-Ansicht „Realistisch“
+          {lampMode === 'off' ? ', wenn die Lampen unter „Licht & Ansicht“ nicht auf „Aus“ stehen' : ''}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function RoomProperties({ services, room }: { services: EditorServices; room: Room }) {
+  const [name, setName] = useState(room.name);
+  useEffect(() => setName(room.name), [room.name]);
+  return (
+    <>
+      <h2>Raum</h2>
+      <label className="field">
+        <span>Name</span>
+        <input
+          className="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => (name.trim() ? renameRoom(services, room.id, name) : setName(room.name))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            if (e.key === 'Escape') {
+              setName(room.name);
+              (e.target as HTMLInputElement).blur();
+            }
+          }}
+        />
+      </label>
+      <dl className="facts">
+        <dt>Nettofläche</dt>
+        <dd>{formatSquareMeters(roomAreaSquareMeters(room))}</dd>
+        <dt>Umfang</dt>
+        <dd>{formatMeters(polygonPerimeter(room.polygon))}</dd>
+      </dl>
+      <RoomMaterials services={services} room={room} />
+      <p className="note">
+        Räume werden automatisch aus den Wänden erkannt. Die Fläche wird bis zu den Wandinnenseiten gemessen.
+      </p>
+    </>
+  );
+}
+
+/** Floor, ceiling and wall materials of a room. */
+function RoomMaterials({ services, room }: { services: EditorServices; room: Room }) {
+  const floor = activeFloor(services);
+  const wallSides: (string | undefined)[] = [];
+  for (const wall of floor.walls) {
+    const rooms = wallSideRooms(wall, floor.rooms);
+    if (rooms.left?.id === room.id) wallSides.push(wall.materialLeftId);
+    if (rooms.right?.id === room.id) wallSides.push(wall.materialRightId);
+  }
+  return (
+    <>
+      <h3>Oberflächen</h3>
+      <MaterialPicker
+        label="Boden"
+        value={room.floorMaterialId}
+        fallbackId={DEFAULT_MATERIALS.floor}
+        groups={FLOOR_GROUPS}
+        onChange={(material, mergeKey) => setRoomSurfaceMaterial(services, room.id, 'floor', material, mergeKey)}
+      />
+      {wallSides.length > 0 && (
+        <MaterialPicker
+          label="Wände"
+          value={commonMaterial(wallSides)}
+          fallbackId={DEFAULT_MATERIALS.wall}
+          groups={WALL_GROUPS}
+          onChange={(material, mergeKey) => setRoomWallsMaterial(services, room.id, material, mergeKey)}
+        />
+      )}
+      <MaterialPicker
+        label="Decke"
+        value={room.ceilingMaterialId}
+        fallbackId={DEFAULT_MATERIALS.ceiling}
+        groups={CEILING_GROUPS}
+        onChange={(material, mergeKey) => setRoomSurfaceMaterial(services, room.id, 'ceiling', material, mergeKey)}
+      />
+    </>
+  );
+}
+
+/** Facade material of the whole floor (all wall sides that face outside). */
+function FacadeMaterial({ services }: { services: EditorServices }) {
+  const floor = activeFloor(services);
+  const outside: (string | undefined)[] = [];
+  for (const wall of floor.walls) {
+    const rooms = wallSideRooms(wall, floor.rooms);
+    if (!rooms.left) outside.push(wall.materialLeftId);
+    if (!rooms.right) outside.push(wall.materialRightId);
+  }
+  if (outside.length === 0) return null;
+  return (
+    <MaterialPicker
+      label="Fassade"
+      value={commonMaterial(outside)}
+      fallbackId={DEFAULT_MATERIALS.facade}
+      groups={FACADE_GROUPS}
+      onChange={(material, mergeKey) => setFacadeMaterial(services, material, mergeKey)}
+    />
+  );
+}
+
+/** Name, height and deleting of the active floor (Phase 7). */
+function FloorSettings({ services, floor }: { services: EditorServices; floor: Floor }) {
+  const [name, setName] = useState(floor.name);
+  useEffect(() => setName(floor.name), [floor.name]);
+  const project = services.project.project;
+  const floors = floorsBottomUp(project);
+  const commitName = () => {
+    if (name.trim() && name.trim() !== floor.name) renameFloor(services, floor.id, name);
+    else setName(floor.name);
+  };
+  const remove = () => {
+    const filled = floor.walls.length + floor.objects.length > 0;
+    if (!filled || window.confirm(`${floor.name} mit allen Wänden und Möbeln löschen?`)) {
+      removeFloor(services, floor.id);
+      services.editor.notify(`${floor.name} gelöscht`);
+    }
+  };
+  return (
+    <>
+      <label className="field">
+        <span>Name</span>
+        <span className="field-input">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={commitName}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              if (e.key === 'Escape') {
+                setName(floor.name);
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+            aria-label="Name des Geschosses"
+          />
+        </span>
+      </label>
+      <NumberField
+        label="Geschosshöhe"
+        value={floor.height}
+        unit="cm"
+        min={MIN_FLOOR_HEIGHT}
+        onCommit={(height) => setFloorHeight(services, floor.id, height)}
+      />
+      <p className="note">
+        Von Fußboden zu Fußboden, inklusive Decke ({formatMeters(floor.elevation)} über dem Erdboden). Treppen passen sich an.
+        Höchstens {formatMeters(MAX_FLOOR_HEIGHT)}.
+      </p>
+      {floors.length > 1 && (
+        <div className="floor-actions">
+          <button className="danger" onClick={remove} title="Dieses Geschoss löschen">
+            <Icon name="trash" />
+            Geschoss löschen
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+const ROOF_KINDS: ReadonlyArray<{ value: RoofKind | 'none'; label: string; title: string }> = [
+  { value: 'none', label: 'Keins', title: 'Kein Dach' },
+  { value: 'gable', label: 'Sattel', title: 'Satteldach: zwei Dachflächen, die sich am First treffen' },
+  { value: 'shed', label: 'Pult', title: 'Pultdach: eine schräge Dachfläche' },
+  { value: 'flat', label: 'Flach', title: 'Flachdach mit Kies' },
+];
+
+/** Roof of the top floor: kind, pitch, overhang, ridge direction and covering (Phase 7). */
+function RoofSettings({ services, floor }: { services: EditorServices; floor: Floor }) {
+  const roof = floor.roof;
+  const update = (values: Partial<Roof>, mergeKey?: string) => roof && setRoof(services, { ...roof, ...values }, mergeKey);
+  const choose = (kind: RoofKind | 'none') => {
+    if (kind === 'none') setRoof(services, null);
+    else {
+      const base = roof ?? DEFAULT_ROOF;
+      const pitch = kind === 'shed' && base.kind !== 'shed' ? 15 : kind === 'gable' && base.kind !== 'gable' ? DEFAULT_ROOF.pitch : base.pitch;
+      setRoof(services, { ...base, kind, pitch, ...(kind === 'flat' ? { overhang: Math.min(base.overhang, 20) } : {}) });
+    }
+  };
+  return (
+    <>
+      <h3>Dach</h3>
+      <div className="roof-kinds segmented-grid" role="radiogroup" aria-label="Dachform">
+        {ROOF_KINDS.map((option) => {
+          const active = (roof?.kind ?? 'none') === option.value;
+          return (
+            <button
+              key={option.value}
+              role="radio"
+              aria-checked={active}
+              className={active ? 'active' : undefined}
+              onClick={() => choose(option.value)}
+              title={option.title}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+      {roof && (
+        <>
+          {roof.kind !== 'flat' && (
+            <NumberField label="Neigung" value={roof.pitch} unit="°" onCommit={(pitch) => update({ pitch: Math.min(pitch, 60) })} />
+          )}
+          <NumberField label="Überstand" value={roof.overhang} unit="cm" onCommit={(overhang) => update({ overhang: Math.min(overhang, 150) })} />
+          {roof.kind !== 'flat' && (
+            <div className="button-pair">
+              <button
+                className={roof.ridge === 'x' ? 'active' : undefined}
+                aria-pressed={roof.ridge === 'x'}
+                onClick={() => update({ ridge: 'x' })}
+                title="First verläuft im Plan von links nach rechts"
+              >
+                First ↔
+              </button>
+              <button
+                className={roof.ridge === 'y' ? 'active' : undefined}
+                aria-pressed={roof.ridge === 'y'}
+                onClick={() => update({ ridge: 'y' })}
+                title="First verläuft im Plan von oben nach unten"
+              >
+                First ↕
+              </button>
+            </div>
+          )}
+          {roof.kind === 'shed' && (
+            <button onClick={() => update({ flipped: !roof.flipped })} title="Hohe und niedrige Seite des Pultdachs tauschen">
+              <Icon name="swapSide" />
+              Hohe Seite tauschen
+            </button>
+          )}
+          <MaterialPicker
+            label="Eindeckung"
+            value={roof.materialId}
+            fallbackId={roof.kind === 'flat' ? DEFAULT_MATERIALS.flatRoof : DEFAULT_MATERIALS.roof}
+            groups={ROOF_GROUPS}
+            onChange={(material, mergeKey) => {
+              const { materialId: _old, ...rest } = roof;
+              setRoof(services, material ? { ...rest, materialId: material } : rest, mergeKey);
+            }}
+          />
+          <p className="note">Das Dach sieht man in der 3D-Ansicht mit „Ganzes Haus“ und beim Begehen.</p>
+        </>
+      )}
+    </>
+  );
+}
+
+const ROOF_GROUPS = ['roof'] as const;
+
+/** Garden areas: kind and area (Phase 7). */
+function SiteAreaProperties({ services, areas }: { services: EditorServices; areas: readonly SiteArea[] }) {
+  const ids = areas.map((area) => area.id);
+  const kind = areas.every((area) => area.kind === areas[0]?.kind) ? areas[0]?.kind : undefined;
+  const area = areas.reduce((sum, item) => sum + polygonArea(item.polygon), 0) / 10000;
+  return (
+    <>
+      <h2>{areas.length === 1 && kind ? siteKindInfo(kind).name : `${areas.length} Flächen`}</h2>
+      <dl className="facts">
+        <dt>Fläche</dt>
+        <dd>{formatSquareMeters(area)}</dd>
+      </dl>
+      <h3>Art</h3>
+      <div className="site-kinds" role="radiogroup" aria-label="Art der Fläche">
+        {SITE_KINDS.map((option) => (
+          <button
+            key={option.id}
+            role="radio"
+            aria-checked={kind === option.id}
+            className={`site-kind${kind === option.id ? ' on' : ''}`}
+            onClick={() => setSiteAreaKind(services, ids, option.id)}
+          >
+            <span className="swatch" style={{ background: option.color }} aria-hidden="true" />
+            {option.name}
+          </button>
+        ))}
+      </div>
+      <p className="note">Fläche verschieben: ziehen. Ecken: an den Punkten ziehen.</p>
+    </>
+  );
+}

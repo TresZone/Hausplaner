@@ -1,0 +1,195 @@
+import { C, box, cone, cabinet, cyl, item, lamp, lathe, legs, rbox, shift, taperedLegs } from '../parts';
+import type { CatalogItem, Finish, Part } from '../types';
+
+/** Living and dining: sofas with real cushions, tables, storage, TV, fireplace, piano. */
+
+/**
+ * Sofa facing the front (+y): legs, upholstered base, rounded backrest and armrests, separate seat
+ * cushions, back cushions leaning back and two throw pillows.
+ */
+export function sofa(
+  w: number,
+  d: number,
+  h: number,
+  seats: number,
+  fabric: string,
+  cushion: string,
+  options: { finish?: Finish; pillow?: string; legColor?: string } = {},
+): Part[] {
+  const finish = { finish: options.finish ?? 'fabric' } as const;
+  const arm = 18;
+  const back = 20;
+  const innerW = w - 2 * arm;
+  const seatW = innerW / seats;
+  const parts: Part[] = [
+    ...taperedLegs(w - 8, d - 8, 12, 4.5, options.legColor ?? C.walnut),
+    rbox(0, 0, 12, w, d, 22, fabric, 3, finish),
+    rbox(0, -d / 2 + back / 2, 12, w, back, h - 12, fabric, 5, finish),
+    rbox(-w / 2 + arm / 2, back / 2, 12, arm, d - back, 50, fabric, 6, finish),
+    rbox(w / 2 - arm / 2, back / 2, 12, arm, d - back, 50, fabric, 6, finish),
+  ];
+  for (let i = 0; i < seats; i++) {
+    const x = -innerW / 2 + seatW * (i + 0.5);
+    parts.push(rbox(x, back / 2 + 1, 34, seatW - 1.5, d - back - 4, 13, cushion, 5, finish));
+    // Back cushions lean back against the backrest
+    parts.push(rbox(x, -d / 2 + back + 7, 47, seatW - 3, 14, h - 52, cushion, 6, { ...finish, pitch: 12 }));
+  }
+  if (options.pillow && innerW > 80) {
+    for (const side of [-1, 1]) {
+      parts.push(rbox(side * (innerW / 2 - 24), -d / 2 + back + 20, 47, 42, 12, 36, options.pillow, 7, { pitch: 20 }));
+    }
+  }
+  return parts;
+}
+
+/** Rows of books on a shelf board: varied widths, heights and colors (always the same pattern). */
+function books(x0: number, x1: number, y: number, z: number, maxH: number, depth: number, seed: number): Part[] {
+  const colors = ['#a0594a', '#56708f', '#c9a35d', '#5f7f63', '#e4dfd6', '#3f4a5a', '#b5835a'];
+  const parts: Part[] = [];
+  let x = x0;
+  let n = seed;
+  while (x < x1 - 2) {
+    n = (n * 9301 + 49297) % 233280;
+    const r = n / 233280;
+    const w = 2 + r * 3;
+    if (x + w > x1) break;
+    const h = maxH * (0.72 + ((r * 7) % 1) * 0.26);
+    // Leave a gap now and then
+    if (r > 0.9) {
+      x += 8;
+      continue;
+    }
+    parts.push(box(x + w / 2, y, z, w - 0.2, depth - ((r * 13) % 1) * 3, h, colors[Math.floor(r * 70) % colors.length]!));
+    x += w;
+  }
+  return parts;
+}
+
+/** Shelf with side walls, back and boards (boards are 3 cm, `count` compartments). */
+function shelfWithBooks(w: number, d: number, h: number, count: number, color: string, filled: readonly number[]): Part[] {
+  const parts: Part[] = [
+    box(-w / 2 + 1.5, 0, 0, 3, d, h, color),
+    box(w / 2 - 1.5, 0, 0, 3, d, h, color),
+    box(0, -d / 2 + 0.5, 0, w - 6, 1, h, color),
+  ];
+  const step = (h - 3) / count;
+  for (let i = 0; i <= count; i++) parts.push(box(0, 0.5, step * i, w - 6, d - 1, 3, color));
+  for (const i of filled) {
+    parts.push(...books(-w / 2 + 4 + (i % 2) * 6, w / 2 - 4 - ((i + 1) % 2) * 14, 1, step * i + 3, step - 8, d - 8, 7 + i * 31));
+  }
+  return parts;
+}
+
+export const LIVING_ITEMS: CatalogItem[] = [
+  item('sofa-3', 'Sofa, 3-Sitzer', 'living', [220, 92, 85], sofa(220, 92, 85, 3, C.fabricBlue, '#8aa0b9', { pillow: C.fabricSand }), { againstWall: true }),
+  item('sofa-2', 'Sofa, 2-Sitzer', 'living', [165, 90, 85], sofa(165, 90, 85, 2, C.fabricGrey, '#b1b1ab', { pillow: C.fabricRust }), { againstWall: true }),
+  item('corner-sofa', 'Ecksofa', 'living', [260, 180, 85], [
+    ...([[-126, -86], [126, -86], [126, 86], [42, 86], [-126, -2], [42, -2]] as const).map(([x, y]) =>
+      lathe(x, y, 0, 4.5, 4.5, 12, C.blackMetal, [[0, 0], [0.3, 0], [0.5, 1], [0, 1]])),
+    rbox(-46, -44, 12, 168, 92, 22, C.fabricSand, 3),
+    rbox(84, 0, 12, 92, 180, 22, C.fabricSand, 3),
+    rbox(0, -80, 12, 260, 20, 73, C.fabricSand, 5),
+    rbox(-121, -34, 12, 18, 72, 50, C.fabricSand, 6),
+    ...[-74.5, 0.5].flatMap((x) => [
+      rbox(x, -34, 34, 73.5, 70, 13, '#d8c8b1', 5),
+      rbox(x, -63, 47, 72, 14, 33, '#d8c8b1', 6, { pitch: 12 }),
+    ]),
+    rbox(84, 10, 34, 90, 156, 13, '#d8c8b1', 5),
+    rbox(84, -63, 47, 86, 14, 33, '#d8c8b1', 6, { pitch: 12 }),
+    rbox(-96, -55, 47, 42, 12, 36, C.fabricGreen, 7, { pitch: 20 }),
+    rbox(60, -55, 47, 42, 12, 36, C.fabricRust, 7, { pitch: 20 }),
+  ], { againstWall: true }),
+  item('armchair', 'Ledersessel', 'living', [85, 85, 90], sofa(85, 85, 90, 1, C.leather, C.leather, { finish: 'leather', legColor: C.blackMetal })),
+  item('armchair-fabric', 'Sessel', 'living', [80, 82, 95], sofa(80, 82, 95, 1, C.fabricGreen, '#93a68c', { legColor: C.oak })),
+  item('pouf', 'Pouf', 'living', [50, 50, 42], [
+    lathe(0, 0, 0, 50, 50, 42, C.fabricRust, [[0, 0], [0.42, 0], [0.49, 0.15], [0.5, 0.5], [0.49, 0.85], [0.42, 1], [0, 1]]),
+  ]),
+  item('coffee-table', 'Couchtisch', 'living', [110, 60, 42], [
+    ...taperedLegs(104, 54, 38, 4, C.oak),
+    box(0, 0, 12, 100, 50, 2.5, C.oak),
+    rbox(0, 0, 38, 110, 60, 4, C.oak, 1.5),
+  ]),
+  item('coffee-table-round', 'Couchtisch, rund', 'living', [80, 80, 40], [
+    lathe(0, 0, 0, 50, 50, 36, C.blackMetal, [[0, 0], [0.5, 0], [0.48, 0.04], [0.14, 0.25], [0.1, 0.8], [0.3, 1], [0, 1]]),
+    cyl(0, 0, 36, 80, 80, 4, C.marble),
+  ]),
+  item('tv-board', 'TV-Board mit Fernseher', 'living', [180, 45, 125], [
+    ...legs(172, 37, 8, 3, C.blackMetal),
+    ...shift(cabinet(180, 43, 42, C.walnut, C.walnut, { columns: 3, handle: 'none' }), 0, -1, 8),
+    box(0, 2, 50, 36, 18, 1.2, C.blackMetal),
+    box(0, 0, 51.2, 6, 3, 6, C.blackMetal),
+    box(0, 0, 57, 122, 3.5, 68, C.black),
+    box(0, 1.85, 58.2, 119, 0.3, 66.6, C.screen),
+    rbox(0, 16, 50, 90, 8, 6, C.black, 2.5),
+  ], { againstWall: true }),
+  item('tv-wall', 'Fernseher an der Wand', 'living', [145, 5, 84], [
+    box(0, -1.5, 22, 30, 2, 40, C.blackMetal),
+    box(0, 0.5, 0, 145, 3, 84, C.black),
+    box(0, 2.15, 1, 143, 0.3, 82, C.screen),
+  ], { againstWall: true, elevation: 100 }),
+  item('bookshelf', 'Bücherregal', 'living', [100, 35, 200], shelfWithBooks(100, 35, 200, 5, C.white, [0, 1, 2, 3, 4]), { againstWall: true }),
+  item('sideboard', 'Sideboard', 'living', [180, 45, 80], [
+    ...taperedLegs(170, 37, 16, 4, C.walnut),
+    ...shift(cabinet(180, 43, 64, C.walnut, C.walnut, { columns: 4, handleColor: C.brass }), 0, -1, 16),
+  ], { againstWall: true }),
+  item('dining-table', 'Esstisch', 'living', [160, 90, 75], [
+    ...taperedLegs(152, 82, 71, 6, C.oak, 1),
+    box(0, 0, 63, 140, 70, 8, C.oak),
+    rbox(0, 0, 71, 160, 90, 4, C.oak, 1.2),
+  ]),
+  item('round-table', 'Esstisch, rund', 'living', [110, 110, 75], [
+    lathe(0, 0, 0, 60, 60, 71, C.white, [[0, 0], [0.5, 0], [0.48, 0.05], [0.13, 0.3], [0.09, 0.85], [0.25, 1], [0, 1]]),
+    cyl(0, 0, 71, 110, 110, 4, C.lightWood),
+  ]),
+  item('chair', 'Stuhl', 'living', [45, 50, 90], [
+    ...taperedLegs(44, 48, 42, 3.6, C.darkWood, 1),
+    rbox(0, 1, 42, 45, 46, 4, C.wood, 1),
+    rbox(0, 2, 46, 41, 41, 3, C.fabricSand, 1.4),
+    rbox(0, -20.5, 48, 42, 3, 42, C.wood, 1.2, { pitch: 8 }),
+  ]),
+  item('bench', 'Sitzbank', 'living', [140, 40, 46], [
+    box(-62, 0, 0, 4, 36, 42, C.oak),
+    box(62, 0, 0, 4, 36, 42, C.oak),
+    rbox(0, 0, 42, 140, 40, 4, C.oak, 1),
+  ]),
+  item('rug', 'Teppich', 'living', [200, 140, 1], [
+    rbox(0, 0, 0, 200, 140, 0.8, C.rugEdge, 0.3),
+    rbox(0, 0, 0, 186, 126, 1, C.rug, 0.3),
+  ]),
+  item('rug-round', 'Teppich, rund', 'living', [160, 160, 1], [
+    cyl(0, 0, 0, 160, 160, 0.8, C.rugEdge),
+    cyl(0, 0, 0, 146, 146, 1, C.rugBlue),
+  ]),
+  item('fireplace-stove', 'Kaminofen', 'living', [55, 45, 110], [
+    // Firebox built from walls so the fire shows through the glass
+    box(0, 0, 0, 50, 40, 8, C.blackMetal),
+    box(0, 0, 8, 55, 45, 20, C.blackMetal),
+    box(0, -19.5, 28, 55, 6, 38, C.blackMetal),
+    box(-24.5, 0, 28, 6, 45, 38, C.blackMetal),
+    box(24.5, 0, 28, 6, 45, 38, C.blackMetal),
+    box(0, 0, 66, 55, 45, 24, C.blackMetal),
+    box(0, 21, 28, 43, 1, 38, C.darkGlass, { opacity: 0.35 }),
+    cyl(0, -6, 90, 15, 15, 20, C.blackMetal),
+    cyl(-6, 0, 17, 6, 6, 28, C.bark, { pitch: 90 }),
+    cyl(6, 2, 18, 6, 6, 26, C.bark, { pitch: 80 }),
+    cone(0, 0, 31, 14, 8, 26, C.fire, { glow: true }),
+    cone(-7, 2, 31, 9, 6, 17, C.fire, { glow: true }),
+    cone(7, -1, 31, 8, 6, 15, C.fire, { glow: true }),
+  ], { light: lamp(0, 4, 42, 40) }),
+  item('piano', 'Klavier', 'living', [150, 60, 125], [
+    box(0, -12, 0, 150, 36, 125, C.black, { finish: 'lacquer' }),
+    box(-71.5, 10, 0, 7, 40, 74, C.black, { finish: 'lacquer' }),
+    box(71.5, 10, 0, 7, 40, 74, C.black, { finish: 'lacquer' }),
+    box(0, 15, 64, 136, 22, 6, C.black, { finish: 'lacquer' }),
+    box(0, 17, 70, 124, 15, 2, C.ceramic),
+    ...Array.from({ length: 36 }, (_, i) => {
+      // Black keys in groups of 2 and 3 over the 52 white keys
+      const octave = Math.floor(i / 5);
+      const inOctave = i % 5;
+      const position = octave * 7 + [0.7, 1.7, 3.7, 4.7, 5.7][inOctave]!;
+      return box(-62 + (position / 52) * 124, 13.5, 72, 1.2, 9, 1.2, C.black);
+    }),
+    rbox(0, 8, 88, 70, 2, 26, C.black, 0.5, { pitch: 12, finish: 'lacquer' }),
+    ...[-6, 0, 6].map((x) => box(x, 18, 4, 2.5, 6, 1.5, C.brass)),
+  ], { againstWall: true }),
+];

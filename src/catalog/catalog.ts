@@ -1,0 +1,62 @@
+import { BATH_ITEMS } from './items/bath';
+import { DECOR_ITEMS } from './items/decor';
+import { KITCHEN_ITEMS } from './items/kitchen';
+import { LIGHTING_ITEMS } from './items/lighting';
+import { LIVING_ITEMS } from './items/living';
+import { OFFICE_ITEMS } from './items/office';
+import { OUTDOOR_ITEMS } from './items/outdoor';
+import { SLEEPING_ITEMS } from './items/sleeping';
+import { C, box } from './parts';
+import { STAIR_ITEMS } from './stairs';
+import type { CatalogItem, Category, CategoryId } from './types';
+
+export { partFinish } from './parts';
+
+export const CATEGORIES: readonly Category[] = [
+  { id: 'living', name: 'Wohnen' },
+  { id: 'sleeping', name: 'Schlafen' },
+  { id: 'kitchen', name: 'Küche' },
+  { id: 'bath', name: 'Bad' },
+  { id: 'office', name: 'Büro' },
+  { id: 'lighting', name: 'Beleuchtung' },
+  { id: 'decor', name: 'Pflanzen & Deko' },
+  { id: 'outdoor', name: 'Außen' },
+  { id: 'stairs', name: 'Treppen' },
+];
+
+/**
+ * All catalog items. The ids are stored in project files: never rename or remove one, only add new ones.
+ * The items themselves live in items/<category>.ts, their building blocks in parts.ts.
+ */
+export const CATALOG: readonly CatalogItem[] = [
+  ...LIVING_ITEMS,
+  ...SLEEPING_ITEMS,
+  ...KITCHEN_ITEMS,
+  ...BATH_ITEMS,
+  ...OFFICE_ITEMS,
+  ...LIGHTING_ITEMS,
+  ...DECOR_ITEMS,
+  ...OUTDOOR_ITEMS,
+  ...STAIR_ITEMS,
+];
+
+const BY_ID = new Map(CATALOG.map((entry) => [entry.id, entry]));
+
+/** Shown for objects whose catalog item is unknown (e.g. file from a newer version). */
+export const UNKNOWN_ITEM: CatalogItem = {
+  id: 'unknown',
+  name: 'Unbekanntes Objekt',
+  category: 'decor',
+  width: 50,
+  depth: 50,
+  height: 50,
+  parts: [box(0, 0, 0, 50, 50, 50, C.grey)],
+};
+
+export function findCatalogItem(id: string): CatalogItem {
+  return BY_ID.get(id) ?? UNKNOWN_ITEM;
+}
+
+export function itemsInCategory(category: CategoryId): CatalogItem[] {
+  return CATALOG.filter((entry) => entry.category === category);
+}

@@ -1,0 +1,224 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useServices } from '../ui/AppContext';
+import { useStore } from '../utils/store';
+import { FloorBar } from '../ui/FloorBar';
+import { Icon } from '../ui/icons';
+import { COMPACT_QUERY } from '../ui/preferences';
+import { LightSettingsCard, PhotoDialog, type PhotoFormat, photoSize, RenderModeSwitch } from '../ui/ViewControls';
+import type { QualityLevel } from './renderSettings';
+import { Joystick } from './Joystick';
+import { Viewer3D } from './Viewer3D';
+import type { WalkStatus } from './walk/WalkMode';
+
+const IDLE: WalkStatus = { active: false, locked: false, touch: false };
+
+/** React wrapper around the Three.js viewer plus the overlays for orbit and walk mode. */
+export function Viewer3DView() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const viewerRef = useRef<Viewer3D | null>(null);
+  const services = useServices();
+  const [walk, setWalk] = useState<WalkStatus>(IDLE);
+  const [lightOpen, setLightOpen] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [activeQuality, setActiveQuality] = useState<QualityLevel>('high');
+  const wholeHouse = useStore(services.editor, (s) => s.wholeHouse);
+  const photoPending = useStore(services.editor, (s) => s.photoPending);
+  const viewMode = useStore(services.editor, (s) => s.viewMode);
+
+  // "Foto" in the export dialog: open the photo dialog as soon as the 3D view is there
+  useEffect(() => {
+    if (!photoPending) return;
+    services.editor.set({ photoPending: false });
+    setLightOpen(false);
+    setPhotoOpen(true);
+  }, [photoPending, services]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const viewer = new Viewer3D(container, services, setWalk);
+    viewerRef.current = viewer;
+    return () => {
+      viewer.dispose();
+      viewerRef.current = null;
+      setWalk(IDLE);
+    };
+  }, [services]);
+
+  // Keep the "Auto (gerade: …)" label current while the card is open
+  useEffect(() => {
+    if (!lightOpen) return;
+    const update = () => setActiveQuality(viewerRef.current?.activeQuality ?? 'high');
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [lightOpen]);
+
+  const capture = useCallback(async (format: PhotoFormat) => {
+    const viewer = viewerRef.current;
+    const container = containerRef.current;
+    if (!viewer || !container) throw new Error('3D view not ready');
+    const compact = window.matchMedia(COMPACT_QUERY).matches || window.matchMedia('(pointer: coarse)').matches;
+    const size = photoSize(format, container.clientWidth, container.clientHeight, compact);
+    // Let the dialog show "wird berechnet" before the (blocking) render starts
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return viewer.capturePhoto(size);
+  }, []);
+  const closePhoto = useCallback(() => setPhotoOpen(false), []);
+
+  const startWalk = (pointerType: string) => {
+    const touch = pointerType === 'touch' || pointerType === 'pen' || window.matchMedia('(pointer: coarse)').matches;
+    viewerRef.current?.startWalk(touch);
+  };
+
+  return (
+    <div className={`viewer3d${walk.active ? ' walking' : ''}`}>
+      <div ref={containerRef} className="viewer3d-canvas" />
+
+      {!walk.active && (
+        <div className="viewer3d-topbar">
+          <RenderModeSwitch />
+          <div className="viewer3d-topbar-actions">
+            <button
+              className={`icon-button floating${wholeHouse ? ' on' : ''}`}
+              onClick={() => services.editor.set({ wholeHouse: !wholeHouse })}
+              title={wholeHouse ? 'Haus am gewählten Geschoss aufschneiden' : 'Ganzes Haus mit Dach zeigen'}
+              aria-label="Ganzes Haus mit Dach"
+              aria-pressed={wholeHouse}
+            >
+              <Icon name="roof" />
+            </button>
+            <button
+              className={`icon-button floating${lightOpen ? ' on' : ''}`}
+              onClick={() => setLightOpen((open) => !open)}
+              title="Einstellungen: Tageszeit, Lampen, Qualität"
+              aria-label="Einstellungen der 3D-Ansicht"
+              aria-expanded={lightOpen}
+            >
+              <Icon name="gear" />
+            </button>
+            <button
+              className="icon-button floating"
+              onClick={() => {
+                setLightOpen(false);
+                setPhotoOpen(true);
+              }}
+              title="Foto der aktuellen Ansicht"
+              aria-label="Fotomodus"
+            >
+              <Icon name="photo" />
+            </button>
+          </div>
+          {lightOpen && <LightSettingsCard activeQuality={activeQuality} onClose={() => setLightOpen(false)} />}
+        </div>
+      )}
+
+      {photoOpen && <PhotoDialog capture={capture} onClose={closePhoto} />}
+
+      {/* In "3D" alone the plan with its floor bar is hidden: offer the floors here (Phase 8) */}
+      {!walk.active && viewMode === '3d' && <FloorBar />}
+
+      {walk.active && lightOpen && (walk.touch || !walk.locked) && (
+        <div className="walk-settings">
+          <LightSettingsCard activeQuality={activeQuality} onClose={() => setLightOpen(false)} withMode />
+        </div>
+      )}
+
+      {!walk.active && (
+        <div className="viewer3d-overlay">
+          <button
+            className="icon-button floating"
+            onClick={() => viewerRef.current?.resetCamera()}
+            title="Kamera auf das ganze Haus ausrichten"
+            aria-label="Ansicht zurücksetzen"
+          >
+            <Icon name="camera" />
+          </button>
+          <button
+            className="primary walk-button"
+            onClick={(e) => startWalk((e.nativeEvent as PointerEvent).pointerType ?? 'mouse')}
+            title="In der Ich-Perspektive durch das Haus laufen"
+          >
+            <Icon name="walk" />
+            Begehen
+          </button>
+          <span className="hint mouse-only">Ziehen: drehen · Rechts ziehen: verschieben · Mausrad: zoomen</span>
+          <span className="hint touch-only">1 Finger: drehen · 2 Finger: zoomen</span>
+        </div>
+      )}
+
+      {walk.active && !walk.touch && !walk.locked && (
+        <div className="walk-card" role="dialog" aria-label="Begehung">
+          <strong>Ich-Perspektive</strong>
+          <p>Klicke in die Ansicht, um loszulaufen.</p>
+          <ul className="keys">
+            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
+            <li><kbd>Maus</kbd> umsehen</li>
+            <li><kbd>Shift</kbd> rennen</li>
+            <li><kbd>Leertaste</kbd> springen</li>
+            <li><kbd>Esc</kbd> beenden</li>
+          </ul>
+          <div className="walk-card-actions">
+            <button onClick={() => viewerRef.current?.stopWalk()}>Beenden</button>
+            <button onClick={() => setPhotoOpen(true)} title="Foto von hier aus">
+              <Icon name="photo" />
+              Foto
+            </button>
+            <button onClick={() => setLightOpen((open) => !open)} title="Einstellungen: Darstellung, Tageszeit, Lampen, Qualität" aria-label="Einstellungen der 3D-Ansicht" aria-expanded={lightOpen}>
+              <Icon name="gear" />
+            </button>
+            <button className="primary" onClick={() => viewerRef.current?.lockPointer()}>
+              Loslaufen
+            </button>
+          </div>
+        </div>
+      )}
+
+      {walk.active && !walk.touch && walk.locked && (
+        <>
+          <div className="crosshair" aria-hidden="true" />
+          <div className="walk-legend">WASD laufen · Shift rennen · Leertaste springen · Esc beenden</div>
+        </>
+      )}
+
+      {walk.active && walk.touch && (
+        <>
+          <div className="walk-legend top">Wischen zum Umsehen · Joystick zum Laufen</div>
+          <button className="icon-button floating walk-exit" onClick={() => viewerRef.current?.stopWalk()} aria-label="Begehung beenden" title="Begehung beenden">
+            <Icon name="exit" />
+          </button>
+          <button className="icon-button floating walk-photo" onClick={() => setPhotoOpen(true)} aria-label="Foto" title="Foto von hier aus">
+            <Icon name="photo" />
+          </button>
+          <button
+            className={`icon-button floating walk-gear${lightOpen ? ' on' : ''}`}
+            onClick={() => setLightOpen((open) => !open)}
+            aria-label="Einstellungen der 3D-Ansicht"
+            aria-expanded={lightOpen}
+            title="Einstellungen: Darstellung, Tageszeit, Lampen, Qualität"
+          >
+            <Icon name="gear" />
+          </button>
+          <Joystick onChange={(x, y) => viewerRef.current?.setJoystick(x, y)} />
+          {/* Pointer events instead of click: iOS drops clicks while the other thumb is on the joystick */}
+          <button
+            className="walk-jump"
+            onPointerDown={(event) => {
+              event.preventDefault();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              viewerRef.current?.setJump(true);
+            }}
+            onPointerUp={() => viewerRef.current?.setJump(false)}
+            onPointerCancel={() => viewerRef.current?.setJump(false)}
+            onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.setJump(true)}
+            onKeyUp={() => viewerRef.current?.setJump(false)}
+            aria-label="Springen"
+            title="Springen"
+          >
+            <Icon name="jump" size={26} />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}

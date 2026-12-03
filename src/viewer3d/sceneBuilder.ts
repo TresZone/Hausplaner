@@ -1,0 +1,587 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { DEFAULT_MATERIALS } from '../catalog/materials';
+import { wallSideRooms } from '../model/surfaces';
+import type { Floor, Opening, Room, Wall } from '../model/types';
+import { pointInPolygon, subtractConvexAll } from '../utils/geometry';
+import { RAILING_HEIGHT } from '../model/stairs';
+import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
+import { type FurnitureLibrary, type LampPosition, SHARED_GEOMETRY, applyBoxUVs, lampPositions } from './furniture';
+import { type Vec2, add, normalize, perp, scale, sub } from '../utils/vec2';
+import type { Materials } from './materials';
+import type { RenderMode } from './renderSettings';
+import type { SurfaceMaterials } from './surfaceMaterials';
+import { CM, MeshBuilder } from './meshBuilder';
+import { wallPieces } from './wallPieces';
+
+const FRAME_WIDTH = 6; // cm
+const FRAME_DEPTH = 8; // cm
+const DOOR_LEAF_THICKNESS = 4; // cm
+
+/** Everything the scene builder needs besides the model: materials and the furniture library. */
+export interface SceneContext {
+  readonly materials: Materials;
+  readonly surfaces: SurfaceMaterials;
+  readonly furniture: FurnitureLibrary;
+  readonly mode: RenderMode;
+  /** Lamps that give light (realistic view only); 0 = none. */
+  readonly maxLamps: number;
+  /** Shadow map size of each lamp (walls must block lamp light, otherwise it shines into the next room). */
+  readonly lampShadowSize?: number;
+  readonly lampsOn: boolean;
+}
+
+/** How a floor sits in the house: what is above it and where the stairs cut holes (Phase 7). */
+export interface FloorLayout {
+  /** Another floor starts at floor.height: the walls reach up to it so the slab edge is closed. */
+  readonly floorAbove: boolean;
+  /** Stairwells of the stairs coming up from the floor below (plan cm, convex). */
+  readonly floorHoles: readonly (readonly Vec2[])[];
+  /** Stairwells of this floor's own stairs, cut into its ceiling (plan cm, convex). */
+  readonly ceilingHoles: readonly (readonly Vec2[])[];
+  /** Railings around the stairwells of this floor (plan cm). */
+  readonly railings?: ReadonlyArray<readonly [Vec2, Vec2]>;
+  /**
+   * The floor above is shown, too (whole house, walk). In the cut view it is hidden; then the sides of
+   * the stairwell are left out as well, otherwise they would float in the air as a frame.
+   */
+  readonly aboveShown?: boolean;
+}
+
+const SINGLE_FLOOR: FloorLayout = { floorAbove: false, floorHoles: [], ceilingHoles: [] };
+
+/** Groups faces by material: every material gets one group index in the merged wall geometry. */
+class MaterialSlots {
+  readonly list: THREE.Material[] = [];
+
+  index(material: THREE.Material): number {
+    let index = this.list.indexOf(material);
+    if (index < 0) index = this.list.push(material) - 1;
+    return index;
+  }
+}
+
+/**
+ * Creates the 3D objects of one floor from the model. Called again after every change;
+ * the old group is disposed by the viewer. Nothing here writes back to the model.
+ */
+export function buildFloor(
+  plan: Floor,
+  selected: ReadonlySet<string>,
+  context: SceneContext,
+  layout: FloorLayout = SINGLE_FLOOR,
+): THREE.Group {
+  const { materials, surfaces, furniture } = context;
+  const group = new THREE.Group();
+  group.name = `floor:${plan.id}`;
+  group.position.y = plan.elevation * CM;
+  const ceilingHeight = ceilingHeightOf(plan);
+  // With a floor above, full-height walls continue through the ceiling slab up to the next floor
+  const floor: Floor =
+    layout.floorAbove && plan.height > ceilingHeight
+      ? { ...plan, walls: plan.walls.map((wall) => (wall.height >= ceilingHeight - 0.5 ? { ...wall, height: plan.height } : wall)) }
+      : plan;
+
+  // Walls: one merged mesh; each wall side gets its own material (paint inside, facade outside)
+  const outlines = computeWallOutlines(floor.walls);
+  const caps = computeJointCaps(floor.walls);
+  const slots = new MaterialSlots();
+  const builder = new MeshBuilder();
+  const top = slots.index(materials.wallTop);
+  for (const wall of floor.walls) {
+    const outline = outlines.get(wall.id);
+    if (!outline) continue;
+    let left: number;
+    let right: number;
+    let reveal: number;
+    if (selected.has(wall.id)) {
+      left = right = reveal = slots.index(materials.wallSelected);
+    } else {
+      const rooms = wallSideRooms(wall, floor.rooms);
+      const sideMaterial = (id: string | undefined, room: unknown) =>
+        surfaces.get(id, room ? DEFAULT_MATERIALS.wall : DEFAULT_MATERIALS.facade, 'wall');
+      left = slots.index(sideMaterial(wall.materialLeftId, rooms.left));
+      right = slots.index(sideMaterial(wall.materialRightId, rooms.right));
+      // Reveals (wall ends, sides of doors and windows) take the inside color
+      reveal = !rooms.left && rooms.right ? right : left;
+    }
+    for (const piece of wallPieces(wall, outline, floor.openings)) {
+      // Footprint edges: left face, end, right face, start
+      builder.addPrism(piece.footprint, piece.bottom, piece.top, [left, reveal, right, reveal], piece.reachesTop ? top : left, left);
+    }
+    // Fill the center of joints with three or more walls (triangle passed as a quad with a repeated corner)
+    for (const [a, b, c] of caps.get(wall.id) ?? []) builder.addPrism([a, b, c, c], 0, wall.height, left, top, left);
+  }
+  if (!builder.isEmpty) {
+    const walls = shadowMesh(builder.build(), slots.list, 'walls');
+    // Shadows come from the closed shadow hull below, not from the visible walls
+    walls.castShadow = false;
+    group.add(walls);
+  }
+  group.add(shadowHull(floor, ceilingHeight, layout));
+
+  // Floors and ceilings from the detected rooms, with holes where stairs pass through
+  for (const room of floor.rooms) {
+    const floorMaterial = selected.has(room.id)
+      ? materials.floorSelected
+      : surfaces.get(room.floorMaterialId, DEFAULT_MATERIALS.floor, 'floor');
+    for (const piece of roomPieces(room, layout.floorHoles)) group.add(roomFloor(room, piece, floorMaterial));
+    if (ceilingHeight > 0) {
+      const material = surfaces.get(room.ceilingMaterialId, DEFAULT_MATERIALS.ceiling, 'ceiling');
+      for (const piece of roomPieces(room, layout.ceilingHoles)) group.add(roomCeiling(room, piece, ceilingHeight, material));
+    }
+  }
+  // Sides of the stairwell between this floor's ceiling and the floor above
+  if (layout.floorAbove && layout.aboveShown !== false && layout.ceilingHoles.length > 0 && plan.height > ceilingHeight) {
+    const edges = stairwellEdges(layout.ceilingHoles, ceilingHeight, plan.height, [...outlines.values()]);
+    if (edges) group.add(shadowMesh(edges, surfaces.get(undefined, DEFAULT_MATERIALS.wall, 'wall'), 'stairwell-edges'));
+  }
+
+  if (layout.railings && layout.railings.length > 0) group.add(railingMesh(layout.railings, materials.railing));
+
+  // Windows and doors
+  const realistic = context.mode === 'realistic';
+  const wallById = new Map(floor.walls.map((wall) => [wall.id, wall]));
+  const frames: THREE.BufferGeometry[] = [];
+  const selectedFrames: THREE.BufferGeometry[] = [];
+  for (const opening of floor.openings) {
+    const wall = wallById.get(opening.wallId);
+    if (!wall) continue;
+    const isSelected = selected.has(opening.id);
+    if (opening.kind === 'window') {
+      (isSelected ? selectedFrames : frames).push(...windowFrame(wall, opening));
+      group.add(windowGlass(wall, opening, realistic ? materials.glassRealistic : materials.glass));
+    } else {
+      group.add(doorLeaf(wall, opening, isSelected ? materials.openingSelected : materials.door));
+      // Floor through the doorway (room floors end at the wall surface): use the floor of a neighboring room
+      const rooms = wallSideRooms(wall, floor.rooms);
+      const room = rooms.left ?? rooms.right;
+      if (room) {
+        const material = surfaces.get(room.floorMaterialId, DEFAULT_MATERIALS.floor, 'floor');
+        group.add(doorThreshold(wall, opening, material));
+      }
+    }
+  }
+  if (frames.length > 0) group.add(mergedMesh(frames, materials.frame, 'window-frames'));
+  if (selectedFrames.length > 0) group.add(mergedMesh(selectedFrames, materials.openingSelected, 'window-frames-selected'));
+
+  // Furniture (instanced per catalog item)
+  if (floor.objects.length > 0) group.add(furniture.build(floor.objects, selected));
+
+  // Lamps as light sources (realistic view), with shadows so walls, floors and ceilings stop their light.
+  // The viewer renders shadows only when the scene changes, not while the camera moves.
+  if (context.mode === 'realistic' && context.lampsOn && context.maxLamps > 0) {
+    const lamps = lampPositions(floor.objects).filter((lamp) => lamp.intensity > 0);
+    for (const lamp of lamps.slice(0, context.maxLamps)) {
+      group.add(...lampLights(lamp, context.lampShadowSize ?? 512));
+    }
+  }
+
+  return group;
+}
+
+/**
+ * Light of one lamp, shaped like the real fixture:
+ * a shade open only at the bottom (pendant, ceiling lamp) gives a downward cone of light,
+ * so the ceiling above stays dark; fabric shades (floor and table lamp) shine all around.
+ */
+function lampLights(lamp: LampPosition, shadowSize: number): THREE.Object3D[] {
+  const intensity = lamp.intensity * LAMP_INTENSITY_SCALE;
+  if (lamp.beam !== undefined) {
+    const angle = THREE.MathUtils.degToRad(Math.min(lamp.beam, 85));
+    // A spot light's brightness is measured on its axis; scale it so the room gets about as much light
+    // as from a bare bulb (the light that would go up is redirected down by the shade)
+    const spot = new THREE.SpotLight(LAMP_COLOR, intensity * 1.6, LAMP_RANGE, angle, 0.6, 2);
+    spot.position.copy(lamp.position);
+    spot.target.position.copy(lamp.position).add(new THREE.Vector3(0, -1, 0));
+    spot.name = `lamp:${lamp.objectId}`;
+    configureShadow(spot, shadowSize);
+    spot.shadow.bias = 0;
+    spot.shadow.normalBias = 0;
+    spot.shadow.camera.near = 0.05;
+    spot.shadow.camera.far = LAMP_RANGE;
+    return [spot, spot.target];
+  }
+  const light = new THREE.PointLight(LAMP_COLOR, intensity, LAMP_RANGE, 2);
+  light.position.copy(lamp.position);
+  light.name = `lamp:${lamp.objectId}`;
+  configureShadow(light, shadowSize);
+  light.shadow.camera.near = 0.05;
+  light.shadow.camera.far = LAMP_RANGE;
+  // No bias: lamp shadow maps store non-linear depth, where even a tiny bias moves the shadow by
+  // centimeters (the middle of a shadow disappears). Self-shadowing is avoided instead by drawing
+  // only the far side of every object into the shadow map (three.js default) and by the closed hull.
+  light.shadow.bias = 0;
+  light.shadow.normalBias = 0;
+  return [light];
+}
+
+function configureShadow(light: THREE.PointLight | THREE.SpotLight, size: number): void {
+  light.castShadow = true;
+  light.shadow.mapSize.set(size, size);
+  light.shadow.radius = 3;
+  light.shadow.camera.layers.enable(SHADOW_HULL_LAYER);
+}
+
+/** Layer of the invisible shadow hull: seen only by shadow cameras, not by the view or the AO pass. */
+export const SHADOW_HULL_LAYER = 1;
+/** How far the hull reaches below the floor and above the ceiling (cm). */
+const HULL_SLAB = 30;
+
+function ceilingHeightOf(floor: Floor): number {
+  return floor.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
+}
+
+/**
+ * Invisible, closed shell that casts all shadows of walls, floors and ceilings.
+ * The visible walls meet at mitered joints and the floors are thin sheets; light can slip
+ * through such seams in a shadow map. In the hull every wall block is a plain box that runs
+ * past the wall's ends into its neighbors, past the floor downwards and past the ceiling upwards,
+ * and every room has a thick floor and ceiling slab – so there are no gaps, only the real
+ * openings of doors and windows.
+ */
+function shadowHull(floor: Floor, ceilingHeight: number, layout: FloorLayout): THREE.Mesh {
+  const builder = new MeshBuilder();
+  for (const wall of floor.walls) {
+    const outline = computeWallOutlines([wall]).get(wall.id);
+    if (!outline) continue;
+    const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+    if (length < 1e-6) continue;
+    const ux = (wall.end.x - wall.start.x) / length;
+    const uy = (wall.end.y - wall.start.y) / length;
+    const half = wall.thickness / 2;
+    const overlap = half + 2;
+    const at = (u: number, side: number) => ({
+      x: wall.start.x + ux * u - uy * side,
+      y: wall.start.y + uy * u + ux * side,
+    });
+    for (const piece of wallPieces(wall, outline, floor.openings)) {
+      const from = piece.from <= 1e-6 ? -overlap : piece.from;
+      const to = piece.to >= length - 1e-6 ? length + overlap : piece.to;
+      const bottom = piece.bottom <= 1e-6 ? -HULL_SLAB : piece.bottom;
+      const top = piece.top >= wall.height - 1e-6 ? Math.max(wall.height, ceilingHeight) + HULL_SLAB : piece.top;
+      builder.addPrism([at(from, half), at(to, half), at(to, -half), at(from, -half)], bottom, top);
+    }
+  }
+  const parts: THREE.BufferGeometry[] = [];
+  if (!builder.isEmpty) {
+    const walls = builder.build();
+    walls.deleteAttribute('uv');
+    parts.push(walls);
+  }
+  for (const room of floor.rooms) {
+    // Floor slab just below the visible floor, ceiling slab just above the visible ceiling (stairwells stay open)
+    for (const piece of roomPieces(room, layout.floorHoles)) parts.push(roomSlab(piece, -HULL_SLAB, 0.2));
+    if (ceilingHeight > 0) {
+      for (const piece of roomPieces(room, layout.ceilingHoles)) parts.push(roomSlab(piece, ceilingHeight + 0.2, ceilingHeight + HULL_SLAB));
+    }
+  }
+  const geometry = parts.length > 0 ? (mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part))) ?? new THREE.BufferGeometry()) : new THREE.BufferGeometry();
+  const mesh = new THREE.Mesh(geometry, SHADOW_HULL_MATERIAL);
+  mesh.name = 'shadow-hull';
+  mesh.castShadow = true;
+  mesh.receiveShadow = false;
+  mesh.layers.set(SHADOW_HULL_LAYER);
+  return mesh;
+}
+
+/** Only used for shadows; never drawn in the view (the mesh is on its own layer). */
+const SHADOW_HULL_MATERIAL = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+
+function roomSlab(polygon: readonly Vec2[], bottom: number, top: number): THREE.BufferGeometry {
+  const geometry = new THREE.ExtrudeGeometry(polygonShape(polygon), { depth: (top - bottom) * CM, bevelEnabled: false });
+  geometry.rotateX(-Math.PI / 2); // extrusion now points up
+  geometry.translate(0, bottom * CM, 0);
+  geometry.deleteAttribute('uv');
+  return geometry;
+}
+
+/** Reach of lamp light in meters. */
+const LAMP_RANGE = 12;
+
+/** Warm white (about 2700 K), like a classic light bulb. */
+const LAMP_COLOR = '#ffc98a';
+/** Catalog brightness (candela) to scene units; tuned so lamps and the sun look balanced. */
+export const LAMP_INTENSITY_SCALE = 0.06;
+
+function shadowMesh(geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], name: string): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function mergedMesh(geometries: THREE.BufferGeometry[], material: THREE.Material, name: string): THREE.Mesh {
+  const merged = mergeGeometries(geometries) ?? new THREE.BufferGeometry();
+  for (const geometry of geometries) geometry.dispose();
+  return shadowMesh(merged, material, name);
+}
+
+// ---------------------------------------------------------------- rooms
+
+/** Shape in the XY plane with y negated, so that rotating it flat maps plan y to world z. */
+export function polygonShape(polygon: readonly Vec2[]): THREE.Shape {
+  return new THREE.Shape(polygon.map((p) => new THREE.Vector2(p.x * CM, -p.y * CM)));
+}
+
+/** The room's polygon split into pieces around the stairwells (the room itself when there are none). */
+function roomPieces(room: Room, holes: readonly (readonly Vec2[])[]): Vec2[][] {
+  if (holes.length === 0) return [[...room.polygon]];
+  return subtractConvexAll(room.polygon, holes);
+}
+
+/**
+ * Vertical faces around stairwell holes (from the ceiling up to the next floor). Edges shared by two
+ * pieces of the same stairwell (an L-shaped hole is two convex pieces) lie inside the hole and are skipped.
+ */
+function stairwellEdges(
+  holes: readonly (readonly Vec2[])[],
+  bottom: number,
+  top: number,
+  wallOutlines: readonly (readonly Vec2[])[],
+): THREE.BufferGeometry | null {
+  const positions: number[] = [];
+  const insideOther = (p: Vec2, own: number) =>
+    holes.some((hole, index) => index !== own && pointInConvex(p, hole));
+  holes.forEach((hole, index) => {
+    for (let i = 0; i < hole.length; i++) {
+      const a = hole[i]!;
+      const b = hole[(i + 1) % hole.length]!;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const edge = normalize(sub(b, a));
+      // Probe both sides of the edge: if one side is inside another piece, the edge is internal
+      const probe = 0.5;
+      const side1 = add(mid, scale(perp(edge), probe));
+      const side2 = add(mid, scale(perp(edge), -probe));
+      if (insideOther(side1, index) || insideOther(side2, index)) continue;
+      // Along a wall the wall itself closes the side; a second face there would flicker against it
+      const nearWall = [6, -6].some((offset) => {
+        const probePoint = add(mid, scale(perp(edge), offset));
+        return wallOutlines.some((outline) => pointInPolygon(probePoint, outline));
+      });
+      if (nearWall) continue;
+      // Both windings: the faces are seen from inside the hole, whichever way the polygon runs
+      const quad = [
+        [a.x, bottom, a.y], [b.x, bottom, b.y], [b.x, top, b.y],
+        [a.x, bottom, a.y], [b.x, top, b.y], [a.x, top, a.y],
+        [a.x, bottom, a.y], [b.x, top, b.y], [b.x, bottom, b.y],
+        [a.x, bottom, a.y], [a.x, top, a.y], [b.x, top, b.y],
+      ];
+      for (const [x, y, z] of quad) positions.push(x! * CM, y! * CM, z! * CM);
+    }
+  });
+  if (positions.length === 0) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  applyBoxUVs(geometry);
+  return geometry;
+}
+
+/** Railing: posts, a handrail and a knee rail along each segment (steel). */
+function railingMesh(segments: ReadonlyArray<readonly [Vec2, Vec2]>, material: THREE.Material): THREE.Mesh {
+  const builder = new MeshBuilder();
+  const bar = 4; // cm
+  const box = (a: Vec2, b: Vec2, bottom: number, top: number, width: number) => {
+    const direction = normalize(sub(b, a));
+    const side = scale(perp(direction), width / 2);
+    builder.addPrism([add(a, side), add(b, side), sub(b, side), sub(a, side)], bottom, top);
+  };
+  for (const [a, b] of segments) {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length < 1) continue;
+    const direction = normalize(sub(b, a));
+    box(a, b, RAILING_HEIGHT - bar, RAILING_HEIGHT, bar + 1);
+    box(a, b, RAILING_HEIGHT / 2 - 1.5, RAILING_HEIGHT / 2 + 1.5, 2);
+    const posts = Math.max(1, Math.ceil(length / 110));
+    for (let i = 0; i <= posts; i++) {
+      const center = add(a, scale(direction, (length * i) / posts));
+      box(sub(center, scale(direction, bar / 2)), add(center, scale(direction, bar / 2)), 0, RAILING_HEIGHT - bar, bar);
+    }
+  }
+  const mesh = new THREE.Mesh(builder.build(), material);
+  mesh.name = 'stair-railing';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function pointInConvex(p: Vec2, polygon: readonly Vec2[]): boolean {
+  let sign = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    const c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    if (Math.abs(c) < 1e-9) continue;
+    const s = Math.sign(c);
+    if (sign === 0) sign = s;
+    else if (s !== sign) return false;
+  }
+  return true;
+}
+
+function roomFloor(room: Room, polygon: readonly Vec2[], material: THREE.Material): THREE.Mesh {
+  const geometry = new THREE.ShapeGeometry(polygonShape(polygon));
+  geometry.rotateX(-Math.PI / 2); // normal now points up
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = `room-floor:${room.id}`;
+  mesh.position.y = 0.005; // just above the ground plane
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Floor strip under a door opening, across the full wall thickness. */
+function doorThreshold(wall: Wall, opening: Opening, material: THREE.Material): THREE.Mesh {
+  const dx = wall.end.x - wall.start.x;
+  const dy = wall.end.y - wall.start.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const ux = dx / length;
+  const uy = dy / length;
+  const cx = wall.start.x + ux * opening.offset;
+  const cy = wall.start.y + uy * opening.offset;
+  const along = opening.width / 2;
+  const across = wall.thickness / 2 + 1; // a little under the room floors on both sides
+  const corner = (a: number, b: number) => new THREE.Vector2((cx + ux * a - uy * b) * CM, -(cy + uy * a + ux * b) * CM);
+  const shape = new THREE.Shape([corner(-along, -across), corner(along, -across), corner(along, across), corner(-along, across)]);
+  const geometry = new THREE.ShapeGeometry(shape);
+  geometry.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = `door-threshold:${opening.id}`;
+  mesh.position.y = 0.004; // just below the room floors, so they win where both overlap
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/**
+ * Ceiling: same shape as the floor, drawn with a back-side material (see materials.ts), so it is
+ * visible from inside the room but see-through when looking from above (doll's house view).
+ */
+function roomCeiling(room: Room, polygon: readonly Vec2[], height: number, material: THREE.Material): THREE.Mesh {
+  const geometry = new THREE.ShapeGeometry(polygonShape(polygon));
+  geometry.rotateX(-Math.PI / 2);
+  faceDown(geometry);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = `room-ceiling:${room.id}`;
+  mesh.position.y = height * CM;
+  return mesh;
+}
+
+/**
+ * Turns an up-facing flat geometry into a down-facing one. Ceilings are real
+ * front faces seen from below, so every render pass (including ambient
+ * occlusion) treats them as solid, while they stay invisible from above.
+ */
+function faceDown(geometry: THREE.BufferGeometry): void {
+  const index = geometry.getIndex();
+  if (index) {
+    const array = index.array;
+    for (let i = 0; i + 2 < array.length; i += 3) {
+      const swap = array[i + 1]!;
+      array[i + 1] = array[i + 2]!;
+      array[i + 2] = swap;
+    }
+    index.needsUpdate = true;
+  }
+  const normals = geometry.getAttribute('normal');
+  if (normals) {
+    for (let i = 0; i < normals.count; i += 1) {
+      normals.setXYZ(i, -normals.getX(i), -normals.getY(i), -normals.getZ(i));
+    }
+    normals.needsUpdate = true;
+  }
+}
+
+// ---------------------------------------------------------------- openings
+
+interface OpeningAxes {
+  readonly center: Vec2;
+  readonly direction: Vec2;
+  readonly normal: Vec2;
+}
+
+function axes(wall: Wall, opening: Opening): OpeningAxes {
+  const direction = normalize(sub(wall.end, wall.start));
+  return { center: add(wall.start, scale(direction, opening.offset)), direction, normal: perp(direction) };
+}
+
+/**
+ * Box placed in the opening's local frame: `along` = position along the wall, `across` = towards the wall's left side,
+ * sizes in cm. Returns a geometry already moved into place.
+ */
+function localBox(
+  a: OpeningAxes,
+  size: { along: number; height: number; across: number },
+  position: { along: number; bottom: number; across?: number },
+): THREE.BufferGeometry {
+  const geometry = new THREE.BoxGeometry(size.along * CM, size.height * CM, size.across * CM);
+  const angle = Math.atan2(-a.direction.y, a.direction.x); // rotates local x onto the wall direction
+  geometry.rotateY(angle);
+  const p = add(add(a.center, scale(a.direction, position.along)), scale(a.normal, position.across ?? 0));
+  geometry.translate(p.x * CM, (position.bottom + size.height / 2) * CM, p.y * CM);
+  return geometry;
+}
+
+function windowFrame(wall: Wall, opening: Opening): THREE.BufferGeometry[] {
+  const a = axes(wall, opening);
+  const w = opening.width;
+  const h = opening.height;
+  const s = opening.sillHeight;
+  const f = FRAME_WIDTH;
+  const depth = Math.min(FRAME_DEPTH, wall.thickness);
+  return [
+    localBox(a, { along: w, height: f, across: depth }, { along: 0, bottom: s }),
+    localBox(a, { along: w, height: f, across: depth }, { along: 0, bottom: s + h - f }),
+    localBox(a, { along: f, height: h - 2 * f, across: depth }, { along: -w / 2 + f / 2, bottom: s + f }),
+    localBox(a, { along: f, height: h - 2 * f, across: depth }, { along: w / 2 - f / 2, bottom: s + f }),
+    // Middle mullion for wide windows
+    ...(w > 110 ? [localBox(a, { along: f, height: h - 2 * f, across: depth }, { along: 0, bottom: s + f })] : []),
+  ];
+}
+
+function windowGlass(wall: Wall, opening: Opening, material: THREE.Material): THREE.Mesh {
+  const a = axes(wall, opening);
+  const geometry = localBox(
+    a,
+    { along: opening.width - 2 * FRAME_WIDTH, height: opening.height - 2 * FRAME_WIDTH, across: 1 },
+    { along: 0, bottom: opening.sillHeight + FRAME_WIDTH },
+  );
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = `window-glass:${opening.id}`;
+  // Receives shadows so lamps behind a wall do not leave highlights on the glass
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Door leaf opened by 90°, like the symbol in the 2D plan. */
+function doorLeaf(wall: Wall, opening: Opening, material: THREE.Material): THREE.Mesh {
+  const a = axes(wall, opening);
+  const side = opening.swingFlipped ? -1 : 1;
+  const hingeAlong = (opening.hingeFlipped ? 1 : -1) * (opening.width / 2 - DOOR_LEAF_THICKNESS / 2);
+  // The leaf stands perpendicular to the wall: its "along" axis is the wall normal.
+  const leafAxes: OpeningAxes = {
+    center: add(a.center, add(scale(a.direction, hingeAlong), scale(a.normal, side * (wall.thickness / 2)))),
+    direction: scale(a.normal, side),
+    normal: a.direction,
+  };
+  const geometry = localBox(
+    leafAxes,
+    { along: opening.width, height: Math.max(opening.height - 1, 1), across: DOOR_LEAF_THICKNESS },
+    { along: opening.width / 2, bottom: 0.5 },
+  );
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = `door-leaf:${opening.id}`;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Disposes all geometries inside a group (materials are shared and disposed separately). */
+export function disposeGroup(group: THREE.Object3D): void {
+  group.traverse((object) => {
+    if (object instanceof THREE.InstancedMesh) object.dispose(); // frees the instance buffers
+    if ((object instanceof THREE.Mesh || object instanceof THREE.Line) && !object.userData[SHARED_GEOMETRY]) {
+      object.geometry.dispose();
+    }
+  });
+}

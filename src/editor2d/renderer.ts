@@ -1,0 +1,796 @@
+import { roomAreaSquareMeters } from '../model/rooms';
+import type { Opening, PlacedObject, Room, SiteArea, SiteAreaKind, Wall } from '../model/types';
+import { boundsOf, labelPoint } from '../utils/geometry';
+import { formatMeters, formatSquareMeters } from '../utils/format';
+import { type Vec2, add, angleOf, cross, distance, normalize, perp, scale, sub } from '../utils/vec2';
+import { doorLeaf, type OpeningFrame, openingFrame } from './openingGeometry';
+import type { SnapResult } from './snapping';
+import { type ViewState, screenToWorld, worldToScreen } from './viewport';
+import { computeJointCaps, computeWallOutlines, type JointCap, type WallOutline } from '../model/wallOutlines';
+import { type ObjectHandleId, type ObjectHandles, drawObject, drawObjectHandles } from './furnitureRenderer';
+
+export const DRAFT_WALL_ID = '__draft__';
+
+/** Colors of the plan for the light and the dark theme. */
+export const PLAN_PALETTES = {
+  light: {
+    background: '#f6f5f1',
+    gridMinor: '#e6e4dd',
+    gridMajor: '#cfccc2',
+    axis: '#b9b4a6',
+    wallFill: '#5d5d5a',
+    wallStroke: '#1f1f1d',
+    wallHover: '#7c7c78',
+    wallSelected: '#2f6fe0',
+    draftFill: 'rgba(47, 111, 224, 0.45)',
+    dimension: '#9a4a17',
+    dimensionDraft: '#2f6fe0',
+    handle: '#ffffff',
+    snap: '#e0362f',
+    labelBackground: 'rgba(246, 245, 241, 0.92)',
+    roomFill: 'rgba(222, 205, 170, 0.35)',
+    roomSelected: 'rgba(47, 111, 224, 0.16)',
+    roomHover: 'rgba(222, 205, 170, 0.6)',
+    roomText: '#3d3a33',
+    opening: '#1f1f1d',
+    openingInvalid: '#e0362f',
+    glass: '#4d8fd1',
+    objectStroke: '#5b564d',
+  },
+  dark: {
+    background: '#1b1d21',
+    gridMinor: '#25282d',
+    gridMajor: '#33373e',
+    axis: '#4a4f57',
+    wallFill: '#b9b6ad',
+    wallStroke: '#e8e6e0',
+    wallHover: '#d6d3cb',
+    wallSelected: '#5b8cff',
+    draftFill: 'rgba(91, 140, 255, 0.45)',
+    dimension: '#e39a5c',
+    dimensionDraft: '#7aa2ff',
+    handle: '#1b1d21',
+    snap: '#ff6b5e',
+    labelBackground: 'rgba(27, 29, 33, 0.9)',
+    roomFill: 'rgba(160, 140, 105, 0.16)',
+    roomSelected: 'rgba(91, 140, 255, 0.2)',
+    roomHover: 'rgba(160, 140, 105, 0.3)',
+    roomText: '#e6e3dc',
+    opening: '#e8e6e0',
+    openingInvalid: '#ff6b5e',
+    glass: '#6fb0ef',
+    objectStroke: '#d9d4ca',
+  },
+} as const;
+
+export type PlanPalette = { readonly [K in keyof (typeof PLAN_PALETTES)['light']]: string };
+
+
+export interface DraftWall {
+  readonly start: Vec2;
+  readonly end: Vec2;
+  readonly thickness: number;
+}
+
+/** Look of garden areas in the plan, and their names (also used by the UI). */
+export const SITE_KINDS: ReadonlyArray<{ readonly id: SiteAreaKind; readonly name: string; readonly color: string }> = [
+  { id: 'lawn', name: 'Rasen', color: '#8dbb68' },
+  { id: 'terrace', name: 'Terrasse', color: '#b98c5f' },
+  { id: 'paving', name: 'Weg / Pflaster', color: '#a9a49b' },
+  { id: 'gravel', name: 'Kies', color: '#d2c7b1' },
+  { id: 'bed', name: 'Beet', color: '#86624a' },
+  { id: 'water', name: 'Wasser', color: '#5a9fcf' },
+];
+
+export const siteKindInfo = (kind: SiteAreaKind) => SITE_KINDS.find((entry) => entry.id === kind) ?? SITE_KINDS[0]!;
+
+/** Garden area being drawn: placed corners and the corner that follows the cursor. */
+export interface SiteDraft {
+  readonly points: readonly Vec2[];
+  readonly cursor: Vec2 | null;
+  readonly kind: SiteAreaKind;
+}
+
+export interface RenderInput {
+  /** Draw the grid (default true; off for exports). */
+  readonly grid?: boolean;
+  /** Walls of the floor below, drawn faintly as orientation (Phase 7). */
+  readonly lowerWalls: readonly Wall[];
+  /** Holes in this floor where stairs come up from below (plan cm). */
+  readonly stairwells: readonly (readonly Vec2[])[];
+  /** Railings around the stairwells (plan cm). */
+  readonly railings: ReadonlyArray<readonly [Vec2, Vec2]>;
+  /** Garden areas (only on the ground floor). */
+  readonly siteAreas: readonly SiteArea[];
+  readonly siteDraft: SiteDraft | null;
+  /** Canvas size in CSS pixels. */
+  readonly width: number;
+  readonly height: number;
+  readonly pixelRatio: number;
+  readonly palette: PlanPalette;
+  readonly view: ViewState;
+  readonly walls: readonly Wall[];
+  readonly openings: readonly Opening[];
+  readonly rooms: readonly Room[];
+  readonly objects: readonly PlacedObject[];
+  /** Selected walls, openings, rooms and furniture. */
+  readonly selectedIds: ReadonlySet<string>;
+  readonly hoverId: string | null;
+  readonly showDimensions: boolean;
+  readonly gridSize: number;
+  readonly draft: DraftWall | null;
+  readonly snap: SnapResult | null;
+  readonly handles: readonly Vec2[];
+  readonly hoverHandle: Vec2 | null;
+  /** Door/window that follows the mouse while the door or window tool is active. */
+  readonly openingPreview: OpeningPreview | null;
+  /** Last point of the wall chain being drawn (marked so touch users see where the next wall starts). */
+  readonly chainPoint: Vec2 | null;
+  /** Furniture that follows the mouse while placing an item from the catalog. */
+  readonly objectPreview: PlacedObject | null;
+  /** Rotate and resize handles of the selected piece of furniture. */
+  readonly objectHandles: ObjectHandles | null;
+  readonly hoverObjectHandle: ObjectHandleId | null;
+}
+
+export interface OpeningPreview {
+  readonly wall: Wall;
+  readonly opening: Opening;
+  readonly valid: boolean;
+}
+
+/** Draws the complete 2D plan. Pure function of its input (the model is never changed here). */
+export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): void {
+  const COLORS = input.palette;
+  const { width, height, pixelRatio, view } = input;
+  ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  ctx.fillStyle = COLORS.background;
+  ctx.fillRect(0, 0, width, height);
+
+  if (input.grid !== false) drawGrid(ctx, input);
+  drawSite(ctx, view, input);
+  drawLowerFloor(ctx, view, input);
+
+  const walls: Wall[] = [...input.walls];
+  if (input.draft && distance(input.draft.start, input.draft.end) > 0.5) {
+    walls.push({ id: DRAFT_WALL_ID, ...input.draft, height: 0 });
+  }
+  const wallSource = input.draft ? walls : input.walls;
+  const outlines = computeWallOutlines(wallSource);
+  const caps = computeJointCaps(wallSource);
+
+  drawWalls(ctx, view, walls, outlines, caps, input);
+
+  // Openings: first cut the gaps into the walls, then rooms, then the door/window symbols on top.
+  const wallById = new Map(input.walls.map((wall) => [wall.id, wall]));
+  const placed: Array<{ wall: Wall; opening: Opening; color: string }> = [];
+  for (const opening of input.openings) {
+    const wall = wallById.get(opening.wallId);
+    if (!wall) continue;
+    const color = input.selectedIds.has(opening.id)
+      ? COLORS.wallSelected
+      : opening.id === input.hoverId
+        ? COLORS.wallHover
+        : COLORS.opening;
+    placed.push({ wall, opening, color });
+  }
+  const preview = input.openingPreview;
+  if (preview) {
+    placed.push({
+      wall: preview.wall,
+      opening: preview.opening,
+      color: preview.valid ? COLORS.wallSelected : COLORS.openingInvalid,
+    });
+  }
+  for (const item of placed) cutOpening(ctx, view, openingFrame(item.wall, item.opening), COLORS);
+  drawRooms(ctx, view, input);
+  drawStairwells(ctx, view, input);
+  for (const object of input.objects) {
+    const look = input.selectedIds.has(object.id) ? 'selected' : object.id === input.hoverId ? 'hover' : 'normal';
+    drawObject(ctx, view, object, COLORS, look);
+  }
+  if (input.objectPreview) drawObject(ctx, view, input.objectPreview, COLORS, 'preview');
+  for (const item of placed) drawOpeningSymbol(ctx, view, item.wall, item.opening, item.color, COLORS);
+
+  const centroid = centroidOf(input.walls);
+  if (input.showDimensions) {
+    for (const wall of input.walls) drawWallDimension(ctx, view, wall, centroid, COLORS.dimension, COLORS);
+  }
+  const draftWall = walls.find((wall) => wall.id === DRAFT_WALL_ID);
+  if (draftWall) drawWallDimension(ctx, view, draftWall, centroid, COLORS.dimensionDraft, COLORS);
+
+  // Distances of the selected / previewed opening to the wall ends
+  for (const opening of input.openings) {
+    const wall = wallById.get(opening.wallId);
+    if (wall && input.selectedIds.has(opening.id)) drawOpeningDimensions(ctx, view, wall, opening, centroid, COLORS);
+  }
+  if (preview) drawOpeningDimensions(ctx, view, preview.wall, preview.opening, centroid, COLORS);
+
+  drawRoomLabels(ctx, view, input);
+
+  drawSiteDraft(ctx, view, input);
+  if (input.objectHandles) drawObjectHandles(ctx, view, input.objectHandles, input.hoverObjectHandle, COLORS);
+  drawHandles(ctx, view, input.chainPoint ? [...input.handles, input.chainPoint] : input.handles, input.hoverHandle, COLORS);
+  if (input.snap) drawSnapIndicator(ctx, view, input.snap, COLORS);
+}
+
+// ---------------------------------------------------------------- garden, floor below, stairwells (Phase 7)
+
+function tracePoints(ctx: CanvasRenderingContext2D, view: ViewState, points: readonly Vec2[]): void {
+  points.forEach((p, index) => {
+    const s = worldToScreen(view, p);
+    if (index === 0) ctx.moveTo(s.x, s.y);
+    else ctx.lineTo(s.x, s.y);
+  });
+  ctx.closePath();
+}
+
+function drawSite(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  const COLORS = input.palette;
+  const dark = COLORS.background === PLAN_PALETTES.dark.background;
+  for (const area of input.siteAreas) {
+    if (area.polygon.length < 3) continue;
+    const info = siteKindInfo(area.kind);
+    ctx.beginPath();
+    tracePoints(ctx, view, area.polygon);
+    ctx.globalAlpha = dark ? 0.35 : 0.5;
+    ctx.fillStyle = info.color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    const selected = input.selectedIds.has(area.id);
+    ctx.strokeStyle = selected ? COLORS.wallSelected : area.id === input.hoverId ? COLORS.wallHover : info.color;
+    ctx.lineWidth = selected ? 2 : 1;
+    ctx.stroke();
+    // Name in the middle when there is room for it
+    const bounds = boundsOf(area.polygon);
+    if (bounds && (bounds.maxX - bounds.minX) * view.scale > 60 && (bounds.maxY - bounds.minY) * view.scale > 24) {
+      const label = worldToScreen(view, labelPoint(area.polygon));
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.roomText;
+      ctx.globalAlpha = 0.75;
+      ctx.fillText(info.name, label.x, label.y);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function drawSiteDraft(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  const draft = input.siteDraft;
+  if (!draft) return;
+  const points = draft.cursor ? [...draft.points, draft.cursor] : [...draft.points];
+  if (points.length === 0) return;
+  const info = siteKindInfo(draft.kind);
+  ctx.beginPath();
+  points.forEach((p, index) => {
+    const s = worldToScreen(view, p);
+    if (index === 0) ctx.moveTo(s.x, s.y);
+    else ctx.lineTo(s.x, s.y);
+  });
+  if (points.length >= 3) {
+    ctx.closePath();
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = info.color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = input.palette.wallSelected;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Corners; the first one is larger: click it to close the area
+  draft.points.forEach((p, index) => {
+    const s = worldToScreen(view, p);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, index === 0 ? 7 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = index === 0 ? input.palette.wallSelected : input.palette.handle;
+    ctx.fill();
+    ctx.strokeStyle = input.palette.wallSelected;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+}
+
+/** Walls of the floor below as a faint outline, so the new floor can be drawn on top of them. */
+function drawLowerFloor(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  if (input.lowerWalls.length === 0) return;
+  const outlines = computeWallOutlines(input.lowerWalls);
+  ctx.beginPath();
+  for (const outline of outlines.values()) tracePolygon(ctx, view, outline);
+  ctx.globalAlpha = 0.14;
+  ctx.fillStyle = input.palette.wallFill;
+  ctx.fill();
+  ctx.globalAlpha = 0.35;
+  ctx.strokeStyle = input.palette.wallFill;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+}
+
+/** Openings in the floor where stairs come up: crossed out like "Luftraum" in a German plan. */
+function drawStairwells(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  for (const hole of input.stairwells) {
+    if (hole.length < 3) continue;
+    ctx.beginPath();
+    tracePoints(ctx, view, hole);
+    ctx.fillStyle = input.palette.background;
+    ctx.fill();
+    ctx.strokeStyle = input.palette.wallStroke;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // Diagonal cross
+    const bounds = boundsOf(hole);
+    if (!bounds) continue;
+    ctx.save();
+    ctx.beginPath();
+    tracePoints(ctx, view, hole);
+    ctx.clip();
+    const a = worldToScreen(view, { x: bounds.minX, y: bounds.minY });
+    const b = worldToScreen(view, { x: bounds.maxX, y: bounds.maxY });
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.moveTo(b.x, a.y);
+    ctx.lineTo(a.x, b.y);
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Railings as a double line
+  ctx.strokeStyle = input.palette.wallStroke;
+  ctx.lineWidth = Math.max(2, 4 * view.scale);
+  ctx.beginPath();
+  for (const [a, b] of input.railings) {
+    const sa = worldToScreen(view, a);
+    const sb = worldToScreen(view, b);
+    ctx.moveTo(sa.x, sa.y);
+    ctx.lineTo(sb.x, sb.y);
+  }
+  ctx.stroke();
+}
+
+// ---------------------------------------------------------------- grid
+
+const MINOR_STEPS = [1, 5, 10, 25, 50, 100, 500, 1000, 5000, 10000];
+const MAJOR_STEPS = [100, 500, 1000, 5000, 10000, 50000];
+
+function drawGrid(ctx: CanvasRenderingContext2D, input: RenderInput): void {
+  const COLORS = input.palette;
+  const { view, width, height } = input;
+  const minor = MINOR_STEPS.find((step) => step >= input.gridSize && step * view.scale >= 8) ?? 10000;
+  const major =
+    MAJOR_STEPS.find((step) => step >= minor * 2 && step % minor === 0 && step * view.scale >= 40) ?? 50000;
+
+  const topLeft = screenToWorld(view, { x: 0, y: 0 });
+  const bottomRight = screenToWorld(view, { x: width, y: height });
+
+  const drawLines = (step: number, color: string) => {
+    ctx.beginPath();
+    for (let x = Math.ceil(topLeft.x / step) * step; x <= bottomRight.x; x += step) {
+      const sx = Math.round(x * view.scale + view.offsetX) + 0.5;
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, height);
+    }
+    for (let y = Math.ceil(topLeft.y / step) * step; y <= bottomRight.y; y += step) {
+      const sy = Math.round(y * view.scale + view.offsetY) + 0.5;
+      ctx.moveTo(0, sy);
+      ctx.lineTo(width, sy);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  };
+  drawLines(minor, COLORS.gridMinor);
+  drawLines(major, COLORS.gridMajor);
+
+  // Origin axes
+  const origin = worldToScreen(view, { x: 0, y: 0 });
+  ctx.beginPath();
+  ctx.moveTo(Math.round(origin.x) + 0.5, 0);
+  ctx.lineTo(Math.round(origin.x) + 0.5, height);
+  ctx.moveTo(0, Math.round(origin.y) + 0.5);
+  ctx.lineTo(width, Math.round(origin.y) + 0.5);
+  ctx.strokeStyle = COLORS.axis;
+  ctx.stroke();
+}
+
+// ---------------------------------------------------------------- walls
+
+function tracePolygon(ctx: CanvasRenderingContext2D, view: ViewState, outline: WallOutline | JointCap): void {
+  outline.forEach((corner, index) => {
+    const p = worldToScreen(view, corner);
+    if (index === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  });
+  ctx.closePath();
+}
+
+function drawWalls(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  walls: readonly Wall[],
+  outlines: ReadonlyMap<string, WallOutline>,
+  caps: ReadonlyMap<string, readonly JointCap[]>,
+  input: RenderInput,
+): void {
+  const COLORS = input.palette;
+  // Trick for clean junctions: stroke every outline first, then fill all of them on top.
+  // Inner edges where walls overlap get covered, only the outer contour stays visible.
+  ctx.beginPath();
+  for (const wall of walls) {
+    const outline = outlines.get(wall.id);
+    if (outline && wall.id !== DRAFT_WALL_ID) tracePolygon(ctx, view, outline);
+  }
+  // Joint caps close the center of joints where three or more walls meet.
+  // They lie fully inside the wall contour, so their edges get covered by the fill as well.
+  for (const [wallId, wallCaps] of caps) {
+    if (wallId === DRAFT_WALL_ID) continue;
+    for (const cap of wallCaps) tracePolygon(ctx, view, cap);
+  }
+  ctx.lineJoin = 'miter';
+  ctx.strokeStyle = COLORS.wallStroke;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.fillStyle = COLORS.wallFill;
+  ctx.fill();
+
+  for (const wall of walls) {
+    const outline = outlines.get(wall.id);
+    if (!outline) continue;
+    let fill: string | null = null;
+    if (wall.id === DRAFT_WALL_ID) fill = COLORS.draftFill;
+    else if (input.selectedIds.has(wall.id)) fill = COLORS.wallSelected;
+    else if (wall.id === input.hoverId) fill = COLORS.wallHover;
+    if (!fill) continue;
+    ctx.beginPath();
+    tracePolygon(ctx, view, outline);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (wall.id === DRAFT_WALL_ID) {
+      ctx.strokeStyle = COLORS.wallSelected;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+}
+
+// ---------------------------------------------------------------- dimensions
+
+function centroidOf(walls: readonly Wall[]): Vec2 | null {
+  if (walls.length === 0) return null;
+  let x = 0;
+  let y = 0;
+  for (const wall of walls) {
+    x += wall.start.x + wall.end.x;
+    y += wall.start.y + wall.end.y;
+  }
+  return { x: x / (walls.length * 2), y: y / (walls.length * 2) };
+}
+
+/** Side of the wall facing away from the plan's center (+1 = wall's left normal, −1 = right). */
+function outerSide(wall: Wall, centroid: Vec2 | null): 1 | -1 {
+  if (!centroid) return 1;
+  const direction = normalize(sub(wall.end, wall.start));
+  const mid = scale(add(wall.start, wall.end), 0.5);
+  const toMid = sub(mid, centroid);
+  const normal = perp(direction);
+  return toMid.x * normal.x + toMid.y * normal.y < 0 ? -1 : 1;
+}
+
+/** Wall length, placed on the side facing away from the plan's center. */
+function drawWallDimension(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  wall: Wall,
+  centroid: Vec2 | null,
+  color: string,
+  COLORS: PlanPalette,
+): void {
+  const side = outerSide(wall, centroid);
+  drawDimension(ctx, view, wall.start, wall.end, side, (wall.thickness / 2) * view.scale, 18, color, COLORS);
+}
+
+/** Chain dimension: wall start → opening → wall end, on the inner side of the wall. */
+function drawOpeningDimensions(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  wall: Wall,
+  opening: Opening,
+  centroid: Vec2 | null,
+  COLORS: PlanPalette,
+): void {
+  const frame = openingFrame(wall, opening);
+  const side = outerSide(wall, centroid) === 1 ? -1 : 1;
+  const half = (wall.thickness / 2) * view.scale;
+  const points = [wall.start, frame.a, frame.b, wall.end];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    if (distance(a, b) > 0.5) drawDimension(ctx, view, a, b, side, half, 16, COLORS.dimensionDraft, COLORS);
+  }
+}
+
+/**
+ * Dimension line parallel to a–b with extension lines and architectural ticks.
+ * `side` picks the side relative to a→b, `startPx` is where the extension lines begin (e.g. wall face).
+ */
+function drawDimension(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  worldA: Vec2,
+  worldB: Vec2,
+  side: 1 | -1,
+  startPx: number,
+  gapPx: number,
+  color: string,
+  COLORS: PlanPalette,
+): void {
+  const a = worldToScreen(view, worldA);
+  const b = worldToScreen(view, worldB);
+  const screenLength = distance(a, b);
+  if (screenLength < 24) return;
+
+  const direction = normalize(sub(b, a));
+  const normal = scale(perp(direction), side);
+  const lineOffset = startPx + gapPx;
+  const p1 = add(a, scale(normal, lineOffset));
+  const p2 = add(b, scale(normal, lineOffset));
+
+  ctx.beginPath();
+  for (const base of [a, b]) {
+    const from = add(base, scale(normal, startPx + 3));
+    const to = add(base, scale(normal, lineOffset + 5));
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+  }
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  const tick = scale(normalize(add(direction, normal)), 5);
+  for (const p of [p1, p2]) {
+    ctx.moveTo(p.x - tick.x, p.y - tick.y);
+    ctx.lineTo(p.x + tick.x, p.y + tick.y);
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const label = formatMeters(distance(worldA, worldB));
+  const mid = scale(add(p1, p2), 0.5);
+  let angle = angleOf(direction);
+  if (angle > Math.PI / 2 || angle <= -Math.PI / 2) angle += Math.PI;
+  drawLabel(ctx, mid, angle, label, color, screenLength, COLORS);
+}
+
+// ---------------------------------------------------------------- openings
+
+/** Erases the wall where the opening is (slightly wider than the wall to also remove its outline). */
+function cutOpening(ctx: CanvasRenderingContext2D, view: ViewState, frame: OpeningFrame, COLORS: PlanPalette): void {
+  const across = frame.halfThickness + 2 / view.scale;
+  const corners = [
+    add(frame.a, scale(frame.normal, across)),
+    add(frame.b, scale(frame.normal, across)),
+    add(frame.b, scale(frame.normal, -across)),
+    add(frame.a, scale(frame.normal, -across)),
+  ].map((p) => worldToScreen(view, p));
+  ctx.beginPath();
+  corners.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.fillStyle = COLORS.background;
+  ctx.fill();
+}
+
+function drawOpeningSymbol(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  wall: Wall,
+  opening: Opening,
+  color: string,
+  COLORS: PlanPalette,
+): void {
+  const frame = openingFrame(wall, opening);
+  const s = (p: Vec2) => worldToScreen(view, p);
+  const across = (p: Vec2, amount: number) => s(add(p, scale(frame.normal, amount)));
+  const t = frame.halfThickness;
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  // Jambs (the wall's end faces next to the opening)
+  for (const jamb of [frame.a, frame.b]) {
+    const p = across(jamb, t);
+    const q = across(jamb, -t);
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+  }
+  ctx.stroke();
+
+  if (opening.kind === 'window') {
+    // Frame outline on both faces plus the glass in the middle
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const offset of [t, -t]) {
+      const p = across(frame.a, offset);
+      const q = across(frame.b, offset);
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    for (const offset of [t * 0.15, -t * 0.15]) {
+      const p = across(frame.a, offset);
+      const q = across(frame.b, offset);
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+    }
+    ctx.strokeStyle = color === COLORS.opening ? COLORS.glass : color;
+    ctx.stroke();
+    return;
+  }
+
+  // Door: leaf opened by 90° and the swing arc
+  const leaf = doorLeaf(frame, opening);
+  const hinge = s(leaf.hinge);
+  const leafEnd = s(leaf.leafEnd);
+  const closedEnd = s(leaf.closedEnd);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(hinge.x, hinge.y);
+  ctx.lineTo(leafEnd.x, leafEnd.y);
+  ctx.stroke();
+
+  const from = sub(leafEnd, hinge);
+  const to = sub(closedEnd, hinge);
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.arc(hinge.x, hinge.y, distance(hinge, leafEnd), angleOf(from), angleOf(to), cross(from, to) < 0);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+// ---------------------------------------------------------------- rooms
+
+function traceRoom(ctx: CanvasRenderingContext2D, view: ViewState, room: Room): void {
+  room.polygon.forEach((corner, index) => {
+    const p = worldToScreen(view, corner);
+    if (index === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  });
+  ctx.closePath();
+}
+
+function drawRooms(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  const COLORS = input.palette;
+  for (const room of input.rooms) {
+    ctx.beginPath();
+    traceRoom(ctx, view, room);
+    ctx.fillStyle = input.selectedIds.has(room.id)
+      ? COLORS.roomSelected
+      : room.id === input.hoverId
+        ? COLORS.roomHover
+        : COLORS.roomFill;
+    ctx.fill();
+    if (input.selectedIds.has(room.id)) {
+      ctx.strokeStyle = COLORS.wallSelected;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+}
+
+/** Room name and net area in the middle of each room (hidden when the room is too small on screen). */
+function drawRoomLabels(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  const COLORS = input.palette;
+  for (const room of input.rooms) {
+    const bounds = boundsOf(room.polygon);
+    if (!bounds) continue;
+    const screenWidth = (bounds.maxX - bounds.minX) * view.scale;
+    const screenHeight = (bounds.maxY - bounds.minY) * view.scale;
+    if (screenWidth < 60 || screenHeight < 34) continue;
+    const p = worldToScreen(view, labelPoint(room.polygon));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = input.selectedIds.has(room.id) ? COLORS.wallSelected : COLORS.roomText;
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.fillText(room.name, p.x, p.y - 8, screenWidth - 8);
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(formatSquareMeters(roomAreaSquareMeters(room)), p.x, p.y + 9);
+  }
+}
+
+function drawLabel(
+  ctx: CanvasRenderingContext2D,
+  at: Vec2,
+  angle: number,
+  text: string,
+  color: string,
+  maxWidth = Infinity,
+  COLORS: PlanPalette,
+): void {
+  ctx.save();
+  ctx.translate(at.x, at.y);
+  ctx.rotate(angle);
+  ctx.font = '12px system-ui, sans-serif';
+  const textWidth = ctx.measureText(text).width;
+  if (textWidth + 8 <= maxWidth) {
+    ctx.fillStyle = COLORS.labelBackground;
+    ctx.fillRect(-textWidth / 2 - 3, -8, textWidth + 6, 16);
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 0.5);
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- handles & snapping
+
+function drawHandles(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  handles: readonly Vec2[],
+  hover: Vec2 | null,
+  COLORS: PlanPalette,
+): void {
+  for (const handle of handles) {
+    const p = worldToScreen(view, handle);
+    const isHover = hover !== null && distance(hover, handle) < 0.01;
+    const size = isHover ? 6 : 4.5;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+    ctx.fillStyle = isHover ? COLORS.wallSelected : COLORS.handle;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.wallSelected;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+
+function drawSnapIndicator(ctx: CanvasRenderingContext2D, view: ViewState, snap: SnapResult, COLORS: PlanPalette): void {
+  const p = worldToScreen(view, snap.point);
+  ctx.strokeStyle = COLORS.snap;
+  ctx.lineWidth = 1.5;
+
+  if (snap.kind === 'angle' && snap.anchor) {
+    // Guide line through the anchor in the snapped direction
+    const a = worldToScreen(view, snap.anchor);
+    const dir = normalize(sub(p, a));
+    if (dir.x !== 0 || dir.y !== 0) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.globalAlpha = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(a.x - dir.x * 4000, a.y - dir.y * 4000);
+      ctx.lineTo(a.x + dir.x * 4000, a.y + dir.y * 4000);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  ctx.beginPath();
+  switch (snap.kind) {
+    case 'endpoint':
+      ctx.rect(p.x - 6, p.y - 6, 12, 12);
+      break;
+    case 'wall':
+      ctx.moveTo(p.x, p.y - 7);
+      ctx.lineTo(p.x + 7, p.y);
+      ctx.lineTo(p.x, p.y + 7);
+      ctx.lineTo(p.x - 7, p.y);
+      ctx.closePath();
+      break;
+    default:
+      ctx.moveTo(p.x - 8, p.y);
+      ctx.lineTo(p.x + 8, p.y);
+      ctx.moveTo(p.x, p.y - 8);
+      ctx.lineTo(p.x, p.y + 8);
+  }
+  ctx.stroke();
+}

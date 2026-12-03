@@ -1,0 +1,145 @@
+/**
+ * Furniture catalog types. Every item is built from simple parts (boxes, cylinders, spheres, cones,
+ * rounded prisms with an optional hollow such as a bathtub, and turned shapes such as vases).
+ * The same parts produce the 3D model and the top-view symbol in the plan, so both always match.
+ *
+ * Local coordinates of an item (cm, at its default size):
+ * x = width (left → right), y = depth (back → front, the front faces the room), z = up from the item's base.
+ * The item's center is at x = 0, y = 0.
+ */
+
+export type CategoryId = 'living' | 'sleeping' | 'kitchen' | 'bath' | 'office' | 'lighting' | 'decor' | 'outdoor' | 'stairs';
+
+export interface Category {
+  readonly id: CategoryId;
+  readonly name: string;
+}
+
+export type PartShape = 'box' | 'cylinder' | 'sphere' | 'cone' | 'prism' | 'lathe';
+
+/** Corner of a prism footprint: position in units of the part size (−0.5 … 0.5) and corner radius in cm. */
+export interface Corner {
+  readonly x: number;
+  readonly y: number;
+  readonly r: number;
+}
+
+/** Hollow in the top of a prism (bathtub, washbasin, sink, shower tray), sizes in cm. */
+export interface Hollow {
+  /** Width of the rim around the hollow. */
+  readonly rim: number;
+  /** Depth of the hollow below the rim. */
+  readonly depth: number;
+  /** Rounding between the walls and the bottom of the hollow. Default: a third of the depth, at most 12. */
+  readonly bottomRadius?: number;
+  /** How far the walls lean inwards from the rim down to the bottom. Default: a sixth of the depth. */
+  readonly taper?: number;
+  /** Smallest corner radius of the hollow (cm), e.g. a rounded basin in a square block. */
+  readonly radius?: number;
+  /** Open at the bottom too: a ring (toilet seat, porthole, footrest ring). `depth` is ignored. */
+  readonly through?: boolean;
+}
+
+/** Surface type of a part: decides gloss, metalness and fine structure in the "Realistisch" view. */
+export type Finish =
+  | 'wood'
+  | 'lacquer'
+  | 'fabric'
+  | 'leather'
+  | 'metal'
+  | 'chrome'
+  | 'steel'
+  | 'mirror'
+  | 'glass'
+  | 'ceramic'
+  | 'plastic'
+  | 'paint'
+  | 'plant'
+  | 'stone'
+  | 'terracotta'
+  | 'screen'
+  | 'water';
+
+export interface Part {
+  readonly shape: PartShape;
+  /** Center of the part in the plan (cm). */
+  readonly x: number;
+  readonly y: number;
+  /** Lower edge above the item's base (cm). */
+  readonly z: number;
+  /** Size along x, y (plan) and z (height), in cm. Cylinders/spheres/cones use w × d as ellipse diameters. */
+  readonly w: number;
+  readonly d: number;
+  readonly h: number;
+  /** CSS hex color. */
+  readonly color: string;
+  /** Sharp edges even in the detailed look (blocks that join into one surface, like stair steps). */
+  readonly sharp?: boolean;
+  /** 0..1, e.g. 0.35 for glass. Default 1. */
+  readonly opacity?: number;
+  /** Emits light-like glow (lamp shades). Real light sources follow in Phase 6. */
+  readonly glow?: boolean;
+  /** Hidden in the top view (e.g. a hanging lamp's cable). */
+  readonly hideInPlan?: boolean;
+  /** Surface type; if missing it is derived from the color (see catalog.ts partFinish). */
+  readonly finish?: Finish;
+  /** Turn around the part's own vertical axis in degrees, clockwise in the plan (steps of a spiral stair). */
+  readonly rotation?: number;
+  /** Tilt around the part's own x axis in degrees; positive leans the top backwards (backrests). */
+  readonly pitch?: number;
+  /** box: rounded edges in cm (in every look). prism: radius of every corner when `corners` is not given. */
+  readonly radius?: number;
+  /** prism: convex footprint, clockwise in the plan. Default: the w × d rectangle. */
+  readonly corners?: readonly Corner[];
+  /** prism: hollow in the top. */
+  readonly hollow?: Hollow;
+  /** lathe: outline from bottom to top as [radius 0 … 0.5 of w and d, height 0 … 1 of h], turned around the vertical axis. */
+  readonly profile?: readonly (readonly [number, number])[];
+}
+
+/**
+ * Stairs lead from the floor they stand on to the floor above. Their height follows the floor height,
+ * and the floor above gets a hole (stairwell) where they come up.
+ */
+export interface StairInfo {
+  /** Hole in the ceiling / the floor above, as convex polygons in local item coordinates (cm). */
+  readonly cutouts: readonly (readonly { readonly x: number; readonly y: number }[])[];
+}
+
+/** Light source of a lamp (local item coordinates in cm, like parts). */
+export interface LampLight {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  /** Brightness in candela (a 60 W bulb is about 70 cd). */
+  readonly intensity: number;
+  /**
+   * Lamps whose shade only opens downwards (pendant, ceiling lamp): half-angle of the light cone in degrees.
+   * Missing = the lamp shines in all directions (floor and table lamps with fabric shades).
+   */
+  readonly beam?: number;
+}
+
+export interface CatalogItem {
+  readonly id: string;
+  readonly name: string;
+  readonly category: CategoryId;
+  /** Default size (cm): width (x), depth (y), height (z). */
+  readonly width: number;
+  readonly depth: number;
+  readonly height: number;
+  /** Default height of the base above the floor (cm), e.g. for wall cabinets and ceiling lamps. */
+  readonly elevation?: number;
+  /** Placed with its back against a wall when moved close to one (sofa, bed, wardrobe …). */
+  readonly againstWall?: boolean;
+  /** Lamps: where the light comes from. */
+  readonly light?: LampLight;
+  /** Stairs: every step is its own obstacle you can climb, and the floor above gets a hole. */
+  readonly stair?: StairInfo;
+  /**
+   * Walking: 'parts' collides with the single parts (a tree's trunk) instead of the whole bounding box.
+   * Parts that start above head height (crown, parasol canopy) never block.
+   */
+  readonly collision?: 'parts';
+  readonly parts: readonly Part[];
+}

@@ -1,0 +1,487 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { findCatalogItem, partFinish } from '../catalog/catalog';
+import { localToPlan, objectSize } from '../catalog/placement';
+import type { DetailPattern } from '../catalog/texturePixels';
+import { ARC_SEGMENTS, hollowRings, prismCorners, rimBevel, roundedOutline } from '../catalog/shapes';
+import type { CatalogItem, Finish, Part } from '../catalog/types';
+import type { PlacedObject } from '../model/types';
+import { degToRad } from '../utils/math';
+import { CM } from './meshBuilder';
+import type { RenderMode } from './renderSettings';
+import type { TextureCache } from './textureCache';
+
+/** One merged geometry per material of a catalog item, in meters at the item's default size. */
+interface TemplatePiece {
+  readonly geometry: THREE.BufferGeometry;
+  readonly material: THREE.MeshStandardMaterial;
+  readonly castShadow: boolean;
+}
+
+/** Marks meshes whose geometry belongs to the library (shared between rebuilds, must not be disposed). */
+export const SHARED_GEOMETRY = 'sharedGeometry';
+/** userData key on furniture meshes: ids of the placed objects, indexed by instance id. */
+export const OBJECT_IDS = 'objectIds';
+
+const SELECTION_COLOR = '#3a6cf4';
+
+/** Position of a lamp's light in world coordinates (meters, relative to the floor). */
+export interface LampPosition {
+  readonly objectId: string;
+  readonly position: THREE.Vector3;
+  readonly intensity: number;
+  /** Half-angle of a downward light cone in degrees (shade open only at the bottom); undefined = all around. */
+  readonly beam?: number;
+}
+
+/** Fine structure for the realistic view: detail texture, its size in meters, and the surface values. */
+interface FinishLook {
+  readonly roughness: number;
+  readonly metalness?: number;
+  readonly detail?: DetailPattern;
+  readonly detailRepeat?: number;
+  readonly clearcoat?: number;
+  readonly sheen?: boolean;
+  readonly opacity?: number;
+  /** Rounded edges: radius in cm and as part of the smallest side. */
+  readonly bevel: number;
+}
+
+const FINISHES: Record<Finish, FinishLook> = {
+  wood: { roughness: 0.55, detail: 'woodGrain', detailRepeat: 0.6, bevel: 0.8 },
+  lacquer: { roughness: 0.35, clearcoat: 0.5, bevel: 0.6 },
+  fabric: { roughness: 0.95, detail: 'fabric', detailRepeat: 0.1, sheen: true, bevel: 5 },
+  leather: { roughness: 0.5, detail: 'leather', detailRepeat: 0.18, clearcoat: 0.15, bevel: 5 },
+  metal: { roughness: 0.3, metalness: 1, detail: 'brushed', detailRepeat: 0.3, bevel: 0.4 },
+  chrome: { roughness: 0.1, metalness: 1, bevel: 0.3 },
+  steel: { roughness: 0.32, metalness: 0.85, bevel: 0.4 },
+  mirror: { roughness: 0.02, metalness: 1, bevel: 0 },
+  glass: { roughness: 0.02, opacity: 0.25, bevel: 0 },
+  ceramic: { roughness: 0.12, clearcoat: 1, bevel: 3 },
+  plastic: { roughness: 0.45, bevel: 0.6 },
+  paint: { roughness: 0.8, bevel: 0.5 },
+  plant: { roughness: 0.65, detail: 'plant', detailRepeat: 0.25, bevel: 0 },
+  stone: { roughness: 0.3, clearcoat: 0.3, bevel: 0.5 },
+  terracotta: { roughness: 0.9, bevel: 0.5 },
+  screen: { roughness: 0.08, metalness: 0.2, bevel: 0.3 },
+  water: { roughness: 0.05, opacity: 0.75, clearcoat: 1, bevel: 0 },
+};
+
+interface LibraryOptions {
+  readonly mode: RenderMode;
+  readonly textureSize: number;
+  /** Rounded edges (realistic view, medium/high quality). */
+  readonly detailed: boolean;
+}
+
+/**
+ * Builds and caches the 3D models of catalog items and draws placed furniture with instancing:
+ * all objects of the same catalog item share one draw call per material, which keeps the frame rate
+ * high even with many chairs or plants.
+ */
+export class FurnitureLibrary {
+  private readonly templates = new Map<string, TemplatePiece[]>();
+  private readonly materials = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly selectionMaterial = new THREE.LineBasicMaterial({ color: SELECTION_COLOR });
+  private options: LibraryOptions = { mode: 'planning', textureSize: 256, detailed: false };
+  private glow = 0.55;
+
+  constructor(private readonly textures?: TextureCache) {}
+
+  /** Switches between the plain and the realistic look (rebuilds models and materials on demand). */
+  configure(options: LibraryOptions): void {
+    const current = this.options;
+    if (current.mode === options.mode && current.textureSize === options.textureSize && current.detailed === options.detailed) {
+      return;
+    }
+    this.clear();
+    this.options = options;
+  }
+
+  /** Brightness of lamp shades (bright when the lamps are on, so they bloom in the realistic view). */
+  setGlow(value: number): void {
+    this.glow = value;
+    for (const material of this.materials.values()) {
+      if (material.userData.glow) material.emissiveIntensity = value;
+    }
+  }
+
+  /** All furniture of a floor (relative to the floor's group). */
+  build(objects: readonly PlacedObject[], selected: ReadonlySet<string>): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'furniture';
+    const byItem = new Map<string, PlacedObject[]>();
+    for (const object of objects) {
+      const list = byItem.get(object.catalogId) ?? [];
+      list.push(object);
+      byItem.set(object.catalogId, list);
+    }
+
+    const matrix = new THREE.Matrix4();
+    for (const [catalogId, list] of byItem) {
+      const pieces = this.template(findCatalogItem(catalogId));
+      for (const piece of pieces) {
+        const mesh = new THREE.InstancedMesh(piece.geometry, piece.material, list.length);
+        mesh.name = `furniture:${catalogId}`;
+        list.forEach((object, index) => mesh.setMatrixAt(index, objectMatrix(object, matrix)));
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+        mesh.castShadow = piece.castShadow;
+        mesh.receiveShadow = true;
+        mesh.userData[SHARED_GEOMETRY] = true;
+        mesh.userData[OBJECT_IDS] = list.map((object) => object.id);
+        group.add(mesh);
+      }
+    }
+
+    for (const object of objects) {
+      if (selected.has(object.id)) group.add(this.selectionBox(object));
+    }
+    return group;
+  }
+
+  dispose(): void {
+    this.clear();
+    this.selectionMaterial.dispose();
+  }
+
+  private clear(): void {
+    for (const pieces of this.templates.values()) for (const piece of pieces) piece.geometry.dispose();
+    for (const material of this.materials.values()) {
+      this.textures?.release(material);
+      material.dispose();
+    }
+    this.templates.clear();
+    this.materials.clear();
+  }
+
+  /** Thin outline box around a selected object. */
+  private selectionBox(object: PlacedObject): THREE.LineSegments {
+    const { width, depth, height } = objectSize(object);
+    const margin = 2;
+    const box = new THREE.BoxGeometry((width + margin) * CM, (height + margin) * CM, (depth + margin) * CM);
+    const edges = new THREE.EdgesGeometry(box);
+    box.dispose();
+    const lines = new THREE.LineSegments(edges, this.selectionMaterial);
+    lines.position.set(object.position.x * CM, (object.elevation + height / 2) * CM, object.position.y * CM);
+    lines.rotation.y = -degToRad(object.rotation);
+    lines.name = 'furniture-selection';
+    return lines;
+  }
+
+  private template(item: CatalogItem): TemplatePiece[] {
+    const cached = this.templates.get(item.id);
+    if (cached) return cached;
+    const realistic = this.options.mode === 'realistic';
+    const groups = new Map<string, { part: Part; geometries: THREE.BufferGeometry[] }>();
+    for (const part of item.parts) {
+      const key = materialKey(part, realistic);
+      const entry = groups.get(key) ?? { part, geometries: [] };
+      entry.geometries.push(partGeometry(part, realistic && this.options.detailed));
+      groups.set(key, entry);
+    }
+    const pieces: TemplatePiece[] = [];
+    for (const [key, { part, geometries }] of groups) {
+      // Rounded boxes come without an index, the other shapes with one: merge them all without
+      const mixed = geometries.some((g) => g.index) && geometries.some((g) => !g.index);
+      const parts = mixed ? geometries.map((g) => (g.index ? g.toNonIndexed() : g)) : geometries;
+      const merged = mergeGeometries(parts);
+      if (mixed) for (const geometry of parts) if (!geometries.includes(geometry)) geometry.dispose();
+      for (const geometry of geometries) geometry.dispose();
+      if (!merged) continue;
+      // Lamps cast no shadows: their own shade would otherwise block the light inside it
+      const castShadow = (part.opacity ?? 1) >= 1 && !item.light;
+      pieces.push({ geometry: merged, material: this.material(key, part), castShadow });
+    }
+    this.templates.set(item.id, pieces);
+    return pieces;
+  }
+
+  private material(key: string, part: Part): THREE.MeshStandardMaterial {
+    let material = this.materials.get(key);
+    if (!material) {
+      material = this.options.mode === 'realistic' ? this.realisticMaterial(part) : plainMaterial(part);
+      if (part.glow) {
+        material.emissive.set(part.color);
+        material.emissiveIntensity = this.glow;
+        material.userData.glow = true;
+      }
+      this.materials.set(key, material);
+    }
+    return material;
+  }
+
+  private realisticMaterial(part: Part): THREE.MeshStandardMaterial {
+    const look = FINISHES[partFinish(part)];
+    const opacity = part.opacity ?? look.opacity ?? 1;
+    const physical = look.clearcoat !== undefined || look.sheen || opacity < 1;
+    const material: THREE.MeshStandardMaterial = physical ? new THREE.MeshPhysicalMaterial() : new THREE.MeshStandardMaterial();
+    material.color.set(part.color);
+    material.roughness = look.roughness;
+    material.metalness = look.metalness ?? 0;
+    if (material instanceof THREE.MeshPhysicalMaterial) {
+      if (look.clearcoat !== undefined) {
+        material.clearcoat = look.clearcoat;
+        material.clearcoatRoughness = 0.2;
+      }
+      if (look.sheen) {
+        material.sheen = 1;
+        material.sheenRoughness = 0.8;
+        material.sheenColor.set(part.color).lerp(new THREE.Color('#ffffff'), 0.3);
+      }
+    }
+    if (opacity < 1) {
+      material.transparent = true;
+      material.opacity = opacity;
+      material.depthWrite = false;
+      material.side = THREE.DoubleSide;
+    }
+    if (look.detail && this.textures) {
+      const repeat = 1 / (look.detailRepeat ?? 1);
+      const owner = material;
+      this.textures.use(
+        { pattern: look.detail, color: '#ffffff', roughness: look.roughness },
+        Math.min(this.options.textureSize, 256),
+        owner,
+        (set) => {
+          owner.map = set.map;
+          owner.normalMap = set.normalMap;
+          owner.roughnessMap = set.roughnessMap;
+          owner.roughness = 1;
+          for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(repeat, repeat);
+        },
+      );
+    }
+    return material;
+  }
+}
+
+function plainMaterial(part: Part): THREE.MeshStandardMaterial {
+  const opacity = part.opacity ?? 1;
+  return new THREE.MeshStandardMaterial({
+    color: part.color,
+    roughness: opacity < 1 ? 0.1 : 0.78,
+    metalness: 0,
+    transparent: opacity < 1,
+    opacity,
+    depthWrite: opacity >= 1,
+    side: opacity < 1 ? THREE.DoubleSide : THREE.FrontSide,
+  });
+}
+
+const materialKey = (part: Part, realistic: boolean) =>
+  `${part.color}|${part.opacity ?? 1}|${part.glow ? 1 : 0}|${realistic ? partFinish(part) : ''}`;
+
+/** Placement of one object: plan position and rotation, scale per axis (plan y → world z). */
+function objectMatrix(object: PlacedObject, target: THREE.Matrix4): THREE.Matrix4 {
+  const position = new THREE.Vector3(object.position.x * CM, object.elevation * CM, object.position.y * CM);
+  // Plan rotation is clockwise seen from above, which is a negative turn around the world's up axis
+  const rotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -degToRad(object.rotation));
+  const scale = new THREE.Vector3(object.scale.x, object.scale.z, object.scale.y);
+  return target.compose(position, rotation, scale);
+}
+
+/** Lamps that give light, with the light position in floor coordinates (meters). */
+export function lampPositions(objects: readonly PlacedObject[]): LampPosition[] {
+  const result: LampPosition[] = [];
+  for (const object of objects) {
+    const light = findCatalogItem(object.catalogId).light;
+    if (!light) continue;
+    const plan = localToPlan(object, { x: light.x, y: light.y });
+    result.push({
+      objectId: object.id,
+      position: new THREE.Vector3(plan.x * CM, (object.elevation + light.z * object.scale.z) * CM, plan.y * CM),
+      intensity: light.intensity * (object.brightness ?? 1),
+      ...(light.beam !== undefined ? { beam: light.beam } : {}),
+    });
+  }
+  return result;
+}
+
+/** Geometry of one part in meters: plan x → world x, plan y → world z, part z → world y. */
+function partGeometry(part: Part, detailed: boolean): THREE.BufferGeometry {
+  const w = Math.max(part.w, 0.1) * CM;
+  const d = Math.max(part.d, 0.1) * CM;
+  const h = Math.max(part.h, 0.1) * CM;
+  let geometry: THREE.BufferGeometry;
+  switch (part.shape) {
+    case 'box': {
+      const minSide = Math.min(part.w, part.d, part.h);
+      if (part.radius && part.radius > 0) {
+        const radius = Math.min(part.radius, minSide / 2 - 0.01);
+        geometry = new RoundedBoxGeometry(w, h, d, detailed ? 4 : 2, Math.max(radius, 0.01) * CM);
+        break;
+      }
+      const bevel = Math.min(FINISHES[partFinish(part)].bevel, minSide * 0.3);
+      geometry =
+        detailed && bevel >= 0.3 && !part.sharp
+          ? new RoundedBoxGeometry(w, h, d, bevel >= 3 ? 3 : 2, bevel * CM)
+          : new THREE.BoxGeometry(w, h, d);
+      break;
+    }
+    case 'cylinder':
+      geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, detailed ? 32 : 24).scale(w, h, d);
+      break;
+    case 'cone':
+      geometry = new THREE.ConeGeometry(0.5, 1, detailed ? 32 : 24).scale(w, h, d);
+      break;
+    case 'sphere':
+      geometry = new THREE.SphereGeometry(0.5, detailed ? 28 : 20, detailed ? 18 : 14).scale(w, h, d);
+      break;
+    case 'prism':
+      geometry = prismGeometry(part, detailed);
+      break;
+    case 'lathe': {
+      const profile = part.profile ?? [[0.5, 0], [0.5, 1]];
+      const points = profile.map(([r, t]) => new THREE.Vector2(Math.max(r, 1e-4), t - 0.5));
+      geometry = new THREE.LatheGeometry(points, detailed ? 40 : 28).scale(w, h, d);
+      break;
+    }
+  }
+  if (part.pitch) geometry.rotateX(-degToRad(part.pitch)); // positive pitch leans the top towards the back (−y)
+  // Curved parts keep their own wrap-around texture coordinates (scaled to meters);
+  // box mapping would switch direction within a triangle and show stripes
+  if (part.rotation) geometry.rotateY(-degToRad(part.rotation)); // clockwise in the plan, like objects
+  if (part.shape === 'box' || part.shape === 'prism') {
+    applyBoxUVs(geometry.translate(part.x * CM, (part.z + part.h / 2) * CM, part.y * CM));
+  }
+  else {
+    scaleCurvedUVs(geometry, w, h, d);
+    geometry.translate(part.x * CM, (part.z + part.h / 2) * CM, part.y * CM);
+  }
+  return geometry;
+}
+
+/**
+ * Rounded prism, centered like the other shapes (meters): outer wall, a small bevel at the top edge and
+ * either a flat top or a hollow (bathtub, basin) whose walls lean in and round off towards the bottom.
+ */
+export function prismGeometry(part: Part, detailed: boolean): THREE.BufferGeometry {
+  const corners = prismCorners(part);
+  const segments = detailed ? ARC_SEGMENTS : 3;
+  const maxInset = Math.max(0, Math.min(part.w, part.d) / 2 - 0.5);
+  const rings: { inset: number; z: number }[] = [{ inset: 0, z: 0 }];
+  if (part.hollow) {
+    const bevel = rimBevel(part.hollow.rim);
+    rings.push({ inset: 0, z: part.h - bevel }, { inset: bevel, z: part.h });
+    rings.push({ inset: Math.max(bevel, part.hollow.rim - bevel), z: part.h });
+    rings.push(...hollowRings(part));
+  } else {
+    const bevel = Math.min(1, part.h / 4, maxInset);
+    if (bevel > 0.05) rings.push({ inset: 0, z: part.h - bevel }, { inset: bevel, z: part.h });
+    else rings.push({ inset: 0, z: part.h });
+  }
+  const hollowStart = part.hollow ? 3 : rings.length;
+  const minRadius = part.hollow?.radius ?? 0;
+  const outlines = rings.map((ring, k) =>
+    roundedOutline(corners, part.w, part.d, Math.min(ring.inset, maxInset), segments, k >= hollowStart ? minRadius : 0),
+  );
+  const count = outlines[0]!.length;
+  const positions: number[] = [];
+  outlines.forEach((outline, k) => {
+    for (const p of outline) positions.push(p.x * CM, (rings[k]!.z - part.h / 2) * CM, p.y * CM);
+  });
+  const indices: number[] = [];
+  const through = part.hollow?.through === true;
+  // A ring closes on itself: the last ring (inner bottom edge) joins the first (outer bottom edge)
+  const strips = through ? outlines.length : outlines.length - 1;
+  for (let k = 0; k < strips; k++) {
+    const next = (k + 1) % outlines.length;
+    for (let j = 0; j < count; j++) {
+      const a = k * count + j;
+      const b = k * count + ((j + 1) % count);
+      const c = next * count + ((j + 1) % count);
+      const d = next * count + j;
+      indices.push(a, b, c, a, c, d);
+    }
+  }
+  let orientation = 0;
+  if (!through) {
+    // Lid on the last ring (flat top or bottom of the hollow) and a separate bottom (sharp lower edge)
+    const lid = outlines[outlines.length - 1]!;
+    const lidCenter = positions.length / 3;
+    const lidZ = rings[rings.length - 1]!.z;
+    const centroid = lid.reduce((sum, p) => ({ x: sum.x + p.x / count, y: sum.y + p.y / count }), { x: 0, y: 0 });
+    positions.push(centroid.x * CM, (lidZ - part.h / 2) * CM, centroid.y * CM);
+    const lidStart = (outlines.length - 1) * count;
+    const lidFrom = indices.length;
+    for (let j = 0; j < count; j++) indices.push(lidCenter, lidStart + j, lidStart + ((j + 1) % count));
+    for (let i = lidFrom; i < indices.length; i += 3) orientation += triangleNormalY(positions, indices.slice(i, i + 3));
+    const bottomStart = positions.length / 3;
+    for (const p of outlines[0]!) positions.push(p.x * CM, (-part.h / 2) * CM, p.y * CM);
+    const bottomCenter = positions.length / 3;
+    positions.push(centroid.x * CM, (-part.h / 2) * CM, centroid.y * CM);
+    for (let j = 0; j < count; j++) indices.push(bottomCenter, bottomStart + ((j + 1) % count), bottomStart + j);
+  } else {
+    // The top of the ring (between outer and inner rim) faces up
+    const topStrip = 2 * count * 6;
+    for (let i = topStrip; i < topStrip + count * 6; i += 3) orientation += triangleNormalY(positions, indices.slice(i, i + 3));
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  // The winding depends on the direction of the outline: make the lid (or a ring's top) face up
+  if (orientation < 0) {
+    for (let i = 0; i < indices.length; i += 3) {
+      const t = indices[i + 1]!;
+      indices[i + 1] = indices[i + 2]!;
+      indices[i + 2] = t;
+    }
+    geometry.setIndex(indices);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function triangleNormalY(positions: readonly number[], triangle: readonly number[]): number {
+  const p = triangle.map((i) => [positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!] as const);
+  const u = [p[1]![0] - p[0]![0], p[1]![1] - p[0]![1], p[1]![2] - p[0]![2]];
+  const v = [p[2]![0] - p[0]![0], p[2]![1] - p[0]![1], p[2]![2] - p[0]![2]];
+  return u[2]! * v[0]! - u[0]! * v[2]!;
+}
+
+/**
+ * Scales the built-in texture coordinates of cylinders, cones and spheres to meters:
+ * around = circumference, up = height; flat caps are mapped from above.
+ */
+function scaleCurvedUVs(geometry: THREE.BufferGeometry, w: number, h: number, d: number): void {
+  const uv = geometry.getAttribute('uv');
+  const normal = geometry.getAttribute('normal');
+  const position = geometry.getAttribute('position');
+  if (!uv || !normal || !position) return;
+  const around = Math.PI * (w + d) * 0.5;
+  for (let i = 0; i < uv.count; i++) {
+    if (Math.abs(normal.getY(i)) > 0.999) uv.setXY(i, position.getX(i), position.getZ(i));
+    else uv.setXY(i, uv.getX(i) * around, uv.getY(i) * h);
+  }
+  uv.needsUpdate = true;
+}
+
+/**
+ * Texture coordinates in meters, projected along the dominant axis of each vertex normal ("box mapping"),
+ * so wood grain and fabric weave keep the same size on every part.
+ */
+export function applyBoxUVs(geometry: THREE.BufferGeometry): void {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  if (!position || !normal) return;
+  const uv = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i++) {
+    const nx = Math.abs(normal.getX(i));
+    const ny = Math.abs(normal.getY(i));
+    const nz = Math.abs(normal.getZ(i));
+    if (ny >= nx && ny >= nz) {
+      uv[i * 2] = position.getX(i);
+      uv[i * 2 + 1] = position.getZ(i);
+    } else if (nx >= nz) {
+      uv[i * 2] = position.getZ(i);
+      uv[i * 2 + 1] = position.getY(i);
+    } else {
+      uv[i * 2] = position.getX(i);
+      uv[i * 2 + 1] = position.getY(i);
+    }
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}

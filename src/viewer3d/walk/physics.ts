@@ -1,0 +1,318 @@
+import type { Floor, PlacedObject, Project } from '../../model/types';
+import type { Part } from '../../catalog/types';
+import { findCatalogItem } from '../../catalog/catalog';
+import { localToPlan, objectCorners, objectSize } from '../../catalog/placement';
+import { floorBelow, RAILING_HEIGHT, stairCutouts, stairRailings } from '../../model/stairs';
+import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
+import { pointInPolygon, projectOnSegment } from '../../utils/geometry';
+import { type Vec2, add, normalize, scale, sub } from '../../utils/vec2';
+import { wallPieces } from '../wallPieces';
+
+/**
+ * Simple walking physics in meters. The world is seen from above (plan x/y = world x/z);
+ * every obstacle is a convex footprint with a height range. The player is an upright cylinder.
+ */
+
+export const PLAYER = {
+  /** Eye height above the feet (m): an adult of about 1.75 m. */
+  eyeHeight: 1.65,
+  /** Total body height (m); openings lower than this cannot be walked through. */
+  height: 1.8,
+  /** Radius of the body seen from above (m). */
+  radius: 0.25,
+  /** Obstacles up to this height are stepped over (stair steps, thresholds, rugs). */
+  stepHeight: 0.3,
+  /** Real walking pace is about 1.4 m/s (5 km/h); faster makes rooms feel tiny. */
+  walkSpeed: 1.5,
+  runSpeed: 3.2,
+  jumpSpeed: 4.2,
+  gravity: 14,
+} as const;
+
+export interface Obstacle {
+  /** Convex footprint in meters (plan coordinates). */
+  readonly polygon: readonly Vec2[];
+  /** Vertical extent in meters above the ground (absolute, upper floors included). */
+  readonly bottom: number;
+  readonly top: number;
+  /** Something to stand on (stair steps): its top counts as ground. */
+  readonly walkable?: boolean;
+}
+
+/** A floor surface you can stand on (rooms of a floor, wall tops under doorways), with holes (stairwells). */
+export interface WalkSurface {
+  readonly polygon: readonly Vec2[];
+  readonly height: number;
+  readonly holes: readonly (readonly Vec2[])[];
+}
+
+/** Everything the walk needs: what blocks the way and what carries the player. */
+export interface WalkWorld {
+  readonly obstacles: readonly Obstacle[];
+  readonly surfaces: readonly WalkSurface[];
+}
+
+const toMeters = (polygon: readonly Vec2[]): Vec2[] => polygon.map((p) => ({ x: p.x / 100, y: p.y / 100 }));
+
+/** Collision shapes and walkable surfaces of all floors of the house (meters, absolute heights). */
+export function buildWorld(project: Project): WalkWorld {
+  const obstacles: Obstacle[] = [];
+  const surfaces: WalkSurface[] = [];
+  for (const floor of project.floors) {
+    obstacles.push(...buildObstacles(floor));
+    const height = floor.elevation / 100;
+    // Upper floors: their floor has holes where the stairs from below come up, with railings around them
+    const below = floorBelow(project, floor);
+    const holes = stairCutouts(below).map(toMeters);
+    for (const [a, b] of stairRailings(below, floor)) {
+      const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const nx = (-(b.y - a.y) / length) * 3;
+      const ny = ((b.x - a.x) / length) * 3;
+      obstacles.push({
+        polygon: toMeters([{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }]),
+        bottom: height,
+        top: height + RAILING_HEIGHT / 100,
+      });
+    }
+    for (const room of floor.rooms) surfaces.push({ polygon: toMeters(room.polygon), height, holes });
+    // Under doorways (between two rooms) the floor is the wall's footprint
+    const outlines = computeWallOutlines(floor.walls);
+    for (const outline of outlines.values()) surfaces.push({ polygon: toMeters(outline), height, holes: [] });
+  }
+  return { obstacles, surfaces };
+}
+
+/**
+ * Collision shapes of a floor: all solid wall pieces (door holes stay open, window sills block)
+ * and the furniture footprints. Very low objects such as rugs are ignored by the step height.
+ */
+export function buildObstacles(floor: Floor): Obstacle[] {
+  const base = floor.elevation / 100;
+  const outlines = computeWallOutlines(floor.walls);
+  const caps = computeJointCaps(floor.walls);
+  const obstacles: Obstacle[] = [];
+  for (const wall of floor.walls) {
+    const outline = outlines.get(wall.id);
+    if (!outline) continue;
+    for (const piece of wallPieces(wall, outline, floor.openings)) {
+      obstacles.push({
+        polygon: piece.footprint.map((p) => ({ x: p.x / 100, y: p.y / 100 })),
+        bottom: base + piece.bottom / 100,
+        top: base + piece.top / 100,
+      });
+    }
+    for (const cap of caps.get(wall.id) ?? []) {
+      obstacles.push({ polygon: cap.map((p) => ({ x: p.x / 100, y: p.y / 100 })), bottom: base, top: base + wall.height / 100 });
+    }
+  }
+  for (const object of floor.objects) {
+    const item = findCatalogItem(object.catalogId);
+    if (item.stair) {
+      // Every step is its own block you can step onto
+      for (const part of item.parts) {
+        const z = object.scale.z;
+        obstacles.push({
+          polygon: partFootprint(object, part),
+          bottom: base + (object.elevation + part.z * z) / 100,
+          top: base + (object.elevation + (part.z + part.h) * z) / 100,
+          walkable: part.shape === 'box',
+        });
+      }
+      continue;
+    }
+    if (item.collision === 'parts') {
+      // Only what stands in the way: the trunk, not the crown above your head
+      for (const part of item.parts) {
+        const bottom = (object.elevation + part.z * object.scale.z) / 100;
+        if (bottom >= OVERHEAD) continue;
+        obstacles.push({
+          polygon: partFootprint(object, part),
+          bottom: base + bottom,
+          top: base + (object.elevation + (part.z + part.h) * object.scale.z) / 100,
+        });
+      }
+      continue;
+    }
+    const { height } = objectSize(object, item);
+    obstacles.push({
+      polygon: objectCorners(object).map((p) => ({ x: p.x / 100, y: p.y / 100 })),
+      bottom: base + object.elevation / 100,
+      top: base + (object.elevation + height) / 100,
+    });
+  }
+  return obstacles;
+}
+
+/** Parts starting this high (m) are overhead (tree crown, parasol canopy): you walk and jump below them. */
+const OVERHEAD = 1.9;
+
+/** Footprint of one part in meters: a rectangle for boxes, an octagon for round parts. */
+export function partFootprint(object: PlacedObject, part: Part): Vec2[] {
+  const angle = ((part.rotation ?? 0) * Math.PI) / 180;
+  const round = part.shape !== 'box';
+  const corners = round
+    ? Array.from({ length: 8 }, (_, i) => {
+        const a = ((i + 0.5) / 8) * Math.PI * 2;
+        return [Math.cos(a), Math.sin(a)] as const;
+      })
+    : ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const);
+  return corners.map(([cx, cy]) => {
+    const lx = (cx * part.w) / 2;
+    const ly = (cy * part.d) / 2;
+    const local = { x: part.x + lx * Math.cos(angle) - ly * Math.sin(angle), y: part.y + lx * Math.sin(angle) + ly * Math.cos(angle) };
+    const plan = localToPlan(object, local);
+    return { x: plan.x / 100, y: plan.y / 100 };
+  });
+}
+
+export interface BodyState {
+  /** Feet position: x/z on the plan (as Vec2 x/y), y = height of the feet (m). */
+  readonly position: Vec2;
+  readonly feet: number;
+  readonly velocityY: number;
+  readonly onGround: boolean;
+}
+
+export interface MoveInput {
+  /** Desired horizontal movement direction in world space (length 0..1). */
+  readonly direction: Vec2;
+  readonly run: boolean;
+  readonly jump: boolean;
+}
+
+/** Height of the ground below a point for a player whose feet are at `feet` (m). */
+export type GroundHeight = (p: Vec2, feet: number) => number;
+export const flatGround: GroundHeight = () => 0;
+
+/**
+ * Ground of the house: the highest floor, step or wall footprint below the player that can be reached
+ * (at most one step height above the feet). Outside the house the terrain is at 0.
+ */
+export function worldGround(world: WalkWorld): GroundHeight {
+  const steps = world.obstacles.filter((o) => o.walkable);
+  // The feet cover a small circle: a step counts as soon as the front of the foot is on it
+  // (stair treads are about as deep as the player's radius)
+  const foot = PLAYER.radius * 0.8;
+  return (p, feet) => {
+    const reach = feet + PLAYER.stepHeight;
+    let ground = 0;
+    for (const surface of world.surfaces) {
+      if (surface.height <= ground || surface.height > reach) continue;
+      if (!touches(p, foot, surface.polygon)) continue;
+      if (surface.holes.some((hole) => pointInPolygon(p, hole))) continue;
+      ground = surface.height;
+    }
+    for (const step of steps) {
+      if (step.top <= ground || step.top > reach) continue;
+      if (touches(p, foot, step.polygon)) ground = step.top;
+    }
+    return ground;
+  };
+}
+
+/** Advances the body by `dt` seconds: horizontal movement with wall sliding, then gravity and jumping. */
+export function stepBody(
+  body: BodyState,
+  input: MoveInput,
+  obstacles: readonly Obstacle[],
+  dt: number,
+  ground: GroundHeight = flatGround,
+): BodyState {
+  const speed = input.run ? PLAYER.runSpeed : PLAYER.walkSpeed;
+  const move = scale(input.direction, speed * dt);
+  const position = moveWithCollisions(body.position, move, body.feet, obstacles);
+
+  let velocityY = body.velocityY;
+  let onGround = body.onGround;
+  if (input.jump && onGround) {
+    velocityY = PLAYER.jumpSpeed;
+    onGround = false;
+  }
+  velocityY -= PLAYER.gravity * dt;
+  let feet = body.feet + velocityY * dt;
+  const groundHeight = ground(position, body.feet);
+  if (feet <= groundHeight) {
+    feet = groundHeight;
+    velocityY = 0;
+    onGround = true;
+  } else onGround = false;
+  return { position, feet, velocityY, onGround };
+}
+
+/**
+ * Moves a circle and pushes it out of every obstacle it touches, so the player slides along walls.
+ * Long moves are split into small steps so the player cannot tunnel through thin walls.
+ */
+export function moveWithCollisions(start: Vec2, move: Vec2, feet: number, obstacles: readonly Obstacle[]): Vec2 {
+  const relevant = obstacles.filter(
+    (o) => o.top > feet + PLAYER.stepHeight && o.bottom < feet + PLAYER.height,
+  );
+  const length = Math.hypot(move.x, move.y);
+  const steps = Math.max(1, Math.ceil(length / (PLAYER.radius * 0.4)));
+  let position = start;
+  for (let i = 0; i < steps; i++) {
+    position = add(position, scale(move, 1 / steps));
+    position = pushOut(position, PLAYER.radius, relevant);
+  }
+  return position;
+}
+
+/** Resolves overlaps between a circle and convex polygons (a few iterations for corners). */
+export function pushOut(center: Vec2, radius: number, obstacles: readonly Obstacle[]): Vec2 {
+  let position = center;
+  for (let iteration = 0; iteration < 4; iteration++) {
+    let moved = false;
+    for (const obstacle of obstacles) {
+      const resolved = pushOutOfPolygon(position, radius, obstacle.polygon);
+      if (resolved) {
+        position = resolved;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return position;
+}
+
+function pushOutOfPolygon(center: Vec2, radius: number, polygon: readonly Vec2[]): Vec2 | null {
+  let closest: Vec2 | null = null;
+  let closestDistance = Infinity;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    const projection = projectOnSegment(center, a, b);
+    if (projection.distance < closestDistance) {
+      closestDistance = projection.distance;
+      closest = projection.point;
+    }
+  }
+  if (!closest) return null;
+  const inside = pointInPolygon(center, polygon);
+  if (!inside && closestDistance >= radius) return null;
+  if (closestDistance < 1e-9) return null; // exactly on the edge: ambiguous, the next step resolves it
+  const away = normalize(sub(center, closest));
+  // Inside the polygon the direction to the closest edge point points inwards -> flip it
+  const direction = inside ? scale(away, -1) : away;
+  return add(closest, scale(direction, radius + 1e-4));
+}
+
+/** True if a circle at `p` is free of all obstacles that block a player standing at `feet`. */
+export function isFree(p: Vec2, obstacles: readonly Obstacle[], feet = 0): boolean {
+  return obstacles
+    .filter((o) => o.top > feet + PLAYER.stepHeight && o.bottom < feet + PLAYER.height)
+    .every((o) => !pointInPolygon(p, o.polygon) && minEdgeDistance(p, o.polygon) >= PLAYER.radius - 1e-3);
+}
+
+/** True if a circle around `p` overlaps the polygon. */
+function touches(p: Vec2, radius: number, polygon: readonly Vec2[]): boolean {
+  return pointInPolygon(p, polygon) || minEdgeDistance(p, polygon) < radius;
+}
+
+function minEdgeDistance(p: Vec2, polygon: readonly Vec2[]): number {
+  let min = Infinity;
+  for (let i = 0; i < polygon.length; i++) {
+    min = Math.min(min, projectOnSegment(p, polygon[i]!, polygon[(i + 1) % polygon.length]!).distance);
+  }
+  return min;
+}
+
