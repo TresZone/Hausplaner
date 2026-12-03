@@ -1,0 +1,95 @@
+import { DOOR_FINISHES, DOOR_STYLES, doorLayout } from '../catalog/doors';
+import { type EditorServices, activeFloor, setOpeningProperties } from '../editor2d/actions';
+import type { DoorFinish, DoorStyle, Opening } from '../model/types';
+
+/** Small front view of each door design (drawn here, no image files). */
+function DoorPreview({ style }: { style: DoorStyle }) {
+  const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinejoin: 'round' as const };
+  return (
+    <svg viewBox="0 0 28 44" width="22" height="34" aria-hidden="true">
+      <rect x="3" y="2" width="22" height="40" rx="1" {...stroke} />
+      {style === 'panels' && (
+        <>
+          <rect x="6.5" y="6" width="6.5" height="13" {...stroke} />
+          <rect x="15" y="6" width="6.5" height="13" {...stroke} />
+          <rect x="6.5" y="23" width="6.5" height="15" {...stroke} />
+          <rect x="15" y="23" width="6.5" height="15" {...stroke} />
+        </>
+      )}
+      {style === 'country' && (
+        <>
+          <path d="M8.5 2v40 M14 2v40 M19.5 2v40" {...stroke} strokeWidth={0.9} />
+          <path d="M4 8h20 M4 35h20" {...stroke} strokeWidth={2.4} />
+        </>
+      )}
+      {style === 'glass' && <rect x="7.5" y="6" width="13" height="28" fill="currentColor" opacity="0.25" stroke="currentColor" strokeWidth={1.2} />}
+      {style === 'entrance' && (
+        <>
+          <rect x="8" y="8" width="3.5" height="28" fill="currentColor" opacity="0.25" stroke="currentColor" strokeWidth={1} />
+          <path d="M20.5 13v16" {...stroke} strokeWidth={2.2} strokeLinecap="round" />
+        </>
+      )}
+      {style !== 'entrance' && <path d="M21.5 23h-4" {...stroke} strokeWidth={2} strokeLinecap="round" />}
+    </svg>
+  );
+}
+
+/** Design and surface of the selected doors (the 3D view shows them; the plan symbol stays the same). */
+export function DoorDesignPicker({ services, doors }: { services: EditorServices; doors: readonly Opening[] }) {
+  const floor = activeFloor(services);
+  const ids = doors.map((door) => door.id);
+  // Doors without a chosen design are shown automatically (front door outside, plain inside)
+  const layouts = doors.map((door) => {
+    const wall = floor.walls.find((candidate) => candidate.id === door.wallId);
+    return wall ? doorLayout(wall, door, floor.rooms) : null;
+  });
+  const styles = new Set(layouts.map((layout) => layout?.style));
+  const finishes = new Set(layouts.map((layout) => layout?.finish));
+  const style = styles.size === 1 ? [...styles][0] : undefined;
+  const finish = finishes.size === 1 ? [...finishes][0] : undefined;
+
+  const chooseStyle = (value: DoorStyle) =>
+    // A new design brings its usual surface, unless one was chosen on purpose
+    setOpeningProperties(services, ids, { doorStyle: value });
+  const chooseFinish = (value: DoorFinish) => setOpeningProperties(services, ids, { doorFinish: value });
+
+  return (
+    <>
+      <h3>Design</h3>
+      <div className="door-styles" role="radiogroup" aria-label="Design der Tür">
+        {DOOR_STYLES.map((option) => {
+          const active = style === option.id;
+          return (
+            <button
+              key={option.id}
+              role="radio"
+              aria-checked={active}
+              className={`door-style${active ? ' active' : ''}`}
+              onClick={() => chooseStyle(option.id)}
+              title={option.description}
+            >
+              <DoorPreview style={option.id} />
+              <span>{option.name}</span>
+            </button>
+          );
+        })}
+      </div>
+      <h3>Oberfläche</h3>
+      <div className="site-kinds door-finishes" role="radiogroup" aria-label="Oberfläche der Tür">
+        {DOOR_FINISHES.map((option) => (
+          <button
+            key={option.id}
+            role="radio"
+            aria-checked={finish === option.id}
+            className={`site-kind${finish === option.id ? ' on' : ''}`}
+            onClick={() => chooseFinish(option.id)}
+          >
+            <span className="swatch" style={{ background: option.color }} aria-hidden="true" />
+            {option.name}
+          </button>
+        ))}
+      </div>
+      <p className="note">Zu sehen in der 3D-Ansicht. Beim Begehen öffnest und schließt du Türen mit E, einem Klick oder der Tür-Taste; in der 3D-Ansicht mit einem Doppelklick.</p>
+    </>
+  );
+}

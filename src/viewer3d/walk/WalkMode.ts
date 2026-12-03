@@ -3,12 +3,15 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import type { Floor, Project } from '../../model/types';
 import { labelPoint, pointInPolygon, polygonArea } from '../../utils/geometry';
 import type { Vec2 } from '../../utils/vec2';
+import { DoorStates, targetDoor } from './doors';
 import {
   type BodyState,
   type GroundHeight,
   type Obstacle,
   PLAYER,
+  type WalkDoor,
   buildWorld,
+  doorObstacle,
   flatGround,
   isFree,
   pushOut,
@@ -23,6 +26,8 @@ export interface WalkStatus {
   readonly locked: boolean;
   /** Touch device: show joystick and buttons instead of keyboard help. */
   readonly touch: boolean;
+  /** A door is within reach in front of the player: is it open (so the action closes it) or closed? */
+  readonly door?: 'open' | 'closed' | null;
 }
 
 const LOOK_SPEED_TOUCH = 0.005; // radians per pixel
@@ -66,6 +71,10 @@ export class WalkMode {
   private readonly cleanups: Array<() => void> = [];
   private body: BodyState = { position: { x: 0, y: 0 }, feet: 0, velocityY: 0, onGround: true };
   private obstacles: readonly Obstacle[] = [];
+  private doors: readonly WalkDoor[] = [];
+  /** Door within reach in front of the player (shown in the UI, opened with E, a click or the button). */
+  private targetedDoor: WalkDoor | null = null;
+  private doorStatus: WalkStatus['door'] = null;
   private ground: GroundHeight = flatGround;
   private active = false;
   private touch = false;
@@ -84,6 +93,7 @@ export class WalkMode {
     private readonly camera: THREE.PerspectiveCamera,
     element: HTMLElement,
     private readonly onStatus: (status: WalkStatus) => void,
+    private readonly doorStates: DoorStates = new DoorStates(),
   ) {
     this.lockControls = new PointerLockControls(camera, element);
     this.lockControls.pointerSpeed = POINTER_SPEED;
@@ -114,6 +124,7 @@ export class WalkMode {
         event.preventDefault();
       }
       if (event.code === 'Escape') this.stop();
+      if (event.code === 'KeyE' && !event.repeat) this.toggleDoor();
     };
     const onKeyUp = (event: KeyboardEvent) => this.keys.delete(event.code);
     // Window or tab lost the focus (Alt+Tab, notification …): no keyup arrives, so forget all keys
@@ -149,9 +160,11 @@ export class WalkMode {
     const onPointerUp = (event: PointerEvent) => {
       if (this.lookPointer?.id === event.pointerId) this.lookPointer = null;
     };
-    // Desktop: a click on the view captures the mouse
+    // Desktop: a click on the view captures the mouse; once captured, a click opens or closes a door
     const onClick = () => {
-      if (this.active && !this.touch && !this.lockControls.isLocked) this.lockControls.lock();
+      if (!this.active || this.touch) return;
+      if (!this.lockControls.isLocked) this.lockControls.lock();
+      else this.toggleDoor();
     };
     element.addEventListener('pointerdown', onPointerDown);
     element.addEventListener('pointermove', onPointerMove);
@@ -204,6 +217,8 @@ export class WalkMode {
     this.stick = { x: 0, y: 0 };
     this.jumpHeld = false;
     this.lookPointer = null;
+    this.targetedDoor = null;
+    this.doorStatus = null;
     if (this.lockControls.isLocked) this.lockControls.unlock();
     if (this.savedCamera) {
       this.camera.position.copy(this.savedCamera.position);
@@ -230,14 +245,40 @@ export class WalkMode {
   updateWorld(project: Project): void {
     const world = buildWorld(project);
     this.obstacles = world.obstacles;
+    this.doors = world.doors;
     this.ground = worldGround(world);
     if (this.active) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
   }
 
-  /** Look speed for mouse, touchpad and swiping (1 = normal), from the settings. */
-  setLookSensitivity(sensitivity: number): void {
-    this.lookSensitivity = sensitivity;
-    this.lockControls.pointerSpeed = POINTER_SPEED * sensitivity;
+  /** Opens or closes the door in front of the player (key E, a click, or the door button on touch screens). */
+  toggleDoor(): boolean {
+    if (!this.active || !this.targetedDoor) return false;
+    this.doorStates.toggle(this.targetedDoor.layout.openingId);
+    this.updateDoorStatus();
+    return true;
+  }
+
+  /** Obstacles of the door leaves near the player, at their current angle. */
+  private doorObstacles(): Obstacle[] {
+    const near = (PLAYER.radius + 2.5) ** 2;
+    const result: Obstacle[] = [];
+    for (const door of this.doors) {
+      const dx = door.layout.center.x / 100 - this.body.position.x;
+      const dy = door.layout.center.y / 100 - this.body.position.y;
+      if (dx * dx + dy * dy > near) continue;
+      result.push(doorObstacle(door, this.doorStates.angle(door.layout.openingId)));
+    }
+    return result;
+  }
+
+  private updateDoorStatus(): void {
+    const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
+    this.targetedDoor = targetDoor(this.doors, this.doorStates, this.body.position, this.body.feet, yaw);
+    const status = this.targetedDoor ? (this.doorStates.isOpen(this.targetedDoor.layout.openingId) ? 'open' : 'closed') : null;
+    if (status !== this.doorStatus) {
+      this.doorStatus = status;
+      this.emit();
+    }
   }
 
   setStick(stick: Vec2): void {
@@ -268,15 +309,24 @@ export class WalkMode {
     if (length > 1) direction = { x: direction.x / length, y: direction.y / length };
 
     const stickRun = Math.hypot(this.stick.x, this.stick.y) > 0.95;
-    const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || stickRun;
-    for (const step of physicsSteps(dt)) {
-      const jump = this.jumpBuffer > 0 || this.jumpHeld || this.keys.has('Space');
-      const wasOnGround = this.body.onGround;
-      this.body = stepBody(this.body, { direction, run, jump }, this.obstacles, step, this.ground);
-      // A jump that started is used up; otherwise the press waits a moment for the landing
-      this.jumpBuffer = jump && wasOnGround && this.body.velocityY > 0 ? 0 : Math.max(0, this.jumpBuffer - step);
-    }
+    const step = Math.min(dt, 0.05);
+    const jump = this.jumpBuffer > 0 || this.jumpHeld || this.keys.has('Space');
+    const wasOnGround = this.body.onGround;
+    this.body = stepBody(
+      this.body,
+      {
+        direction,
+        run: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || stickRun,
+        jump,
+      },
+      this.doors.length > 0 ? [...this.obstacles, ...this.doorObstacles()] : this.obstacles,
+      step,
+      this.ground,
+    );
+    // A jump that started is used up; otherwise the press waits a moment for the landing
+    this.jumpBuffer = jump && wasOnGround && this.body.velocityY > 0 ? 0 : Math.max(0, this.jumpBuffer - step);
     this.placeCamera();
+    this.updateDoorStatus();
   }
 
   private look(dYaw: number, dPitch: number): void {
@@ -340,7 +390,7 @@ export class WalkMode {
   }
 
   private emit(locked = this.lockControls.isLocked): void {
-    this.onStatus({ active: this.active, locked: locked && this.active, touch: this.touch });
+    this.onStatus({ active: this.active, locked: locked && this.active, touch: this.touch, door: this.active ? this.doorStatus : null });
   }
 }
 

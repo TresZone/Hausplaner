@@ -1,0 +1,100 @@
+import { DOOR_OPEN_ANGLE, doorLeafFootprint } from '../../catalog/doors';
+import { projectOnSegment } from '../../utils/geometry';
+import { type Vec2, add, scale } from '../../utils/vec2';
+import type { WalkDoor } from './physics';
+
+/** Seconds a door needs to open or close completely. */
+const SWING_SECONDS = 0.6;
+/** How far away (m) a door can be reached to open or close it. */
+export const DOOR_REACH = 1.6;
+/** A door counts as "in view" within about ±60° of the viewing direction. */
+const VIEW_COS = 0.5;
+
+/**
+ * How far each door is open. This is not part of the house model (it is not saved and not undone):
+ * like the camera, it belongs to the view. Doors start open, as drawn in the plan.
+ */
+export class DoorStates {
+  private readonly doors = new Map<string, { angle: number; target: number }>();
+
+  /** Current opening angle (radians, 0 = closed). */
+  angle(id: string): number {
+    return this.doors.get(id)?.angle ?? DOOR_OPEN_ANGLE;
+  }
+
+  /** True if the door is open or opening. */
+  isOpen(id: string): boolean {
+    return (this.doors.get(id)?.target ?? DOOR_OPEN_ANGLE) > 0;
+  }
+
+  toggle(id: string): void {
+    this.set(id, !this.isOpen(id));
+  }
+
+  set(id: string, open: boolean): void {
+    const angle = this.angle(id);
+    this.doors.set(id, { angle, target: open ? DOOR_OPEN_ANGLE : 0 });
+  }
+
+  /** True while a door is still moving. */
+  get moving(): boolean {
+    for (const door of this.doors.values()) if (door.angle !== door.target) return true;
+    return false;
+  }
+
+  /** Moves the doors towards their target angle; returns true if any of them moved. */
+  step(dt: number): boolean {
+    const speed = (DOOR_OPEN_ANGLE / SWING_SECONDS) * dt;
+    let moved = false;
+    for (const door of this.doors.values()) {
+      if (door.angle === door.target) continue;
+      const delta = door.target - door.angle;
+      door.angle = Math.abs(delta) <= speed ? door.target : door.angle + Math.sign(delta) * speed;
+      moved = true;
+    }
+    return moved;
+  }
+}
+
+/** The parts of a door you can point at: the doorway (across the opening) and the leaf, in meters. */
+function doorSegments(door: WalkDoor, angle: number): Array<[Vec2, Vec2]> {
+  const { layout } = door;
+  const half = layout.openingWidth / 2;
+  const leaf = doorLeafFootprint(layout, angle);
+  const toMeters = (p: Vec2) => scale(p, 0.01);
+  return [
+    [toMeters(add(layout.center, scale(layout.direction, -half))), toMeters(add(layout.center, scale(layout.direction, half)))],
+    [toMeters(leaf[0]), toMeters(leaf[1])],
+  ];
+}
+
+/**
+ * The door the player means: within reach, on the player's floor and in front of them (or right next to
+ * them). The nearest such door wins. `yaw` is the viewing direction (0 = towards −y in the plan).
+ */
+export function targetDoor(
+  doors: readonly WalkDoor[],
+  states: DoorStates,
+  position: Vec2,
+  feet: number,
+  yaw: number,
+): WalkDoor | null {
+  const forward = { x: -Math.sin(yaw), y: -Math.cos(yaw) };
+  let best: WalkDoor | null = null;
+  let bestDistance = Infinity;
+  for (const door of doors) {
+    if (Math.abs(door.base - feet) > 1) continue;
+    // Each part counts on its own: the open leaf next to you must not hide the doorway in front of you
+    for (const [a, b] of doorSegments(door, states.angle(door.layout.openingId))) {
+      const { point, distance } = projectOnSegment(position, a, b);
+      if (distance > DOOR_REACH || distance >= bestDistance) continue;
+      if (distance > 0.45) {
+        const facing = (forward.x * (point.x - position.x) + forward.y * (point.y - position.y)) / distance;
+        if (facing < VIEW_COS) continue;
+      }
+      best = door;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}

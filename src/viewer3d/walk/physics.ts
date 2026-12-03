@@ -7,6 +7,7 @@ import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines'
 import { pointInPolygon, projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../../utils/vec2';
 import { wallPieces } from '../wallPieces';
+import { type DoorLayout, doorLayout, doorLeafFootprint } from '../../catalog/doors';
 
 /**
  * Simple walking physics in meters. The world is seen from above (plan x/y = world x/z);
@@ -46,10 +47,19 @@ export interface WalkSurface {
   readonly holes: readonly (readonly Vec2[])[];
 }
 
+/** A door leaf the player can open and close (plan layout in cm, floor height in m). */
+export interface WalkDoor {
+  readonly layout: DoorLayout;
+  /** Height of the door's floor above the ground (m). */
+  readonly base: number;
+}
+
 /** Everything the walk needs: what blocks the way and what carries the player. */
 export interface WalkWorld {
   readonly obstacles: readonly Obstacle[];
   readonly surfaces: readonly WalkSurface[];
+  /** Door leaves: they block the way depending on how far they are open (see doorObstacle). */
+  readonly doors: readonly WalkDoor[];
 }
 
 const toMeters = (polygon: readonly Vec2[]): Vec2[] => polygon.map((p) => ({ x: p.x / 100, y: p.y / 100 }));
@@ -58,8 +68,10 @@ const toMeters = (polygon: readonly Vec2[]): Vec2[] => polygon.map((p) => ({ x: 
 export function buildWorld(project: Project): WalkWorld {
   const obstacles: Obstacle[] = [];
   const surfaces: WalkSurface[] = [];
+  const doors: WalkDoor[] = [];
   for (const floor of project.floors) {
     obstacles.push(...buildObstacles(floor));
+    doors.push(...buildDoors(floor));
     const height = floor.elevation / 100;
     // Upper floors: their floor has holes where the stairs from below come up, with railings around them
     const below = floorBelow(project, floor);
@@ -79,7 +91,29 @@ export function buildWorld(project: Project): WalkWorld {
     const outlines = computeWallOutlines(floor.walls);
     for (const outline of outlines.values()) surfaces.push({ polygon: toMeters(outline), height, holes: [] });
   }
-  return { obstacles, surfaces };
+  return { obstacles, surfaces, doors };
+}
+
+/** The doors of a floor with their leaf layout. */
+export function buildDoors(floor: Floor): WalkDoor[] {
+  const walls = new Map(floor.walls.map((wall) => [wall.id, wall]));
+  const doors: WalkDoor[] = [];
+  for (const opening of floor.openings) {
+    const wall = walls.get(opening.wallId);
+    const layout = wall ? doorLayout(wall, opening, floor.rooms) : null;
+    if (layout) doors.push({ layout, base: floor.elevation / 100 });
+  }
+  return doors;
+}
+
+/** The leaf of a door opened by `angle` (radians, 0 = closed) as an obstacle (meters). */
+export function doorObstacle(door: WalkDoor, angle: number): Obstacle {
+  const { layout, base } = door;
+  return {
+    polygon: toMeters(doorLeafFootprint(layout, angle)),
+    bottom: base + layout.bottom / 100,
+    top: base + (layout.bottom + layout.height) / 100,
+  };
 }
 
 /**
