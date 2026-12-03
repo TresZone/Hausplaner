@@ -153,7 +153,7 @@ export function Viewer3DView() {
           <p>Klicke in die Ansicht, um loszulaufen.</p>
           <ul className="keys">
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
-            <li><kbd>Maus</kbd> umsehen</li>
+            <li><kbd>Maus</kbd> oder <kbd>←</kbd><kbd>→</kbd> / <kbd>Q</kbd><kbd>E</kbd> umsehen</li>
             <li><kbd>Shift</kbd> rennen</li>
             <li><kbd>Leertaste</kbd> springen</li>
             <li><kbd>E</kbd> oder <kbd>Klick</kbd> Tür öffnen/schließen</li>
