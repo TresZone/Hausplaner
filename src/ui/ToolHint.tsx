@@ -31,6 +31,11 @@ const HINTS: Record<ToolId, { icon: IconName; title: string; text: string }> = {
     title: 'Garten gestalten',
     text: 'Wähle oben die Art der Fläche (Rasen, Terrasse, Weg, Kies, Beet, Wasser) und tippe die Ecken nacheinander. Ein Tipp auf den ersten Punkt oder „Fertig“ schließt die Fläche. Gartenflächen gehören zum Erdgeschoss.',
   },
+  stairs: {
+    icon: 'stairs',
+    title: 'Treppe einsetzen',
+    text: 'Wähle eine Treppe und klicke in den Plan (am Handy landet sie in der Mitte). Sie reicht genau bis zum Geschoss darüber, dort entsteht automatisch die Öffnung in der Decke. Drehen und verschieben wie bei Möbeln.',
+  },
   furniture: {
     icon: 'sofa',
     title: 'Möbel einrichten',

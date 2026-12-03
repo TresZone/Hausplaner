@@ -3,6 +3,8 @@ import type { Project } from '../model/types';
 import { parseProject, serializeProject } from './projectJson';
 
 const STORAGE_KEY = 'hausplaner.autosave';
+/** Copy of the last plan, kept when the app starts with an empty plan instead (settings: "Beim Start"). */
+const BACKUP_KEY = 'hausplaner.autosave.previous';
 const DELAY_MS = 600;
 
 /** Project saved automatically in the browser during the last session, if any. */
@@ -41,4 +43,35 @@ export function startAutosave(store: ProjectStore): () => void {
     unsubscribe();
     window.removeEventListener('pagehide', save);
   };
+}
+
+/** True if the plan has anything worth asking about (walls, furniture, rooms or garden areas). */
+export function hasContent(project: Project): boolean {
+  return (
+    project.site.areas.length > 0 ||
+    project.floors.some((floor) => floor.walls.length > 0 || floor.objects.length > 0 || floor.rooms.length > 0)
+  );
+}
+
+/**
+ * Keeps a copy of the automatically saved plan before the app starts with an empty one,
+ * so it can still be brought back from the settings.
+ */
+export function backupAutosave(): void {
+  try {
+    const text = localStorage.getItem(STORAGE_KEY);
+    if (text) localStorage.setItem(BACKUP_KEY, text);
+  } catch {
+    // Storage blocked – nothing to keep
+  }
+}
+
+/** The plan kept by backupAutosave(), if any. */
+export function loadBackup(): Project | null {
+  try {
+    const text = localStorage.getItem(BACKUP_KEY);
+    return text ? parseProject(text) : null;
+  } catch {
+    return null;
+  }
 }

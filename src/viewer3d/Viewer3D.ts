@@ -212,6 +212,10 @@ export class Viewer3D {
       onWalkStatus(status);
     });
 
+    // Look speed while walking (settings); follows changes right away
+    this.walk.setLookSensitivity(services.editor.get().lookSensitivity);
+    this.cleanups.push(services.editor.subscribe(() => this.walk.setLookSensitivity(services.editor.get().lookSensitivity)));
+
     this.applyViewSettings(true);
     // Test hook for automated screenshots (open the app with #debug3d)
     if (window.location.hash === '#debug3d') (window as unknown as { viewer3d?: Viewer3D }).viewer3d = this;

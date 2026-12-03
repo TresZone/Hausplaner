@@ -6,9 +6,17 @@ import { serviceWorkerPlugin } from './serviceWorkerPlugin.ts';
 
 // "npm run build"        -> installable web app (PWA) in /dist, e.g. for GitHub Pages
 // "npm run build:single" -> one self-contained HTML file in /dist-single (opens via double-click)
-export default defineConfig(({ mode }) => {
+// GitHub Actions sets GITHUB_SHA; local builds have none (no Node types here, hence the cast)
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+
+export default defineConfig(({ mode, command }) => {
   const single = mode === 'single';
   return {
+    // Version shown in the settings ("Einstellungen › Version"); see src/pwa/version.ts
+    define: {
+      __BUILD_TIME__: JSON.stringify(command === 'build' ? new Date().toISOString() : ''),
+      __BUILD_COMMIT__: JSON.stringify((env.GITHUB_SHA ?? '').slice(0, 7)),
+    },
     plugins: single ? [react(), viteSingleFile()] : [react(), serviceWorkerPlugin()],
     // Relative paths, so the app works in any sub folder (GitHub Pages: user.github.io/repo/)
     base: './',

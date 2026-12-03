@@ -26,6 +26,7 @@ import {
   selectAll,
   snapObjectTo,
 } from './actions';
+import { isCatalogTool } from './editorState';
 import { type ObjectHandleId, objectHandles } from './furnitureRenderer';
 import { hitsOpening, openingFrame } from './openingGeometry';
 import { type OpeningPreview, PLAN_PALETTES, renderPlan } from './renderer';
@@ -300,7 +301,7 @@ export class EditorController {
     this.openingPreview = null;
     this.objectPreview = null;
     this.hoverObjectHandle = null;
-    if (this.state.tool !== 'furniture' && this.state.placingItemId) this.services.editor.set({ placingItemId: null });
+    if (!isCatalogTool(this.state.tool) && this.state.placingItemId) this.services.editor.set({ placingItemId: null });
     this.updateCursorStyle();
     this.refreshPointer();
   }
@@ -499,7 +500,7 @@ export class EditorController {
     let cursor = 'default';
     if (this.interaction.kind === 'pan') cursor = 'grabbing';
     else if (this.spacePressed) cursor = 'grab';
-    else if (this.state.tool === 'furniture') cursor = this.objectPreview ? 'copy' : 'default';
+    else if (isCatalogTool(this.state.tool)) cursor = this.objectPreview ? 'copy' : 'default';
     else if (this.state.tool !== 'select') cursor = this.openingPreview?.valid === false ? 'not-allowed' : 'crosshair';
     else if (
       this.interaction.kind === 'dragWalls' ||
@@ -574,7 +575,7 @@ export class EditorController {
       this.refreshPointer();
       return;
     }
-    if (tool === 'furniture') {
+    if (isCatalogTool(tool)) {
       const itemId = this.state.placingItemId;
       if (itemId) placeCatalogItem(this.services, itemId, world);
       return;
@@ -675,7 +676,7 @@ export class EditorController {
       if (tool === 'wall' && this.preview) this.placePoint(this.preview.point);
       else if (tool === 'site' && this.preview) this.addSitePoint(this.preview.point);
       else if (tool === 'door' || tool === 'window') this.insertOpening(tool, world);
-      else if (tool === 'furniture' && this.state.placingItemId) placeCatalogItem(this.services, this.state.placingItemId, world);
+      else if (isCatalogTool(tool) && this.state.placingItemId) placeCatalogItem(this.services, this.state.placingItemId, world);
       // No hover on touch screens: hide the preview once the finger is gone
       this.preview = null;
       this.openingPreview = null;
@@ -792,7 +793,7 @@ export class EditorController {
       this.preview = null;
       this.openingPreview = this.previewOpening(tool, world);
       this.publishStatus(world, 'none');
-    } else if (tool === 'furniture') {
+    } else if (isCatalogTool(tool)) {
       this.preview = null;
       this.objectPreview = this.previewObject(world);
       this.publishStatus(world, 'none');
@@ -1263,7 +1264,7 @@ export class EditorController {
           this.typedLength = '';
           this.refreshPointer();
         } else if (this.chain) this.finishChain();
-        else if (this.state.tool === 'furniture' && this.state.placingItemId) this.services.editor.set({ placingItemId: null });
+        else if (isCatalogTool(this.state.tool) && this.state.placingItemId) this.services.editor.set({ placingItemId: null });
         else if (this.state.selectedIds.length > 0) this.services.editor.set({ selectedIds: [] });
         else this.services.editor.set({ tool: 'select' });
         break;
@@ -1285,6 +1286,7 @@ export class EditorController {
         else if (key === 't') this.services.editor.set({ tool: 'door' });
         else if (key === 'n') this.services.editor.set({ tool: 'window' });
         else if (key === 'm') this.services.editor.set({ tool: 'furniture' });
+        else if (key === 's') this.services.editor.set({ tool: 'stairs' });
         else if (key === 'g') this.services.editor.set({ tool: 'site' });
         else if (key === 'r') rotateObjects(this.services, this.state.selectedIds, event.shiftKey ? -90 : 90);
         else if (key === 'f') fitView(this.services);
@@ -1354,7 +1356,7 @@ export class EditorController {
       openingPreview: state.tool === 'door' || state.tool === 'window' ? this.openingPreview : null,
       chainPoint: isDrawing ? (this.chain?.last ?? null) : null,
       objects: floor.objects,
-      objectPreview: state.tool === 'furniture' ? this.objectPreview : null,
+      objectPreview: isCatalogTool(state.tool) ? this.objectPreview : null,
       objectHandles: (() => {
         const selected = this.selectedObject();
         return selected ? objectHandles(selected, state.view) : null;
