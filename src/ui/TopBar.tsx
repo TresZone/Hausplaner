@@ -6,6 +6,8 @@ import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { deliverFile } from './deliverFile';
 import { ExportDialog } from './ExportDialog';
+import type { UpdateService } from '../pwa/updates';
+import { SettingsDialog } from './SettingsDialog';
 import { Icon, type IconName } from './icons';
 import { COMPACT_QUERY, saveTheme } from './preferences';
 import { useMediaQuery } from './useMediaQuery';
@@ -32,8 +34,8 @@ const VIEW_OPTIONS: ReadonlyArray<{ mode: ViewMode; icon: IconName; label: strin
   { mode: '3d', icon: 'view3d', label: '3D', title: 'Nur 3D-Ansicht' },
 ];
 
-/** App bar: file menu, view switch, undo/redo, theme and help. */
-export function TopBar({ onHelp }: { onHelp: () => void }) {
+/** App bar: file menu, view switch, undo/redo, theme, settings and help. */
+export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: UpdateService }) {
   const services = useServices();
   const { editor, project } = services;
   const viewMode = useStore(editor, (s) => s.viewMode);
@@ -43,6 +45,9 @@ export function TopBar({ onHelp }: { onHelp: () => void }) {
   const undoLabel = useStore(project, (s) => s.undoLabel);
   const redoLabel = useStore(project, (s) => s.redoLabel);
   const [exportOpen, setExportOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const updateReady = useStore(updates, (s) => s.state === 'ready');
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const compact = useMediaQuery(COMPACT_QUERY);
   const closeExport = useCallback(() => setExportOpen(false), []);
 
@@ -99,6 +104,7 @@ export function TopBar({ onHelp }: { onHelp: () => void }) {
             ? [
                 { icon: theme === 'dark' ? 'sun' : 'moon', label: theme === 'dark' ? 'Heller Modus' : 'Dunkler Modus', action: toggleTheme },
                 { icon: 'help', label: 'Hilfe zum Werkzeug', action: onHelp },
+                { icon: 'gear', label: updateReady ? 'Einstellungen · Update bereit' : 'Einstellungen', action: () => setSettingsOpen(true) },
               ]
             : []
         }
@@ -143,6 +149,15 @@ export function TopBar({ onHelp }: { onHelp: () => void }) {
       <button className="icon-button hide-compact" onClick={onHelp} title="Hilfe zum aktuellen Werkzeug" aria-label="Hilfe">
         <Icon name="help" />
       </button>
+      <button
+        className={`icon-button hide-compact${updateReady ? ' has-badge' : ''}`}
+        onClick={() => setSettingsOpen(true)}
+        title={updateReady ? 'Einstellungen – eine neue Version ist bereit' : 'Einstellungen: Start, Farbmodus, Begehen, Version'}
+        aria-label="Einstellungen"
+      >
+        <Icon name="gear" />
+      </button>
+      {settingsOpen && <SettingsDialog onClose={closeSettings} updates={updates} />}
     </header>
   );
 }

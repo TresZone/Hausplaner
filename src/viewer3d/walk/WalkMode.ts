@@ -26,6 +26,17 @@ export interface WalkStatus {
 }
 
 const LOOK_SPEED_TOUCH = 0.005; // radians per pixel
+/** Mouse / touchpad look speed of three.js' PointerLockControls at sensitivity 1. */
+const POINTER_SPEED = 0.8;
+/** Turning with the arrow keys or Q / E (radians per second): walking without touchpad or mouse. */
+const KEY_TURN_SPEED = 1.9;
+/**
+ * Physics runs in steps of at most this many seconds. On a slow computer (few frames per second) several
+ * steps run per frame, so walking keeps its real speed instead of slowing down to a crawl.
+ */
+const MAX_PHYSICS_STEP = 1 / 30;
+/** Longest time (s) caught up in one frame, e.g. after the tab was in the background. */
+const MAX_FRAME_TIME = 0.25;
 const MAX_PITCH = Math.PI / 2 - 0.05;
 /**
  * Field of view while walking. A fixed vertical angle (as before: 70°) gave a slit of 38° on a phone held
@@ -65,6 +76,7 @@ export class WalkMode {
   /** Jump button held on touch screens: keeps jumping on every landing, like holding Space. */
   private jumpHeld = false;
   private lookPointer: { id: number; last: Vec2 } | null = null;
+  private lookSensitivity = 1;
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private savedCamera: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number } | null = null;
 
@@ -74,11 +86,13 @@ export class WalkMode {
     private readonly onStatus: (status: WalkStatus) => void,
   ) {
     this.lockControls = new PointerLockControls(camera, element);
-    this.lockControls.pointerSpeed = 0.8;
+    this.lockControls.pointerSpeed = POINTER_SPEED;
     // Note: three.js fires 'lock'/'unlock' before it updates isLocked, so pass the state explicitly
     const onLock = () => this.emit(true);
     // ESC releases the pointer lock -> leave walk mode
     const onUnlock = () => {
+      // Keys held while the lock was lost never send their keyup here: forget them
+      this.keys.clear();
       if (this.active && !this.touch) this.stop();
       else this.emit(false);
     };
@@ -93,6 +107,8 @@ export class WalkMode {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!this.active) return;
       this.keys.add(event.code);
+      // Arrow keys would otherwise scroll a panel or move the focus to another button
+      if (event.code.startsWith('Arrow')) event.preventDefault();
       if (event.code === 'Space') {
         if (!event.repeat) this.jumpBuffer = JUMP_BUFFER;
         event.preventDefault();
@@ -100,14 +116,20 @@ export class WalkMode {
       if (event.code === 'Escape') this.stop();
     };
     const onKeyUp = (event: KeyboardEvent) => this.keys.delete(event.code);
+    // Window or tab lost the focus (Alt+Tab, notification …): no keyup arrives, so forget all keys
     const onBlur = () => this.keys.clear();
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') this.keys.clear();
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibility);
     this.cleanups.push(() => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibility);
     });
 
     // Touch / pen: swipe on the 3D view to look around
@@ -121,7 +143,8 @@ export class WalkMode {
       const dx = event.clientX - this.lookPointer.last.x;
       const dy = event.clientY - this.lookPointer.last.y;
       this.lookPointer.last = { x: event.clientX, y: event.clientY };
-      this.look(dx * LOOK_SPEED_TOUCH, dy * LOOK_SPEED_TOUCH);
+      const speed = LOOK_SPEED_TOUCH * this.lookSensitivity;
+      this.look(dx * speed, dy * speed);
     };
     const onPointerUp = (event: PointerEvent) => {
       if (this.lookPointer?.id === event.pointerId) this.lookPointer = null;
@@ -211,6 +234,12 @@ export class WalkMode {
     if (this.active) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
   }
 
+  /** Look speed for mouse, touchpad and swiping (1 = normal), from the settings. */
+  setLookSensitivity(sensitivity: number): void {
+    this.lookSensitivity = sensitivity;
+    this.lockControls.pointerSpeed = POINTER_SPEED * sensitivity;
+  }
+
   setStick(stick: Vec2): void {
     this.stick = stick;
   }
@@ -224,41 +253,30 @@ export class WalkMode {
   /** Advances physics and camera by dt seconds. */
   update(dt: number): void {
     if (!this.active) return;
-    const forwardInput = this.axis('KeyW', 'ArrowUp') - this.axis('KeyS', 'ArrowDown') + this.stick.y;
-    const rightInput = this.axis('KeyD', 'ArrowRight') - this.axis('KeyA', 'ArrowLeft') + this.stick.x;
+    const input = walkInput(this.keys, this.stick);
+    // Turning with the keyboard (arrow keys left/right, Q/E)
+    if (input.turn !== 0) this.look(input.turn * KEY_TURN_SPEED * Math.min(dt, MAX_FRAME_TIME), 0);
     // Camera heading on the ground plane (plan x = world x, plan y = world z)
     const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
     const forward = { x: -Math.sin(yaw), y: -Math.cos(yaw) };
     const right = { x: Math.cos(yaw), y: -Math.sin(yaw) };
     let direction = {
-      x: forward.x * forwardInput + right.x * rightInput,
-      y: forward.y * forwardInput + right.y * rightInput,
+      x: forward.x * input.forward + right.x * input.right,
+      y: forward.y * input.forward + right.y * input.right,
     };
     const length = Math.hypot(direction.x, direction.y);
     if (length > 1) direction = { x: direction.x / length, y: direction.y / length };
 
     const stickRun = Math.hypot(this.stick.x, this.stick.y) > 0.95;
-    const step = Math.min(dt, 0.05);
-    const jump = this.jumpBuffer > 0 || this.jumpHeld || this.keys.has('Space');
-    const wasOnGround = this.body.onGround;
-    this.body = stepBody(
-      this.body,
-      {
-        direction,
-        run: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || stickRun,
-        jump,
-      },
-      this.obstacles,
-      step,
-      this.ground,
-    );
-    // A jump that started is used up; otherwise the press waits a moment for the landing
-    this.jumpBuffer = jump && wasOnGround && this.body.velocityY > 0 ? 0 : Math.max(0, this.jumpBuffer - step);
+    const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || stickRun;
+    for (const step of physicsSteps(dt)) {
+      const jump = this.jumpBuffer > 0 || this.jumpHeld || this.keys.has('Space');
+      const wasOnGround = this.body.onGround;
+      this.body = stepBody(this.body, { direction, run, jump }, this.obstacles, step, this.ground);
+      // A jump that started is used up; otherwise the press waits a moment for the landing
+      this.jumpBuffer = jump && wasOnGround && this.body.velocityY > 0 ? 0 : Math.max(0, this.jumpBuffer - step);
+    }
     this.placeCamera();
-  }
-
-  private axis(...codes: string[]): number {
-    return codes.some((code) => this.keys.has(code)) ? 1 : 0;
   }
 
   private look(dYaw: number, dPitch: number): void {
@@ -324,6 +342,27 @@ export class WalkMode {
   private emit(locked = this.lockControls.isLocked): void {
     this.onStatus({ active: this.active, locked: locked && this.active, touch: this.touch });
   }
+}
+
+/** Movement and turning from the held keys and the joystick (each about −1 … 1). */
+export function walkInput(keys: ReadonlySet<string>, stick: Vec2 = { x: 0, y: 0 }): { forward: number; right: number; turn: number } {
+  const held = (...codes: string[]) => (codes.some((code) => keys.has(code)) ? 1 : 0);
+  return {
+    // W / S and arrow up / down: forwards and backwards
+    forward: held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + stick.y,
+    // A / D: step sideways
+    right: held('KeyD') - held('KeyA') + stick.x,
+    // Arrow left / right and Q / E: turn (positive = to the right), so a touchpad is not needed at all
+    turn: held('ArrowRight', 'KeyE') - held('ArrowLeft', 'KeyQ'),
+  };
+}
+
+/** Splits the time of one frame into physics steps of at most MAX_PHYSICS_STEP (capped at MAX_FRAME_TIME). */
+export function physicsSteps(dt: number): number[] {
+  const total = Math.min(Math.max(dt, 0), MAX_FRAME_TIME);
+  if (total === 0) return [];
+  const count = Math.ceil(total / MAX_PHYSICS_STEP - 1e-9);
+  return Array.from({ length: count }, () => total / count);
 }
 
 /**

@@ -153,7 +153,7 @@ export function Viewer3DView() {
           <p>Klicke in die Ansicht, um loszulaufen.</p>
           <ul className="keys">
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
-            <li><kbd>Maus</kbd> umsehen</li>
+            <li><kbd>Maus</kbd> oder <kbd>←</kbd><kbd>→</kbd> / <kbd>Q</kbd><kbd>E</kbd> umsehen</li>
             <li><kbd>Shift</kbd> rennen</li>
             <li><kbd>Leertaste</kbd> springen</li>
             <li><kbd>Esc</kbd> beenden</li>
@@ -177,7 +177,7 @@ export function Viewer3DView() {
       {walk.active && !walk.touch && walk.locked && (
         <>
           <div className="crosshair" aria-hidden="true" />
-          <div className="walk-legend">WASD laufen · Shift rennen · Leertaste springen · Esc beenden</div>
+          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · Esc beenden</div>
         </>
       )}
 
