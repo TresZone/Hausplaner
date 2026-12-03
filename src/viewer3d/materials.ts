@@ -30,7 +30,18 @@ export function createMaterials() {
       specularIntensity: 1,
     }),
     frame: new THREE.MeshStandardMaterial({ color: '#fafafa', roughness: 0.4 }),
-    door: new THREE.MeshStandardMaterial({ color: '#d8c7a7', roughness: 0.55 }),
+    /** Door handles and hinges (brushed stainless steel). */
+    doorHandle: new THREE.MeshStandardMaterial({ color: '#c7cacd', roughness: 0.28, metalness: 0.9 }),
+    /** Frosted glass of glass doors: lets light through, but you cannot see through it. */
+    doorGlass: new THREE.MeshPhysicalMaterial({
+      color: '#e3ecee',
+      roughness: 0.3,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
     openingSelected: new THREE.MeshStandardMaterial({ color: '#2f6fe0', roughness: 0.5 }),
     ground: new THREE.MeshStandardMaterial({ color: '#9fb38a', roughness: 1 }),
     /** Pond or pool in the garden: dark, smooth, reflects the sky. */
