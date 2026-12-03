@@ -31,6 +31,9 @@ export function StatusBar() {
     furniture: placing
       ? 'Klicken legt das Möbelstück ab · an einer Wand dreht es sich passend · Shift = ohne Magnet · Esc bricht ab'
       : 'Möbelstück im Katalog auswählen',
+    stairs: placing
+      ? 'Klicken legt die Treppe ab · sie reicht genau bis zum Geschoss darüber · Esc bricht ab'
+      : 'Treppe in der Liste auswählen',
   };
   const hint = hints[tool];
 
