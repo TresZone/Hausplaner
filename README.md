@@ -22,7 +22,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Wände ziehen, Türen und Fenster einsetzen – mit Einrasten an Raster und Winkeln und Maßangaben
 - Räume werden automatisch erkannt, die Wohnfläche in m² steht gleich daneben
 - Mehrere Stockwerke, Treppen und ein Dach
-- Garten und Außenbereich: Wege, Terrassen, Rasen, Bäume
+- Garten und Außenbereich: Rasen, Terrasse, Wege, Kies, Beete, Teich und Bäume
 
 **Einrichten**
 - Rund 100 Möbel und Gegenstände in Kategorien wie Wohnen, Schlafen, Küche, Bad, Büro, Beleuchtung, Deko und Außen
