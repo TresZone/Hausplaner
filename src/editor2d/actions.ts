@@ -1,0 +1,453 @@
+import { findCatalogItem } from '../catalog/catalog';
+import { createPlacedObject, normalizeRotation, snapObject } from '../catalog/placement';
+import {
+  addObjects,
+  type MaterialChange,
+  type RoomMaterialChange,
+  setSurfaceMaterials,
+  type WallMaterialChange,
+  deleteItems,
+  movePoints,
+  updateObjects,
+  updateOpenings,
+  updateRoom,
+  updateWalls,
+  type ObjectProps,
+  type OpeningProps,
+  type WallProps,
+} from '../model/commands';
+import { createEmptyProject } from '../model/factory';
+import { createSampleProject } from '../model/sampleProject';
+import {
+  addFloorOnTop,
+  addSiteArea as addSiteAreaCommand,
+  createSiteArea,
+  deleteFloor,
+  deleteSiteAreas,
+  renameFloor as renameFloorCommand,
+  setFloorHeight as setFloorHeightCommand,
+  setRoof as setRoofCommand,
+  updateSiteAreas,
+} from '../model/projectCommands';
+import { floorsBottomUp } from '../model/stairs';
+import { canPlaceOpening, clampOffset } from '../model/openings';
+import type { ProjectStore } from '../model/projectStore';
+import { findFloor } from '../model/queries';
+import { wallSideRooms, type WallSide } from '../model/surfaces';
+import { roomAreaSquareMeters } from '../model/rooms';
+import type { Floor, Id, Opening, PlacedObject, Project, Roof, Room, Site, SiteArea, SiteAreaKind, Wall } from '../model/types';
+import { boundsOf } from '../utils/geometry';
+import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
+import { roundToStep } from '../utils/math';
+import type { EditorStore } from './editorState';
+import { fitBounds, zoomAt } from './viewport';
+
+/** The two stores every part of the app works with. Passed around explicitly (no globals). */
+export interface EditorServices {
+  readonly project: ProjectStore;
+  readonly editor: EditorStore;
+}
+
+export function activeFloor(services: EditorServices): Floor {
+  const project = services.project.project;
+  const floor = findFloor(project, services.editor.get().activeFloorId) ?? project.floors[0];
+  if (!floor) throw new Error('Project has no floors');
+  return floor;
+}
+
+/** Selected objects of the active floor, sorted by type. */
+export interface Selection {
+  readonly walls: readonly Wall[];
+  readonly openings: readonly Opening[];
+  readonly rooms: readonly Room[];
+  readonly objects: readonly PlacedObject[];
+  /** Garden areas (they belong to the project, not to a floor). */
+  readonly siteAreas: readonly SiteArea[];
+}
+
+export function resolveSelection(floor: Floor, ids: readonly Id[], site?: Site): Selection {
+  const set = new Set(ids);
+  return {
+    walls: floor.walls.filter((wall) => set.has(wall.id)),
+    openings: floor.openings.filter((opening) => set.has(opening.id)),
+    rooms: floor.rooms.filter((room) => set.has(room.id)),
+    objects: floor.objects.filter((object) => set.has(object.id)),
+    siteAreas: site ? site.areas.filter((area) => set.has(area.id)) : [],
+  };
+}
+
+/** Number of selected elements of all kinds. */
+export const selectionCount = (selection: Selection): number =>
+  selection.walls.length + selection.openings.length + selection.rooms.length + selection.objects.length + selection.siteAreas.length;
+
+/** Zooms so that all walls of the active floor are visible. */
+export function fitView(services: EditorServices): void {
+  const { viewportWidth, viewportHeight } = services.editor.get();
+  if (viewportWidth === 0 || viewportHeight === 0) return;
+  const points: Vec2[] = activeFloor(services).walls.flatMap((wall) => [wall.start, wall.end]);
+  const bounds = boundsOf(points) ?? { minX: -100, minY: -100, maxX: 900, maxY: 700 };
+  services.editor.set({ view: fitBounds(bounds, viewportWidth, viewportHeight) });
+}
+
+/** Zooms around the canvas center (toolbar buttons). */
+export function zoomBy(services: EditorServices, factor: number): void {
+  const { view, viewportWidth, viewportHeight } = services.editor.get();
+  services.editor.set({ view: zoomAt(view, { x: viewportWidth / 2, y: viewportHeight / 2 }, factor) });
+}
+
+export function deleteSelection(services: EditorServices): void {
+  const ids = services.editor.get().selectedIds;
+  if (ids.length === 0) return;
+  const command = deleteItems(activeFloor(services), ids);
+  if (!command.isEmpty) services.project.execute(command);
+  const project = services.project.project;
+  const areas = project.site.areas.filter((area) => ids.includes(area.id)).map((area) => area.id);
+  if (areas.length > 0) services.project.execute(deleteSiteAreas(project, areas));
+  services.editor.set({ selectedIds: [] });
+}
+
+export function selectAll(services: EditorServices): void {
+  const floor = activeFloor(services);
+  services.editor.set({
+    tool: 'select',
+    selectedIds: [
+      ...floor.walls.map((wall) => wall.id),
+      ...floor.openings.map((opening) => opening.id),
+      ...floor.objects.map((object) => object.id),
+    ],
+  });
+}
+
+/** Sets thickness and/or height of several walls in one undo step. */
+export function setWallProperties(
+  services: EditorServices,
+  wallIds: readonly Id[],
+  values: Partial<Pick<WallProps, 'thickness' | 'height'>>,
+): void {
+  const changes = new Map(wallIds.map((id) => [id, values]));
+  services.project.execute(updateWalls(activeFloor(services), changes));
+}
+
+/** Changes a wall's length by moving its end point; walls connected at that end follow. */
+export function setWallLength(services: EditorServices, wallId: Id, newLength: number): void {
+  const floor = activeFloor(services);
+  const wall = floor.walls.find((candidate) => candidate.id === wallId);
+  if (!wall || newLength < 1) return;
+  const direction = normalize(sub(wall.end, wall.start));
+  const newEnd = add(wall.start, scale(direction, newLength));
+  services.project.execute(movePoints(floor, [{ from: wall.end, to: newEnd }], 'Wandlänge ändern'));
+}
+
+/**
+ * Changes doors/windows. Width and position are checked: the opening must stay inside its wall and
+ * must not overlap another opening. Returns false (and changes nothing) if that is not possible.
+ */
+export function setOpeningProperties(
+  services: EditorServices,
+  openingIds: readonly Id[],
+  values: Partial<OpeningProps>,
+): boolean {
+  const floor = activeFloor(services);
+  const changes = new Map<Id, Partial<OpeningProps>>();
+  let openings = floor.openings;
+  for (const id of openingIds) {
+    const opening = openings.find((candidate) => candidate.id === id);
+    const wall = opening && floor.walls.find((candidate) => candidate.id === opening.wallId);
+    if (!opening || !wall) continue;
+    const next = { ...opening, ...values };
+    if (values.width !== undefined && values.offset === undefined) {
+      // Grow/shrink around the center, but stay inside the wall
+      const offset = clampOffset(wall, next.width, next.offset);
+      if (offset === null) return false;
+      next.offset = offset;
+    }
+    if (!canPlaceOpening(wall, openings, next, id, floor.walls)) return false;
+    changes.set(id, values.width !== undefined ? { ...values, offset: next.offset } : values);
+    openings = openings.map((candidate) => (candidate.id === id ? next : candidate));
+  }
+  if (changes.size > 0) services.project.execute(updateOpenings(floor, changes));
+  return true;
+}
+
+/** Distance from the wall start to the opening's left edge (cm). */
+export const openingStartDistance = (opening: Opening): number => opening.offset - opening.width / 2;
+
+export function setOpeningStartDistance(services: EditorServices, opening: Opening, distance: number): boolean {
+  return setOpeningProperties(services, [opening.id], { offset: distance + opening.width / 2 });
+}
+
+export function renameRoom(services: EditorServices, roomId: Id, name: string): void {
+  const trimmed = name.trim();
+  if (trimmed) services.project.execute(updateRoom(activeFloor(services), roomId, { name: trimmed }));
+}
+
+// ------------------------------------------------------------ surface materials (Phase 6)
+
+/** Material of one side of the selected walls ("left" = side A, "right" = side B). */
+export function setWallSideMaterial(
+  services: EditorServices,
+  wallIds: readonly Id[],
+  side: WallSide,
+  material: MaterialChange,
+  mergeKey?: string,
+): void {
+  const change: WallMaterialChange = side === 'left' ? { left: material } : { right: material };
+  const walls = new Map(wallIds.map((id) => [id, change] as const));
+  services.project.execute(setSurfaceMaterials(activeFloor(services), walls, new Map(), 'Wandmaterial ändern'), { mergeKey });
+}
+
+export function setRoomSurfaceMaterial(
+  services: EditorServices,
+  roomId: Id,
+  surface: 'floor' | 'ceiling',
+  material: MaterialChange,
+  mergeKey?: string,
+): void {
+  const change: RoomMaterialChange = surface === 'floor' ? { floor: material } : { ceiling: material };
+  const label = surface === 'floor' ? 'Bodenbelag ändern' : 'Decke ändern';
+  services.project.execute(setSurfaceMaterials(activeFloor(services), new Map(), new Map([[roomId, change]]), label), { mergeKey });
+}
+
+/** Gives all wall sides that face the room the same material. */
+export function setRoomWallsMaterial(services: EditorServices, roomId: Id, material: MaterialChange, mergeKey?: string): void {
+  const floor = activeFloor(services);
+  const walls = new Map<Id, WallMaterialChange>();
+  for (const wall of floor.walls) {
+    const rooms = wallSideRooms(wall, floor.rooms);
+    const left = rooms.left?.id === roomId;
+    const right = rooms.right?.id === roomId;
+    if (left || right) walls.set(wall.id, { ...(left ? { left: material } : {}), ...(right ? { right: material } : {}) });
+  }
+  if (walls.size === 0) return;
+  services.project.execute(setSurfaceMaterials(floor, walls, new Map(), 'Wände des Raums ändern'), { mergeKey });
+}
+
+/** Material of the facade: every wall side that does not face a room. */
+export function setFacadeMaterial(services: EditorServices, material: MaterialChange, mergeKey?: string): void {
+  const floor = activeFloor(services);
+  const walls = new Map<Id, WallMaterialChange>();
+  for (const wall of floor.walls) {
+    const rooms = wallSideRooms(wall, floor.rooms);
+    if (rooms.left && rooms.right) continue;
+    walls.set(wall.id, { ...(!rooms.left ? { left: material } : {}), ...(!rooms.right ? { right: material } : {}) });
+  }
+  if (walls.size === 0) return;
+  services.project.execute(setSurfaceMaterials(floor, walls, new Map(), 'Fassade ändern'), { mergeKey });
+}
+
+/** Replaces the current project (new / opened file / example). Clears undo history and selection. */
+export function loadProject(services: EditorServices, project: Project): void {
+  services.project.load(project);
+  services.editor.set({ activeFloorId: project.floors[0]?.id ?? '', selectedIds: [] });
+  fitView(services);
+}
+
+export function newProject(services: EditorServices): void {
+  loadProject(services, createEmptyProject());
+}
+
+export function loadSample(services: EditorServices): void {
+  loadProject(services, createSampleProject());
+}
+
+// ------------------------------------------------------------ floors, roof (Phase 7)
+
+export function switchFloor(services: EditorServices, floorId: Id): void {
+  if (services.editor.get().activeFloorId === floorId) return;
+  services.editor.set({ activeFloorId: floorId, selectedIds: [] });
+}
+
+/** Adds a floor on top (with the outer walls of the floor below) and switches to it. */
+export function addFloor(services: EditorServices): void {
+  const { command, floorId } = addFloorOnTop(services.project.project);
+  services.project.execute(command);
+  services.editor.set({ activeFloorId: floorId, selectedIds: [] });
+  services.editor.notify('Neues Geschoss mit den Außenwänden von unten angelegt');
+}
+
+/** Deletes a floor; the floor below (or the new lowest floor) becomes active. */
+export function removeFloor(services: EditorServices, floorId: Id): boolean {
+  const project = services.project.project;
+  const command = deleteFloor(project, floorId);
+  if (!command) return false;
+  const floors = floorsBottomUp(project);
+  const index = floors.findIndex((floor) => floor.id === floorId);
+  const next = floors[index - 1] ?? floors[index + 1];
+  services.project.execute(command);
+  if (services.editor.get().activeFloorId === floorId && next) services.editor.set({ activeFloorId: next.id, selectedIds: [] });
+  return true;
+}
+
+export function renameFloor(services: EditorServices, floorId: Id, name: string): void {
+  const trimmed = name.trim();
+  if (trimmed) services.project.execute(renameFloorCommand(services.project.project, floorId, trimmed));
+}
+
+export function setFloorHeight(services: EditorServices, floorId: Id, height: number): void {
+  services.project.execute(setFloorHeightCommand(services.project.project, floorId, height));
+}
+
+/** Roof of the active floor; null removes it. mergeKey joins the steps of one slider drag. */
+export function setRoof(services: EditorServices, roof: Roof | null, mergeKey?: string): void {
+  const floor = activeFloor(services);
+  services.project.execute(setRoofCommand(services.project.project, floor.id, roof, roof ? 'Dach ändern' : 'Dach entfernen'), {
+    mergeKey,
+  });
+}
+
+/** The lowest floor: the garden is drawn and edited there. */
+export function groundFloor(project: Project): Floor | undefined {
+  return floorsBottomUp(project)[0];
+}
+
+// ------------------------------------------------------------ garden (Phase 7)
+
+export function addSiteArea(services: EditorServices, kind: SiteAreaKind, polygon: readonly Vec2[]): SiteArea {
+  const area = createSiteArea(kind, polygon);
+  services.project.execute(addSiteAreaCommand(services.project.project, area));
+  return area;
+}
+
+export function setSiteAreaKind(services: EditorServices, ids: readonly Id[], kind: SiteAreaKind): void {
+  const changes = new Map(ids.map((id) => [id, { kind }] as const));
+  services.project.execute(updateSiteAreas(services.project.project, changes, 'Flächenart ändern'));
+}
+
+/** Moves garden areas (dragging); mergeKey makes one drag a single undo step. */
+export function moveSiteAreas(services: EditorServices, originals: readonly SiteArea[], delta: Vec2, mergeKey: string): void {
+  const changes = new Map(
+    originals.map((area) => [area.id, { polygon: area.polygon.map((p) => add(p, delta)) }] as const),
+  );
+  services.project.execute(updateSiteAreas(services.project.project, changes, 'Fläche verschieben'), { mergeKey });
+}
+
+/** Moves one corner of a garden area. */
+export function moveSiteAreaPoint(services: EditorServices, area: SiteArea, index: number, point: Vec2, mergeKey: string): void {
+  const polygon = area.polygon.map((p, i) => (i === index ? point : p));
+  services.project.execute(updateSiteAreas(services.project.project, new Map([[area.id, { polygon }]]), 'Ecke verschieben'), {
+    mergeKey,
+  });
+}
+
+/** Total net floor area of all rooms on the floor (m²). */
+export const floorArea = (floor: Floor): number =>
+  floor.rooms.reduce((sum, room) => sum + roomAreaSquareMeters(room), 0);
+
+// ------------------------------------------------------------ furniture
+
+/** Distance (cm) within which furniture jumps against a wall. */
+export const WALL_SNAP_DISTANCE = 30;
+
+/** Where new furniture goes without a pointer position: the middle of what the user is looking at. */
+export function placementCenter(services: EditorServices): Vec2 {
+  const state = services.editor.get();
+  if (state.viewMode === '3d' && state.view3dCenter) return state.view3dCenter;
+  const { view, viewportWidth, viewportHeight } = state;
+  if (viewportWidth > 0 && viewportHeight > 0) {
+    return { x: (viewportWidth / 2 - view.offsetX) / view.scale, y: (viewportHeight / 2 - view.offsetY) / view.scale };
+  }
+  return state.view3dCenter ?? { x: 0, y: 0 };
+}
+
+/** Snaps a moved object to grid / walls with the current magnet settings. */
+export function snapObjectTo(services: EditorServices, object: PlacedObject, position: Vec2, magnet = true) {
+  const { snap } = services.editor.get();
+  return snapObject(object, position, {
+    enabled: snap.enabled && magnet,
+    gridSize: snap.gridSize,
+    wallTolerance: WALL_SNAP_DISTANCE,
+    walls: activeFloor(services).walls,
+  });
+}
+
+/** Adds a catalog item at `position` (default: middle of the view), selects it and switches to the select tool. */
+export function placeCatalogItem(services: EditorServices, itemId: string, position?: Vec2): PlacedObject {
+  const item = findCatalogItem(itemId);
+  const floor = activeFloor(services);
+  const created = createPlacedObject(item, position ?? placementCenter(services));
+  // Stairs are as high as the floor, so their top step ends at the floor above
+  const draft = item.stair ? { ...created, scale: { x: 1, y: 1, z: floor.height / item.height } } : created;
+  const placement = snapObjectTo(services, draft, draft.position);
+  const object = { ...draft, position: placement.position, rotation: placement.rotation };
+  services.project.execute(addObjects(floor, [object], `${item.name} einfügen`));
+  services.editor.set({ tool: 'select', selectedIds: [object.id], placingItemId: null });
+  return object;
+}
+
+export interface ObjectDimensions {
+  readonly width?: number;
+  readonly depth?: number;
+  readonly height?: number;
+  readonly rotation?: number;
+  readonly elevation?: number;
+}
+
+/** Sets size (cm), rotation and height above the floor of furniture in one undo step. */
+/** Brightness of lamps (1 = 100 %, 0 = off). mergeKey joins the steps of one slider drag into one undo step. */
+export function setLampBrightness(services: EditorServices, ids: readonly Id[], brightness: number, mergeKey?: string): void {
+  const value = Math.max(0, Math.min(3, Math.round(brightness * 100) / 100));
+  const changes = new Map<Id, Partial<ObjectProps>>(ids.map((id) => [id, { brightness: value }]));
+  services.project.execute(updateObjects(activeFloor(services), changes, 'Helligkeit ändern'), { mergeKey });
+}
+
+export function setObjectProperties(services: EditorServices, ids: readonly Id[], values: ObjectDimensions): void {
+  const floor = activeFloor(services);
+  const changes = new Map<Id, Partial<ObjectProps>>();
+  for (const object of floor.objects) {
+    if (!ids.includes(object.id)) continue;
+    const item = findCatalogItem(object.catalogId);
+    const change: { -readonly [K in keyof ObjectProps]?: ObjectProps[K] } = {};
+    if (values.width !== undefined || values.depth !== undefined || values.height !== undefined) {
+      change.scale = {
+        x: values.width !== undefined ? values.width / item.width : object.scale.x,
+        y: values.depth !== undefined ? values.depth / item.depth : object.scale.y,
+        z: values.height !== undefined ? values.height / item.height : object.scale.z,
+      };
+    }
+    if (values.rotation !== undefined) change.rotation = normalizeRotation(values.rotation);
+    if (values.elevation !== undefined) change.elevation = values.elevation;
+    changes.set(object.id, change);
+  }
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes));
+}
+
+/** Turns furniture around its own center (degrees, clockwise in the plan). */
+export function rotateObjects(services: EditorServices, ids: readonly Id[], delta: number): void {
+  const floor = activeFloor(services);
+  const changes = new Map<Id, Partial<ObjectProps>>();
+  for (const object of floor.objects) {
+    if (ids.includes(object.id)) changes.set(object.id, { rotation: normalizeRotation(object.rotation + delta) });
+  }
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Möbel drehen'));
+}
+
+/** Back to the catalog size. */
+export function resetObjectSize(services: EditorServices, ids: readonly Id[]): void {
+  const floor = activeFloor(services);
+  const changes = new Map<Id, Partial<ObjectProps>>(
+    floor.objects.filter((object) => ids.includes(object.id)).map((object) => {
+      const item = findCatalogItem(object.catalogId);
+      // Stairs keep the floor height
+      return [object.id, { scale: { x: 1, y: 1, z: item.stair ? floor.height / item.height : 1 } }];
+    }),
+  );
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Originalgröße'));
+}
+
+/** Copies the selected furniture a little offset and selects the copies. */
+export function duplicateObjects(services: EditorServices, ids: readonly Id[]): void {
+  const floor = activeFloor(services);
+  const { snap } = services.editor.get();
+  const offset = Math.max(roundToStep(30, snap.gridSize), snap.gridSize);
+  const copies = floor.objects
+    .filter((object) => ids.includes(object.id))
+    .map((object) => ({
+      ...createPlacedObject(findCatalogItem(object.catalogId), add(object.position, { x: offset, y: offset })),
+      rotation: object.rotation,
+      elevation: object.elevation,
+      scale: object.scale,
+    }));
+  if (copies.length === 0) return;
+  services.project.execute(addObjects(floor, copies, copies.length === 1 ? 'Duplizieren' : `${copies.length} Möbel duplizieren`));
+  services.editor.set({ selectedIds: copies.map((copy) => copy.id) });
+}

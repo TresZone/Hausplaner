@@ -1,0 +1,58 @@
+import * as THREE from 'three';
+
+/**
+ * Fixed materials (created once per viewer, disposed with it). Walls, floors and ceilings get their
+ * materials from SurfaceMaterials (chosen per surface), furniture from the FurnitureLibrary.
+ */
+export function createMaterials() {
+  return {
+    /** Cut face on top of the walls (dark, like the walls in the plan). */
+    wallTop: new THREE.MeshStandardMaterial({ color: '#56544f', roughness: 0.9 }),
+    wallSelected: new THREE.MeshStandardMaterial({ color: '#7ea6ef', roughness: 0.8 }),
+    floorSelected: new THREE.MeshStandardMaterial({ color: '#9fbcf3', roughness: 0.75 }),
+    glass: new THREE.MeshPhysicalMaterial({
+      color: '#bcd7ee',
+      roughness: 0.05,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    }),
+    /** Realistic glass: almost clear, reflects the sky through the environment map. */
+    glassRealistic: new THREE.MeshPhysicalMaterial({
+      color: '#e4f0f4',
+      roughness: 0.02,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      envMapIntensity: 2.2,
+      specularIntensity: 1,
+    }),
+    frame: new THREE.MeshStandardMaterial({ color: '#fafafa', roughness: 0.4 }),
+    door: new THREE.MeshStandardMaterial({ color: '#d8c7a7', roughness: 0.55 }),
+    openingSelected: new THREE.MeshStandardMaterial({ color: '#2f6fe0', roughness: 0.5 }),
+    ground: new THREE.MeshStandardMaterial({ color: '#9fb38a', roughness: 1 }),
+    /** Pond or pool in the garden: dark, smooth, reflects the sky. */
+    water: new THREE.MeshPhysicalMaterial({
+      color: '#2f6378',
+      roughness: 0.06,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.92,
+      envMapIntensity: 1.6,
+    }),
+    /** Edges and underside of the roof (painted wood). */
+    fascia: new THREE.MeshStandardMaterial({ color: '#ebe7df', roughness: 0.8 }),
+    /** Stair railings (dark steel). */
+    railing: new THREE.MeshStandardMaterial({ color: '#4d5257', roughness: 0.45, metalness: 0.6 }),
+    /** Outline of selected garden areas. */
+    siteSelected: new THREE.LineBasicMaterial({ color: '#2f6fe0' }),
+  };
+}
+
+export type Materials = ReturnType<typeof createMaterials>;
+
+export function disposeMaterials(materials: Materials): void {
+  for (const material of Object.values(materials)) material.dispose();
+}

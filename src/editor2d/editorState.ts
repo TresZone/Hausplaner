@@ -1,0 +1,167 @@
+import type { ExportFile } from '../io/download';
+import type { CategoryId } from '../catalog/types';
+import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
+import type { Id, SiteAreaKind } from '../model/types';
+import { DEFAULT_DOOR, DEFAULT_WALL_HEIGHT, DEFAULT_WALL_THICKNESS, DEFAULT_WINDOW, type OpeningSize } from '../model/factory';
+import { Store } from '../utils/store';
+import type { Vec2 } from '../utils/vec2';
+import type { SnapKind } from './snapping';
+import { DEFAULT_VIEW, type ViewState } from './viewport';
+
+export type ToolId = 'select' | 'wall' | 'door' | 'window' | 'furniture' | 'site';
+
+/** Which views are visible: only the plan, plan and 3D side by side, or only 3D. */
+export type ViewMode = '2d' | 'split' | '3d';
+
+export interface SnapSettings {
+  /** Master switch. Holding Shift disables snapping temporarily. */
+  readonly enabled: boolean;
+  /** Grid step (cm) used for snapping points and lengths. */
+  readonly gridSize: number;
+  /** Angle step in degrees while drawing (15, 45, 90) or 0 for free angles. */
+  readonly angleStep: number;
+}
+
+export interface WallDefaults {
+  readonly thickness: number;
+  readonly height: number;
+}
+
+/** Live information about the wall currently being drawn (for the status bar). */
+export interface DraftInfo {
+  readonly length: number;
+  readonly angle: number;
+  /** Length typed on the keyboard, applied with Enter. */
+  readonly typedLength: string;
+}
+
+/** Editor/UI state. Not part of the project model and therefore not saved or undoable. */
+export interface EditorState {
+  readonly tool: ToolId;
+  readonly viewMode: ViewMode;
+  readonly activeFloorId: Id;
+  /** Selected walls, openings, rooms and furniture (ids are unique across all types). */
+  readonly selectedIds: readonly Id[];
+  readonly snap: SnapSettings;
+  readonly wallDefaults: WallDefaults;
+  /** Size used for new doors / windows. */
+  readonly doorDefaults: OpeningSize;
+  readonly windowDefaults: OpeningSize;
+  readonly showDimensions: boolean;
+  /** Catalog item that follows the mouse in the plan until it is placed with a click (furniture tool). */
+  readonly placingItemId: string | null;
+  /** Category shown in the furniture catalog. */
+  readonly catalogCategory: CategoryId;
+  /** Point on the floor the 3D camera looks at (plan coordinates), used to place furniture in 3D. */
+  readonly view3dCenter: Vec2 | null;
+  readonly view: ViewState;
+  /** Canvas size in CSS pixels. */
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+  readonly cursor: Vec2 | null;
+  readonly snapKind: SnapKind;
+  readonly draft: DraftInfo | null;
+  /** True while a chain of walls is being drawn (shows the "Fertig" bar). */
+  readonly chainActive: boolean;
+  readonly theme: Theme;
+  /** Look of the 3D view: plain "Planung" or "Realistisch". */
+  readonly renderMode: RenderMode;
+  readonly renderQuality: QualitySetting;
+  /** Time of day for sun and sky in hours (6.5 = 6:30), realistic view. */
+  readonly timeOfDay: number;
+  readonly lampMode: LampMode;
+  /** 3D view shows the whole house with roof instead of cutting it above the active floor. */
+  readonly wholeHouse: boolean;
+  /** Kind of garden area drawn with the garden tool. */
+  readonly siteKind: SiteAreaKind;
+  /** Number of corners of the garden area being drawn (shows the "Fertig" bar). */
+  readonly siteDraftPoints: number;
+  /** First-person walk in the 3D view is active: the plan ignores keyboard shortcuts (WASD …). */
+  readonly walking: boolean;
+  /** The photo dialog of the 3D view should open (set from the export dialog, cleared by the 3D view). */
+  readonly photoPending: boolean;
+  /** A finished export waiting in the "Datei ist fertig" sheet (phones and tablets, where downloads often fail). */
+  readonly readyFile: ExportFile | null;
+  /** Short feedback message (e.g. "Gespeichert"); `id` changes with every new message. */
+  readonly toast: Toast | null;
+}
+
+export type Theme = 'light' | 'dark';
+
+export interface Toast {
+  readonly id: number;
+  readonly text: string;
+  readonly kind: 'info' | 'error';
+}
+
+/** Requests from the UI (buttons) to the 2D editor controller, e.g. "finish the wall you are drawing". */
+export type EditorRequest =
+  | { readonly type: 'finishChain' }
+  | { readonly type: 'applyLength'; readonly length: number }
+  | { readonly type: 'finishSiteArea' }
+  | { readonly type: 'cancelSiteArea' };
+
+export interface EditorStoreOptions {
+  readonly theme?: Theme;
+  readonly viewMode?: ViewMode;
+  readonly renderMode?: RenderMode;
+  readonly renderQuality?: QualitySetting;
+  readonly timeOfDay?: number;
+  readonly lampMode?: LampMode;
+}
+
+export class EditorStore extends Store<EditorState> {
+  private readonly requestHandlers = new Set<(request: EditorRequest) => void>();
+  private toastCounter = 0;
+
+  constructor(activeFloorId: Id, options: EditorStoreOptions = {}) {
+    super({
+      tool: 'wall',
+      viewMode: options.viewMode ?? 'split',
+      activeFloorId,
+      selectedIds: [],
+      snap: { enabled: true, gridSize: 10, angleStep: 15 },
+      wallDefaults: { thickness: DEFAULT_WALL_THICKNESS, height: DEFAULT_WALL_HEIGHT },
+      doorDefaults: DEFAULT_DOOR,
+      windowDefaults: DEFAULT_WINDOW,
+      showDimensions: true,
+      placingItemId: null,
+      catalogCategory: 'living',
+      view3dCenter: null,
+      view: DEFAULT_VIEW,
+      viewportWidth: 0,
+      viewportHeight: 0,
+      cursor: null,
+      snapKind: 'none',
+      draft: null,
+      chainActive: false,
+      theme: options.theme ?? 'light',
+      renderMode: options.renderMode ?? 'planning',
+      renderQuality: options.renderQuality ?? 'auto',
+      timeOfDay: options.timeOfDay ?? 14,
+      lampMode: options.lampMode ?? 'auto',
+      wholeHouse: false,
+      siteKind: 'lawn',
+      siteDraftPoints: 0,
+      walking: false,
+      photoPending: false,
+      readyFile: null,
+      toast: null,
+    });
+  }
+
+  /** Sends a request to whoever handles it (the 2D editor controller). */
+  request(request: EditorRequest): void {
+    for (const handler of this.requestHandlers) handler(request);
+  }
+
+  onRequest(handler: (request: EditorRequest) => void): () => void {
+    this.requestHandlers.add(handler);
+    return () => this.requestHandlers.delete(handler);
+  }
+
+  /** Shows a short message at the bottom of the screen. */
+  notify(text: string, kind: Toast['kind'] = 'info'): void {
+    this.set({ toast: { id: ++this.toastCounter, text, kind } });
+  }
+}

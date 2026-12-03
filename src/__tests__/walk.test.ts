@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { createEmptyProject, createOpening, createSampleFloor, createWall } from '../model/factory';
+import type { Floor } from '../model/types';
+import { PLAYER, buildObstacles, isFree, moveWithCollisions, stepBody } from '../viewer3d/walk/physics';
+import { findCatalogItem } from '../catalog/catalog';
+import { walkFov } from '../viewer3d/walk/WalkMode';
+import { createPlacedObject } from '../catalog/placement';
+
+const baseFloor = (): Floor => createEmptyProject().floors[0]!;
+
+/** One 4 m wall along x at plan y = 0 (world z = 0), 24 cm thick, optionally with an opening. */
+function floorWithWall(opening?: 'door' | 'window'): Floor {
+  const wall = createWall({ x: -200, y: 0 }, { x: 200, y: 0 }, { thickness: 24, height: 250 });
+  const openings = opening ? [createOpening(opening, wall.id, 200, opening === 'door' ? { width: 100, height: 210, sillHeight: 0 } : { width: 100, height: 120, sillHeight: 90 })] : [];
+  return { ...baseFloor(), walls: [wall], openings };
+}
+
+const walkThrough = (floor: Floor) =>
+  moveWithCollisions({ x: 0, y: -1 }, { x: 0, y: 2 }, 0, buildObstacles(floor));
+
+describe('walking physics', () => {
+  it('stops at a wall', () => {
+    const end = walkThrough(floorWithWall());
+    expect(end.y).toBeLessThan(-0.12 - PLAYER.radius + 0.01);
+  });
+
+  it('walks through a door opening', () => {
+    expect(walkThrough(floorWithWall('door')).y).toBeCloseTo(1, 5);
+  });
+
+  it('is stopped by the sill of a window', () => {
+    expect(walkThrough(floorWithWall('window')).y).toBeLessThan(0);
+  });
+
+  it('slides along a wall when walking diagonally into it', () => {
+    const end = moveWithCollisions({ x: 0, y: -1 }, { x: 1, y: 2 }, 0, buildObstacles(floorWithWall()));
+    expect(end.x).toBeCloseTo(1, 1);
+    expect(end.y).toBeLessThan(0);
+  });
+
+  it('only the trunk of a tree blocks, not its crown', () => {
+    const tree = createPlacedObject(findCatalogItem('tree'), { x: 0, y: 0 });
+    const obstacles = buildObstacles({ ...baseFloor(), objects: [tree] });
+    expect(obstacles).toHaveLength(1);
+    // 60 cm from the trunk's center is free, the trunk itself is not
+    expect(isFree({ x: 0.6, y: 0 }, obstacles)).toBe(true);
+    expect(isFree({ x: 0.3, y: 0 }, obstacles)).toBe(false);
+    // and the crown does not block a jump either
+    expect(isFree({ x: 1, y: 0 }, obstacles, 0.6)).toBe(true);
+  });
+
+  it('jumps while running and keeps moving forward in the air', () => {
+    let body = { position: { x: 0, y: 0 }, feet: 0, velocityY: 0, onGround: true };
+    let highest = 0;
+    for (let i = 0; i < 30; i++) {
+      body = stepBody(body, { direction: { x: 0, y: -1 }, run: true, jump: i === 0 }, [], 0.016);
+      highest = Math.max(highest, body.feet);
+    }
+    expect(highest).toBeGreaterThan(0.4);
+    expect(body.position.y).toBeCloseTo(-PLAYER.runSpeed * 0.016 * 30, 5);
+  });
+
+  it('jumps and lands again (gravity)', () => {
+    let body = { position: { x: 0, y: 0 }, feet: 0, velocityY: 0, onGround: true };
+    body = stepBody(body, { direction: { x: 0, y: 0 }, run: false, jump: true }, [], 0.016);
+    expect(body.feet).toBeGreaterThan(0);
+    let maxFeet = 0;
+    for (let i = 0; i < 200; i++) {
+      body = stepBody(body, { direction: { x: 0, y: 0 }, run: false, jump: false }, [], 0.016);
+      maxFeet = Math.max(maxFeet, body.feet);
+    }
+    expect(maxFeet).toBeGreaterThan(0.4);
+    expect(body.feet).toBe(0);
+    expect(body.onGround).toBe(true);
+  });
+
+  it('finds free space in the rooms of the example house', () => {
+    const floor = createSampleFloor(baseFloor());
+    expect(isFree({ x: 4.2, y: 3.0 }, buildObstacles(floor))).toBe(true);
+    expect(isFree({ x: 6, y: 2 }, buildObstacles(floor))).toBe(false); // inside the middle wall
+  });
+
+  it('keeps a natural field of view on every screen shape', () => {
+    const horizontal = (aspect: number) => (2 * Math.atan(Math.tan((walkFov(aspect) * Math.PI) / 360) * aspect) * 180) / Math.PI;
+    // Desktop 16:9: about 75° wide
+    expect(horizontal(16 / 9)).toBeCloseTo(75, 0);
+    // Phone upright: no longer a 38° slit
+    expect(horizontal(0.5)).toBeGreaterThan(45);
+    // Phone sideways: no longer a 120° fisheye
+    expect(horizontal(2.4)).toBeLessThan(95);
+  });
+});

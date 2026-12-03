@@ -1,0 +1,859 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { type EditorServices, activeFloor, snapObjectTo } from '../editor2d/actions';
+import { updateObjects } from '../model/commands';
+import type { Floor, Id } from '../model/types';
+import type { Vec2 } from '../utils/vec2';
+import { FurnitureLibrary, OBJECT_IDS } from './furniture';
+import { boundsOf, type Bounds } from '../utils/geometry';
+import { createMaterials, disposeMaterials, type Materials } from './materials';
+import { SPECIAL_MATERIALS } from '../catalog/materials';
+import { SceneLighting } from './lighting';
+import { CM } from './meshBuilder';
+import { PostProcessing } from './postProcessing';
+import {
+  QUALITY_ORDER,
+  QUALITY_PROFILES,
+  type QualityLevel,
+  type QualityProfile,
+  type QualitySetting,
+  type RenderMode,
+} from './renderSettings';
+import { buildFloor, disposeGroup } from './sceneBuilder';
+import { buildRoof, roofBounds, roofRise } from './roofBuilder';
+import { buildSite } from './siteBuilder';
+import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairRailings } from '../model/stairs';
+import { SurfaceMaterials } from './surfaceMaterials';
+import { TextureCache } from './textureCache';
+import { type WalkStatus, WalkMode } from './walk/WalkMode';
+
+/**
+ * Rough guess whether the device is weak (phones, tablets, small laptops).
+ * Such devices get a lower resolution and smaller shadow maps from the start.
+ */
+/** Few cores or little memory: start with the lowest quality. */
+function isWeakDevice(): boolean {
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  const cores = navigator.hardwareConcurrency ?? 8;
+  return cores <= 2 || memory <= 2;
+}
+
+
+const NO_SELECTION: ReadonlySet<string> = new Set();
+
+/** Size of the ground plane (m) and of one grass texture repeat (m). */
+const GROUND_SIZE = 400;
+/** Frames slower than this (ms) while the camera moves count as "slow". */
+const SLOW_FRAME_MS = 45;
+const SLOW_FRAMES_BEFORE_DOWNGRADE = 20;
+/**
+ * Shadow maps (sun and every lamp) are re-rendered at most this often (ms) while the model keeps changing,
+ * e.g. while furniture is dragged. Lamp shadows render the scene six times each, so this keeps dragging smooth.
+ */
+const SHADOW_INTERVAL_MS = 120;
+
+/** Small numbers that identify objects of the (immutable) model, for the cache keys of the floor groups. */
+const refIds = new WeakMap<object, number>();
+let nextRefId = 1;
+function refId(value: object | undefined | null): number {
+  if (!value) return 0;
+  let id = refIds.get(value);
+  if (id === undefined) {
+    id = nextRefId++;
+    refIds.set(value, id);
+  }
+  return id;
+}
+
+/** The stairs of a floor (they cut holes into the floor above); other furniture does not matter there. */
+function stairKey(floor: Floor | undefined): string {
+  if (!floor) return '';
+  return JSON.stringify(
+    floor.objects
+      .filter(isStair)
+      .map((object) => [object.catalogId, object.position, object.rotation, object.scale, object.elevation]),
+  );
+}
+
+/** A built 3D group and the inputs it was built from. */
+interface CachedGroup {
+  readonly key: string;
+  readonly group: THREE.Group;
+}
+/** Pointer movement (px) before a press on furniture becomes a drag. */
+const DRAG_THRESHOLD_PX = 5;
+
+/** Furniture being dragged across the floor in the 3D view. */
+interface ObjectDrag {
+  readonly pointerId: number;
+  readonly objectId: Id;
+  readonly floor: Floor;
+  /** Floor point under the pointer minus the object's position when the drag started (cm). */
+  readonly grab: Vec2;
+  readonly start: { readonly x: number; readonly y: number };
+  readonly mergeKey: string;
+  moved: boolean;
+}
+
+/** Settings for a photo (still image) from the current camera. */
+export interface PhotoOptions {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * 3D view of the project. Reads the model from the stores and rebuilds the scene whenever it changes;
+ * it never modifies the model. Renders only when something changed (camera moved, model edited, resize).
+ *
+ * Two looks share the same model: "Planung" (plain colors, fast) and "Realistisch" (textures, sky,
+ * environment light, soft shadows, ambient occlusion, bloom, lamps as lights).
+ */
+export class Viewer3D {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
+  private readonly controls: OrbitControls;
+  private readonly materials: Materials;
+  private readonly lighting: SceneLighting;
+  private readonly ground: THREE.Mesh;
+  private readonly textures: TextureCache;
+  private readonly surfaces: SurfaceMaterials;
+  private readonly furniture: FurnitureLibrary;
+  private post: PostProcessing | null = null;
+  private realisticGround: THREE.MeshStandardMaterial | null = null;
+  private mode: RenderMode = 'planning';
+  /** Quality level in use (the setting "auto" starts from the device and steps down when slow). */
+  private qualityLevel: QualityLevel = 'high';
+  private appliedShadowType: THREE.ShadowMapType | null = null;
+  private sceneKey = '';
+  private shadowsDirty = true;
+  private qualitySetting: QualitySetting | null = null;
+  private content: THREE.Group | null = null;
+  /**
+   * Built floors and garden, reused while their inputs stay the same: editing one floor only rebuilds that
+   * floor. `cacheVersion` changes with the look and quality (the materials are recreated then).
+   */
+  private readonly groupCache = new Map<string, CachedGroup>();
+  private cacheVersion = 0;
+  private lastShadowUpdate = Number.NEGATIVE_INFINITY;
+  private shadowTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Group of the active floor inside `content`: furniture is picked and dragged only there. */
+  private activeContent: THREE.Group | null = null;
+  private readonly cleanups: Array<() => void> = [];
+  private frameHandle: number | null = null;
+  private needsRebuild = true;
+  private fittedProjectId: string | null = null;
+  private width = 0;
+  private height = 0;
+  /** True once the user moved the camera; until then it is re-fitted when the view size changes. */
+  private cameraTouched = false;
+  private readonly walk: WalkMode;
+  private readonly timer = new THREE.Timer();
+  private lastFrameTime = 0;
+  private slowFrames = 0;
+  private readonly raycaster = new THREE.Raycaster();
+  private objectDrag: ObjectDrag | null = null;
+  /** Press on empty space: a click without dragging clears the selection. */
+  private emptyPress: { readonly pointerId: number; readonly x: number; readonly y: number } | null = null;
+  private dragCounter = 0;
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly services: EditorServices,
+    onWalkStatus: (status: WalkStatus) => void = () => undefined,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.enabled = true;
+    // Nothing that casts shadows moves while the camera moves: render shadows only after changes
+    // (see shadowsDirty). This keeps lamp shadows affordable on phones.
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(this.renderer.domElement);
+
+    this.materials = createMaterials();
+    this.textures = new TextureCache(() => this.requestRender());
+    this.surfaces = new SurfaceMaterials(this.textures);
+    this.furniture = new FurnitureLibrary(this.textures);
+    this.lighting = new SceneLighting(this.scene, this.renderer, this.materials.ground);
+
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), this.materials.ground);
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.position.y = -0.03; // a little below the room floors to avoid flickering
+    this.ground.receiveShadow = true;
+    this.scene.add(this.ground);
+
+    // Orbit camera: left drag rotates, right/middle drag pans, wheel zooms
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.12;
+    this.controls.screenSpacePanning = true;
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the ground
+    this.controls.minDistance = 0.5;
+    this.controls.maxDistance = 300;
+    this.controls.addEventListener('change', () => this.requestRender());
+    this.controls.addEventListener('start', () => {
+      this.cameraTouched = true;
+    });
+    this.controls.addEventListener('end', () => this.publishViewCenter());
+    this.attachFurnitureInput();
+    this.camera.position.set(8, 12, 18);
+    this.controls.target.set(0, 0, 0);
+
+    this.walk = new WalkMode(this.camera, this.renderer.domElement, (status) => {
+      this.controls.enabled = !status.active;
+      this.applyPixelRatio();
+      if (!status.active) {
+        this.controls.update();
+        this.requestRender();
+      }
+      services.editor.set({ walking: status.active });
+      onWalkStatus(status);
+    });
+
+    this.applyViewSettings(true);
+    // Test hook for automated screenshots (open the app with #debug3d)
+    if (window.location.hash === '#debug3d') (window as unknown as { viewer3d?: Viewer3D }).viewer3d = this;
+
+    this.cleanups.push(services.project.subscribe(() => this.invalidate()));
+    let previousSettings = this.settingsKey();
+    this.cleanups.push(
+      services.editor.subscribe(() => {
+        const key = this.settingsKey();
+        if (key !== previousSettings) {
+          previousSettings = key;
+          this.applyViewSettings(false);
+        }
+      }),
+    );
+    let previousSelection = services.editor.get().selectedIds;
+    let previousFloor = services.editor.get().activeFloorId;
+    let previousWholeHouse = services.editor.get().wholeHouse;
+    this.cleanups.push(
+      services.editor.subscribe(() => {
+        const { selectedIds, activeFloorId, wholeHouse } = services.editor.get();
+        if (selectedIds !== previousSelection || activeFloorId !== previousFloor || wholeHouse !== previousWholeHouse) {
+          previousSelection = selectedIds;
+          previousFloor = activeFloorId;
+          previousWholeHouse = wholeHouse;
+          this.invalidate();
+        }
+      }),
+    );
+    const observer = new ResizeObserver(() => this.onResize());
+    observer.observe(container);
+    this.cleanups.push(() => observer.disconnect());
+    this.onResize();
+  }
+
+  dispose(): void {
+    this.walk.dispose();
+    for (const cleanup of this.cleanups) cleanup();
+    if (this.frameHandle !== null) cancelAnimationFrame(this.frameHandle);
+    this.controls.dispose();
+    if (this.shadowTimer !== null) clearTimeout(this.shadowTimer);
+    this.clearGroupCache();
+    this.furniture.dispose();
+    this.surfaces.dispose();
+    this.textures.dispose();
+    this.lighting.dispose();
+    this.post?.dispose();
+    this.realisticGround?.dispose();
+    this.ground.geometry.dispose();
+    disposeMaterials(this.materials);
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  /** Starts the first-person walk (touch = joystick and swipe instead of mouse and keyboard). */
+  startWalk(touch: boolean): void {
+    if (this.needsRebuild) this.rebuild();
+    this.walk.start(this.services.project.project, activeFloor(this.services), touch);
+    this.timer.update();
+    // Walking shows the whole house (all floors and the roof)
+    this.invalidate();
+  }
+
+  stopWalk(): void {
+    this.walk.stop();
+    this.invalidate();
+  }
+
+  /** Desktop: capture the mouse again after the browser released it. */
+  lockPointer(): void {
+    this.walk.lock();
+  }
+
+  setJoystick(x: number, y: number): void {
+    this.walk.setStick({ x, y });
+  }
+
+  /** Jump button pressed (true) or released (false). */
+  setJump(held: boolean): void {
+    this.walk.setJump(held);
+  }
+
+  /** Moves the camera so that the whole floor is visible from a raised front-left angle. */
+  resetCamera(): void {
+    const bounds = this.planBounds();
+    const center = new THREE.Vector3(((bounds.minX + bounds.maxX) / 2) * CM, 0, ((bounds.minY + bounds.maxY) / 2) * CM);
+    const width = (bounds.maxX - bounds.minX) * CM;
+    const depth = (bounds.maxY - bounds.minY) * CM;
+    // Radius of a sphere around the house (all floors and the roof)
+    const height = this.houseHeight();
+    const radius = Math.max(Math.hypot(width, depth, height) / 2, 2);
+    // Use the narrower of the vertical and horizontal field of view so the house fits in split view, too
+    const vertical = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const horizontal = Math.atan(Math.tan(vertical) * this.camera.aspect);
+    const distance = (radius / Math.sin(Math.min(vertical, horizontal))) * 1.05;
+    const direction = new THREE.Vector3(-0.45, 0.85, 0.75).normalize();
+    this.controls.target.copy(center).setY(Math.max(1, height / 3));
+    this.camera.position.copy(center).addScaledVector(direction, distance);
+    this.controls.update();
+    this.cameraTouched = false;
+    this.publishViewCenter();
+    this.requestRender();
+  }
+
+  /** Tells the editor where the camera looks, so new furniture appears in the middle of the 3D view. */
+  private publishViewCenter(): void {
+    const target = this.controls.target;
+    this.services.editor.set({ view3dCenter: { x: Math.round(target.x / CM), y: Math.round(target.z / CM) } });
+  }
+
+  // ------------------------------------------------------------ furniture: select and drag in 3D
+
+  /**
+   * Pressing on furniture selects it and drags it over the floor; everything else goes to the orbit
+   * controls. The listeners run in the capture phase so they can claim the press before OrbitControls.
+   */
+  private attachFurnitureInput(): void {
+    const canvas = this.renderer.domElement;
+    const down = (event: PointerEvent) => this.onPointerDown(event);
+    const move = (event: PointerEvent) => this.onPointerMove(event);
+    const up = (event: PointerEvent) => this.onPointerUp(event);
+    canvas.addEventListener('pointerdown', down, { capture: true });
+    canvas.addEventListener('pointermove', move, { capture: true });
+    canvas.addEventListener('pointerup', up, { capture: true });
+    canvas.addEventListener('pointercancel', up, { capture: true });
+    this.cleanups.push(() => {
+      canvas.removeEventListener('pointerdown', down, { capture: true });
+      canvas.removeEventListener('pointermove', move, { capture: true });
+      canvas.removeEventListener('pointerup', up, { capture: true });
+      canvas.removeEventListener('pointercancel', up, { capture: true });
+    });
+  }
+
+  private setPointerFromEvent(event: PointerEvent): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(pointer, this.camera);
+  }
+
+  /** Id of the piece of furniture under the pointer. */
+  private pickObject(event: PointerEvent): Id | null {
+    if (!this.activeContent) return null;
+    this.setPointerFromEvent(event);
+    const meshes: THREE.Object3D[] = [];
+    this.activeContent.traverse((object) => {
+      if (object.userData[OBJECT_IDS]) meshes.push(object);
+    });
+    const hit = this.raycaster.intersectObjects(meshes, false)[0];
+    if (!hit || hit.instanceId === undefined) return null;
+    const ids = hit.object.userData[OBJECT_IDS] as Id[];
+    return ids[hit.instanceId] ?? null;
+  }
+
+  /** Point on the floor under the pointer, in plan coordinates (cm). */
+  private floorPoint(event: PointerEvent): Vec2 | null {
+    this.setPointerFromEvent(event);
+    const elevation = activeFloor(this.services).elevation * CM;
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -elevation);
+    const hit = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+    return hit ? { x: hit.x / CM, y: hit.z / CM } : null;
+  }
+
+  private onPointerDown(event: PointerEvent): void {
+    if (this.walk.isActive) return;
+    if (this.objectDrag) {
+      // A second finger while dragging furniture: ignore it instead of starting to orbit
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (event.button !== 0) return;
+    const id = this.pickObject(event);
+    if (!id) {
+      this.emptyPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      return;
+    }
+    const floor = activeFloor(this.services);
+    const object = floor.objects.find((candidate) => candidate.id === id);
+    const point = this.floorPoint(event);
+    if (!object || !point) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    const { selectedIds } = this.services.editor.get();
+    if (selectedIds.length !== 1 || selectedIds[0] !== id) this.services.editor.set({ tool: 'select', selectedIds: [id] });
+    this.renderer.domElement.setPointerCapture(event.pointerId);
+    this.objectDrag = {
+      pointerId: event.pointerId,
+      objectId: id,
+      floor,
+      grab: { x: point.x - object.position.x, y: point.y - object.position.y },
+      start: { x: event.clientX, y: event.clientY },
+      mergeKey: `drag3d-${++this.dragCounter}`,
+      moved: false,
+    };
+    this.renderer.domElement.style.cursor = 'grabbing';
+  }
+
+  private onPointerMove(event: PointerEvent): void {
+    const drag = this.objectDrag;
+    if (!drag) {
+      if (event.pointerType === 'mouse' && event.buttons === 0 && !this.walk.isActive) {
+        this.renderer.domElement.style.cursor = this.pickObject(event) ? 'grab' : '';
+      }
+      return;
+    }
+    if (event.pointerId !== drag.pointerId) return;
+    event.stopImmediatePropagation();
+    if (!drag.moved && Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) < DRAG_THRESHOLD_PX) return;
+    drag.moved = true;
+    const object = drag.floor.objects.find((candidate) => candidate.id === drag.objectId);
+    const point = this.floorPoint(event);
+    if (!object || !point) return;
+    const placement = snapObjectTo(
+      this.services,
+      object,
+      { x: point.x - drag.grab.x, y: point.y - drag.grab.y },
+      !event.shiftKey,
+    );
+    const change = { position: placement.position, rotation: placement.rotation };
+    this.services.project.execute(updateObjects(drag.floor, new Map([[object.id, change]]), 'Möbel verschieben'), {
+      mergeKey: drag.mergeKey,
+    });
+  }
+
+  private onPointerUp(event: PointerEvent): void {
+    const drag = this.objectDrag;
+    if (drag && event.pointerId === drag.pointerId) {
+      event.stopImmediatePropagation();
+      this.objectDrag = null;
+      if (this.renderer.domElement.hasPointerCapture(event.pointerId)) {
+        this.renderer.domElement.releasePointerCapture(event.pointerId);
+      }
+      this.renderer.domElement.style.cursor = event.pointerType === 'mouse' ? 'grab' : '';
+      return;
+    }
+    const press = this.emptyPress;
+    if (press && press.pointerId === event.pointerId) {
+      this.emptyPress = null;
+      const clicked = Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD_PX;
+      if (clicked && event.type === 'pointerup' && this.services.editor.get().selectedIds.length > 0) {
+        this.services.editor.set({ selectedIds: [] });
+      }
+    }
+  }
+
+  private settingsKey(): string {
+    const { theme, renderMode, renderQuality, timeOfDay, lampMode } = this.services.editor.get();
+    return `${theme}|${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}`;
+  }
+
+  private initialQuality(): QualityLevel {
+    const setting = this.services.editor.get().renderQuality;
+    if (setting !== 'auto') return setting;
+    // Phones and tablets start in the middle; slow frames step down from there automatically
+    if (isWeakDevice()) return 'low';
+    return window.matchMedia('(pointer: coarse)').matches ? 'medium' : 'high';
+  }
+
+  private get profile(): QualityProfile {
+    return QUALITY_PROFILES[this.qualityLevel];
+  }
+
+  /** Lamps give light in the realistic view when switched on, or automatically when it is dark. */
+  private get lampsOn(): boolean {
+    const { lampMode } = this.services.editor.get();
+    return lampMode === 'on' || (lampMode === 'auto' && this.lighting.current.dark);
+  }
+
+  /** Applies look, quality, time of day, lamps and theme from the editor state. */
+  private applyViewSettings(initial: boolean): void {
+    this.shadowsDirty = true;
+    const state = this.services.editor.get();
+    if (state.renderQuality !== this.qualitySetting) {
+      this.qualitySetting = state.renderQuality;
+      this.qualityLevel = this.initialQuality();
+      this.slowFrames = 0;
+    }
+    this.mode = state.renderMode;
+    this.lighting.configure(this.mode, state.timeOfDay, state.theme);
+    const lampsOn = this.lampsOn;
+    // Lamp shades glow brightly when on, so the bloom catches them; ceilings get less self-light at night
+    this.furniture.setGlow(this.mode === 'realistic' ? (lampsOn ? 6 : 0.08) : 0.55);
+    this.surfaces.setCeilingGlow(this.mode === 'realistic' ? 0.2 + 0.8 * this.lighting.current.daylight : 0.55);
+    this.applyQuality();
+    this.ground.material = this.mode === 'realistic' ? this.groundMaterial() : this.materials.ground;
+    // Lamps, materials and furniture detail depend on look, quality and whether lamps are lit
+    const sceneKey = `${this.mode}|${this.qualityLevel}|${lampsOn}`;
+    if (initial || sceneKey !== this.sceneKey) {
+      this.sceneKey = sceneKey;
+      this.needsRebuild = true;
+    }
+    this.requestRender();
+  }
+
+  /** Grass for the realistic view. */
+  private groundMaterial(): THREE.MeshStandardMaterial {
+    if (this.realisticGround) return this.realisticGround;
+    // Little sky reflection: at flat angles grass would otherwise look misty
+    const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, envMapIntensity: 0.3 });
+    const grass = SPECIAL_MATERIALS.grass;
+    const repeat = GROUND_SIZE / grass.repeat;
+    this.textures.use(grass, 256, material, (set) => {
+      material.map = set.map;
+      material.normalMap = set.normalMap;
+      material.roughnessMap = set.roughnessMap;
+      for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(repeat, repeat);
+    });
+    this.realisticGround = material;
+    return material;
+  }
+
+  /** Applies resolution, shadows, textures and effects of the current quality level and look. */
+  private applyQuality(): void {
+    this.shadowsDirty = true;
+    this.cacheVersion += 1; // materials may be recreated: build every floor again
+    const profile = this.profile;
+    const realistic = this.mode === 'realistic';
+    this.renderer.setPixelRatio(this.targetPixelRatio());
+    this.renderer.toneMapping = realistic ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = realistic ? 1 : 1;
+    // PCF shadows in both views (softened by the radius in the realistic view). The blurred VSM type
+    // cannot be used: three.js does not support it for lamps (point lights), so walls would not block them.
+    const shadowType = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = shadowType;
+    const sun = this.lighting.sun;
+    const mapSize = realistic ? profile.shadowMapSize : Math.min(profile.shadowMapSize, 2048);
+    sun.shadow.radius = realistic ? profile.shadowRadius : 1;
+    sun.shadow.bias = realistic ? -0.0002 : -0.0004;
+    if (sun.shadow.mapSize.x !== mapSize || this.appliedShadowType !== shadowType) {
+      sun.shadow.mapSize.set(mapSize, mapSize);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      if (this.appliedShadowType !== null && this.appliedShadowType !== shadowType) this.refreshMaterials();
+      this.appliedShadowType = shadowType;
+    }
+    this.textures.anisotropy = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
+    this.surfaces.configure(this.mode, profile.textureSize);
+    this.furniture.configure({ mode: this.mode, textureSize: profile.textureSize, detailed: realistic && profile.detailedFurniture });
+    if (realistic) {
+      this.post ??= new PostProcessing(this.renderer, this.scene, this.camera);
+      this.post.configure({ ambientOcclusion: profile.ambientOcclusion, bloom: profile.bloom });
+    }
+    if (this.width > 0) this.resizeTargets();
+  }
+
+  private targetPixelRatio(): number {
+    const profile = this.profile;
+    return Math.min(window.devicePixelRatio || 1, this.walk?.isActive ? profile.walkPixelRatio : profile.pixelRatio);
+  }
+
+  /** Walking starts or ends: switch between the walk and the still resolution. */
+  private applyPixelRatio(): void {
+    const ratio = this.targetPixelRatio();
+    if (this.renderer.getPixelRatio() === ratio) return;
+    this.renderer.setPixelRatio(ratio);
+    if (this.width > 0) this.resizeTargets();
+  }
+
+  /** Shader programs depend on the shadow type: rebuild them after switching. */
+  private refreshMaterials(): void {
+    this.scene.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const list = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of list) material.needsUpdate = true;
+    });
+  }
+
+  private resizeTargets(): void {
+    this.renderer.setSize(this.width, this.height);
+    this.post?.setSize(this.width, this.height, this.renderer.getPixelRatio());
+  }
+
+  /** Counts slow frames while the camera moves and lowers the quality if it stays slow ("auto" only). */
+  private trackFrameTime(): void {
+    const now = performance.now();
+    const interval = now - this.lastFrameTime;
+    this.lastFrameTime = now;
+    if (interval > 200) return; // first frame after a pause, not representative
+    this.slowFrames = interval > SLOW_FRAME_MS ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 1);
+    if (this.slowFrames < SLOW_FRAMES_BEFORE_DOWNGRADE || this.services.editor.get().renderQuality !== 'auto') return;
+    const next = QUALITY_ORDER[QUALITY_ORDER.indexOf(this.qualityLevel) + 1];
+    this.slowFrames = 0;
+    if (!next) return;
+    this.qualityLevel = next;
+    this.applyQuality();
+    this.needsRebuild = true;
+  }
+
+  /** Places the orbit camera (meters, world coordinates); used by automated screenshot tests. */
+  lookFrom(eye: [number, number, number], target: [number, number, number]): void {
+    this.camera.position.set(...eye);
+    this.controls.target.set(...target);
+    this.controls.update();
+    this.requestRender();
+  }
+
+  /** Quality in use right now (shown next to "Auto" in the settings). */
+  get activeQuality(): QualityLevel {
+    return this.qualityLevel;
+  }
+
+  /** Area of the house in the plan: walls of all floors (the garden is only included for the sun's shadows). */
+  private planBounds(withSite = false): Bounds {
+    const project = this.services.project.project;
+    const points = project.floors.flatMap((floor) => floor.walls.flatMap((wall) => [wall.start, wall.end]));
+    if (withSite) points.push(...project.site.areas.flatMap((area) => area.polygon));
+    return boundsOf(points) ?? { minX: -500, minY: -500, maxX: 500, maxY: 500 };
+  }
+
+  /** Height of the house (m): top of the highest floor plus its roof. */
+  private houseHeight(): number {
+    const floors = floorsBottomUp(this.services.project.project);
+    const top = floors[floors.length - 1];
+    if (!top) return 2.5;
+    const bounds = top.roof ? roofBounds(top) : null;
+    const rise = top.roof && bounds ? roofRise(top.roof, bounds) : 0;
+    const walls = top.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
+    return Math.max((top.elevation + walls + rise) * CM, 2.5);
+  }
+
+  private invalidate(): void {
+    this.needsRebuild = true;
+    this.requestRender();
+  }
+
+  private onResize(): void {
+    this.width = this.container.clientWidth;
+    this.height = this.container.clientHeight;
+    if (this.width === 0 || this.height === 0) return;
+    this.resizeTargets();
+    this.camera.aspect = this.width / this.height;
+    this.camera.updateProjectionMatrix();
+    this.walk.fitFov();
+    // e.g. switching from "Beides" to "3D": keep the whole house in view unless the user moved the camera
+    if (!this.cameraTouched && this.fittedProjectId !== null && !this.walk.isActive) this.resetCamera();
+    this.requestRender();
+  }
+
+  private requestRender(): void {
+    if (this.frameHandle !== null) return;
+    this.frameHandle = requestAnimationFrame(() => {
+      this.frameHandle = null;
+      this.renderFrame();
+    });
+  }
+
+  private rebuild(): void {
+    this.shadowsDirty = true;
+    this.needsRebuild = false;
+    if (this.content) this.scene.remove(this.content);
+    const project = this.services.project.project;
+    const active = activeFloor(this.services);
+    const { selectedIds, wholeHouse } = this.services.editor.get();
+    const selected = new Set(selectedIds);
+    const selectionKey = selectedIds.join(',');
+    // Normally the house is cut above the active floor so you can look into it;
+    // "Ganzes Haus" and the walk show every floor and the roof.
+    const showAll = wholeHouse || this.walk.isActive;
+    const floors = floorsBottomUp(project).filter((floor) => showAll || floor.elevation <= active.elevation);
+    const content = new THREE.Group();
+    content.name = 'house';
+    this.activeContent = null;
+    const used = new Set<string>();
+    let lampBudget = this.mode === 'realistic' ? this.profile.maxLamps : 0;
+    // The active floor first, so its lamps get light sources before the others
+    const ordered = [active, ...floors.filter((floor) => floor.id !== active.id)];
+    for (const floor of ordered) {
+      if (!floors.includes(floor)) continue;
+      const isActive = floor.id === active.id;
+      const below = floorBelow(project, floor);
+      const above = floorAbove(project, floor);
+      const hasFloorAbove = above !== undefined;
+      const aboveShown = above !== undefined && floors.includes(above);
+      const withRoof = showAll && floor.roof !== undefined;
+      // Everything the floor's group depends on: the floor itself, the stairs below (holes, railings),
+      // whether a floor lies above (wall height), the roof, the selection and the lamp budget
+      const key = [
+        this.cacheVersion,
+        refId(floor),
+        stairKey(below),
+        hasFloorAbove,
+        aboveShown,
+        withRoof,
+        isActive ? selectionKey : '',
+        lampBudget,
+      ].join('|');
+      const group = this.cachedGroup(`floor:${floor.id}`, key, used, () => {
+        const built = buildFloor(
+          floor,
+          isActive ? selected : NO_SELECTION,
+          {
+            materials: this.materials,
+            surfaces: this.surfaces,
+            furniture: this.furniture,
+            mode: this.mode,
+            maxLamps: lampBudget,
+            lampShadowSize: this.profile.lampShadowSize,
+            lampsOn: this.lampsOn,
+          },
+          {
+            floorAbove: hasFloorAbove,
+            floorHoles: stairCutouts(below),
+            ceilingHoles: stairCutouts(floor),
+            railings: stairRailings(below, floor),
+            aboveShown,
+          },
+        );
+        if (withRoof && floor.roof) {
+          const roof = buildRoof(floor, floor.roof, this.surfaces, this.materials.fascia);
+          if (roof) built.add(roof);
+        }
+        return built;
+      });
+      group.traverse((object) => {
+        if (object instanceof THREE.Light) lampBudget -= 1;
+      });
+      if (isActive) this.activeContent = group;
+      content.add(group);
+    }
+    const siteKey = `${this.cacheVersion}|${refId(project.site)}|${selectionKey}`;
+    content.add(
+      this.cachedGroup('site', siteKey, used, () =>
+        buildSite(project.site, this.surfaces, this.materials.water, selected, this.materials.siteSelected),
+      ),
+    );
+    // Floors that are no longer shown (or were deleted) are freed
+    for (const [name, entry] of this.groupCache) {
+      if (used.has(name)) continue;
+      disposeGroup(entry.group);
+      this.groupCache.delete(name);
+    }
+    this.content = content;
+    this.scene.add(this.content);
+    this.lighting.fitTo(this.planBounds(true));
+    if (this.walk.isActive) this.walk.updateWorld(project);
+
+    // Frame the house when a project is opened (or the first walls appear)
+    if (this.fittedProjectId !== project.id && active.walls.length > 0 && !this.walk.isActive) {
+      this.fittedProjectId = project.id;
+      this.resetCamera();
+    }
+  }
+
+  /** Returns the cached group if it was built from the same inputs, otherwise builds it again. */
+  private cachedGroup(name: string, key: string, used: Set<string>, build: () => THREE.Group): THREE.Group {
+    used.add(name);
+    const cached = this.groupCache.get(name);
+    if (cached?.key === key) return cached.group;
+    if (cached) disposeGroup(cached.group);
+    const group = build();
+    this.groupCache.set(name, { key, group });
+    return group;
+  }
+
+  private clearGroupCache(): void {
+    for (const entry of this.groupCache.values()) disposeGroup(entry.group);
+    this.groupCache.clear();
+  }
+
+  private renderFrame(): void {
+    if (this.width === 0 || this.height === 0) return;
+    if (this.needsRebuild) this.rebuild();
+    if (this.walk.isActive) {
+      // Walking needs a continuous loop (physics and gravity run every frame)
+      this.walk.update(this.timer.update().getDelta());
+      this.requestRender();
+    } else {
+      // With damping the camera keeps gliding for a few frames; update() emits 'change' while it moves
+      this.controls.update();
+    }
+    this.draw();
+    this.trackFrameTime();
+  }
+
+  private draw(): void {
+    if (this.shadowsDirty) {
+      const wait = SHADOW_INTERVAL_MS - (performance.now() - this.lastShadowUpdate);
+      if (wait <= 0) {
+        this.shadowsDirty = false;
+        this.lastShadowUpdate = performance.now();
+        this.renderer.shadowMap.needsUpdate = true;
+      } else if (this.shadowTimer === null) {
+        // Changes keep coming (e.g. dragging): draw now with the old shadows and update them a little later
+        this.shadowTimer = setTimeout(() => {
+          this.shadowTimer = null;
+          this.requestRender();
+        }, wait);
+      }
+    }
+    if (this.mode === 'realistic' && this.post) {
+      this.lighting.updateEnvironment();
+      this.post.render();
+    } else this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Renders a still image from the current camera at the requested size, in the best quality:
+   * all textures finished, high-quality shadows and effects, and rendered at up to twice the size
+   * and scaled down for smooth edges. Returns a PNG data URL.
+   */
+  capturePhoto(options: PhotoOptions): string {
+    if (this.needsRebuild) this.rebuild();
+    this.textures.flush();
+    const previousLevel = this.qualityLevel;
+    const previousPixelRatio = this.renderer.getPixelRatio();
+    const maxSize = Math.min(this.renderer.capabilities.maxTextureSize, 8192);
+    const supersample = Math.max(1, Math.min(2, maxSize / Math.max(options.width, options.height)));
+    const width = Math.round(options.width * supersample);
+    const height = Math.round(options.height * supersample);
+    this.qualityLevel = this.mode === 'realistic' && !isWeakDevice() ? 'high' : previousLevel;
+    this.applyQuality();
+    if (this.qualityLevel !== previousLevel) this.rebuild();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.post?.setSize(width, height, 1);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.walk.fitFov();
+    this.shadowsDirty = true;
+    this.lastShadowUpdate = Number.NEGATIVE_INFINITY; // the photo needs current shadows right away
+    this.draw();
+    const canvas = document.createElement('canvas');
+    canvas.width = options.width;
+    canvas.height = options.height;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(this.renderer.domElement, 0, 0, options.width, options.height);
+    }
+    const url = canvas.toDataURL('image/png');
+
+    // Back to the normal view
+    this.qualityLevel = previousLevel;
+    this.renderer.setPixelRatio(previousPixelRatio);
+    this.applyQuality();
+    this.needsRebuild = true;
+    this.camera.aspect = this.width / this.height;
+    this.camera.updateProjectionMatrix();
+    this.walk.fitFov();
+    this.requestRender();
+    return url;
+  }
+}

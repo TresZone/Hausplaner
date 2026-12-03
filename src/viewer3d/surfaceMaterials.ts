@@ -1,0 +1,102 @@
+import * as THREE from 'three';
+import { findSurfaceMaterial, type SurfaceMaterial } from '../catalog/materials';
+import type { RenderMode } from './renderSettings';
+import type { TextureCache } from './textureCache';
+
+export type SurfaceUsage = 'wall' | 'floor' | 'ceiling';
+
+/**
+ * Three.js materials for the surface materials of walls, floors and ceilings.
+ * "Planung": plain colors (fast, like before). "Realistisch": physically based materials with generated
+ * color, normal and roughness textures. Materials are shared by all surfaces with the same material.
+ */
+export class SurfaceMaterials {
+  private readonly cache = new Map<string, THREE.MeshStandardMaterial>();
+  private mode: RenderMode = 'planning';
+  private textureSize = 512;
+  /** Brightness of the ceiling's self-illumination (it only gets light from below). */
+  private ceilingGlow = 0.55;
+
+  constructor(private readonly textures: TextureCache) {}
+
+  configure(mode: RenderMode, textureSize: number): void {
+    if (mode === this.mode && textureSize === this.textureSize) return;
+    this.clear();
+    this.mode = mode;
+    this.textureSize = textureSize;
+  }
+
+  /** Ceilings glow a little in daylight so rooms do not look gloomy; at night the lamps take over. */
+  setCeilingGlow(value: number): void {
+    this.ceilingGlow = value;
+    for (const [key, material] of this.cache) {
+      if (key.endsWith('|ceiling')) material.emissiveIntensity = this.ceilingEmissive();
+    }
+  }
+
+  private ceilingEmissive(): number {
+    return this.mode === 'realistic' ? this.ceilingGlow * 0.35 : this.ceilingGlow;
+  }
+
+  get(id: string | undefined, fallbackId: string, usage: SurfaceUsage): THREE.MeshStandardMaterial {
+    const surface = findSurfaceMaterial(id, fallbackId);
+    const key = `${surface.id}|${usage}`;
+    let material = this.cache.get(key);
+    if (!material) {
+      material = this.mode === 'planning' ? this.plain(surface, usage) : this.realistic(surface, usage);
+      material.name = key;
+      this.cache.set(key, material);
+    }
+    return material;
+  }
+
+  dispose(): void {
+    this.clear();
+  }
+
+  private clear(): void {
+    for (const material of this.cache.values()) {
+      this.textures.release(material);
+      material.dispose();
+    }
+    this.cache.clear();
+  }
+
+  private plain(surface: SurfaceMaterial, usage: SurfaceUsage): THREE.MeshStandardMaterial {
+    if (usage === 'ceiling') {
+      return new THREE.MeshStandardMaterial({
+        color: surface.color,
+        roughness: 0.95,
+        side: THREE.FrontSide, // faces down: solid from inside, see-through from above (doll's house view)
+        emissive: '#9a978f',
+        emissiveIntensity: this.ceilingEmissive(),
+      });
+    }
+    return new THREE.MeshStandardMaterial({ color: surface.color, roughness: usage === 'floor' ? 0.75 : 0.9 });
+  }
+
+  private realistic(surface: SurfaceMaterial, usage: SurfaceUsage): THREE.MeshStandardMaterial {
+    const glossy = surface.pattern === 'tiles' || surface.pattern === 'marble' || surface.pattern === 'wood';
+    const material: THREE.MeshStandardMaterial =
+      glossy && usage === 'floor'
+        ? new THREE.MeshPhysicalMaterial({ clearcoat: surface.pattern === 'wood' ? 0.25 : 0.5, clearcoatRoughness: 0.25 })
+        : new THREE.MeshStandardMaterial();
+    material.color.set('#ffffff'); // the color map carries the color
+    material.roughness = 1; // multiplied with the roughness map
+    material.metalness = 0;
+    if (usage === 'ceiling') {
+      material.side = THREE.FrontSide; // the ceiling geometry faces down
+      material.emissive.set('#8c8a84');
+      material.emissiveIntensity = this.ceilingEmissive();
+    }
+    const repeat = 1 / surface.repeat;
+    this.textures.use(surface, this.textureSize, material, (set) => {
+      material.map = set.map;
+      material.normalMap = set.normalMap;
+      material.roughnessMap = set.roughnessMap;
+      // The placeholder textures exist from the start, so swapping them needs no shader rebuild
+      for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(repeat, repeat);
+    });
+    return material;
+  }
+}

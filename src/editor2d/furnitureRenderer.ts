@@ -1,0 +1,149 @@
+import { findCatalogItem } from '../catalog/catalog';
+import { objectCorners, objectSize } from '../catalog/placement';
+import { partOutline } from '../catalog/shapes';
+import { mixColor, planParts } from '../catalog/symbol';
+import type { PlacedObject } from '../model/types';
+import { degToRad } from '../utils/math';
+import type { Vec2 } from '../utils/vec2';
+import type { PlanPalette } from './renderer';
+import { type ViewState, worldToScreen } from './viewport';
+
+/** Furniture colors are softened towards the background so the plan stays calm. */
+const OBJECT_FADE = 0.25;
+
+export type ObjectLook = 'normal' | 'hover' | 'selected' | 'preview';
+
+/** Handles of a selected piece of furniture (plan coordinates). */
+export interface ObjectHandles {
+  readonly corners: readonly Vec2[];
+  readonly rotate: Vec2;
+  /** Front-center of the object, start of the line to the rotate handle. */
+  readonly anchor: Vec2;
+}
+
+/** Draws the top-view symbol of a piece of furniture, built from the same parts as its 3D model. */
+export function drawObject(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  object: PlacedObject,
+  palette: PlanPalette,
+  look: ObjectLook,
+): void {
+  const item = findCatalogItem(object.catalogId);
+  const center = worldToScreen(view, object.position);
+  const sx = view.scale * object.scale.x;
+  const sy = view.scale * object.scale.y;
+
+  ctx.save();
+  ctx.translate(center.x, center.y);
+  ctx.rotate(degToRad(object.rotation));
+  if (look === 'preview') ctx.globalAlpha = 0.65;
+  ctx.lineWidth = 1;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = palette.objectStroke;
+  const alpha = look === 'preview' ? 0.65 : 1;
+  for (const part of planParts(item)) {
+    const outline = partOutline(part);
+    const fill = mixColor(part.color, palette.background, OBJECT_FADE);
+    const translucent = part.opacity !== undefined && part.opacity < 1;
+    tracePolygon(ctx, outline.outer, sx, sy);
+    ctx.fillStyle = fill;
+    ctx.globalAlpha = alpha * (translucent ? 0.35 : 1);
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+    ctx.stroke();
+    if (outline.hollow) {
+      // Opening of a bathtub or basin: a little darker, with its own outline
+      tracePolygon(ctx, outline.hollow, sx, sy);
+      ctx.fillStyle = mixColor(fill, '#5f7280', 0.12);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  if (look !== 'normal') {
+    // Outline of the footprint: accent color for selection, preview and hover
+    const corners = objectCorners(object).map((p) => worldToScreen(view, p));
+    ctx.beginPath();
+    corners.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.strokeStyle = palette.wallSelected;
+    ctx.lineWidth = look === 'hover' ? 1.5 : 2;
+    if (look === 'preview') ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function tracePolygon(ctx: CanvasRenderingContext2D, points: readonly Vec2[], sx: number, sy: number): void {
+  ctx.beginPath();
+  points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x * sx, p.y * sy) : ctx.lineTo(p.x * sx, p.y * sy)));
+  ctx.closePath();
+}
+
+/** Distance (px) of the rotate handle in front of the object. */
+const ROTATE_HANDLE_OFFSET_PX = 28;
+
+export function objectHandles(object: PlacedObject, view: ViewState): ObjectHandles {
+  const corners = objectCorners(object);
+  const { depth } = objectSize(object);
+  const angle = degToRad(object.rotation);
+  const front = { x: -Math.sin(angle), y: Math.cos(angle) };
+  const anchor = {
+    x: object.position.x + front.x * (depth / 2),
+    y: object.position.y + front.y * (depth / 2),
+  };
+  const offset = ROTATE_HANDLE_OFFSET_PX / view.scale;
+  return { corners, anchor, rotate: { x: anchor.x + front.x * offset, y: anchor.y + front.y * offset } };
+}
+
+export type ObjectHandleId = { readonly type: 'rotate' } | { readonly type: 'corner'; readonly index: number };
+
+export function drawObjectHandles(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  handles: ObjectHandles,
+  hover: ObjectHandleId | null,
+  palette: PlanPalette,
+): void {
+  const anchor = worldToScreen(view, handles.anchor);
+  const rotate = worldToScreen(view, handles.rotate);
+  ctx.beginPath();
+  ctx.moveTo(anchor.x, anchor.y);
+  ctx.lineTo(rotate.x, rotate.y);
+  ctx.strokeStyle = palette.wallSelected;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Rotate handle: filled circle with a small circular arrow
+  const rotateHover = hover?.type === 'rotate';
+  ctx.beginPath();
+  ctx.arc(rotate.x, rotate.y, rotateHover ? 10 : 9, 0, Math.PI * 2);
+  ctx.fillStyle = palette.wallSelected;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(rotate.x, rotate.y, 4.5, -Math.PI * 0.9, Math.PI * 0.55);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  const tip = { x: rotate.x + 4.5 * Math.cos(Math.PI * 0.55), y: rotate.y + 4.5 * Math.sin(Math.PI * 0.55) };
+  ctx.beginPath();
+  ctx.moveTo(tip.x - 3, tip.y - 1);
+  ctx.lineTo(tip.x, tip.y);
+  ctx.lineTo(tip.x + 0.5, tip.y - 3.2);
+  ctx.stroke();
+
+  handles.corners.forEach((corner, index) => {
+    const p = worldToScreen(view, corner);
+    const isHover = hover?.type === 'corner' && hover.index === index;
+    const size = isHover ? 11 : 9;
+    ctx.beginPath();
+    ctx.rect(p.x - size / 2, p.y - size / 2, size, size);
+    ctx.fillStyle = isHover ? palette.wallSelected : palette.handle;
+    ctx.fill();
+    ctx.strokeStyle = palette.wallSelected;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
+}
