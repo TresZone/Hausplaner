@@ -1,10 +1,12 @@
 import { DOOR_OPEN_ANGLE, doorLeafFootprint } from '../../catalog/doors';
 import { projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, scale } from '../../utils/vec2';
-import type { WalkDoor } from './physics';
+import { type Obstacle, PLAYER, type WalkDoor, doorObstacle } from './physics';
 
 /** Seconds a door needs to open or close completely. */
 const SWING_SECONDS = 0.6;
+/** Garage doors are motor-driven and take their time. */
+const GARAGE_SECONDS = 3;
 /** How far away (m) a door can be reached to open or close it. */
 export const DOOR_REACH = 1.6;
 /** A door counts as "in view" within about ±60° of the viewing direction. */
@@ -16,10 +18,24 @@ const VIEW_COS = 0.5;
  */
 export class DoorStates {
   private readonly doors = new Map<string, { angle: number; target: number }>();
+  /** Doors that move slowly (garage doors). */
+  private readonly slow = new Set<string>();
 
   /** Current opening angle (radians, 0 = closed). */
   angle(id: string): number {
     return this.doors.get(id)?.angle ?? DOOR_OPEN_ANGLE;
+  }
+
+  /**
+   * Sets the starting state of a door that has none yet (doors start open as drawn, garage doors closed).
+   * Doors the player already moved keep their state.
+   */
+  ensure(id: string, open: boolean, slow = false): void {
+    if (slow) this.slow.add(id);
+    else this.slow.delete(id);
+    if (this.doors.has(id)) return;
+    const angle = open ? DOOR_OPEN_ANGLE : 0;
+    this.doors.set(id, { angle, target: angle });
   }
 
   /** True if the door is open or opening. */
@@ -44,10 +60,10 @@ export class DoorStates {
 
   /** Moves the doors towards their target angle; returns true if any of them moved. */
   step(dt: number): boolean {
-    const speed = (DOOR_OPEN_ANGLE / SWING_SECONDS) * dt;
     let moved = false;
-    for (const door of this.doors.values()) {
+    for (const [id, door] of this.doors) {
       if (door.angle === door.target) continue;
+      const speed = (DOOR_OPEN_ANGLE / (this.slow.has(id) ? GARAGE_SECONDS : SWING_SECONDS)) * dt;
       const delta = door.target - door.angle;
       door.angle = Math.abs(delta) <= speed ? door.target : door.angle + Math.sign(delta) * speed;
       moved = true;
@@ -97,4 +113,18 @@ export function targetDoor(
     }
   }
   return best;
+}
+
+/** Obstacles of the door leaves near `position` (m), at their current angle (far doors cannot be touched). */
+export function nearbyDoorObstacles(doors: readonly WalkDoor[], states: DoorStates, position: Vec2): Obstacle[] {
+  const result: Obstacle[] = [];
+  for (const door of doors) {
+    // Garage doors are wide: measure from their middle with their half width added
+    const reach = PLAYER.radius + 2.5 + door.layout.width / 200;
+    const dx = door.layout.center.x / 100 - position.x;
+    const dy = door.layout.center.y / 100 - position.y;
+    if (dx * dx + dy * dy > reach * reach) continue;
+    result.push(doorObstacle(door, states.angle(door.layout.openingId)));
+  }
+  return result;
 }

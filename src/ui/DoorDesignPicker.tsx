@@ -1,4 +1,4 @@
-import { DOOR_FINISHES, DOOR_STYLES, doorLayout } from '../catalog/doors';
+import { DOOR_FINISHES, DOOR_STYLES, GARAGE_DOOR_SIZE, doorLayout } from '../catalog/doors';
 import { type EditorServices, activeFloor, setOpeningProperties } from '../editor2d/actions';
 import type { DoorFinish, DoorStyle, Opening } from '../model/types';
 
@@ -7,7 +7,15 @@ function DoorPreview({ style }: { style: DoorStyle }) {
   const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinejoin: 'round' as const };
   return (
     <svg viewBox="0 0 28 44" width="22" height="34" aria-hidden="true">
-      <rect x="3" y="2" width="22" height="40" rx="1" {...stroke} />
+      {style === 'garage' ? (
+        <>
+          <rect x="1" y="12" width="26" height="30" rx="1" {...stroke} />
+          <path d="M1 19.5h26 M1 27h26 M1 34.5h26" {...stroke} strokeWidth={0.9} />
+          <path d="M11 39h6" {...stroke} strokeWidth={2} strokeLinecap="round" />
+        </>
+      ) : (
+        <rect x="3" y="2" width="22" height="40" rx="1" {...stroke} />
+      )}
       {style === 'panels' && (
         <>
           <rect x="6.5" y="6" width="6.5" height="13" {...stroke} />
@@ -29,7 +37,7 @@ function DoorPreview({ style }: { style: DoorStyle }) {
           <path d="M20.5 13v16" {...stroke} strokeWidth={2.2} strokeLinecap="round" />
         </>
       )}
-      {style !== 'entrance' && <path d="M21.5 23h-4" {...stroke} strokeWidth={2} strokeLinecap="round" />}
+      {style !== 'entrance' && style !== 'garage' && <path d="M21.5 23h-4" {...stroke} strokeWidth={2} strokeLinecap="round" />}
     </svg>
   );
 }
@@ -48,9 +56,15 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
   const style = styles.size === 1 ? [...styles][0] : undefined;
   const finish = finishes.size === 1 ? [...finishes][0] : undefined;
 
-  const chooseStyle = (value: DoorStyle) =>
+  const chooseStyle = (value: DoorStyle) => {
+    // A garage door in a doorway of normal size: make it as big as a usual garage door (if it fits)
+    if (value === 'garage' && doors.every((door) => door.width < GARAGE_DOOR_SIZE.width - 50)) {
+      const height = Math.max(GARAGE_DOOR_SIZE.height, ...doors.map((door) => door.height));
+      if (setOpeningProperties(services, ids, { doorStyle: value, width: GARAGE_DOOR_SIZE.width, height })) return;
+    }
     // A new design brings its usual surface, unless one was chosen on purpose
     setOpeningProperties(services, ids, { doorStyle: value });
+  };
   const chooseFinish = (value: DoorFinish) => setOpeningProperties(services, ids, { doorFinish: value });
 
   return (
@@ -89,7 +103,10 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
           </button>
         ))}
       </div>
-      <p className="note">Zu sehen in der 3D-Ansicht. Beim Begehen öffnest und schließt du Türen mit F, einem Klick oder der Tür-Taste; in der 3D-Ansicht mit einem Doppelklick.</p>
+      <p className="note">
+        Zu sehen in der 3D-Ansicht. Beim Begehen öffnest und schließt du Türen mit F, einem Klick oder der Tür-Taste; in der 3D-Ansicht mit einem Doppelklick.
+        {style === 'garage' && ' Das Garagentor fährt dabei nach oben unter die Decke, in den Raum hinein.'}
+      </p>
     </>
   );
 }

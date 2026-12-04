@@ -4,6 +4,7 @@ import { boundsOf, labelPoint } from '../utils/geometry';
 import { formatMeters, formatSquareMeters } from '../utils/format';
 import { type Vec2, add, angleOf, cross, distance, normalize, perp, scale, sub } from '../utils/vec2';
 import { doorLeaf, type OpeningFrame, openingFrame } from './openingGeometry';
+import { doorLayout } from '../catalog/doors';
 import type { SnapResult } from './snapping';
 import { type ViewState, screenToWorld, worldToScreen } from './viewport';
 import { computeJointCaps, computeWallOutlines, type JointCap, type WallOutline } from '../model/wallOutlines';
@@ -190,7 +191,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
     drawObject(ctx, view, object, COLORS, look);
   }
   if (input.objectPreview) drawObject(ctx, view, input.objectPreview, COLORS, 'preview');
-  for (const item of placed) drawOpeningSymbol(ctx, view, item.wall, item.opening, item.color, COLORS);
+  for (const item of placed) drawOpeningSymbol(ctx, view, item.wall, item.opening, item.color, COLORS, input.rooms);
 
   const centroid = centroidOf(input.walls);
   if (input.showDimensions) {
@@ -591,6 +592,7 @@ function drawOpeningSymbol(
   opening: Opening,
   color: string,
   COLORS: PlanPalette,
+  rooms: readonly Room[],
 ): void {
   const frame = openingFrame(wall, opening);
   const s = (p: Vec2) => worldToScreen(view, p);
@@ -632,6 +634,11 @@ function drawOpeningSymbol(
     return;
   }
 
+  if (opening.doorStyle === 'garage') {
+    drawGarageDoorSymbol(ctx, view, wall, opening, rooms);
+    return;
+  }
+
   // Door: leaf opened by 90° and the swing arc
   const leaf = doorLeaf(frame, opening);
   const hinge = s(leaf.hinge);
@@ -649,6 +656,38 @@ function drawOpeningSymbol(
   ctx.setLineDash([4, 3]);
   ctx.beginPath();
   ctx.arc(hinge.x, hinge.y, distance(hinge, leafEnd), angleOf(from), angleOf(to), cross(from, to) < 0);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/**
+ * Garage door: the closed door as a bold line on the wall face it hangs on, and the open door under the
+ * ceiling as a dashed outline (where it runs to when opened). Stroke color is set by the caller.
+ */
+function drawGarageDoorSymbol(ctx: CanvasRenderingContext2D, view: ViewState, wall: Wall, opening: Opening, rooms: readonly Room[]): void {
+  const layout = doorLayout(wall, opening, rooms);
+  if (!layout) return;
+  const s = (p: Vec2) => worldToScreen(view, p);
+  const half = scale(layout.direction, layout.width / 2);
+  const face = add(layout.hinge, scale(layout.swing, layout.thickness / 2));
+  const a = s(sub(face, half));
+  const b = s(add(face, half));
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+  // Open: lies flat under the ceiling, as deep as the door is high
+  const reach = scale(layout.swing, layout.height);
+  const c = s(add(add(face, half), reach));
+  const d = s(add(sub(face, half), reach));
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(b.x, b.y);
+  ctx.lineTo(c.x, c.y);
+  ctx.lineTo(d.x, d.y);
+  ctx.lineTo(a.x, a.y);
   ctx.stroke();
   ctx.setLineDash([]);
 }

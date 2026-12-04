@@ -3,7 +3,7 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import type { Floor, Project } from '../../model/types';
 import { labelPoint, pointInPolygon, polygonArea } from '../../utils/geometry';
 import type { Vec2 } from '../../utils/vec2';
-import { DoorStates, targetDoor } from './doors';
+import { DoorStates, nearbyDoorObstacles, targetDoor } from './doors';
 import {
   type BodyState,
   type GroundHeight,
@@ -11,7 +11,6 @@ import {
   PLAYER,
   type WalkDoor,
   buildWorld,
-  doorObstacle,
   flatGround,
   isFree,
   pushOut,
@@ -200,7 +199,7 @@ export class WalkMode {
     };
     this.updateWorld(project);
     const feet = floor.elevation / 100;
-    const start = this.startPoint(floor, feet);
+    const start = walkStartPoint(floor, feet, this.obstacles, this.ground);
     this.body = { position: start.position, feet: start.outside ? 0 : feet, velocityY: 0, onGround: true };
     this.euler.set(-0.05, start.yaw, 0);
     this.camera.quaternion.setFromEuler(this.euler);
@@ -247,6 +246,8 @@ export class WalkMode {
     const world = buildWorld(project);
     this.obstacles = world.obstacles;
     this.doors = world.doors;
+    // Garage doors start closed and move slowly
+    for (const door of this.doors) if (door.layout.style === 'garage') this.doorStates.ensure(door.layout.openingId, false, true);
     this.ground = worldGround(world);
     if (this.active) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
   }
@@ -267,15 +268,7 @@ export class WalkMode {
 
   /** Obstacles of the door leaves near the player, at their current angle. */
   private doorObstacles(): Obstacle[] {
-    const near = (PLAYER.radius + 2.5) ** 2;
-    const result: Obstacle[] = [];
-    for (const door of this.doors) {
-      const dx = door.layout.center.x / 100 - this.body.position.x;
-      const dy = door.layout.center.y / 100 - this.body.position.y;
-      if (dx * dx + dy * dy > near) continue;
-      result.push(doorObstacle(door, this.doorStates.angle(door.layout.openingId)));
-    }
-    return result;
+    return nearbyDoorObstacles(this.doors, this.doorStates, this.body.position);
   }
 
   private updateDoorStatus(): void {
@@ -347,52 +340,57 @@ export class WalkMode {
     return this.obstacles.filter((o) => o.top > feet + PLAYER.stepHeight && o.bottom < feet + PLAYER.height);
   }
 
-  /**
-   * Start in the largest room: from its middle, look in the direction with the longest free view and
-   * step back towards the opposite wall, so the room is seen across its depth (like entering it).
-   * Without rooms: 3 m in front of the house, looking at it.
-   */
-  private startPoint(floor: Floor, feet: number): { position: Vec2; yaw: number; outside?: boolean } {
-    const rooms = [...floor.rooms].sort((a, b) => polygonArea(b.polygon) - polygonArea(a.polygon));
-    for (const room of rooms) {
-      const p = labelPoint(room.polygon);
-      const inside = room.polygon.map((q) => ({ x: q.x / 100, y: q.y / 100 }));
-      const standable = (q: Vec2) =>
-        pointInPolygon(q, inside) && isFree(q, this.obstacles, feet) && Math.abs(this.ground(q, feet) - feet) < 1e-6;
-      // The middle of the room is often taken by a table: look for the nearest free spot around it
-      const center = nearestFree({ x: p.x / 100, y: p.y / 100 }, standable);
-      if (!center) continue;
-      // Try 24 directions, each from a spot stepped back towards the wall behind; keep the widest view
-      let choice = { position: center, yaw: Math.PI, score: -1 };
-      for (let i = 0; i < 24; i++) {
-        const yaw = (i / 24) * Math.PI * 2;
-        const back = { x: Math.sin(yaw), y: Math.cos(yaw) };
-        const behind = viewDistance(center, yaw + Math.PI, feet, this.obstacles, inside);
-        let position = center;
-        for (let step = Math.min(behind - 0.6, 2.5); step > 0; step -= 0.25) {
-          const candidate = { x: center.x + back.x * step, y: center.y + back.y * step };
-          if (standable(candidate)) {
-            position = candidate;
-            break;
-          }
-        }
-        const score = viewScore(position, yaw, feet, this.obstacles, inside);
-        if (score > choice.score + 0.05) choice = { position, yaw, score };
-      }
-      return { position: choice.position, yaw: choice.yaw };
-    }
-    const points = floor.walls.flatMap((wall) => [wall.start, wall.end]);
-    if (points.length === 0) return { position: { x: 0, y: 3 }, yaw: 0, outside: true };
-    const minX = Math.min(...points.map((p) => p.x)) / 100;
-    const maxX = Math.max(...points.map((p) => p.x)) / 100;
-    const maxY = Math.max(...points.map((p) => p.y)) / 100;
-    // yaw 0 looks towards −z, i.e. towards smaller plan y = into the house
-    return { position: { x: (minX + maxX) / 2, y: maxY + 3 }, yaw: 0, outside: true };
-  }
-
   private emit(locked = this.lockControls.isLocked): void {
     this.onStatus({ active: this.active, locked: locked && this.active, touch: this.touch, door: this.active ? this.doorStatus : null });
   }
+}
+
+/**
+ * Start in the largest room: from its middle, look in the direction with the longest free view and
+ * step back towards the opposite wall, so the room is seen across its depth (like entering it).
+ * Without rooms: 3 m in front of the house, looking at it.
+ */
+export function walkStartPoint(
+  floor: Floor,
+  feet: number,
+  obstacles: readonly Obstacle[],
+  ground: GroundHeight,
+): { position: Vec2; yaw: number; outside?: boolean } {
+  const rooms = [...floor.rooms].sort((a, b) => polygonArea(b.polygon) - polygonArea(a.polygon));
+  for (const room of rooms) {
+    const p = labelPoint(room.polygon);
+    const inside = room.polygon.map((q) => ({ x: q.x / 100, y: q.y / 100 }));
+    const standable = (q: Vec2) =>
+      pointInPolygon(q, inside) && isFree(q, obstacles, feet) && Math.abs(ground(q, feet) - feet) < 1e-6;
+    // The middle of the room is often taken by a table: look for the nearest free spot around it
+    const center = nearestFree({ x: p.x / 100, y: p.y / 100 }, standable);
+    if (!center) continue;
+    // Try 24 directions, each from a spot stepped back towards the wall behind; keep the widest view
+    let choice = { position: center, yaw: Math.PI, score: -1 };
+    for (let i = 0; i < 24; i++) {
+      const yaw = (i / 24) * Math.PI * 2;
+      const back = { x: Math.sin(yaw), y: Math.cos(yaw) };
+      const behind = viewDistance(center, yaw + Math.PI, feet, obstacles, inside);
+      let position = center;
+      for (let step = Math.min(behind - 0.6, 2.5); step > 0; step -= 0.25) {
+        const candidate = { x: center.x + back.x * step, y: center.y + back.y * step };
+        if (standable(candidate)) {
+          position = candidate;
+          break;
+        }
+      }
+      const score = viewScore(position, yaw, feet, obstacles, inside);
+      if (score > choice.score + 0.05) choice = { position, yaw, score };
+    }
+    return { position: choice.position, yaw: choice.yaw };
+  }
+  const points = floor.walls.flatMap((wall) => [wall.start, wall.end]);
+  if (points.length === 0) return { position: { x: 0, y: 3 }, yaw: 0, outside: true };
+  const minX = Math.min(...points.map((p) => p.x)) / 100;
+  const maxX = Math.max(...points.map((p) => p.x)) / 100;
+  const maxY = Math.max(...points.map((p) => p.y)) / 100;
+  // yaw 0 looks towards −z, i.e. towards smaller plan y = into the house
+  return { position: { x: (minX + maxX) / 2, y: maxY + 3 }, yaw: 0, outside: true };
 }
 
 /** Movement and turning from the held keys and the joystick (each about −1 … 1). */
