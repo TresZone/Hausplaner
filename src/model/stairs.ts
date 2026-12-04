@@ -212,6 +212,33 @@ export interface StairSideRailing {
   /** "railing" on a free side; "wall" = only a handrail, where the side runs along a wall. */
   readonly kind: 'railing' | 'wall';
   readonly points: readonly StairPlanPoint[];
+  /** The steps of the stair (plan footprint, top in cm above the floor): what the bars stand on. */
+  readonly steps: readonly StairStep[];
+}
+
+/** One step seen from above: its footprint in the plan (cm) and the height of its top above the floor. */
+export interface StairStep {
+  readonly polygon: readonly Vec2[];
+  readonly top: number;
+}
+
+/** How far beside the steps a bar still stands at the height of the nearest step (cm). */
+const STEP_REACH = 30;
+
+/**
+ * Height of the step surface under a point of the plan: the top of the highest step whose footprint holds
+ * it (steps overlap a little at the nosing). Just beside the steps (the ends of a spiral railing) the
+ * nearest step counts; further away `fallback`.
+ */
+export function stepTopAt(steps: readonly StairStep[], point: Vec2, fallback: number): number {
+  let top = -Infinity;
+  let nearest = { distance: STEP_REACH, top: fallback };
+  for (const step of steps) {
+    const distance = distanceToPolygon(point, step.polygon);
+    if (distance < 1e-6) top = Math.max(top, step.top);
+    else if (distance < nearest.distance) nearest = { distance, top: step.top };
+  }
+  return top === -Infinity ? nearest.top : top;
 }
 
 export interface StairPlanPoint {
@@ -232,6 +259,10 @@ export function stairSideRailings(floor: Floor): StairSideRailing[] {
     const item = findCatalogItem(object.catalogId);
     if (style === 'none' || !item.stair) continue;
     const steps = item.parts.filter((part) => part.shape === 'box');
+    const stepsInPlan: StairStep[] = steps.map((part) => ({
+      polygon: partCorners(part).map((corner) => localToPlan(object, corner)),
+      top: object.elevation + (part.z + part.h) * object.scale.z,
+    }));
     const toPlan = (p: StairRailPoint): StairPlanPoint => {
       const plan = localToPlan(object, p);
       return { x: plan.x, y: plan.y, z: object.elevation + p.z * object.scale.z };
@@ -240,7 +271,7 @@ export function stairSideRailings(floor: Floor): StairSideRailing[] {
       let run: StairRailPoint[] = [];
       let runKind: 'railing' | 'wall' | null = null;
       const flush = () => {
-        if (runKind && run.length >= 2) result.push({ stairId: object.id, style, kind: runKind, points: run.map(toPlan) });
+        if (runKind && run.length >= 2) result.push({ stairId: object.id, style, kind: runKind, points: run.map(toPlan), steps: stepsInPlan });
         run = [];
         runKind = null;
       };
