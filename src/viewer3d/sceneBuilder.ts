@@ -13,10 +13,11 @@ import type { RenderMode } from './renderSettings';
 import type { SurfaceMaterials } from './surfaceMaterials';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import { type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
+import { buildDoorLeaf, doorFrameGeometry } from './doors';
+import { doorFinishInfo, doorLayout } from '../catalog/doors';
 
 const FRAME_WIDTH = 6; // cm
 const FRAME_DEPTH = 8; // cm
-const DOOR_LEAF_THICKNESS = 4; // cm
 
 /** Everything the scene builder needs besides the model: materials and the furniture library. */
 export interface SceneContext {
@@ -148,6 +149,8 @@ export function buildFloor(
   const wallById = new Map(floor.walls.map((wall) => [wall.id, wall]));
   const frames: THREE.BufferGeometry[] = [];
   const selectedFrames: THREE.BufferGeometry[] = [];
+  // Door linings and casings, merged per finish (one draw call each)
+  const doorFrames = new Map<THREE.Material, THREE.BufferGeometry[]>();
   for (const opening of floor.openings) {
     const wall = wallById.get(opening.wallId);
     if (!wall) continue;
@@ -156,7 +159,17 @@ export function buildFloor(
       (isSelected ? selectedFrames : frames).push(...windowFrame(wall, opening));
       group.add(windowGlass(wall, opening, realistic ? materials.glassRealistic : materials.glass));
     } else {
-      group.add(doorLeaf(wall, opening, isSelected ? materials.openingSelected : materials.door));
+      const layout = doorLayout(wall, opening, floor.rooms);
+      if (layout) {
+        const finish = isSelected ? materials.openingSelected : surfaces.door(doorFinishInfo(layout.finish));
+        const frame = doorFrameGeometry(layout, wall.height);
+        if (frame) {
+          const list = doorFrames.get(finish) ?? [];
+          list.push(frame);
+          doorFrames.set(finish, list);
+        }
+        group.add(buildDoorLeaf(layout, { leaf: finish, glass: materials.doorGlass, handle: materials.doorHandle }));
+      }
       // Floor through the doorway (room floors end at the wall surface): use the floor of a neighboring room
       const rooms = wallSideRooms(wall, floor.rooms);
       const room = rooms.left ?? rooms.right;
@@ -168,6 +181,8 @@ export function buildFloor(
   }
   if (frames.length > 0) group.add(mergedMesh(frames, materials.frame, 'window-frames'));
   if (selectedFrames.length > 0) group.add(mergedMesh(selectedFrames, materials.openingSelected, 'window-frames-selected'));
+  let frameIndex = 0;
+  for (const [material, geometries] of doorFrames) group.add(mergedMesh(geometries, material, `door-frames:${frameIndex++}`));
 
   // Furniture (instanced per catalog item)
   if (floor.objects.length > 0) group.add(furniture.build(floor.objects, selected));
@@ -571,29 +586,6 @@ function windowGlass(wall: Wall, opening: Opening, material: THREE.Material): TH
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = `window-glass:${opening.id}`;
   // Receives shadows so lamps behind a wall do not leave highlights on the glass
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-/** Door leaf opened by 90°, like the symbol in the 2D plan. */
-function doorLeaf(wall: Wall, opening: Opening, material: THREE.Material): THREE.Mesh {
-  const a = axes(wall, opening);
-  const side = opening.swingFlipped ? -1 : 1;
-  const hingeAlong = (opening.hingeFlipped ? 1 : -1) * (opening.width / 2 - DOOR_LEAF_THICKNESS / 2);
-  // The leaf stands perpendicular to the wall: its "along" axis is the wall normal.
-  const leafAxes: OpeningAxes = {
-    center: add(a.center, add(scale(a.direction, hingeAlong), scale(a.normal, side * (wall.thickness / 2)))),
-    direction: scale(a.normal, side),
-    normal: a.direction,
-  };
-  const geometry = localBox(
-    leafAxes,
-    { along: opening.width, height: Math.max(opening.height - 1, 1), across: DOOR_LEAF_THICKNESS },
-    { along: opening.width / 2, bottom: 0.5 },
-  );
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = `door-leaf:${opening.id}`;
-  mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
 }

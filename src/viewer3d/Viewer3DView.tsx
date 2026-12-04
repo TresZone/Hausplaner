@@ -153,9 +153,10 @@ export function Viewer3DView() {
           <p>Klicke in die Ansicht, um loszulaufen.</p>
           <ul className="keys">
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
-            <li><kbd>Maus</kbd> umsehen</li>
+            <li><kbd>Maus</kbd> oder <kbd>←</kbd><kbd>→</kbd> / <kbd>Q</kbd><kbd>E</kbd> umsehen</li>
             <li><kbd>Shift</kbd> rennen</li>
             <li><kbd>Leertaste</kbd> springen</li>
+            <li><kbd>E</kbd> oder <kbd>Klick</kbd> Tür öffnen/schließen</li>
             <li><kbd>Esc</kbd> beenden</li>
           </ul>
           <div className="walk-card-actions">
@@ -177,7 +178,12 @@ export function Viewer3DView() {
       {walk.active && !walk.touch && walk.locked && (
         <>
           <div className="crosshair" aria-hidden="true" />
-          <div className="walk-legend">WASD laufen · Shift rennen · Leertaste springen · Esc beenden</div>
+          {walk.door && (
+            <div className="walk-door-hint" role="status">
+              <kbd>E</kbd> {walk.door === 'open' ? 'Tür schließen' : 'Tür öffnen'}
+            </div>
+          )}
+          <div className="walk-legend">WASD laufen · Shift rennen · Leertaste springen · E Tür · Esc beenden</div>
         </>
       )}
 
@@ -200,6 +206,21 @@ export function Viewer3DView() {
             <Icon name="gear" />
           </button>
           <Joystick onChange={(x, y) => viewerRef.current?.setJoystick(x, y)} />
+          {walk.door && (
+            <button
+              className="walk-door"
+              onPointerDown={(event) => {
+                // Pointer events instead of click, like the jump button (the other thumb may be on the joystick)
+                event.preventDefault();
+                viewerRef.current?.toggleDoor();
+              }}
+              onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.toggleDoor()}
+              title={walk.door === 'open' ? 'Tür schließen' : 'Tür öffnen'}
+            >
+              <Icon name="door" size={22} />
+              {walk.door === 'open' ? 'Schließen' : 'Öffnen'}
+            </button>
+          )}
           {/* Pointer events instead of click: iOS drops clicks while the other thumb is on the joystick */}
           <button
             className="walk-jump"

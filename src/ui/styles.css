@@ -352,6 +352,24 @@ details.help b { color: var(--text); }
   background: rgba(255, 255, 255, 0.85); border: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); touch-action: none;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
+.walk-door-hint {
+  position: absolute; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); padding: 6px 12px; border-radius: 999px;
+  font-size: 13px; color: #fff; background: rgba(0, 0, 0, 0.5); white-space: nowrap; pointer-events: none;
+  animation: walk-door-in 0.15s ease-out;
+}
+.walk-door-hint kbd {
+  display: inline-block; min-width: 20px; padding: 0 5px; margin-right: 4px; border-radius: 5px; text-align: center;
+  background: rgba(255, 255, 255, 0.9); color: #1f2023; font-weight: 600; font-size: 12px; line-height: 20px;
+}
+/* Touch: door button above the jump button */
+.walk-door {
+  position: absolute; right: 22px; bottom: 132px; min-width: 88px; min-height: var(--touch); padding: 0 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 999px; border: none;
+  font-size: 14px; font-weight: 600; color: #1f2023; background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); touch-action: none; -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; animation: walk-door-in 0.15s ease-out;
+}
+@keyframes walk-door-in { from { opacity: 0; } to { opacity: 1; } }
 .app.walking .sheet, .app.walking .zoom-controls { display: none; }
 /* Desktop: the walk gets the whole window below the top bar (the mouse is captured anyway) */
 @media (min-width: 761px) {
@@ -517,6 +535,14 @@ details.help b { color: var(--text); }
 .site-kind .swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, 0.15); }
 @media (pointer: coarse) { .site-kind { min-height: var(--touch); } }
 .floor-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.door-styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 10px; }
+.door-style {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 64px;
+  padding: 6px 2px; font-size: 12px; color: var(--muted); transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.door-style span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.door-style.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.door-finishes { margin-bottom: 8px; }
 .roof-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 10px; }
 .roof-kinds button { min-height: var(--touch); padding: 0 4px; font-size: 13px; }
 .roof-kinds button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
@@ -679,6 +705,7 @@ details.help b { color: var(--text); }
   .app.walking .toolrail { display: none; }
   .joystick { left: max(20px, env(safe-area-inset-left)); bottom: 16px; width: 120px; height: 120px; }
   .walk-jump { right: max(24px, env(safe-area-inset-right)); bottom: 24px; }
+  .walk-door { right: max(18px, env(safe-area-inset-right)); bottom: 112px; }
   .walk-exit, .walk-photo, .walk-gear { right: max(10px, env(safe-area-inset-right)); }
   .walk-photo { top: 10px; right: calc(max(10px, env(safe-area-inset-right)) + 54px); }
   .walk-gear { top: 10px; right: calc(max(10px, env(safe-area-inset-right)) + 108px); }
@@ -731,4 +758,69 @@ button, select, label, .chip, .catalog-item { touch-action: manipulation; }
 @media (display-mode: standalone) {
   html, body { overscroll-behavior: none; }
   button, .topbar, .toolrail { -webkit-user-select: none; user-select: none; }
+}
+
+/* ------------------------------------------------------------------ installed app on iPhone: status bar */
+/* iOS lays the clock/battery bar (with a blur behind it) over the top of the page. Move the whole app below
+   it and paint the strip in the top bar's colour, so no button sits under the blur. 0 everywhere else. */
+.app { padding-top: env(safe-area-inset-top); }
+.topbar { box-shadow: 0 calc(-1 * env(safe-area-inset-top)) 0 0 var(--surface); }
+@media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .sheet { top: calc(48px + env(safe-area-inset-top)); }
+}
+
+/* ------------------------------------------------------------------ tool rail with 7 tools */
+.toolrail { overflow-y: auto; scrollbar-width: none; }
+@media (max-width: 760px) {
+  .toolrail { overflow: visible; }
+  .toolrail button { min-width: 0; font-size: 11px; }
+}
+@media (max-width: 400px) {
+  .toolrail { padding-left: 2px; padding-right: 2px; }
+  .toolrail button { font-size: 10px; letter-spacing: -0.01em; }
+}
+
+/* ------------------------------------------------------------------ settings ("Einstellungen") */
+.settings-item { display: flex; flex-direction: column; gap: 8px; }
+.settings-item > strong { font-size: 15px; }
+.settings-item > p, .settings-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.settings-choice { flex-wrap: wrap; align-self: flex-start; max-width: 100%; }
+.settings-choice button { min-height: var(--touch); gap: 6px; }
+.settings-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 6px; }
+.settings-tools button {
+  flex-direction: column; gap: 4px; height: 64px; padding: 0 4px; font-size: 12px; color: var(--muted);
+  background: var(--surface-2); border-color: transparent;
+}
+.settings-tools button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.settings-range { width: 100%; height: var(--touch); margin: 0; accent-color: var(--accent); }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-actions.end { justify-content: flex-end; }
+.settings-actions button { flex: 0 1 auto; }
+@media (max-width: 760px) {
+  .settings-actions button { flex: 1 1 200px; }
+  .settings-choice { align-self: stretch; }
+  .settings-choice button { flex: 1 1 auto; }
+}
+.icon-button.has-badge { position: relative; }
+.icon-button.has-badge::after {
+  content: ''; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 2px var(--surface);
+}
+.resume-dialog { width: min(440px, 100%); }
+.resume-text { margin: 4px 0 16px; font-size: 15px; line-height: 1.5; }
+.resume-summary { font-size: 13px; color: var(--muted); }
+.resume-dialog .settings-note { margin-top: 12px; }
+
+/* New version arrived: small card below the top bar */
+.update-banner {
+  position: fixed; z-index: 40; left: 50%; top: calc(68px + env(safe-area-inset-top)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; max-width: calc(100vw - 24px);
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 999px;
+  box-shadow: var(--shadow); font-size: 14px; font-weight: 600; animation: fadeIn 0.2s var(--ease);
+}
+.update-banner .primary { min-height: 40px; border-radius: 999px; }
+.update-banner .icon-button { min-height: 40px; min-width: 40px; width: 40px; border: none; background: transparent; }
+@media (pointer: coarse) {
+  .update-banner .primary, .update-banner .icon-button { min-height: var(--touch); }
+  .update-banner .icon-button { width: var(--touch); min-width: var(--touch); }
 }
