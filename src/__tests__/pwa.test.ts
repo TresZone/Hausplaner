@@ -17,10 +17,23 @@ describe('service worker', () => {
 });
 
 import indexHtml from '../../index.html?raw';
+import manifestSource from '../../public/manifest.webmanifest?raw';
+import { STATUS_BAR_COLOR, THEME_COLORS } from '../pwa/themeColor';
 
 describe('installed iPhone app: status bar', () => {
-  it('reaches under the status bar (white text on the dark strip from styles.css)', () => {
-    expect(indexHtml).toContain('name="apple-mobile-web-app-status-bar-style" content="black-translucent"');
+  // iOS 26 colours the status bar from the page (the body background in styles.css). The old
+  // "black-translucent" setting is outdated there and "default" gives a white bar, so the tag stays out.
+  it('lets iOS take the status bar colour from the page', () => {
+    expect(indexHtml).not.toMatch(/<meta name="apple-mobile-web-app-status-bar-style"/);
+  });
+
+  it('starts dark everywhere the system may look: theme-color and manifest', () => {
+    expect(STATUS_BAR_COLOR).toBe(THEME_COLORS.dark);
+    const themeColors = [...indexHtml.matchAll(/<meta name="theme-color" content="([^"]+)"/g)].map((match) => match[1]);
+    expect(themeColors).toEqual([STATUS_BAR_COLOR]);
+    expect(indexHtml).not.toContain('prefers-color-scheme');
+    const manifest = JSON.parse(manifestSource) as { theme_color: string };
+    expect(manifest.theme_color).toBe(STATUS_BAR_COLOR);
   });
 
   it('keeps search engines away', () => {
