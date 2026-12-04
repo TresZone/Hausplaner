@@ -34,6 +34,7 @@ import { wallLength } from '../model/queries';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { DoorDesignPicker } from './DoorDesignPicker';
+import { StairRailingPicker } from './StairRailingPicker';
 import type { Floor, Opening, PlacedObject, Roof, RoofKind, Room, SiteArea, Wall } from '../model/types';
 import { DEFAULT_ROOF, MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
@@ -375,10 +376,14 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
         onCommit={(elevation) => set({ elevation })}
       />
       {objects.every((object) => findCatalogItem(object.catalogId).stair) && (
-        <p className="note">
-          Die Treppe führt ins Geschoss darüber; dort entsteht automatisch eine Deckenöffnung. Ihre Höhe folgt der
-          Geschosshöhe.
-        </p>
+        <>
+          <StairRailingPicker services={services} stairs={objects} />
+          <p className="note">
+            Die Treppe führt ins Geschoss darüber; dort entsteht automatisch eine Deckenöffnung, so groß wie für die
+            Kopfhöhe nötig. Ihre Höhe folgt der Geschosshöhe. Das Geländer erscheint an freien Seiten, an Wänden ein
+            Handlauf.
+          </p>
+        </>
       )}
       {objects.every((object) => findCatalogItem(object.catalogId).light) && (
         <LampBrightness services={services} objects={objects} />

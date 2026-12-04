@@ -103,8 +103,23 @@ export interface Part {
  * and the floor above gets a hole (stairwell) where they come up.
  */
 export interface StairInfo {
-  /** Hole in the ceiling / the floor above, as convex polygons in local item coordinates (cm). */
+  /**
+   * Largest hole in the ceiling / the floor above, as convex polygons in local item coordinates (cm).
+   * Where the steps are low enough for headroom, the upper floor closes it again (see model/stairs.ts).
+   */
   readonly cutouts: readonly (readonly { readonly x: number; readonly y: number }[])[];
+  /**
+   * Where a railing can run: each side of the stair as a line along the step edges, a few cm inside the
+   * stair, from the bottom to the top (local cm; z = height of the step edge there, catalog height).
+   */
+  readonly railingSides: readonly (readonly StairRailPoint[])[];
+}
+
+/** Point of a stair side: local item coordinates and height of the step edge (cm). */
+export interface StairRailPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
 }
 
 /** Light source of a lamp (local item coordinates in cm, like parts). */

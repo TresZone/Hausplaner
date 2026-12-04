@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
-import { floorAbove, floorBelow, floorsBottomUp, stairCutouts, stairRailings } from '../model/stairs';
+import { floorAbove, floorBelow, floorsBottomUp, stairCutouts, stairwellRailings } from '../model/stairs';
 import type { Project } from '../model/types';
 import { FurnitureLibrary } from '../viewer3d/furniture';
 import { createMaterials, disposeMaterials } from '../viewer3d/materials';
@@ -48,7 +48,7 @@ export function buildExportScene(project: Project, options: ModelExportOptions):
         floorAbove: floorAbove(project, floor) !== undefined,
         floorHoles: stairCutouts(below),
         ceilingHoles: stairCutouts(floor),
-        railings: stairRailings(below, floor),
+        railings: stairwellRailings(below, floor),
       },
     );
     group.name = floor.name;
