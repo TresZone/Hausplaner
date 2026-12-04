@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { DEFAULT_HOUSE_NAME } from '../editor2d/actions';
 import { hasContent } from '../io/autosave';
 import { roomAreaSquareMeters } from '../model/rooms';
@@ -27,7 +27,8 @@ export function planSummary(project: Project): string {
  * Below: a new drawing (asks for the house's name) and loading a file.
  */
 export function WelcomeDialog({
-  project,
+  project: currentProject,
+  leaving = false,
   onContinue,
   onTutorial,
   onNew,
@@ -36,6 +37,8 @@ export function WelcomeDialog({
 }: {
   /** The plan that is open behind the welcome screen (the last one, restored). */
   project: Project;
+  /** Fading out after a choice: taps and keys are ignored, the content stays as it was. */
+  leaving?: boolean;
   onContinue: () => void;
   onTutorial: () => void;
   /** Starts an empty plan with this name. */
@@ -45,6 +48,8 @@ export function WelcomeDialog({
   /** Esc on the first start: just close (the plan stays empty). */
   onDismiss: () => void;
 }) {
+  // The screen keeps showing the plan it opened with, also while it fades out after "Neue Zeichnung"
+  const [project] = useState(currentProject);
   const resume = hasContent(project);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
@@ -52,14 +57,14 @@ export function WelcomeDialog({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || leaving) return;
       if (naming) setNaming(false);
       else if (resume) onContinue();
       else onDismiss();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [naming, resume, onContinue, onDismiss]);
+  }, [naming, resume, leaving, onContinue, onDismiss]);
 
   const open = async () => {
     setOpening(true);
@@ -76,7 +81,7 @@ export function WelcomeDialog({
   };
 
   return (
-    <div className="dialog-backdrop welcome-backdrop">
+    <div className={`dialog-backdrop welcome-backdrop${leaving ? ' leaving' : ''}`} inert={leaving}>
       <div
         className={`welcome${resume ? ' resume' : ''}`}
         role="dialog"
@@ -247,9 +252,10 @@ export function PlanPreview({ project }: { project: Project }) {
       {floor.rooms.map((room) => (
         <polygon key={room.id} points={room.polygon.map((p) => `${p.x},${p.y}`).join(' ')} className="plan-preview-room" />
       ))}
-      {floor.walls.map((wall) => (
+      {floor.walls.map((wall, index) => (
         <line
           key={wall.id}
+          style={drawIn(Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y), index, floor.walls.length)}
           x1={wall.start.x}
           y1={wall.start.y}
           x2={wall.end.x}
@@ -260,4 +266,13 @@ export function PlanPreview({ project }: { project: Project }) {
       ))}
     </svg>
   );
+}
+
+/** The walls of the preview draw themselves one after another (CSS animation "plan-draw"). */
+function drawIn(length: number, index: number, count: number): CSSProperties {
+  return {
+    strokeDasharray: length,
+    ['--wall-length' as string]: length,
+    animationDelay: `${0.25 + (0.45 * index) / Math.max(1, count)}s`,
+  };
 }

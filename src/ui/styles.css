@@ -979,11 +979,24 @@ body { background-color: var(--status-bar); }
 /* The app stays usable under the tour (pointer-events pass through), only the card takes taps. */
 .tour { position: fixed; inset: 0; z-index: 70; pointer-events: none; }
 .tour-dim { position: absolute; inset: 0; background: rgba(12, 14, 20, 0.45); animation: fadeIn 0.2s var(--ease); }
-.tour-spot {
-  position: absolute; border-radius: 14px; box-shadow: 0 0 0 200vmax rgba(12, 14, 20, 0.45);
-  outline: 2px solid var(--accent); outline-offset: 0;
-  transition: left 0.25s var(--ease), top 0.25s var(--ease), width 0.25s var(--ease), height 0.25s var(--ease);
+.tour-safe-area-probe {
+  position: absolute; visibility: hidden; pointer-events: none; width: 0; height: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
+/* The frame is drawn inside its box (border, not outline), and the box stays inside the screen (tourSteps.ts) */
+.tour-spot {
+  position: absolute; box-sizing: border-box; border-radius: 14px; border: 2px solid var(--accent);
+  box-shadow: 0 0 0 200vmax rgba(12, 14, 20, 0.45);
+  transition: left 0.3s var(--ease), top 0.3s var(--ease), width 0.3s var(--ease), height 0.3s var(--ease);
+}
+/* A soft glow that breathes, so the eye finds the highlighted part. Only its opacity changes (cheap on phones);
+   it reaches 4 px outside the frame, exactly the gap the frame keeps to the screen edge. */
+.tour-spot::after {
+  content: ''; position: absolute; inset: -2px; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 40%, transparent);
+  opacity: 0; animation: tour-glow 1.8s ease-in-out infinite;
+}
+@keyframes tour-glow { 50% { opacity: 1; } }
 .tour-card {
   position: absolute; pointer-events: auto; width: min(400px, calc(100vw - 24px)); padding: 14px 16px 16px;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px;
@@ -1055,4 +1068,84 @@ body { background-color: var(--status-bar); }
   .tour-icon { width: 34px; height: 34px; }
   .tour-heading h2 { font-size: 16px; }
   .tour-text { margin: 8px 0 12px; }
+}
+
+/* ------------------------------------------------------------------ motion: a bit more life */
+/* Short and soft. Only transform and opacity are animated (the graphics chip does that, phones stay smooth).
+   "Bewegung reduzieren" on the device switches all of it off (rule prefers-reduced-motion at the top). */
+@keyframes rise-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes nudge-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes step-in { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-100%); } to { opacity: 1; transform: none; } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@keyframes from-right { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes from-below { from { opacity: 0; transform: translateY(60%); } to { opacity: 1; transform: none; } }
+@keyframes settle-in { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes welcome-in { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes welcome-out { to { opacity: 0; transform: scale(0.97); } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes logo-in {
+  0% { opacity: 0; transform: scale(0.4) rotate(-14deg); }
+  60% { opacity: 1; transform: scale(1.1) rotate(4deg); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes tool-pop { 0% { transform: scale(0.8); } 55% { transform: scale(1.15); } 100% { transform: none; } }
+@keyframes sheet-up { from { opacity: 0; transform: translateY(48px); } to { opacity: 1; transform: none; } }
+@keyframes plan-draw { from { stroke-dashoffset: var(--wall-length); } to { stroke-dashoffset: 0; } }
+
+/* App start: the bars glide in, the plan settles (class "entering" is removed again after ENTRANCE_MS) */
+.app.entering .topbar { animation: drop-in 0.4s var(--ease) both; }
+.app.entering .toolrail { animation: from-left 0.42s var(--ease) 0.08s both; }
+.app.entering .workspace { animation: settle-in 0.5s var(--ease) 0.04s both; }
+.app.entering .panel { animation: from-right 0.42s var(--ease) 0.14s both; }
+.app.entering .statusbar, .app.entering .sheet { animation: fadeIn 0.4s var(--ease) 0.2s both; }
+@media (max-width: 760px) and (orientation: portrait) {
+  .app.entering .toolrail { animation-name: from-below; }
+}
+
+/* Welcome screen: the card rises, the logo bounces in, then text and choices follow one after another */
+.welcome-backdrop { animation: fadeIn 0.25s var(--ease) both; }
+.welcome { animation: welcome-in 0.4s var(--ease) both; }
+.welcome-logo { animation: logo-in 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) 0.08s both; }
+.welcome-hero h1, .welcome-hero p, .welcome-features li, .welcome-choices > *, .welcome-name,
+.welcome-tutorial-link, .welcome-note { animation: rise-in 0.4s var(--ease) both; }
+.welcome-hero h1 { animation-delay: 0.14s; }
+.welcome-hero p { animation-delay: 0.19s; }
+.welcome-features li:nth-child(1) { animation-delay: 0.24s; }
+.welcome-features li:nth-child(2) { animation-delay: 0.28s; }
+.welcome-features li:nth-child(3) { animation-delay: 0.32s; }
+.welcome-choices > :nth-child(1) { animation-delay: 0.26s; }
+.welcome-choices > :nth-child(2) { animation-delay: 0.32s; }
+.welcome-choices > :nth-child(3) { animation-delay: 0.38s; }
+.welcome-tutorial-link { animation-delay: 0.44s; }
+.welcome-note { animation-delay: 0.48s; }
+.welcome-name { animation-name: nudge-in; animation-duration: 0.25s; }
+/* "Weitermachen mit …": the small plan draws its walls, then the rooms fill in */
+.plan-preview-wall { animation: plan-draw 0.5s ease-out both; }
+.plan-preview-room { animation: fadeIn 0.4s var(--ease) 0.7s both; }
+/* After a choice the screen fades away instead of vanishing */
+.welcome-backdrop.leaving { animation: fade-out 0.2s var(--ease) both; pointer-events: none; }
+.welcome-backdrop.leaving .welcome { animation: welcome-out 0.2s var(--ease) both; }
+
+/* Tools: the icon of the chosen tool pops, the picker tiles and the tool's options slide in */
+.toolrail button.active .icon, .tool-picker-grid button.active .icon, .segmented button.active .icon {
+  animation: tool-pop 0.34s var(--ease);
+}
+.tool-picker-grid button { animation: nudge-in 0.22s var(--ease) both; }
+.tool-picker-grid button:nth-child(2) { animation-delay: 0.03s; }
+.tool-picker-grid button:nth-child(3) { animation-delay: 0.06s; }
+.tool-picker-grid button:nth-child(4) { animation-delay: 0.09s; }
+.tool-options > * { animation: nudge-in 0.22s var(--ease) both; }
+
+/* Views: the 3D view fades in, the plan fades back in when coming from 3D */
+.viewer3d { animation: fadeIn 0.35s var(--ease) both; }
+.view-2d .editor2d, .view-split .editor2d { animation: fadeIn 0.25s var(--ease) both; }
+
+/* Tutorial: title and text of each step slide in */
+.tour-head, .tour-card > .tour-text { animation: step-in 0.26s var(--ease) both; }
+.tour-card > .tour-text { animation-delay: 0.04s; }
+
+/* Phones: dialogs slide up from below like the system sheets (the welcome screen has its own animation) */
+@media (max-width: 760px) {
+  .dialog-backdrop:not(.welcome-backdrop) > [role='dialog'] { animation: sheet-up 0.28s var(--ease) both; }
 }
