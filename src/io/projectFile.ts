@@ -1,6 +1,6 @@
 import type { Project } from '../model/types';
 import { type ExportFile, safeFileName } from './download';
-import { parseProject, serializeProject } from './projectJson';
+import { type ParsedProject, parseProjectWithReport, serializeProject } from './projectJson';
 
 const FILE_EXTENSION = '.hausplan.json';
 
@@ -10,8 +10,8 @@ export function projectFile(project: Project): ExportFile {
   return { blob, name: `${safeFileName(project.name)}${FILE_EXTENSION}` };
 }
 
-/** Opens a file dialog and reads the chosen project. Resolves with null if the user cancels. */
-export function pickProjectFile(): Promise<Project | null> {
+/** Opens a file dialog and reads the chosen project (with repair notes). Resolves with null if the user cancels. */
+export function pickProjectFile(): Promise<ParsedProject | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -24,7 +24,7 @@ export function pickProjectFile(): Promise<Project | null> {
       }
       file
         .text()
-        .then((text) => resolve(parseProject(text)))
+        .then((text) => resolve(parseProjectWithReport(text)))
         .catch(reject);
     });
     input.addEventListener('cancel', () => resolve(null));

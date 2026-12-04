@@ -32,6 +32,8 @@ const PATHS = {
   hinge: 'M5 4v16 M5 8h3 M5 16h3 M19 20A14 14 0 0 0 5 6',
   camera: 'M4 12a8 8 0 1 0 2.4-5.7 M4 4.5v4.5h4.5',
   menu: 'M4 7h16 M4 12h16 M4 17h16',
+  chat: 'M4.5 5h15v10.5H10l-5.5 4.5z M8.5 9.5h7 M8.5 12h4',
+  paste: 'M9 3.5h6v3H9z M9 5H5.5v15.5h13V5H15 M9 12h6 M9 15.5h6',
   chevronUp: 'M6 14.5l6-6 6 6',
   chevronDown: 'M6 9.5l6 6 6-6',
   view2d: 'M4.5 4.5h15v15h-15z M4.5 12h7 M11.5 4.5v15',
