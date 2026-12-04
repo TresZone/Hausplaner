@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 3` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 4` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 
 Grundgerüst:
@@ -30,7 +30,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 3,
+  "version": 4,
   "id": "project_1",
   "name": "Mein Haus",
   "floors": [ /* Stockwerke, unterstes zuerst */ ],
@@ -101,6 +101,7 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
 - `elevation`: Unterkante über dem Fußboden (z. B. Oberschränke 145). Fehlt der Wert, nimmt die App den Standard aus dem Katalog.
 - `scale`: Größe relativ zum Katalogmaß (1 = Standard). `{"x": 1.2}` macht ein Möbel 20 % breiter.
 - **Treppen** sind Objekte der Kategorie „Treppen“. Sie stehen im **unteren** Geschoss und führen von der Vorderseite (unterste Stufe, +y bei `rotation: 0`) nach hinten (−y) hinauf; im Geschoss darüber entsteht automatisch das Treppenloch. `scale.z` weglassen – dann passt die App die Treppe an die Geschosshöhe an.
+  Treppen haben optional `railing`: `"bars"` (Holz-Handlauf mit Stäben), `"rods"` (Edelstahl-Reling) oder `"glass"` (Glas). Fehlt der Wert (oder `"none"`), hat die Treppe kein Geländer. An freien Seiten erscheint das Geländer, an Wänden ein Handlauf; oben um das Treppenloch das Geländer im selben Stil.
 - Lampen haben optional `brightness` (0 … 3, 1 = normal).
 
 ## 7. Dach (`roof`, beim obersten Geschoss)

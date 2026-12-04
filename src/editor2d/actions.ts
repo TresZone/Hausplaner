@@ -36,7 +36,7 @@ import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
 import { wallSideRooms, type WallSide } from '../model/surfaces';
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Floor, Id, Opening, PlacedObject, Project, Roof, Room, Site, SiteArea, SiteAreaKind, Wall } from '../model/types';
+import type { Floor, Id, Opening, PlacedObject, Project, Roof, Room, Site, SiteArea, SiteAreaKind, StairRailingStyle, Wall } from '../model/types';
 import { boundsOf } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
 import { roundToStep } from '../utils/math';
@@ -412,6 +412,16 @@ export function setLampBrightness(services: EditorServices, ids: readonly Id[], 
   const value = Math.max(0, Math.min(3, Math.round(brightness * 100) / 100));
   const changes = new Map<Id, Partial<ObjectProps>>(ids.map((id) => [id, { brightness: value }]));
   services.project.execute(updateObjects(activeFloor(services), changes, 'Helligkeit ändern'), { mergeKey });
+}
+
+/** Railing style of the selected stairs ('none' removes it, as in files without one). */
+export function setStairRailing(services: EditorServices, ids: readonly Id[], style: StairRailingStyle): void {
+  const floor = activeFloor(services);
+  const stairs = floor.objects.filter((object) => ids.includes(object.id) && findCatalogItem(object.catalogId).stair);
+  const railing = style === 'none' ? undefined : style;
+  const changes = new Map<Id, Partial<ObjectProps>>(stairs.filter((object) => object.railing !== railing).map((object) => [object.id, { railing }]));
+  if (changes.size === 0) return;
+  services.project.execute(updateObjects(floor, changes, 'Geländer ändern'));
 }
 
 export function setObjectProperties(services: EditorServices, ids: readonly Id[], values: ObjectDimensions): void {

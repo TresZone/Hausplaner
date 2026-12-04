@@ -4,7 +4,8 @@ import { DEFAULT_MATERIALS } from '../catalog/materials';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Opening, Room, Wall } from '../model/types';
 import { pointInPolygon, subtractConvexAll } from '../utils/geometry';
-import { RAILING_HEIGHT } from '../model/stairs';
+import { RAILING_HEIGHT, type StairwellRailing, stairSideRailings } from '../model/stairs';
+import { buildRailings, railingRuns } from './railings';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
 import { type FurnitureLibrary, type LampPosition, SHARED_GEOMETRY, applyBoxUVs, lampPositions, mergeNearbyLamps } from './furniture';
 import { type Vec2, add, normalize, perp, scale, sub } from '../utils/vec2';
@@ -41,7 +42,7 @@ export interface FloorLayout {
   /** Stairwells of this floor's own stairs, cut into its ceiling (plan cm, convex). */
   readonly ceilingHoles: readonly (readonly Vec2[])[];
   /** Railings around the stairwells of this floor (plan cm). */
-  readonly railings?: ReadonlyArray<readonly [Vec2, Vec2]>;
+  readonly railings?: readonly StairwellRailing[];
   /**
    * The floor above is shown, too (whole house, walk). In the cut view it is hidden; then the sides of
    * the stairwell are left out as well, otherwise they would float in the air as a frame.
@@ -142,7 +143,16 @@ export function buildFloor(
     if (edges) group.add(shadowMesh(edges, surfaces.get(undefined, DEFAULT_MATERIALS.wall, 'wall'), 'stairwell-edges'));
   }
 
-  if (layout.railings && layout.railings.length > 0) group.add(railingMesh(layout.railings, materials.railing));
+  // Railings: around stairwells of stairs without a chosen style the plain steel one (as before); the
+  // chosen style there and along the free sides of this floor's stairs
+  const plainRailings = (layout.railings ?? []).filter((railing) => railing.style === 'none').map((railing) => railing.segment);
+  if (plainRailings.length > 0) group.add(railingMesh(plainRailings, materials.railing));
+  const runs = railingRuns(stairSideRailings(floor), layout.railings ?? []);
+  if (runs.length > 0) {
+    group.add(
+      buildRailings(runs, { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, glass: materials.railingGlass }),
+    );
+  }
 
   // Windows and doors
   const realistic = context.mode === 'realistic';

@@ -1,26 +1,98 @@
 import { findCatalogItem } from '../catalog/catalog';
 import { localToPlan } from '../catalog/placement';
-import type { Floor, PlacedObject, Project } from './types';
+import type { CatalogItem, Part, StairRailPoint } from '../catalog/types';
+import type { Floor, PlacedObject, Project, StairRailingStyle } from './types';
 import type { Vec2 } from '../utils/vec2';
 import { pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { computeWallOutlines } from './wallOutlines';
+
+/** Clear height (cm) needed above a step: where there is that much, the floor above stays closed. */
+export const STAIR_HEADROOM = 200;
 
 /** True for stairs from the catalog (category "Treppen"). */
 export const isStair = (object: PlacedObject): boolean => findCatalogItem(object.catalogId).stair !== undefined;
 
 /**
  * Holes that the stairs of `floor` cut into its ceiling and into the floor above (plan cm).
- * Each hole is convex; an L-shaped stairwell consists of two holes.
+ * Each hole is convex; an L-shaped stairwell consists of two holes. Like in a real house the hole is only
+ * as long as the headroom needs: above the lowest steps the floor above stays closed.
  */
 export function stairCutouts(floor: Floor | undefined): Vec2[][] {
   if (!floor) return [];
   const holes: Vec2[][] = [];
   for (const object of floor.objects) {
-    const stair = findCatalogItem(object.catalogId).stair;
-    if (!stair) continue;
-    for (const cutout of stair.cutouts) holes.push(cutout.map((point) => localToPlan(object, point)));
+    const item = findCatalogItem(object.catalogId);
+    if (!item.stair) continue;
+    for (const hole of stairHolesLocal(object, item, floor)) holes.push(hole.map((point) => localToPlan(object, point)));
   }
   return holes;
+}
+
+/** Underside of the ceiling of `floor` (cm above its floor): the highest wall, or the floor height. */
+export function ceilingUnderside(floor: Floor): number {
+  const walls = floor.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
+  return walls > 0 ? walls : floor.height;
+}
+
+/**
+ * The stairwell of one stair in local item coordinates (unscaled cm): each catalog piece, shortened to the
+ * steps that need it – a step needs the hole when less than STAIR_HEADROOM is left between it and the
+ * ceiling. Spiral stairs (turned steps) keep their whole hole.
+ */
+export function stairHolesLocal(object: PlacedObject, item: CatalogItem, floor: Floor): Vec2[][] {
+  if (!item.stair) return [];
+  const steps = item.parts.filter((part) => part.shape === 'box');
+  const pieces = item.stair.cutouts.map((piece) => piece.map((p) => ({ x: p.x, y: p.y })));
+  if (steps.some((part) => part.rotation)) return pieces;
+  const underside = ceilingUnderside(floor);
+  const needsHole = (part: Part) => object.elevation + (part.z + part.h) * object.scale.z + STAIR_HEADROOM > underside;
+  const result: Vec2[][] = [];
+  for (const piece of pieces) {
+    const inPiece = steps.filter((part) => pointInConvex({ x: part.x, y: part.y }, piece));
+    const needed = inPiece.filter(needsHole);
+    if (needed.length === 0) continue;
+    if (needed.length === inPiece.length) {
+      result.push(piece);
+      continue;
+    }
+    const box = {
+      minX: Math.min(...needed.map((part) => part.x - part.w / 2)),
+      maxX: Math.max(...needed.map((part) => part.x + part.w / 2)),
+      minY: Math.min(...needed.map((part) => part.y - part.d / 2)),
+      maxY: Math.max(...needed.map((part) => part.y + part.d / 2)),
+    };
+    const clipped = clipToBox(piece, box);
+    if (clipped.length >= 3) result.push(clipped);
+  }
+  return result;
+}
+
+/** Convex polygon cut to an axis-aligned box (Sutherland–Hodgman). */
+function clipToBox(polygon: readonly Vec2[], box: { minX: number; maxX: number; minY: number; maxY: number }): Vec2[] {
+  const planes: Array<[(p: Vec2) => number]> = [
+    [(p) => p.x - box.minX],
+    [(p) => box.maxX - p.x],
+    [(p) => p.y - box.minY],
+    [(p) => box.maxY - p.y],
+  ];
+  let points = [...polygon];
+  for (const [distance] of planes) {
+    const next: Vec2[] = [];
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i]!;
+      const b = points[(i + 1) % points.length]!;
+      const da = distance(a);
+      const db = distance(b);
+      if (da >= 0) next.push(a);
+      if ((da >= 0) !== (db >= 0)) {
+        const t = da / (da - db);
+        next.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      }
+    }
+    points = next;
+    if (points.length === 0) break;
+  }
+  return points;
 }
 
 /** Floors sorted from bottom to top. */
@@ -43,22 +115,37 @@ export function floorAbove(project: Project, floor: Floor): Floor | undefined {
 /** Height of the railing around a stairwell (cm). */
 export const RAILING_HEIGHT = 95;
 
+/** Height of the handrail on stair sides above the step edges (cm). */
+export const HANDRAIL_HEIGHT = 90;
+
 /**
  * Railings around the stairwells in `upper` (the floor the stairs of `below` lead to), as line segments
  * in plan cm. Left open: the side where the stair arrives (next to its top step), edges inside an
  * L-shaped stairwell and edges along walls of the upper floor.
  */
 export function stairRailings(below: Floor | undefined, upper: Floor | undefined): Array<[Vec2, Vec2]> {
+  return stairwellRailings(below, upper).map((railing) => railing.segment);
+}
+
+/** A railing piece around a stairwell in the floor above, in the style chosen for its stair. */
+export interface StairwellRailing {
+  readonly segment: [Vec2, Vec2];
+  readonly style: StairRailingStyle;
+}
+
+/** Like stairRailings, with the railing style of the stair each piece belongs to. */
+export function stairwellRailings(below: Floor | undefined, upper: Floor | undefined): StairwellRailing[] {
   if (!below || !upper) return [];
   const outlines = [...computeWallOutlines(upper.walls).values()];
-  const segments: Array<[Vec2, Vec2]> = [];
+  const segments: StairwellRailing[] = [];
   for (const object of below.objects) {
     const item = findCatalogItem(object.catalogId);
     if (!item.stair) continue;
+    const style = object.railing ?? 'none';
     const steps = item.parts.filter((part) => part.shape === 'box');
     const top = steps.reduce((best, part) => (part.z + part.h > best.z + best.h ? part : best), steps[0]!);
     const topCorners = partCorners(top);
-    const holes = item.stair.cutouts;
+    const holes = stairHolesLocal(object, item, below);
     holes.forEach((hole, index) => {
       for (let i = 0; i < hole.length; i++) {
         const a = hole[i]!;
@@ -78,7 +165,7 @@ export function stairRailings(below: Floor | undefined, upper: Floor | undefined
         // Along a wall of the upper floor
         const planOutside = localToPlan(object, { x: mid.x + normal.x * 6, y: mid.y + normal.y * 6 });
         if (outlines.some((outline) => pointInPolygon(planOutside, outline))) continue;
-        segments.push([localToPlan(object, a), localToPlan(object, b)]);
+        segments.push({ segment: [localToPlan(object, a), localToPlan(object, b)], style });
       }
     });
   }
@@ -116,4 +203,81 @@ function distanceToPolygon(p: Vec2, polygon: readonly Vec2[]): number {
     min = Math.min(min, projectOnSegment(p, polygon[i]!, polygon[(i + 1) % polygon.length]!).distance);
   }
   return min;
+}
+
+/** A railing or wall handrail along one side of a stair: plan cm, z = cm above the floor the stair stands on. */
+export interface StairSideRailing {
+  readonly stairId: string;
+  readonly style: Exclude<StairRailingStyle, 'none'>;
+  /** "railing" on a free side; "wall" = only a handrail, where the side runs along a wall. */
+  readonly kind: 'railing' | 'wall';
+  readonly points: readonly StairPlanPoint[];
+}
+
+export interface StairPlanPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/**
+ * Railings along the sides of the stairs of `floor` that have a railing style. Each catalog side is split
+ * where it meets a wall: free stretches get the chosen railing, stretches along a wall a wall handrail.
+ */
+export function stairSideRailings(floor: Floor): StairSideRailing[] {
+  const outlines = [...computeWallOutlines(floor.walls).values()];
+  const result: StairSideRailing[] = [];
+  for (const object of floor.objects) {
+    const style = object.railing ?? 'none';
+    const item = findCatalogItem(object.catalogId);
+    if (style === 'none' || !item.stair) continue;
+    const steps = item.parts.filter((part) => part.shape === 'box');
+    const toPlan = (p: StairRailPoint): StairPlanPoint => {
+      const plan = localToPlan(object, p);
+      return { x: plan.x, y: plan.y, z: object.elevation + p.z * object.scale.z };
+    };
+    for (const side of item.stair.railingSides) {
+      let run: StairRailPoint[] = [];
+      let runKind: 'railing' | 'wall' | null = null;
+      const flush = () => {
+        if (runKind && run.length >= 2) result.push({ stairId: object.id, style, kind: runKind, points: run.map(toPlan) });
+        run = [];
+        runKind = null;
+      };
+      for (let i = 0; i + 1 < side.length; i++) {
+        const a = side[i]!;
+        const b = side[i + 1]!;
+        if (Math.hypot(b.x - a.x, b.y - a.y) < 0.5) continue;
+        const kind = alongWall(object, steps, a, b, outlines) ? 'wall' : 'railing';
+        if (kind !== runKind) {
+          flush();
+          runKind = kind;
+          run = [a];
+        }
+        run.push(b);
+      }
+      flush();
+    }
+  }
+  return result;
+}
+
+/** True when the outside of the stair side a–b (away from the steps) lies in a wall. */
+function alongWall(object: PlacedObject, steps: readonly Part[], a: StairRailPoint, b: StairRailPoint, outlines: readonly (readonly Vec2[])[]): boolean {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  let normal = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
+  // The outside is the side without steps
+  if (steps.some((part) => insidePart({ x: mid.x + normal.x * 8, y: mid.y + normal.y * 8 }, part))) normal = { x: -normal.x, y: -normal.y };
+  const probe = localToPlan(object, { x: mid.x + normal.x * 14, y: mid.y + normal.y * 14 });
+  return outlines.some((outline) => pointInPolygon(probe, outline));
+}
+
+function insidePart(p: Vec2, part: Part): boolean {
+  const angle = (-(part.rotation ?? 0) * Math.PI) / 180;
+  const dx = p.x - part.x;
+  const dy = p.y - part.y;
+  const lx = dx * Math.cos(angle) - dy * Math.sin(angle);
+  const ly = dx * Math.sin(angle) + dy * Math.cos(angle);
+  return Math.abs(lx) <= part.w / 2 && Math.abs(ly) <= part.d / 2;
 }

@@ -23,6 +23,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Türen in fünf Designs (Glatt, Kassette, Landhaus, Glas, Haustür) und fünf Oberflächen, mit Zarge und Türgriff
 - Räume werden automatisch erkannt, die Wohnfläche in m² steht gleich daneben
 - Mehrere Stockwerke, Treppen und ein Dach
+- Treppen mit Geländer nach Wahl (Ohne, Holz, Edelstahl, Glas): an freien Seiten das Geländer, an Wänden ein Handlauf, oben um die Öffnung im selben Stil. Die Deckenöffnung ist nur so groß, wie es die Kopfhöhe (2 m) verlangt
 - Garten und Außenbereich: Rasen, Terrasse, Wege, Kies, Beete, Teich und Bäume
 
 **Einrichten**
@@ -144,7 +145,7 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 | --- | --- |
 | `src/model` | Zentrales Datenmodell (Projekt → Stockwerke → Wände, Öffnungen, Räume …), Befehle (Rückgängig/Wiederholen), Raumerkennung |
 | `src/editor2d` | 2D-Editor: Ansicht (Zoom/Verschieben), Einrasten, Wandkonturen, Zeichnen, Eingabe |
-| `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft |
+| `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Treppengeländer (`railings`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft |
 | `src/catalog` | Türdesigns und Türgeometrie (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
 | `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste, Eigenschaften-Panel (am Handy von unten), Hinweise, Icons, Styles |
 | `src/io` | Speichern/Laden als JSON mit Versionsnummer (prüft und repariert auch fremde Dateien), automatische Sicherung, Export (PNG, PDF, glTF), Austausch mit Claude über die Zwischenablage (`claudeExchange`) |
