@@ -1,5 +1,5 @@
-import { syncThemeColor } from '../pwa/themeColor';
-import { useCallback, useEffect, useState } from 'react';
+import { applyTheme } from '../pwa/themeColor';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Editor2D } from '../editor2d/Editor2D';
 import { type EditorServices, newNamedProject } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
@@ -145,10 +145,8 @@ export function App({ updates }: { updates: UpdateService }) {
     [services, tour],
   );
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    syncThemeColor(theme);
-  }, [theme]);
+  // Layout effect: runs before the browser paints, so a theme change never shows one frame in the old colours
+  useLayoutEffect(() => applyTheme(theme), [theme]);
 
   return (
     <AppContext.Provider value={services}>
