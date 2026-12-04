@@ -182,10 +182,6 @@ export function WelcomeDialog({
             Tutorial starten
           </button>
         )}
-        <p className="welcome-note">
-          Deine Pläne bleiben auf deinem Gerät.
-          {resume ? ' Ob dieser Bildschirm beim Start kommt, stellst du unter Menü › Einstellungen ein.' : ' Die Tour findest du jederzeit unter Menü › Einstellungen.'}
-        </p>
       </div>
     </div>
   );
