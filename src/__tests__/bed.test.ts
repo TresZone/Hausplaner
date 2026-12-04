@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { findCatalogItem } from '../catalog/catalog';
 import { partBounds, partOutline } from '../catalog/shapes';
-import { FABRIC_THREADS, generateTexturePixels, type DetailPattern } from '../catalog/texturePixels';
+import { SURFACE_MATERIALS } from '../catalog/materials';
+import { FABRIC_THREADS, generateTexturePixels, type TexturePattern } from '../catalog/texturePixels';
+import { lampShadowNormalBias } from '../viewer3d/sceneBuilder';
 import { cushionGeometry } from '../viewer3d/furniture';
 
 /** Share of a texture's detail that is finer than 4 pixels (it shimmers and turns into wavy moiré lines). */
-function fineDetailShare(pattern: DetailPattern, size = 256): number {
-  const pixels = generateTexturePixels({ pattern, color: '#ffffff', roughness: 0.9 }, size);
+function fineDetailShare(pattern: TexturePattern, size = 256, color = '#ffffff', accent?: string): number {
+  const pixels = generateTexturePixels({ pattern, color, ...(accent ? { accent } : {}), roughness: 0.9 }, size);
   let fine = 0;
   let total = 0;
   for (let y = 0; y < size; y += 8) {
@@ -40,6 +42,21 @@ describe('fabric texture without moiré', () => {
     expect(fineDetailShare('brushed')).toBeLessThan(0.15);
   });
 
+  it('keeps every texture free of detail that is too fine for its pixels', () => {
+    // Plank and tile joints are thin, sharp lines on purpose (at least 1.5 px wide), which counts as fine
+    // detail here; everything else is noise or weave and must stay coarser than 4 pixels.
+    const withJoints = new Set(['wood', 'cladding', 'tiles', 'brick']);
+    const seen = new Set<string>();
+    for (const material of SURFACE_MATERIALS) {
+      if (seen.has(material.pattern)) continue;
+      seen.add(material.pattern);
+      const limit = withJoints.has(material.pattern) ? 0.3 : 0.15;
+      for (const size of [256, 512]) {
+        expect(fineDetailShare(material.pattern, size, material.color, material.accent), `${material.pattern} @ ${size}`).toBeLessThan(limit);
+      }
+    }
+  });
+
   it('still tiles seamlessly', () => {
     const size = 256;
     const { color } = generateTexturePixels({ pattern: 'fabric', color: '#ffffff', roughness: 0.9 }, size);
@@ -55,16 +72,16 @@ describe('fabric texture without moiré', () => {
 });
 
 describe('bed pillows', () => {
-  it('are soft cushions lying on the mattress, not rolls', () => {
+  it('are soft cushions lying flat on the mattress, not rolls', () => {
     for (const id of ['single-bed', 'double-bed', 'boxspring-bed', 'bunk-bed']) {
       const item = findCatalogItem(id);
       const pillows = item.parts.filter((part) => part.shape === 'cushion');
       expect(pillows.length, id).toBeGreaterThan(0);
       for (const pillow of pillows) {
-        // Flat and wide like a real pillow, only slightly tilted
+        // Flat and wide like a real pillow, lying flat (not leaning)
         expect(pillow.w / pillow.h, id).toBeGreaterThan(3);
         expect(pillow.d / pillow.h, id).toBeGreaterThan(2.5);
-        expect(Math.abs(pillow.pitch ?? 0), id).toBeLessThanOrEqual(15);
+        expect(pillow.pitch ?? 0, id).toBe(0);
         // Inside the bed
         const bounds = partBounds(pillow);
         expect(bounds.min[0]).toBeGreaterThanOrEqual(-item.width / 2);
@@ -101,5 +118,17 @@ describe('bed pillows', () => {
     const corner = outline.reduce((best, q) => (q.x + q.y > best.x + best.y ? q : best));
     expect(corner.x).toBeGreaterThan(30);
     expect(corner.y).toBeGreaterThan(14);
+  });
+});
+
+describe('lamp shadows without stripes', () => {
+  it('lifts the shadow test off lit surfaces by about the width of the soft-shadow pattern', () => {
+    // Before: 0, which gave stepped stripes on doors, drawer fronts and headboards that a lamp light grazes
+    for (const size of [256, 512, 1024]) {
+      const bias = lampShadowNormalBias(size);
+      expect(bias).toBeGreaterThanOrEqual((2.5 * 3) / size); // 3 texels at 2.5 m
+      expect(bias).toBeLessThanOrEqual(0.05); // shadows stay attached to small things like handles
+    }
+    expect(lampShadowNormalBias(256)).toBeGreaterThan(lampShadowNormalBias(1024));
   });
 });
