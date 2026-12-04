@@ -12,6 +12,7 @@ import { Viewer3DView } from '../viewer3d/Viewer3DView';
 import { AppContext } from './AppContext';
 import { BusyBar } from './BusyBar';
 import { FileReadySheet } from './FileReadySheet';
+import { useEntrance, useExitTransition } from './motion';
 import {
   COMPACT_QUERY,
   loadSettings,
@@ -79,6 +80,8 @@ export function App({ updates }: { updates: UpdateService }) {
   const [tour, setTour] = useState<TourSession | null>(null);
   const theme = useStore(services.editor, (s) => s.theme);
   const walking = useStore(services.editor, (s) => s.walking);
+  const entering = useEntrance();
+  const welcome = useExitTransition(welcomeOpen);
 
   useEffect(() => startAutosave(services.project), [services]);
   useEffect(() => updates.startAutoCheck(), [updates]);
@@ -149,7 +152,7 @@ export function App({ updates }: { updates: UpdateService }) {
 
   return (
     <AppContext.Provider value={services}>
-      <div className={`app${walking ? ' walking' : ''}${tour ? ' touring' : ''}`}>
+      <div className={`app${walking ? ' walking' : ''}${tour ? ' touring' : ''}${entering ? ' entering' : ''}`}>
         <TopBar onHelp={() => setHelpRequested(true)} onStartTour={startTour} updates={updates} />
         <ToolRail />
         <Workspace services={services}>
@@ -160,8 +163,9 @@ export function App({ updates }: { updates: UpdateService }) {
         <Toast />
         <FileReadySheet />
         <UpdateBanner updates={updates} />
-        {welcomeOpen && (
+        {welcome.present && (
           <WelcomeDialog
+            leaving={welcome.leaving}
             project={services.project.project}
             onContinue={closeWelcome}
             onTutorial={startTour}
@@ -178,10 +182,12 @@ export function App({ updates }: { updates: UpdateService }) {
 
 function Workspace({ services, children }: { services: EditorServices; children: React.ReactNode }) {
   const viewMode = useStore(services.editor, (s) => s.viewMode);
+  const tool = useStore(services.editor, (s) => s.tool);
   // The 2D editor stays mounted (hidden in 3D mode) so keyboard shortcuts like Ctrl+Z keep working.
   return (
     <main className={`workspace view-${viewMode}`}>
-      {viewMode !== '3d' && <ToolOptions />}
+      {/* Keyed by tool: the options of a new tool slide in (styles.css, "motion") */}
+      {viewMode !== '3d' && <ToolOptions key={tool} />}
       <div className="views">
         <BusyBar busy={services.editor.busy} />
         <Editor2D />

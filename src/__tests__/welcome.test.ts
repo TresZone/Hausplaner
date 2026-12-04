@@ -16,10 +16,13 @@ import {
   applyTourStep,
   beginTour,
   endTour,
+  highlightFrame,
   MIN_CARD_HEIGHT,
   SELECTED_ROOM_TARGET,
   placeTourCard,
+  placeTourCardSafe,
   type Rect,
+  SPOT_EDGE,
   selectedRoomRect,
   stepText,
   TOUR_STEPS,
@@ -27,6 +30,7 @@ import {
   viewForStep,
   visiblePart,
 } from '../ui/tourSteps';
+import { motionDuration, prefersReducedMotion } from '../ui/motion';
 import { planSummary, WelcomeDialog } from '../ui/WelcomeDialog';
 
 function services(project = createEmptyProject()): EditorServices {
@@ -377,5 +381,100 @@ describe('tour card position', () => {
     expect(rect.top + rect.height).toBeLessThanOrEqual(canvas.top + canvas.height);
     app.editor.set({ selectedIds: [] });
     expect(selectedRoomRect(app, canvas)).toBeNull();
+  });
+});
+
+describe('tour highlight frame', () => {
+  const phone = { width: 390, height: 844 };
+  const notch = { top: 47, right: 0, bottom: 34, left: 0 };
+  const inside = (frame: Rect, insets = { top: 0, right: 0, bottom: 0, left: 0 }) => {
+    expect(frame.left).toBeGreaterThanOrEqual(insets.left + SPOT_EDGE);
+    expect(frame.top).toBeGreaterThanOrEqual(insets.top + SPOT_EDGE);
+    expect(frame.left + frame.width).toBeLessThanOrEqual(phone.width - insets.right - SPOT_EDGE);
+    expect(frame.top + frame.height).toBeLessThanOrEqual(phone.height - insets.bottom - SPOT_EDGE);
+  };
+
+  it('keeps the frame around a corner button fully on screen', () => {
+    // Regression: the padded frame around the house button at the top left ran off the screen.
+    const frame = highlightFrame({ left: 4, top: 50, width: 44, height: 44 }, phone, notch);
+    expect(frame).not.toBeNull();
+    inside(frame!, notch);
+  });
+
+  it('keeps the frame around the bottom toolbar above the home indicator', () => {
+    const toolbar = { left: 0, top: 744, width: 390, height: 100 };
+    const frame = highlightFrame(toolbar, phone, notch);
+    expect(frame).not.toBeNull();
+    inside(frame!, notch);
+  });
+
+  it('pads a target in the middle of the screen evenly', () => {
+    expect(highlightFrame({ left: 100, top: 200, width: 50, height: 40 }, phone)).toEqual({
+      left: 94,
+      top: 194,
+      width: 62,
+      height: 52,
+    });
+  });
+
+  it('stays inside the safe area for random targets', () => {
+    for (let i = 0; i < 200; i++) {
+      const left = ((i * 37) % 420) - 15;
+      const top = ((i * 53) % 880) - 20;
+      const frame = highlightFrame({ left, top, width: 20 + ((i * 13) % 300), height: 20 + ((i * 7) % 200) }, phone, notch);
+      if (frame) inside(frame, notch);
+    }
+  });
+
+  it('places the card inside the safe area', () => {
+    const card = { width: 366, height: 200 };
+    const toolbar = highlightFrame({ left: 0, top: 744, width: 390, height: 100 }, phone, notch);
+    const placement = placeTourCardSafe(toolbar, card, phone, notch);
+    expect(placement.top).toBeGreaterThanOrEqual(notch.top);
+    expect(placement.top + card.height).toBeLessThanOrEqual(toolbar!.top);
+    const intro = placeTourCardSafe(null, card, phone, notch);
+    expect(intro.top).toBeGreaterThanOrEqual(notch.top);
+    expect(intro.top + card.height).toBeLessThanOrEqual(phone.height - notch.bottom);
+  });
+});
+
+describe('animations', () => {
+  const welcome = (leaving: boolean) =>
+    renderToStaticMarkup(
+      createElement(WelcomeDialog, {
+        project: createSampleProject(),
+        leaving,
+        onContinue: () => undefined,
+        onTutorial: () => undefined,
+        onNew: () => undefined,
+        onOpen: () => Promise.resolve(false),
+        onDismiss: () => undefined,
+      }),
+    );
+
+  it('fades the welcome screen out and ignores taps while it does', () => {
+    expect(welcome(false)).not.toContain('leaving');
+    const html = welcome(true);
+    expect(html).toContain('welcome-backdrop leaving');
+    expect(html).toContain('inert');
+  });
+
+  it('draws the walls of the plan preview one after another', () => {
+    const html = welcome(false);
+    const walls = html.match(/class="plan-preview-wall"/g) ?? [];
+    expect(walls.length).toBeGreaterThan(3);
+    const delays = [...html.matchAll(/animation-delay:([\d.]+)s/g)].map((m) => Number(m[1]));
+    expect(delays.length).toBe(walls.length);
+    expect(delays).toEqual([...delays].sort((a, b) => a - b));
+    expect(Math.max(...delays)).toBeLessThan(1);
+    expect(html).toContain('stroke-dasharray');
+  });
+
+  it('skips waiting for animations when the device asks for less motion', () => {
+    expect(prefersReducedMotion()).toBe(false);
+    expect(motionDuration(200)).toBe(200);
+    vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: query.includes('reduce') }) });
+    expect(prefersReducedMotion()).toBe(true);
+    expect(motionDuration(200)).toBe(0);
   });
 });
