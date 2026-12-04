@@ -22,6 +22,8 @@ import {
   type RenderMode,
 } from './renderSettings';
 import { buildFloor, disposeGroup } from './sceneBuilder';
+import { DoorShadowWatch } from './doorShadows';
+import { PAINT_FRAMES } from '../utils/busy';
 import { buildRoof, roofBounds, roofRise } from './roofBuilder';
 import { buildSite } from './siteBuilder';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairRailings } from '../model/stairs';
@@ -62,7 +64,9 @@ const SLOW_FRAMES_BEFORE_DOWNGRADE = 20;
  */
 const SHADOW_INTERVAL_MS = 120;
 /** Frames to wait before a slow update, so the busy line is drawn before the page blocks for a moment. */
-const SLOW_UPDATE_PAINT_FRAMES = 2;
+const SLOW_UPDATE_PAINT_FRAMES = PAINT_FRAMES;
+/** Textures are made in many small steps; show the busy line only when that takes longer than this (ms). */
+const TEXTURE_BUSY_DELAY_MS = 200;
 
 /** Small numbers that identify objects of the (immutable) model, for the cache keys of the floor groups. */
 const refIds = new WeakMap<object, number>();
@@ -166,8 +170,13 @@ export class Viewer3D {
   private paintWait = 0;
   /** Ends the busy line while textures are still being generated. */
   private textureBusyEnd: (() => void) | null = null;
+  /** Since when (ms) textures have been generated without a pause. */
+  private textureBusySince: number | null = null;
   /** Look, quality, lamps and sun: a change makes three.js rebuild its shader programs (slow). */
   private programKey = '';
+  /** Inputs of the materials and lamps all floors were built with (see applyQuality). */
+  private buildKey = '';
+  private readonly doorShadows = new DoorShadowWatch();
   private shownProjectId: string | null = null;
   private fittedProjectId: string | null = null;
   private width = 0;
@@ -576,18 +585,18 @@ export class Viewer3D {
     // Lamp shades glow brightly when on, so the bloom catches them; ceilings get less self-light at night
     this.furniture.setGlow(this.mode === 'realistic' ? (lampsOn ? 6 : 0.08) : 0.55);
     this.surfaces.setCeilingGlow(this.mode === 'realistic' ? 0.2 + 0.8 * this.lighting.current.daylight : 0.55);
-    this.applyQuality();
+    const rebuildAll = this.applyQuality();
     this.ground.material = this.mode === 'realistic' ? this.groundMaterial() : this.materials.ground;
     // Lamps, materials and furniture detail depend on look, quality and whether lamps are lit
     const sceneKey = `${this.mode}|${this.qualityLevel}|${lampsOn}`;
-    if (initial || sceneKey !== this.sceneKey) {
+    if (initial || rebuildAll || sceneKey !== this.sceneKey) {
       this.sceneKey = sceneKey;
       this.needsRebuild = true;
     }
     // New lamps, materials or a sun that rises or sets: three.js compiles its shaders again, which can take
     // a few seconds on phones. Show the busy line first.
     const programKey = `${sceneKey}|${this.lighting.sun.visible}`;
-    if (initial || programKey !== this.programKey) {
+    if (initial || rebuildAll || programKey !== this.programKey) {
       this.programKey = programKey;
       this.markSlowUpdate();
     }
@@ -609,13 +618,22 @@ export class Viewer3D {
   /** Busy line while textures are generated in the background, and the end of a finished slow update. */
   private updateBusy(): void {
     if (this.paintWait === 0 && this.busyEnd) {
-      this.busyEnd();
+      // The graphics chip is still drawing the slow frame: keep the line a moment longer
+      const end = this.busyEnd;
       this.busyEnd = null;
+      requestAnimationFrame(() => requestAnimationFrame(end));
     }
-    if (this.textures.busy && !this.textureBusyEnd) this.textureBusyEnd = this.services.editor.busy.begin();
-    else if (!this.textures.busy && this.textureBusyEnd) {
-      this.textureBusyEnd();
+    if (!this.textures.busy) {
+      this.textureBusySince = null;
+      this.textureBusyEnd?.();
       this.textureBusyEnd = null;
+      return;
+    }
+    // A single new texture is ready in a moment: no line for that, it would only flicker
+    const now = performance.now();
+    this.textureBusySince ??= now;
+    if (!this.textureBusyEnd && now - this.textureBusySince >= TEXTURE_BUSY_DELAY_MS) {
+      this.textureBusyEnd = this.services.editor.busy.begin();
     }
   }
 
@@ -637,9 +655,16 @@ export class Viewer3D {
   }
 
   /** Applies resolution, shadows, textures and effects of the current quality level and look. */
-  private applyQuality(): void {
+  private applyQuality(): boolean {
     this.shadowsDirty = true;
-    this.cacheVersion += 1; // materials may be recreated: build every floor again
+    // Materials, furniture detail and lamps depend on look, quality, photo and lamps: when one of them
+    // changes, build every floor again. The time of day alone only moves the sun and changes colours.
+    const buildKey = `${this.mode}|${this.qualityLevel}|${this.photo}|${this.lampsOn}|${this.services.editor.get().theme}`;
+    const rebuildAll = buildKey !== this.buildKey;
+    if (rebuildAll) {
+      this.buildKey = buildKey;
+      this.cacheVersion += 1;
+    }
     const profile = this.profile;
     const realistic = this.mode === 'realistic';
     this.renderer.setPixelRatio(this.targetPixelRatio());
@@ -678,6 +703,7 @@ export class Viewer3D {
       });
     }
     if (this.width > 0) this.resizeTargets();
+    return rebuildAll;
   }
 
   private targetPixelRatio(): number {
@@ -915,9 +941,13 @@ export class Viewer3D {
     if (this.needsRebuild) this.rebuild();
     const dt = this.timer.update().getDelta();
     // Doors swing open or shut (a pause before the first frame must not make them jump)
-    if (this.doorStates.step(Math.min(dt, 0.1))) {
-      this.applyDoorAngles();
+    const doorMoved = this.doorStates.step(Math.min(dt, 0.1));
+    if (doorMoved) this.applyDoorAngles();
+    const refresh = this.doorShadows.update(doorMoved);
+    if (refresh) {
+      // Door leaves cast shadows: the sun's follow at once, the lamps' once the door has stopped
       this.shadowsDirty = true;
+      if (refresh.lamps) this.lampShadowsDirty = true;
       this.requestRender();
     }
     if (this.walk.isActive) {
