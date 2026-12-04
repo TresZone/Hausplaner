@@ -215,8 +215,6 @@ function lampLights(lamp: LampPosition, shadowSize: number): THREE.Object3D[] {
     spot.target.position.copy(lamp.position).add(new THREE.Vector3(0, -1, 0));
     spot.name = `lamp:${lamp.objectId}`;
     configureShadow(spot, shadowSize);
-    spot.shadow.bias = 0;
-    spot.shadow.normalBias = 0;
     spot.shadow.camera.near = 0.05;
     spot.shadow.camera.far = LAMP_RANGE;
     return [spot, spot.target];
@@ -227,11 +225,6 @@ function lampLights(lamp: LampPosition, shadowSize: number): THREE.Object3D[] {
   configureShadow(light, shadowSize);
   light.shadow.camera.near = 0.05;
   light.shadow.camera.far = LAMP_RANGE;
-  // No bias: lamp shadow maps store non-linear depth, where even a tiny bias moves the shadow by
-  // centimeters (the middle of a shadow disappears). Self-shadowing is avoided instead by drawing
-  // only the far side of every object into the shadow map (three.js default) and by the closed hull.
-  light.shadow.bias = 0;
-  light.shadow.normalBias = 0;
   return [light];
 }
 
@@ -242,9 +235,33 @@ function configureShadow(light: THREE.PointLight | THREE.SpotLight, size: number
   light.shadow.autoUpdate = false;
   light.shadow.needsUpdate = true;
   light.shadow.mapSize.set(size, size);
-  light.shadow.radius = 3;
+  light.shadow.radius = LAMP_SHADOW_RADIUS;
+  // Lamp shadow maps store non-linear depth, where a depth bias moves the shadow by centimeters (the middle
+  // of a shadow disappears), so the depth bias stays 0. But the soft-shadow samples compare neighbouring
+  // directions with the fragment's own distance: on a flat surface that the light grazes (a door leaf,
+  // drawer fronts, a headboard) that gave stepped, wavy stripes. The normal bias lifts the comparison point
+  // off the surface by about the size of the sample pattern instead, which removes them.
+  light.shadow.bias = 0;
+  light.shadow.normalBias = lampShadowNormalBias(size);
   light.shadow.camera.layers.enable(SHADOW_HULL_LAYER);
 }
+
+/** Softness of lamp shadows in shadow-map texels. */
+export const LAMP_SHADOW_RADIUS = 3;
+
+/**
+ * Normal bias (m) of a lamp shadow map with `size` texels per side: the width of the soft-shadow sample
+ * pattern at a typical lamp distance (2.5 m), so a lit surface never shadows itself. Smaller maps have
+ * larger texels and need more.
+ */
+export function lampShadowNormalBias(size: number): number {
+  // three.js spreads the samples by radius / size (in units of the light distance)
+  const pattern = (LAMP_TYPICAL_DISTANCE * LAMP_SHADOW_RADIUS) / Math.max(size, 1);
+  return Math.min(0.05, Math.max(0.015, pattern * 1.5));
+}
+
+/** Distance (m) from a lamp to the surfaces it lights, used to size the shadow bias. */
+const LAMP_TYPICAL_DISTANCE = 2.5;
 
 /** Layer of the invisible shadow hull: seen only by shadow cameras, not by the view or the AO pass. */
 export const SHADOW_HULL_LAYER = 1;
