@@ -417,3 +417,51 @@ export function placeTourCard(target: Rect | null, card: Size, viewport: Size): 
   const spot = spotBottom - spotTop >= 40 ? { left: target.left, top: spotTop, width: target.width, height: spotBottom - spotTop } : null;
   return { left: alignedLeft, top: cardTop, maxHeight: docked, spot };
 }
+
+// ------------------------------------------------------------------ highlight frame and safe areas
+
+/** Space taken by the notch, the status bar or the home bar at each edge (CSS env(safe-area-inset-*)). */
+export interface Insets {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
+export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** Room around the target inside the frame. */
+export const SPOT_PADDING = 6;
+/** Distance of the frame from the screen edge (and from notch / home bar), so it is never cut off. */
+export const SPOT_EDGE = 4;
+
+/**
+ * The highlight frame around a target: a little larger than the target, but always completely inside the
+ * visible screen – a button at the very edge (the house top left, the tool bar at the bottom) gets a frame
+ * that stops a few pixels before the edge instead of running off it.
+ */
+export function highlightFrame(target: Rect, viewport: Size, insets: Insets = NO_INSETS): Rect | null {
+  const minLeft = insets.left + SPOT_EDGE;
+  const minTop = insets.top + SPOT_EDGE;
+  const maxRight = viewport.width - insets.right - SPOT_EDGE;
+  const maxBottom = viewport.height - insets.bottom - SPOT_EDGE;
+  const left = Math.max(minLeft, target.left - SPOT_PADDING);
+  const top = Math.max(minTop, target.top - SPOT_PADDING);
+  const right = Math.min(maxRight, target.left + target.width + SPOT_PADDING);
+  const bottom = Math.min(maxBottom, target.top + target.height + SPOT_PADDING);
+  if (right - left < 8 || bottom - top < 8) return null;
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+/** placeTourCard within the safe area: the card never goes under the notch, the status bar or the home bar. */
+export function placeTourCardSafe(target: Rect | null, card: Size, viewport: Size, insets: Insets = NO_INSETS): CardPlacement {
+  const inner = { width: viewport.width - insets.left - insets.right, height: viewport.height - insets.top - insets.bottom };
+  const shift = (rect: Rect, dx: number, dy: number): Rect => ({ ...rect, left: rect.left + dx, top: rect.top + dy });
+  const placement = placeTourCard(target && shift(target, -insets.left, -insets.top), card, inner);
+  return {
+    left: placement.left + insets.left,
+    top: placement.top + insets.top,
+    maxHeight: placement.maxHeight,
+    spot: placement.spot && shift(placement.spot, insets.left, insets.top),
+  };
+}
