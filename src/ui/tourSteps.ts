@@ -1,6 +1,7 @@
-import { loadSample, newProject, type EditorServices } from '../editor2d/actions';
+import { DEFAULT_HOUSE_NAME, loadSample, newNamedProject, type EditorServices } from '../editor2d/actions';
 import type { ToolId, ViewMode } from '../editor2d/editorState';
 import { hasContent } from '../io/autosave';
+import { worldToScreen } from '../editor2d/viewport';
 import type { IconName } from './icons';
 
 /**
@@ -36,17 +37,17 @@ export interface TourStep {
 }
 
 const click = (c: TourContext) => (c.touch ? 'Tippe' : 'Klicke');
-const buildTool = (c: TourContext, name: string) =>
-  c.compact ? `Du findest das Werkzeug unten unter „Bauen“ › „${name}“.` : `Das Werkzeug „${name}“ ist links in der Leiste.`;
+const tap = (c: TourContext) => (c.touch ? 'tippst' : 'klickst');
+/** Phones: where a building tool is hidden ("Bauen" › …); big screens show it highlighted in the rail. */
+const inBuild = (c: TourContext, name: string) => (c.compact ? `Unter „Bauen“ › „${name}“. ` : '');
 
+/** Short texts on purpose: on small phones the card has to fit beside the part it explains. */
 export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'intro',
     icon: 'sample',
     title: 'Willkommen zur Tour',
-    text: (c) =>
-      `In etwa fünf Minuten zeigen wir dir Schritt für Schritt alles Wichtige: zeichnen, einrichten, Materialien, 3D und Speichern. ` +
-      `Die Tour bleibt offen, während du etwas ausprobierst. Mit „Weiter“ geht es zum nächsten Schritt, mit dem ${c.touch ? '×' : '× oben rechts'} kannst du jederzeit aufhören.`,
+    text: 'In 20 kurzen Schritten lernst du alles Wichtige kennen. Die Tour bleibt offen, während du etwas ausprobierst. Aufhören kannst du jederzeit mit dem ×.',
   },
   {
     id: 'menu',
@@ -54,15 +55,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: 'Das Menü',
     targets: ['menu'],
     text: (c) =>
-      `${click(c)} auf das Haus, um das Menü zu öffnen: neues Projekt, Datei öffnen, speichern, exportieren, das Beispielhaus und die Einstellungen. ` +
-      `Das Disketten-Symbol daneben speichert mit einem ${c.touch ? 'Tipp' : 'Klick'}.`,
+      `${click(c)} aufs Haus für das Menü: neu, öffnen, speichern, exportieren, Beispielhaus und Einstellungen. Die Diskette daneben speichert sofort.`,
   },
   {
     id: 'views',
     icon: 'split',
     title: 'Plan, Beides oder 3D',
     targets: ['views'],
-    text: 'Hier wechselst du die Ansicht: nur der Grundriss, Grundriss und 3D nebeneinander oder nur die 3D-Ansicht. Beide zeigen immer dasselbe Haus – was du im Plan änderst, steht sofort auch in 3D.',
+    text: 'Hier wechselst du zwischen Grundriss, beidem nebeneinander und nur 3D. Beide zeigen immer dasselbe Haus.',
   },
   {
     id: 'tools',
@@ -72,8 +72,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     view: 'plan',
     text: (c) =>
       c.compact
-        ? 'Unten sind die Werkzeuge: Auswählen, Bauen, Möbel und Garten. Unter „Bauen“ stecken Wand, Tür, Fenster und Treppe – ein Tipp darauf zeigt die Auswahl.'
-        : 'Links sind die Werkzeuge: Auswählen, Wand, Tür, Fenster, Möbel, Treppe und Garten. Jedes hat eine Taste, z. B. W für Wand und V für Auswählen.',
+        ? 'Auswählen, Bauen, Möbel und Garten. Unter „Bauen“ stecken Wand, Tür, Fenster und Treppe – ein Tipp darauf zeigt sie.'
+        : 'Auswählen, Wand, Tür, Fenster, Möbel, Treppe und Garten. Jedes Werkzeug hat eine Taste, z. B. W für Wand und V für Auswählen.',
   },
   {
     id: 'wall',
@@ -83,9 +83,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'wall',
     view: 'plan',
     text: (c) =>
-      `${buildTool(c, 'Wand')} ${click(c)} im Plan Punkt für Punkt, jede Ecke ist ein ${c.touch ? 'Tipp' : 'Klick'}. ` +
-      `Ein ${c.touch ? 'Tipp' : 'Klick'} auf den ersten Punkt schließt den Raum. Beenden kannst du mit „Fertig“` +
-      `${c.touch ? ' oder langem Drücken' : ', Doppelklick oder Rechtsklick'}. Die genaue Länge kannst du auch eintippen. Probier es ruhig aus!`,
+      `${inBuild(c, 'Wand')}${click(c)} die Ecken nacheinander, ein ${c.touch ? 'Tipp' : 'Klick'} auf den ersten Punkt schließt den Raum. ` +
+      `Beenden mit „Fertig“${c.touch ? ' oder langem Drücken' : ', Doppelklick oder Rechtsklick'}.`,
   },
   {
     id: 'tool-options',
@@ -94,7 +93,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targets: ['tool-options'],
     tool: 'wall',
     view: 'plan',
-    text: 'Oben stellst du ein, wie neue Wände werden: Dicke und Höhe. „Magnet“ lässt Punkte am Raster und an anderen Wänden einrasten, daneben wählst du Rastergröße und Winkelschritte. Jedes Werkzeug hat hier seine eigenen Einstellungen.',
+    text: 'Hier stellst du Dicke und Höhe neuer Wände ein. „Magnet“ lässt Punkte am Raster und an anderen Wänden einrasten.',
   },
   {
     id: 'openings',
@@ -104,20 +103,19 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'door',
     view: 'plan',
     text: (c) =>
-      `${buildTool(c, 'Tür')} ${click(c)} dann einfach auf eine Wand. Die Tür öffnet zu der Seite, auf der du ${c.touch ? 'tippst' : 'klickst'}. ` +
-      `Fenster gehen genauso mit „Fenster“. Breite und Höhe wählst du oben, Design und Anschlag später beim Auswählen.`,
+      `${inBuild(c, 'Tür')}${click(c)} auf eine Wand: Die Tür öffnet zu der Seite, auf der du ${tap(c)}. Fenster gehen genauso, die Größe wählst du oben.`,
   },
   {
     id: 'rooms',
     icon: 'view2d',
     title: 'Räume entstehen von selbst',
-    targets: ['plan'],
+    // The selected room itself; the whole plan only if the room is not on screen
+    targets: ['selected-room', 'plan'],
     tool: 'select',
     view: 'plan',
     selectRoom: true,
     text: (c) =>
-      `Sobald Wände eine Fläche ganz umschließen, erkennt der Hausplaner einen Raum und schreibt die Fläche in m² hinein. ` +
-      `Mit „Auswählen“ ${c.touch ? 'tippst' : 'klickst'} du einen Raum an – hier ist schon einer ausgewählt. Ziehen verschiebt Wände, Türen und Möbel.`,
+      `Umschließen Wände eine Fläche, wird sie von selbst ein Raum mit m²-Angabe – wie dieser hier. ${click(c)} einen Raum an, um ihn zu bearbeiten.`,
   },
   {
     id: 'properties',
@@ -127,17 +125,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'select',
     selectRoom: true,
     text: (c) =>
-      `${c.compact ? 'Im ausklappbaren Bereich (zum Öffnen antippen)' : 'Rechts im Panel'} stehen die Eigenschaften des Ausgewählten: Maße, Name und Materialien. ` +
-      `Bei einem Raum wählst du Boden, Wände und Decke, bei einer Wand jede Seite einzeln. Ist nichts ausgewählt, geht es um das Geschoss, die Fassade und das Dach. ` +
-      `${c.touch ? 'Löschen geht mit dem Papierkorb im Panel.' : 'Entf löscht das Ausgewählte.'}`,
+      `Hier steht alles zum Ausgewählten: Maße, Name und Materialien für Boden, Wände und Decke.${c.compact ? ' Antippen klappt den Bereich auf.' : ' Entf löscht.'}`,
   },
   {
     id: 'undo',
     icon: 'undo',
     title: 'Rückgängig und Wiederholen',
     targets: ['undo'],
-    text: (c) =>
-      `Etwas schiefgegangen? Die Pfeile machen jeden Schritt rückgängig oder wiederholen ihn${c.touch ? '' : ' (Strg+Z und Strg+Y)'}. Du kannst also gefahrlos ausprobieren.`,
+    text: (c) => `Jeder Schritt lässt sich rückgängig machen und wiederholen${c.touch ? '' : ' (Strg+Z / Strg+Y)'}. Probier also ruhig aus.`,
   },
   {
     id: 'floors',
@@ -145,18 +140,18 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: 'Mehrere Stockwerke',
     targets: ['floors'],
     view: 'plan',
-    text: 'Hier wechselst du zwischen den Geschossen (EG, OG …). Das Plus legt ein neues Geschoss oben drauf und übernimmt die Außenwände von unten. Das Dach stellst du im Panel ein, wenn nichts ausgewählt ist.',
+    text: 'Hier wechselst du das Geschoss. Das Plus baut ein neues Geschoss oben drauf, mit den Außenwänden von unten.',
   },
   {
     id: 'stairs',
     icon: 'stairs',
     title: 'Treppen',
-    targets: ['tool-stairs', 'tool-group-build'],
+    // Big screens: the button in the rail; phones: the stairs catalog that opens at the bottom
+    targets: ['tool-stairs', 'panel', 'tool-group-build'],
     tool: 'stairs',
     view: 'plan',
     text: (c) =>
-      `${buildTool(c, 'Treppe')} Wähle eine gerade Treppe, eine L-Form oder eine Wendeltreppe und setze sie in den Plan. ` +
-      `Sie reicht genau bis zum Geschoss darüber, dort entsteht die Öffnung in der Decke von selbst. Das Geländer wählst du in den Eigenschaften.`,
+      `${inBuild(c, 'Treppe')}Gerade, L-Form oder Wendeltreppe wählen und in den Plan setzen. Die Öffnung in der Decke entsteht von selbst.`,
   },
   {
     id: 'furniture',
@@ -166,9 +161,9 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'furniture',
     view: 'plan',
     text: (c) =>
-      `Im Katalog findest du rund 100 Möbel in Kategorien wie Wohnen, Schlafen, Küche und Bad. ` +
-      `${c.touch ? 'Tippe auf ein Möbelstück, es landet in der Mitte des Plans.' : 'Wähle ein Möbelstück und klicke in den Plan.'} ` +
-      `Danach verschieben, am runden Griff drehen und an den Ecken die Größe ändern.${c.touch ? '' : ' R dreht in 90°-Schritten.'}`,
+      c.touch
+        ? 'Rund 100 Möbel in Kategorien. Antippen setzt ein Möbel in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
+        : 'Rund 100 Möbel in Kategorien. Wählen, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
   },
   {
     id: 'site',
@@ -178,7 +173,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'site',
     view: 'plan',
     text: (c) =>
-      `Mit „Garten“ zeichnest du Rasen, Terrasse, Wege, Kies, Beete oder einen Teich: Art oben wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Bäume und Gartenmöbel gibt es im Möbelkatalog unter „Außen“.`,
+      `Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Bäume gibt es bei den Möbeln unter „Außen“.`,
   },
   {
     id: 'view3d',
@@ -188,8 +183,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'select',
     view: '3d',
     text: (c) =>
-      `Die 3D-Ansicht entsteht von selbst aus deinem Grundriss. ${c.touch ? 'Mit einem Finger drehst du sie, mit zwei Fingern zoomst und verschiebst du.' : 'Ziehen dreht die Ansicht, mit der rechten Maustaste verschiebst du, das Mausrad zoomt.'} ` +
-      `Das Dach-Symbol oben zeigt das ganze Haus mit Dach, sonst ist es am gewählten Geschoss aufgeschnitten.`,
+      `Die 3D-Ansicht entsteht von selbst aus deinem Plan. ${c.touch ? 'Ein Finger dreht, zwei Finger zoomen und verschieben.' : 'Ziehen dreht, rechts ziehen verschiebt, das Mausrad zoomt.'}`,
   },
   {
     id: 'realistic',
@@ -197,7 +191,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: 'Planung oder Realistisch',
     targets: ['render-mode'],
     view: '3d',
-    text: '„Planung“ ist schlicht und schnell. „Realistisch“ zeigt echte Materialien, Sonne, Himmel und weiche Schatten. Im Zahnrad daneben stellst du die Tageszeit ein – abends gehen die Lampen an – und die Qualität für dein Gerät.',
+    text: '„Realistisch“ zeigt echte Materialien, Sonne und Schatten. Im Zahnrad daneben stellst du Tageszeit, Lampen und Qualität ein.',
   },
   {
     id: 'walk',
@@ -207,8 +201,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     view: '3d',
     text: (c) =>
       c.touch
-        ? '„Begehen“ stellt dich ins Haus. Mit dem Joystick links unten läufst du, durch Wischen schaust du dich um. Treppen gehst du einfach hinauf, Türen öffnest du mit dem Tür-Knopf. Das × oben beendet die Begehung.'
-        : '„Begehen“ stellt dich ins Haus. Mit W A S D läufst du, mit der Maus schaust du dich um, Leertaste springt, F öffnet Türen, Shift rennt. Esc beendet die Begehung.',
+        ? '„Begehen“ stellt dich ins Haus: Joystick links zum Laufen, wischen zum Umsehen, der Tür-Knopf öffnet Türen, × beendet.'
+        : '„Begehen“ stellt dich ins Haus: W A S D zum Laufen, Maus zum Umsehen, F öffnet Türen, Esc beendet.',
   },
   {
     id: 'photo',
@@ -216,22 +210,20 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: 'Fotos vom Entwurf',
     targets: ['photo'],
     view: '3d',
-    text: 'Die Kamera macht ein Foto der aktuellen Ansicht in bester Qualität – auch während du durchs Haus läufst. Am schönsten wird es in der Darstellung „Realistisch“.',
+    text: 'Die Kamera speichert ein Foto der Ansicht in bester Qualität – am schönsten in der Darstellung „Realistisch“.',
   },
   {
     id: 'save',
     icon: 'save',
     title: 'Speichern und Exportieren',
     targets: ['save', 'menu'],
-    text: 'Der Hausplaner sichert deinen Plan automatisch im Browser. Mit „Speichern“ bekommst du zusätzlich eine Datei, die du später über „Öffnen“ wieder lädst oder auf ein anderes Gerät mitnimmst. Im Menü unter „Exportieren“ gibt es den Plan als Bild (PNG), druckfertig als PDF oder als 3D-Modell.',
+    text: 'Dein Plan wird automatisch im Browser gesichert. „Speichern“ erstellt zusätzlich eine Datei. Im Menü unter „Exportieren“ gibt es Bild, PDF oder 3D-Modell.',
   },
   {
     id: 'done',
     icon: 'check',
     title: 'Geschafft!',
-    text: (c) =>
-      `Jetzt kennst du das Wichtigste. Beim ersten Benutzen jedes Werkzeugs erscheint noch ein kurzer Tipp${c.compact ? '' : ', das Fragezeichen oben zeigt ihn wieder'}. ` +
-      `Die Tour kannst du jederzeit unter Menü › Einstellungen › „Tutorial starten“ wiederholen.`,
+    text: 'Jetzt kennst du das Wichtigste. Die Tour findest du jederzeit wieder unter Menü › Einstellungen. Viel Spaß beim Planen!',
   },
 ];
 
@@ -298,7 +290,7 @@ function polygonArea(points: ReadonlyArray<{ x: number; y: number }>): number {
  * is replaced by an empty plan (the user chose "Mit leerem Plan loslegen").
  */
 export function endTour(services: EditorServices, session: TourSession, emptyPlan: boolean): void {
-  if (emptyPlan && session.loadedSample) newProject(services);
+  if (emptyPlan && session.loadedSample) newNamedProject(services, DEFAULT_HOUSE_NAME);
   services.editor.set({ tool: session.previousTool, viewMode: session.previousView, selectedIds: [], placingItemId: null });
 }
 
@@ -321,6 +313,24 @@ const GAP = 14;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
+/** Name of the tour target that is not an element but the selected room in the plan. */
+export const SELECTED_ROOM_TARGET = 'selected-room';
+
+/** Screen rectangle of the selected room in the plan; `canvas` is the plan canvas on screen. */
+export function selectedRoomRect(services: EditorServices, canvas: Rect): Rect | null {
+  const { selectedIds, activeFloorId, view } = services.editor.get();
+  const floor = services.project.project.floors.find((f) => f.id === activeFloorId);
+  const room = floor?.rooms.find((r) => selectedIds.includes(r.id));
+  if (!room || room.polygon.length === 0 || canvas.width === 0) return null;
+  const points = room.polygon.map((point) => worldToScreen(view, point));
+  const left = Math.max(0, Math.min(...points.map((p) => p.x)));
+  const top = Math.max(0, Math.min(...points.map((p) => p.y)));
+  const right = Math.min(canvas.width, Math.max(...points.map((p) => p.x)));
+  const bottom = Math.min(canvas.height, Math.max(...points.map((p) => p.y)));
+  if (right - left < 8 || bottom - top < 8) return null;
+  return { left: canvas.left + left, top: canvas.top + top, width: right - left, height: bottom - top };
+}
+
 /** Part of a rectangle that is on screen (the phone sheet, for example, reaches below the bottom edge). */
 export function visiblePart(rect: Rect, viewport: Size): Rect | null {
   const left = Math.max(0, rect.left);
@@ -331,26 +341,79 @@ export function visiblePart(rect: Rect, viewport: Size): Rect | null {
   return { left, top, width: right - left, height: bottom - top };
 }
 
-/**
- * Position of the tour card: below or above the highlighted element if it fits there, otherwise beside it,
- * otherwise at the screen edge farther away from it. Without an element the card is centered.
- */
-export function placeTourCard(target: Rect | null, card: Size, viewport: Size): { left: number; top: number } {
-  const maxLeft = Math.max(MARGIN, viewport.width - card.width - MARGIN);
-  const maxTop = Math.max(MARGIN, viewport.height - card.height - MARGIN);
-  if (!target) return { left: clamp((viewport.width - card.width) / 2, MARGIN, maxLeft), top: clamp((viewport.height - card.height) / 2, MARGIN, maxTop) };
+/** Where the card goes, how tall it may be (its text scrolls beyond that) and what stays highlighted. */
+export interface CardPlacement {
+  readonly left: number;
+  readonly top: number;
+  readonly maxHeight: number;
+  /** The highlighted area: the target, or for a very big target the part the card leaves free. */
+  readonly spot: Rect | null;
+}
 
-  const centerX = target.left + target.width / 2;
-  const centerY = target.top + target.height / 2;
-  const alignedLeft = clamp(centerX - card.width / 2, MARGIN, maxLeft);
-  const alignedTop = clamp(centerY - card.height / 2, MARGIN, maxTop);
+/** Below this much free room the card would be too cramped next to the target. */
+export const MIN_CARD_HEIGHT = 170;
+/** A target that leaves no room: the card docks at an edge and takes at most this share of the height. */
+const DOCK_SHARE = 0.42;
+/** Docking at the side needs at least this much width left for the highlighted part. */
+const MIN_SPOT_WIDTH = 240;
+
+/**
+ * Position of the tour card. The card never covers the highlighted element: it goes below or above it,
+ * beside it on wide screens, or – if it is too tall for the free room – into the larger free room with a
+ * scrolling text. Only an element that fills nearly the whole screen (the plan, the 3D view) leaves no room;
+ * then the card docks at the edge away from the element's middle and the highlight shrinks to the part
+ * that stays visible. `card` is the card's natural size (before any height limit).
+ */
+export function placeTourCard(target: Rect | null, card: Size, viewport: Size): CardPlacement {
+  const available = Math.max(0, viewport.height - 2 * MARGIN);
+  const maxLeft = Math.max(MARGIN, viewport.width - card.width - MARGIN);
+  const height = Math.min(card.height, available);
+  if (!target) {
+    return {
+      left: clamp((viewport.width - card.width) / 2, MARGIN, maxLeft),
+      top: clamp((viewport.height - height) / 2, MARGIN, viewport.height - height - MARGIN),
+      maxHeight: available,
+      spot: null,
+    };
+  }
+
   const bottom = target.top + target.height;
   const right = target.left + target.width;
+  const alignedLeft = clamp(target.left + target.width / 2 - card.width / 2, MARGIN, maxLeft);
+  const alignedTop = clamp(target.top + target.height / 2 - height / 2, MARGIN, Math.max(MARGIN, viewport.height - height - MARGIN));
+  const below = viewport.height - MARGIN - (bottom + GAP);
+  const above = target.top - GAP - MARGIN;
+  const rightRoom = viewport.width - MARGIN - (right + GAP);
+  const leftRoom = target.left - GAP - MARGIN;
 
-  if (bottom + GAP + card.height <= viewport.height - MARGIN) return { left: alignedLeft, top: bottom + GAP };
-  if (target.top - GAP - card.height >= MARGIN) return { left: alignedLeft, top: target.top - GAP - card.height };
-  if (right + GAP + card.width <= viewport.width - MARGIN) return { left: right + GAP, top: alignedTop };
-  if (target.left - GAP - card.width >= MARGIN) return { left: target.left - GAP - card.width, top: alignedTop };
-  // Big element (e.g. the whole plan): cover it at the edge that is farther from its center
-  return { left: alignedLeft, top: centerY > viewport.height / 2 ? MARGIN : maxTop };
+  if (card.height <= below) return { left: alignedLeft, top: bottom + GAP, maxHeight: below, spot: target };
+  if (card.height <= above) return { left: alignedLeft, top: target.top - GAP - card.height, maxHeight: above, spot: target };
+  if (card.width <= rightRoom) return { left: right + GAP, top: alignedTop, maxHeight: available, spot: target };
+  if (card.width <= leftRoom) return { left: target.left - GAP - card.width, top: alignedTop, maxHeight: available, spot: target };
+
+  // Too tall for either side: use the larger one and let the text scroll
+  const room = Math.max(above, below);
+  if (room >= MIN_CARD_HEIGHT) {
+    return below >= above
+      ? { left: alignedLeft, top: bottom + GAP, maxHeight: below, spot: target }
+      : { left: alignedLeft, top: target.top - GAP - room, maxHeight: room, spot: target };
+  }
+
+  // The target fills the screen: dock the card at an edge away from its middle and highlight the rest.
+  // Wide screens (phones held sideways, PCs) dock at the side, so the card keeps its full height.
+  if (viewport.width - card.width - 2 * MARGIN >= MIN_SPOT_WIDTH) {
+    const atRight = target.left + target.width / 2 <= viewport.width / 2;
+    const cardLeft = atRight ? viewport.width - MARGIN - card.width : MARGIN;
+    const spotLeft = atRight ? target.left : Math.max(target.left, cardLeft + card.width + GAP / 2);
+    const spotRight = atRight ? Math.min(right, cardLeft - GAP / 2) : right;
+    const spot = spotRight - spotLeft >= 40 ? { left: spotLeft, top: target.top, width: spotRight - spotLeft, height: target.height } : null;
+    return { left: cardLeft, top: alignedTop, maxHeight: available, spot };
+  }
+  const docked = Math.min(card.height, Math.round(viewport.height * DOCK_SHARE));
+  const atTop = target.top + target.height / 2 >= viewport.height / 2;
+  const cardTop = atTop ? MARGIN : viewport.height - MARGIN - docked;
+  const spotTop = atTop ? Math.max(target.top, cardTop + docked + GAP / 2) : target.top;
+  const spotBottom = atTop ? bottom : Math.min(bottom, cardTop - GAP / 2);
+  const spot = spotBottom - spotTop >= 40 ? { left: target.left, top: spotTop, width: target.width, height: spotBottom - spotTop } : null;
+  return { left: alignedLeft, top: cardTop, maxHeight: docked, spot };
 }

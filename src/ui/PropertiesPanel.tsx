@@ -12,6 +12,7 @@ import {
   resetObjectSize,
   removeFloor,
   renameFloor,
+  renameProject,
   resolveSelection,
   rotateObjects,
   selectionCount,
@@ -172,6 +173,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
   return (
     <>
       <h2>{floor.name}</h2>
+      <HouseName services={services} />
       <FloorSettings services={services} floor={floor} />
       <dl className="facts">
         <dt>Wände</dt>
@@ -543,6 +545,37 @@ function FacadeMaterial({ services }: { services: EditorServices }) {
 }
 
 /** Name, height and deleting of the active floor (Phase 7). */
+/** Name of the whole house (shown on the welcome screen, used as file name when saving). */
+function HouseName({ services }: { services: EditorServices }) {
+  const projectName = useStore(services.project, (s) => s.project.name);
+  const [name, setName] = useState(projectName);
+  useEffect(() => setName(projectName), [projectName]);
+  const commit = () => {
+    if (name.trim() && name.trim() !== projectName) renameProject(services, name);
+    else setName(projectName);
+  };
+  return (
+    <label className="field" title="Name des Hauses: steht auf dem Startbildschirm und im Dateinamen beim Speichern">
+      <span>Haus</span>
+      <span className="field-input">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            if (e.key === 'Escape') {
+              setName(projectName);
+              (e.target as HTMLInputElement).blur();
+            }
+          }}
+          aria-label="Name des Hauses"
+        />
+      </span>
+    </label>
+  );
+}
+
 function FloorSettings({ services, floor }: { services: EditorServices; floor: Floor }) {
   const [name, setName] = useState(floor.name);
   useEffect(() => setName(floor.name), [floor.name]);
@@ -562,7 +595,7 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
   return (
     <>
       <label className="field">
-        <span>Name</span>
+        <span>Geschoss</span>
         <span className="field-input">
           <input
             value={name}

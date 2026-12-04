@@ -833,10 +833,6 @@ body { background-color: var(--status-bar); }
   content: ''; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 0 2px var(--surface);
 }
-.resume-dialog { width: min(440px, 100%); }
-.resume-text { margin: 4px 0 16px; font-size: 15px; line-height: 1.5; }
-.resume-summary { font-size: 13px; color: var(--muted); }
-.resume-dialog .settings-note { margin-top: 12px; }
 
 /* New version arrived: small card below the top bar */
 .update-banner {
@@ -994,6 +990,12 @@ body { background-color: var(--status-bar); }
   box-shadow: var(--shadow); animation: pop 0.18s var(--ease);
   transition: left 0.25s var(--ease), top 0.25s var(--ease);
 }
+/* A card that is too tall for the free room keeps title and buttons; only the text scrolls */
+.tour-card { display: flex; flex-direction: column; }
+.tour-card > * { flex: none; }
+.tour-card > .tour-text { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* The catalog sheet opens only half way during the tour, so the card fits above it */
+.app.touring .sheet { max-height: 46dvh; }
 .tour-progress { height: 4px; margin-bottom: 12px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
 .tour-progress span { display: block; height: 100%; background: var(--accent); transition: width 0.25s var(--ease); }
 .tour-head { display: flex; align-items: flex-start; gap: 10px; }
@@ -1012,7 +1014,45 @@ body { background-color: var(--status-bar); }
   .tour-actions button { flex: 1 1 auto; }
 }
 @media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
-  .tour-card { width: min(420px, calc(100vw - 24px)); padding: 10px 14px 12px; }
+  .tour-card { width: min(320px, calc(100vw - 24px)); padding: 10px 14px 12px; }
   .tour-text { margin: 6px 0 10px; font-size: 13px; line-height: 1.45; }
   .tour-progress { margin-bottom: 8px; }
+}
+
+/* ------------------------------------------------------------------ welcome screen on every start */
+.welcome.resume .welcome-logo { width: 56px; height: 56px; border-radius: 16px; }
+.welcome-choice-icon.preview { width: 56px; height: 56px; padding: 4px; background: var(--surface); color: var(--text); }
+.welcome-choice.primary .welcome-choice-icon.preview { background: var(--surface); color: var(--text); }
+.plan-preview { width: 100%; height: 100%; }
+.plan-preview-room { fill: var(--accent-soft); stroke: none; }
+.plan-preview-wall { stroke: var(--text); stroke-linecap: square; }
+.welcome-choice-text strong { overflow-wrap: anywhere; }
+.welcome-tutorial-link {
+  align-self: center; gap: 6px; min-height: var(--touch); padding: 0 14px; border: none; border-radius: 999px;
+  background: transparent; color: var(--accent); font-weight: 600;
+}
+.welcome-tutorial-link:hover:not(:disabled) { background: var(--accent-soft); }
+.welcome-name { display: flex; flex-direction: column; gap: 10px; }
+.welcome-name label { font-size: 16px; font-weight: 600; }
+.welcome-name input { min-height: 52px; font-size: 17px; border-radius: 12px; }
+.welcome-name p { margin: 0; font-size: 13px; color: var(--muted); }
+.welcome-name-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.welcome-name-actions button { gap: 6px; }
+@media (max-width: 760px) {
+  .welcome-name-actions button { flex: 1 1 0; }
+}
+@media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .welcome-tutorial-link { margin-top: -6px; }
+  .welcome.resume .welcome-hero p, .welcome-note { display: none; }
+  .welcome.resume .welcome-logo { display: none; }
+  .welcome-choice-text span { font-size: 12px; }
+}
+
+/* Tour card on phones: a little tighter, so it fits next to what it explains */
+@media (max-width: 760px) {
+  .tour-card { padding: 12px 14px 14px; }
+  .tour-progress { margin-bottom: 10px; }
+  .tour-icon { width: 34px; height: 34px; }
+  .tour-heading h2 { font-size: 16px; }
+  .tour-text { margin: 8px 0 12px; }
 }

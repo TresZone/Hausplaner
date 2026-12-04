@@ -1,7 +1,7 @@
 import { syncThemeColor } from '../pwa/themeColor';
 import { useCallback, useEffect, useState } from 'react';
 import { Editor2D } from '../editor2d/Editor2D';
-import type { EditorServices } from '../editor2d/actions';
+import { type EditorServices, newNamedProject } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { backupAutosave, hasContent, loadAutosave, startAutosave } from '../io/autosave';
 import type { UpdateService } from '../pwa/updates';
@@ -26,7 +26,6 @@ import {
   systemTheme,
   welcomeSeen,
 } from './preferences';
-import { ResumeDialog } from './ResumeDialog';
 import { SidePanel } from './SidePanel';
 import { StatusBar } from './StatusBar';
 import { Toast } from './Toast';
@@ -41,9 +40,7 @@ import { WelcomeDialog } from './WelcomeDialog';
 
 interface Startup {
   readonly services: EditorServices;
-  /** The last plan was restored and the user wants to be asked first (settings: "Nachfragen"). */
-  readonly askToResume: boolean;
-  /** Very first start: greet with the welcome screen (tutorial, new drawing, open a file). */
+  /** Greet with the welcome screen (continue / tutorial, new drawing, open a file). */
   readonly showWelcome: boolean;
 }
 
@@ -55,9 +52,10 @@ function createStartup(): Startup {
   if (startEmpty) backupAutosave();
   const project = startEmpty ? createEmptyProject() : (saved ?? createEmptyProject());
   const compact = window.matchMedia(COMPACT_QUERY).matches;
-  const showWelcome = shouldShowWelcome(welcomeSeen(), saved !== null && hasContent(saved));
-  // Someone who already has a plan is no newcomer: never greet them later either
-  if (!showWelcome) markWelcomeSeen();
+  const hasSavedPlan = saved !== null && hasContent(saved);
+  const showWelcome = shouldShowWelcome(settings.startup, welcomeSeen(), hasSavedPlan);
+  // Someone who already has a plan is no newcomer
+  if (hasSavedPlan) markWelcomeSeen();
   return {
     services: {
       project: new ProjectStore(project),
@@ -69,7 +67,6 @@ function createStartup(): Startup {
         ...loadViewPreferences(),
       }),
     },
-    askToResume: settings.startup === 'ask' && saved !== null && hasContent(saved),
     showWelcome,
   };
 }
@@ -77,7 +74,6 @@ function createStartup(): Startup {
 export function App({ updates }: { updates: UpdateService }) {
   const [startup] = useState(createStartup);
   const services = startup.services;
-  const [resumeOpen, setResumeOpen] = useState(startup.askToResume);
   const [helpRequested, setHelpRequested] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(startup.showWelcome);
   const [tour, setTour] = useState<TourSession | null>(null);
@@ -113,15 +109,22 @@ export function App({ updates }: { updates: UpdateService }) {
   }, []);
   const startTour = useCallback(() => {
     closeWelcome();
-    setResumeOpen(false);
     setTour(beginTour(services));
   }, [closeWelcome, services]);
-  const startDrawing = useCallback(() => {
-    closeWelcome();
-    // The wall tool explains itself with its tip the first time
-    services.editor.set({ tool: 'wall' });
-  }, [closeWelcome, services]);
+  const startDrawing = useCallback(
+    (name: string) => {
+      // The last plan stays restorable ("Einstellungen › Vorherigen Grundriss wiederherstellen")
+      if (hasContent(services.project.project)) backupAutosave();
+      newNamedProject(services, name);
+      closeWelcome();
+      // The wall tool explains itself with its tip the first time
+      services.editor.set({ tool: 'wall' });
+      services.editor.notify(`„${services.project.project.name}“ angelegt – zeichne die erste Wand`);
+    },
+    [closeWelcome, services],
+  );
   const openFromWelcome = useCallback(async () => {
+    if (hasContent(services.project.project)) backupAutosave();
     const opened = await openFile(services);
     if (opened) closeWelcome();
     return opened;
@@ -146,7 +149,7 @@ export function App({ updates }: { updates: UpdateService }) {
 
   return (
     <AppContext.Provider value={services}>
-      <div className={`app${walking ? ' walking' : ''}`}>
+      <div className={`app${walking ? ' walking' : ''}${tour ? ' touring' : ''}`}>
         <TopBar onHelp={() => setHelpRequested(true)} onStartTour={startTour} updates={updates} />
         <ToolRail />
         <Workspace services={services}>
@@ -157,8 +160,16 @@ export function App({ updates }: { updates: UpdateService }) {
         <Toast />
         <FileReadySheet />
         <UpdateBanner updates={updates} />
-        {resumeOpen && <ResumeDialog onClose={() => setResumeOpen(false)} />}
-        {welcomeOpen && <WelcomeDialog onTutorial={startTour} onNew={startDrawing} onOpen={openFromWelcome} onDismiss={closeWelcome} />}
+        {welcomeOpen && (
+          <WelcomeDialog
+            project={services.project.project}
+            onContinue={closeWelcome}
+            onTutorial={startTour}
+            onNew={startDrawing}
+            onOpen={openFromWelcome}
+            onDismiss={closeWelcome}
+          />
+        )}
         {tour && <Tour session={tour} onClose={finishTour} />}
       </div>
     </AppContext.Provider>

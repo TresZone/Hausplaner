@@ -133,6 +133,16 @@ export function renameFloor(project: Project, floorId: Id, name: string): Projec
   return editProject(project, 'Geschoss umbenennen', { floors: updateFloorById(project, floorId, (floor) => ({ ...floor, name })) });
 }
 
+/** Gives the house (the whole project) a new name; shown on the welcome screen and used as file name. */
+export function renameProject(project: Project, name: string): Command {
+  const previous = project.name;
+  return {
+    label: 'Haus umbenennen',
+    apply: (current) => ({ ...current, name }),
+    revert: (current) => ({ ...current, name: previous }),
+  };
+}
+
 export const MIN_FLOOR_HEIGHT = 200;
 export const MAX_FLOOR_HEIGHT = 600;
 
