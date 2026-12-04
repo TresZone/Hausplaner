@@ -45,10 +45,9 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const run = async (job: Job, action: () => Promise<string | null>) => {
     if (busy) return;
     setBusy(job);
-    // Let the button show "wird erstellt" before the (blocking) drawing starts
-    await new Promise((resolve) => setTimeout(resolve, 30));
     try {
-      const message = await action();
+      // The button shows "wird erstellt" and the busy line runs before the (blocking) drawing starts
+      const message = await editor.busy.run(action);
       if (message) editor.notify(message);
     } catch (error) {
       editor.notify(`Export fehlgeschlagen. ${error instanceof Error ? error.message : ''}`, 'error');
