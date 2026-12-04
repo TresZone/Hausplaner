@@ -12,7 +12,7 @@ import { Viewer3DView } from '../viewer3d/Viewer3DView';
 import { AppContext } from './AppContext';
 import { BusyBar } from './BusyBar';
 import { FileReadySheet } from './FileReadySheet';
-import { useEntrance, useExitTransition } from './motion';
+import { useEntrance, useExitTransition, WELCOME_EXIT_MS } from './motion';
 import {
   COMPACT_QUERY,
   loadSettings,
@@ -81,7 +81,7 @@ export function App({ updates }: { updates: UpdateService }) {
   const theme = useStore(services.editor, (s) => s.theme);
   const walking = useStore(services.editor, (s) => s.walking);
   const entering = useEntrance();
-  const welcome = useExitTransition(welcomeOpen);
+  const welcome = useExitTransition(welcomeOpen, WELCOME_EXIT_MS);
 
   useEffect(() => startAutosave(services.project), [services]);
   useEffect(() => updates.startAutoCheck(), [updates]);

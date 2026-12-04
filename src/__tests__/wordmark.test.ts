@@ -8,6 +8,7 @@ import { SketchBackdrop } from '../ui/SketchBackdrop';
 import { GLYPHS, WORDMARK_MS, WORDMARK_TIMING, wordmarkLayout } from '../ui/sketchLettering';
 import { SketchWordmark } from '../ui/SketchWordmark';
 import { WelcomeDialog } from '../ui/WelcomeDialog';
+import { WELCOME_EXIT_MS } from '../ui/motion';
 
 const numbers = (d: string) => (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
 
@@ -168,5 +169,48 @@ describe('sketch lines behind the welcome screen', () => {
     // First child of the card, so the content is painted above it
     expect(welcome.indexOf('class="welcome-art"')).toBeLessThan(welcome.indexOf('welcome-hero'));
     expect(welcome.indexOf('class="welcome-art"')).toBeGreaterThan(welcome.indexOf('role="dialog"'));
+  });
+});
+
+// The test runner turns CSS imports into empty strings, so the stylesheet is read as a file
+// (no Node types in this project, hence the loose typing of the module)
+const fs = (await import(/* @vite-ignore */ `node:${'fs'}`)) as { readFileSync(path: URL, encoding: 'utf8'): string };
+const styles = fs.readFileSync(new URL('../ui/styles.css', import.meta.url), 'utf8');
+
+describe('leaving the welcome screen like a sheet torn off a notepad', () => {
+  const props = {
+    onContinue: () => undefined,
+    onTutorial: () => undefined,
+    onNew: () => undefined,
+    onOpen: () => Promise.resolve(false),
+    onDismiss: () => undefined,
+  };
+
+  it('has no small print at the bottom any more', () => {
+    for (const project of [createEmptyProject(), createSampleProject()]) {
+      const html = renderToStaticMarkup(createElement(WelcomeDialog, { project, ...props }));
+      expect(html).not.toContain('welcome-note');
+      expect(html).not.toContain('Deine Pläne bleiben auf deinem Gerät');
+    }
+  });
+
+  it('stays on screen exactly as long as the tear-off animation runs', () => {
+    const away = /sheet-away ([\d.]+)s/.exec(styles);
+    expect(away).not.toBeNull();
+    expect(Math.round(Number(away![1]) * 1000)).toBe(WELCOME_EXIT_MS);
+    // The torn edge: flat and jagged top edge need the same number of points to blend into each other
+    const tear = /@keyframes sheet-tear \{\s*from \{ clip-path: polygon\(([^)]*)\); \}\s*to \{ clip-path: polygon\(([^)]*)\); \}/.exec(styles);
+    expect(tear).not.toBeNull();
+    expect(tear![1]!.split(',').length).toBe(tear![2]!.split(',').length);
+    // Long enough to see, short enough not to hold anybody up
+    expect(WELCOME_EXIT_MS).toBeGreaterThanOrEqual(500);
+    expect(WELCOME_EXIT_MS).toBeLessThanOrEqual(900);
+  });
+
+  it('marks the screen as leaving, so taps already reach the app underneath', () => {
+    const html = renderToStaticMarkup(createElement(WelcomeDialog, { project: createSampleProject(), leaving: true, ...props }));
+    expect(html).toContain('welcome-backdrop leaving');
+    expect(html).toContain('inert');
+    expect(styles).toMatch(/\.welcome-backdrop\.leaving \{[^}]*pointer-events: none/);
   });
 });

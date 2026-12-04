@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 
 /** How long a closing screen (welcome) fades out before it is removed, in ms. Matches styles.css. */
 export const EXIT_MS = 200;
+/** How long the welcome screen takes to be torn off and fly away, in ms. Matches "sheet-away" in styles.css. */
+export const WELCOME_EXIT_MS = 720;
 /** How long the start animation of the app runs, in ms (longest delay plus duration in styles.css). */
 export const ENTRANCE_MS = 900;
 
