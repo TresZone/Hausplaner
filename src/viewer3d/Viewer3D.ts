@@ -61,6 +61,8 @@ const SLOW_FRAMES_BEFORE_DOWNGRADE = 20;
  * e.g. while furniture is dragged. Lamp shadows render the scene six times each, so this keeps dragging smooth.
  */
 const SHADOW_INTERVAL_MS = 120;
+/** Frames to wait before a slow update, so the busy line is drawn before the page blocks for a moment. */
+const SLOW_UPDATE_PAINT_FRAMES = 2;
 
 /** Small numbers that identify objects of the (immutable) model, for the cache keys of the floor groups. */
 const refIds = new WeakMap<object, number>();
@@ -158,6 +160,15 @@ export class Viewer3D {
   private readonly cleanups: Array<() => void> = [];
   private frameHandle: number | null = null;
   private needsRebuild = true;
+  /** Ends the busy line of a slow update (new look, lamps, quality, walk) once it is drawn. */
+  private busyEnd: (() => void) | null = null;
+  /** Frames to wait before a slow update, so the busy line is on screen before the page blocks. */
+  private paintWait = 0;
+  /** Ends the busy line while textures are still being generated. */
+  private textureBusyEnd: (() => void) | null = null;
+  /** Look, quality, lamps and sun: a change makes three.js rebuild its shader programs (slow). */
+  private programKey = '';
+  private shownProjectId: string | null = null;
   private fittedProjectId: string | null = null;
   private width = 0;
   private height = 0;
@@ -237,10 +248,20 @@ export class Viewer3D {
     this.cleanups.push(services.editor.subscribe(() => this.walk.setLookSensitivity(services.editor.get().lookSensitivity)));
 
     this.applyViewSettings(true);
+    this.shownProjectId = services.project.project.id;
     // Test hook for automated screenshots (open the app with #debug3d)
     if (window.location.hash === '#debug3d') (window as unknown as { viewer3d?: Viewer3D }).viewer3d = this;
 
-    this.cleanups.push(services.project.subscribe(() => this.invalidate()));
+    this.cleanups.push(
+      services.project.subscribe(() => {
+        // Another house was opened: building it takes a moment
+        if (services.project.project.id !== this.shownProjectId) {
+          this.shownProjectId = services.project.project.id;
+          this.markSlowUpdate();
+        }
+        this.invalidate();
+      }),
+    );
     let previousSettings = this.settingsKey();
     this.cleanups.push(
       services.editor.subscribe(() => {
@@ -272,6 +293,8 @@ export class Viewer3D {
   }
 
   dispose(): void {
+    this.busyEnd?.();
+    this.textureBusyEnd?.();
     this.walk.dispose();
     for (const cleanup of this.cleanups) cleanup();
     if (this.frameHandle !== null) cancelAnimationFrame(this.frameHandle);
@@ -296,6 +319,7 @@ export class Viewer3D {
     this.walk.start(this.services.project.project, activeFloor(this.services), touch);
     this.timer.update();
     // Walking shows the whole house (all floors and the roof)
+    this.markSlowUpdate();
     this.invalidate();
   }
 
@@ -560,7 +584,39 @@ export class Viewer3D {
       this.sceneKey = sceneKey;
       this.needsRebuild = true;
     }
+    // New lamps, materials or a sun that rises or sets: three.js compiles its shaders again, which can take
+    // a few seconds on phones. Show the busy line first.
+    const programKey = `${sceneKey}|${this.lighting.sun.visible}`;
+    if (initial || programKey !== this.programKey) {
+      this.programKey = programKey;
+      this.markSlowUpdate();
+    }
     this.requestRender();
+  }
+
+  /**
+   * The next frame will take a while (scene rebuild, shader compilation): turn on the busy line and draw
+   * that frame only after the line is on screen.
+   */
+  private markSlowUpdate(): void {
+    if (this.busyEnd) return; // already waiting for one: no extra delay while e.g. a slider moves
+    this.busyEnd = this.services.editor.busy.begin();
+    this.paintWait = SLOW_UPDATE_PAINT_FRAMES;
+    this.lastShadowUpdate = Number.NEGATIVE_INFINITY; // new shadows in that same frame, not a little later
+    this.requestRender();
+  }
+
+  /** Busy line while textures are generated in the background, and the end of a finished slow update. */
+  private updateBusy(): void {
+    if (this.paintWait === 0 && this.busyEnd) {
+      this.busyEnd();
+      this.busyEnd = null;
+    }
+    if (this.textures.busy && !this.textureBusyEnd) this.textureBusyEnd = this.services.editor.busy.begin();
+    else if (!this.textures.busy && this.textureBusyEnd) {
+      this.textureBusyEnd();
+      this.textureBusyEnd = null;
+    }
   }
 
   /** Grass for the realistic view. */
@@ -605,6 +661,7 @@ export class Viewer3D {
       if (this.appliedShadowType !== null && this.appliedShadowType !== shadowType) this.refreshMaterials();
       this.appliedShadowType = shadowType;
     }
+    this.lighting.updateSunShadowBias();
     this.textures.anisotropy = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
     this.surfaces.configure(this.mode, profile.textureSize);
     this.furniture.configure({ mode: this.mode, textureSize: profile.textureSize, detailed: realistic && profile.detailedFurniture });
@@ -849,6 +906,12 @@ export class Viewer3D {
 
   private renderFrame(): void {
     if (this.width === 0 || this.height === 0) return;
+    if (this.paintWait > 0) {
+      // A slow update is next: give the browser a frame to show the busy line first
+      this.paintWait -= 1;
+      this.requestRender();
+      return;
+    }
     if (this.needsRebuild) this.rebuild();
     const dt = this.timer.update().getDelta();
     // Doors swing open or shut (a pause before the first frame must not make them jump)
@@ -866,6 +929,7 @@ export class Viewer3D {
       this.controls.update();
     }
     this.draw();
+    this.updateBusy();
     this.trackFrameTime();
   }
 

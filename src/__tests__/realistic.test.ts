@@ -28,7 +28,7 @@ import { daylightAt, formatTime } from '../viewer3d/daylight';
 import { FurnitureLibrary, lampPositions } from '../viewer3d/furniture';
 import { createMaterials } from '../viewer3d/materials';
 import { QUALITY_ORDER, QUALITY_PROFILES } from '../viewer3d/renderSettings';
-import { buildFloor, SHADOW_HULL_LAYER } from '../viewer3d/sceneBuilder';
+import { buildFloor, SHADOW_HULL_LAYER, spotShadowNormalBias, spotShadowSize } from '../viewer3d/sceneBuilder';
 import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
 import { TextureCache } from '../viewer3d/textureCache';
 
@@ -282,12 +282,15 @@ describe('lamp light', () => {
     );
     expect(lights.length).toBeGreaterThan(0);
     expect(lights.every((light) => light.castShadow && light.shadow.camera.layers.isEnabled(SHADOW_HULL_LAYER))).toBe(true);
-    // Pendant lamp: shade open only at the bottom, so its light is a downward cone
+    // Pendant lamp: shade open only at the bottom, so its light is a downward cone with a soft edge
     const pendant = floor.objects.find((object) => object.catalogId === 'pendant-lamp')!;
     const pendantLight = group.getObjectByName(`lamp:${pendant.id}`);
     expect(pendantLight).toBeInstanceOf(THREE.SpotLight);
     const spot = pendantLight as THREE.SpotLight;
     expect(spot.target.position.y).toBeLessThan(spot.position.y);
+    // ...with a finer shadow map than the lamps' cube maps and a normal bias that matches its texels
+    expect(spot.shadow.mapSize.x).toBe(spotShadowSize(512));
+    expect(spot.shadow.normalBias).toBeCloseTo(spotShadowNormalBias(55, spotShadowSize(512)), 6);
     // Walls are drawn without shadows; the closed, invisible hull casts them
     const walls = group.children.find((child) => child.name === 'walls') as THREE.Mesh;
     expect(walls.castShadow).toBe(false);
@@ -310,6 +313,31 @@ describe('lamp light', () => {
     // The lamp's own shade must not block its light
     const lampMeshes = group.children.filter((child) => child.name.endsWith('lamp')) as THREE.Mesh[];
     expect(lampMeshes.every((mesh) => !mesh.castShadow)).toBe(true);
+  });
+
+  it('ceiling lamps: point light with a fine cube shadow map, an invisible cap keeps the ceiling dark', () => {
+    const base = floorOf(sampleServices());
+    const ceilingLamp = { ...base.objects.find((object) => object.catalogId === 'pendant-lamp')!, id: 'ceiling', catalogId: 'ceiling-lamp', elevation: 238 };
+    const floor = { ...base, objects: [...base.objects, ceilingLamp] };
+    const group = buildFloor(floor, new Set(), realisticContext());
+    const light = group.getObjectByName('lamp:ceiling') as THREE.PointLight;
+    expect(light).toBeInstanceOf(THREE.PointLight);
+    const cap = group.getObjectByName('lamp-shade:ceiling') as THREE.Mesh;
+    expect(cap).toBeInstanceOf(THREE.Mesh);
+    expect(cap.position.distanceTo(light.position)).toBeLessThan(1e-6);
+    expect(cap.castShadow).toBe(true);
+    expect((cap.material as THREE.Material).side).toBe(THREE.DoubleSide);
+    expect(cap.layers.isEnabled(0)).toBe(false); // invisible
+    expect(cap.layers.isEnabled(SHADOW_HULL_LAYER)).toBe(false); // the sun and other lamps do not see it
+    expect(light.shadow.camera.layers.test(cap.layers)).toBe(true); // its own lamp does
+    const others = group.children.filter(
+      (child): child is THREE.PointLight | THREE.SpotLight => (child instanceof THREE.PointLight || child instanceof THREE.SpotLight) && child !== light,
+    );
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every((other) => !other.shadow.camera.layers.test(cap.layers))).toBe(true);
+    // Floor lamps with fabric shades shine all around: no cap
+    const floorLamp = floor.objects.find((object) => object.catalogId === 'floor-lamp');
+    if (floorLamp) expect(group.getObjectByName(`lamp-shade:${floorLamp.id}`)).toBeUndefined();
   });
 
   it('scales lamp light with the brightness setting; 0 switches the lamp off', () => {

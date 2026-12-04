@@ -191,9 +191,9 @@ export function buildFloor(
   // The viewer renders shadows only when the scene changes, not while the camera moves.
   if (context.mode === 'realistic' && context.lampsOn && context.maxLamps > 0) {
     const lamps = mergeNearbyLamps(lampPositions(floor.objects).filter((lamp) => lamp.intensity > 0));
-    for (const lamp of lamps.slice(0, context.maxLamps)) {
-      group.add(...lampLights(lamp, context.lampShadowSize ?? 512));
-    }
+    lamps.slice(0, context.maxLamps).forEach((lamp, index) => {
+      group.add(...lampLights(lamp, context.lampShadowSize ?? 512, index));
+    });
   }
 
   return group;
@@ -201,32 +201,95 @@ export function buildFloor(
 
 /**
  * Light of one lamp, shaped like the real fixture:
- * a shade open only at the bottom (pendant, ceiling lamp) gives a downward cone of light,
- * so the ceiling above stays dark; fabric shades (floor and table lamp) shine all around.
+ * a shade open only at the bottom (pendant, spots) gives a downward cone of light with a soft edge, so the
+ * ceiling above stays dark; fabric shades (floor and table lamp) shine all around.
+ *
+ * Shadows without stripes: a spot light's shadow map is one flat picture spread over its whole cone. For the
+ * 160° ceiling lamp one texel covered about 5 cm of a surface 2.5 m away (a cube map of a point light: 1 cm),
+ * and the soft-shadow samples reached 15–20 cm – far more than a door leaf or a drawer front is thick, so
+ * those surfaces shadowed themselves in faint stepped bands. So:
+ * - very wide shades (ceiling lamps) are point lights; an invisible cap above the light keeps the ceiling dark,
+ * - narrower spots get a finer shadow map and a normal bias that matches the size of its texels.
  */
-function lampLights(lamp: LampPosition, shadowSize: number): THREE.Object3D[] {
+function lampLights(lamp: LampPosition, shadowSize: number, index: number): THREE.Object3D[] {
   const intensity = lamp.intensity * LAMP_INTENSITY_SCALE;
-  if (lamp.beam !== undefined) {
-    const angle = THREE.MathUtils.degToRad(Math.min(lamp.beam, 85));
+  if (lamp.beam !== undefined && lamp.beam < WIDE_SHADE_BEAM) {
+    const angle = THREE.MathUtils.degToRad(lamp.beam);
     // A spot light's brightness is measured on its axis; scale it so the room gets about as much light
     // as from a bare bulb (the light that would go up is redirected down by the shade)
     const spot = new THREE.SpotLight(LAMP_COLOR, intensity * 1.6, LAMP_RANGE, angle, 0.6, 2);
     spot.position.copy(lamp.position);
     spot.target.position.copy(lamp.position).add(new THREE.Vector3(0, -1, 0));
     spot.name = `lamp:${lamp.objectId}`;
-    configureShadow(spot, shadowSize);
+    const size = spotShadowSize(shadowSize);
+    configureShadow(spot, size);
+    spot.shadow.normalBias = spotShadowNormalBias(lamp.beam, size);
     spot.shadow.camera.near = 0.05;
     spot.shadow.camera.far = LAMP_RANGE;
     return [spot, spot.target];
   }
-  const light = new THREE.PointLight(LAMP_COLOR, intensity, LAMP_RANGE, 2);
+  // A ceiling lamp sends the light that would go up down into the room
+  const light = new THREE.PointLight(LAMP_COLOR, lamp.beam !== undefined ? intensity * CEILING_LAMP_GAIN : intensity, LAMP_RANGE, 2);
   light.position.copy(lamp.position);
   light.name = `lamp:${lamp.objectId}`;
   configureShadow(light, shadowSize);
   light.shadow.camera.near = 0.05;
   light.shadow.camera.far = LAMP_RANGE;
-  return [light];
+  if (lamp.beam === undefined) return [light];
+  const cap = new THREE.Mesh(lampShadeCapGeometry(), LAMP_SHADE_CAP_MATERIAL);
+  cap.name = `lamp-shade:${lamp.objectId}`;
+  cap.position.copy(lamp.position);
+  cap.castShadow = true;
+  cap.receiveShadow = false;
+  // Only this lamp's shadow camera sees its cap: other lamps and the sun must not cast a shadow of it
+  const layer = lampShadeCapLayer(index);
+  cap.layers.set(layer);
+  light.shadow.camera.layers.enable(layer);
+  return [light, cap];
 }
+
+/** Shades at least this wide (beam in degrees from straight down) light like a point light below the ceiling. */
+export const WIDE_SHADE_BEAM = 75;
+/** Ceiling lamps get this much more light downwards (the light that would go up). */
+const CEILING_LAMP_GAIN = 1.3;
+
+/** Shadow map size of a spot lamp: one picture instead of six, so it can be finer than a lamp's cube map. */
+export function spotShadowSize(lampShadowSize: number): number {
+  return Math.min(lampShadowSize * 2, 2048);
+}
+
+/**
+ * Normal bias (m) of a spot lamp's shadow map: its texels grow with the width of the cone (tan of the
+ * beam angle), so the bias does too – enough that a door leaf or a drawer front never shadows itself.
+ */
+export function spotShadowNormalBias(beam: number, size: number): number {
+  const spread = 2 * Math.tan(THREE.MathUtils.degToRad(Math.min(beam, 85)));
+  const texel = (spread * LAMP_TYPICAL_DISTANCE) / Math.max(size, 1);
+  const reach = (LAMP_SHADOW_RADIUS + 1) * texel;
+  return Math.min(SPOT_MAX_NORMAL_BIAS, Math.max(0.015, reach * 1.5));
+}
+/** Upper limit of a spot lamp's normal bias, so shadows stay attached to the things that cast them. */
+export const SPOT_MAX_NORMAL_BIAS = 0.1;
+
+/** Layer of the shade cap of the lamp with this index (layers 2–31; 0 = view, 1 = shadow hull). */
+export function lampShadeCapLayer(index: number): number {
+  return 2 + (index % 30);
+}
+
+/** Radius (m) of the invisible shade cap around the light: beyond the shadow camera's near plane (5 cm). */
+export const LAMP_SHADE_CAP_RADIUS = 0.1;
+
+/**
+ * Invisible half sphere above the light of a ceiling lamp: the lamp's shadow map treats every direction
+ * above the horizon as blocked, like the real lamp housing does, so the ceiling stays dark.
+ */
+export function lampShadeCapGeometry(): THREE.SphereGeometry {
+  // three.js measures the sphere's polar angle from straight up; the upper half
+  return new THREE.SphereGeometry(LAMP_SHADE_CAP_RADIUS, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+}
+
+/** Seen only by its lamp's shadow camera; both sides, because the light sits inside it. */
+const LAMP_SHADE_CAP_MATERIAL = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
 
 function configureShadow(light: THREE.PointLight | THREE.SpotLight, size: number): void {
   light.castShadow = true;
