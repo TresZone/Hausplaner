@@ -12,35 +12,73 @@ export interface QualityProfile {
   readonly pixelRatio: number;
   /** Resolution while walking: the walk redraws every frame, so it gets a little less (phones stay smooth). */
   readonly walkPixelRatio: number;
+  /** Edge smoothing of the realistic view (samples per pixel, 0 = off). Costly on phones and laptop graphics. */
+  readonly antialiasSamples: number;
   readonly shadowMapSize: number;
   /** Blur radius of the soft sun shadows. */
   readonly shadowRadius: number;
   readonly ambientOcclusion: boolean;
+  /**
+   * Resolution of the ambient occlusion relative to the image (0.5 = half width and height, a quarter of the
+   * work). The darkening in corners is soft anyway, so half resolution is hardly visible.
+   */
+  readonly ambientOcclusionScale: number;
+  /** Samples per pixel of the ambient occlusion and of its smoothing. */
+  readonly ambientOcclusionSamples: number;
   readonly bloom: boolean;
   /** Size of the generated textures in pixels. */
   readonly textureSize: number;
   /** Rounded edges and cushions on furniture. */
   readonly detailedFurniture: boolean;
-  /** At most this many lamps give light (each light costs rendering time). */
+  /** At most this many lamps give light (each light costs rendering time for every pixel). */
   readonly maxLamps: number;
   /** Shadow map size per lamp. */
   readonly lampShadowSize: number;
   readonly anisotropy: number;
 }
 
+/**
+ * The quality levels. What costs the most: every lamp with shadows is evaluated for every pixel, so
+ * lamps cost the most at night; ambient occlusion is the most expensive effect; resolutions above 2× the
+ * CSS pixels (phones have 3×) cost a lot and are hardly visible in a 3D scene.
+ */
 export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
   low: {
-    pixelRatio: 1.25, walkPixelRatio: 1, shadowMapSize: 1024, shadowRadius: 2, ambientOcclusion: false, bloom: false,
+    pixelRatio: 1.25, walkPixelRatio: 1, antialiasSamples: 2, shadowMapSize: 1024, shadowRadius: 2,
+    ambientOcclusion: false, ambientOcclusionScale: 0.5, ambientOcclusionSamples: 8, bloom: false,
     textureSize: 256, detailedFurniture: false, maxLamps: 3, lampShadowSize: 256, anisotropy: 2,
   },
   medium: {
-    pixelRatio: 2, walkPixelRatio: 1.5, shadowMapSize: 2048, shadowRadius: 4, ambientOcclusion: true, bloom: true,
-    textureSize: 512, detailedFurniture: true, maxLamps: 6, lampShadowSize: 512, anisotropy: 4,
+    pixelRatio: 1.5, walkPixelRatio: 1.25, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 4,
+    ambientOcclusion: true, ambientOcclusionScale: 0.5, ambientOcclusionSamples: 8, bloom: true,
+    textureSize: 512, detailedFurniture: true, maxLamps: 4, lampShadowSize: 512, anisotropy: 4,
   },
   high: {
-    pixelRatio: 3, walkPixelRatio: 2, shadowMapSize: 4096, shadowRadius: 5, ambientOcclusion: true, bloom: true,
-    textureSize: 512, detailedFurniture: true, maxLamps: 8, lampShadowSize: 1024, anisotropy: 8,
+    pixelRatio: 2, walkPixelRatio: 1.5, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 5,
+    ambientOcclusion: true, ambientOcclusionScale: 1, ambientOcclusionSamples: 12, bloom: true,
+    textureSize: 512, detailedFurniture: true, maxLamps: 6, lampShadowSize: 512, anisotropy: 8,
   },
 };
 
+/** Settings for a photo: rendered once, so it may take as long as it needs. */
+export const PHOTO_PROFILE: QualityProfile = {
+  ...QUALITY_PROFILES.high,
+  shadowMapSize: 4096,
+  ambientOcclusionSamples: 16,
+  maxLamps: 8,
+  lampShadowSize: 1024,
+};
+
 export const QUALITY_ORDER: readonly QualityLevel[] = ['high', 'medium', 'low'];
+
+/**
+ * Graphics built into the processor (most laptops, phones, tablets) share memory with the CPU and are much
+ * slower than a graphics card, so "Auto" starts one level lower there. The browser names the chip; if it
+ * does not, nothing is assumed.
+ */
+export function isIntegratedGraphics(rendererName: string): boolean {
+  if (/\barc\b/i.test(rendererName)) return false; // Intel's graphics cards
+  return /intel|iris|uhd graphics|hd graphics|vega \d|radeon\(tm\) graphics|radeon graphics|mali|adreno|powervr|apple gpu|swiftshader|llvmpipe|software/i.test(
+    rendererName,
+  );
+}
