@@ -36,6 +36,10 @@ interface CarShape {
 }
 
 const paint = { finish: 'lacquer' } as const;
+/** How far the body's sides stay inside the car's width (cm): the wheels stand out by this much. */
+const BODY_INSET = 3;
+/** The wheel arch is this much (cm) larger than the tyre. */
+const ARCH = 8;
 
 /**
  * Box that fills the triangle between a sloping window line and the cabin: its outer face lies on the line
@@ -60,9 +64,9 @@ function car(shape: CarShape): Part[] {
   const cabinWidth = w - 22;
   const roofTop = h - 4;
   const parts: Part[] = [
-    // Body up to the beltline, with bumpers
-    // (1 cm shorter at both ends than bumpers and lights, so their faces never share a plane with it)
-    rbox(0, 0, clearance, w, l - 2, belt - clearance, color, 16, paint),
+    // Body up to the beltline, with bumpers. 1 cm shorter at both ends than bumpers and lights, and 3 cm
+    // in at the sides, so the wheels stand out of it: no two faces share a plane (that flickers)
+    rbox(0, 0, clearance, w - BODY_INSET * 2, l - 2, belt - clearance, color, 16, paint),
     rbox(0, half - 6, clearance - 2, w - 8, 12, 24, C.darkGrey, 5),
     rbox(0, -half + 6, clearance - 2, w - 8, 12, 24, C.darkGrey, 5),
     // Cabin: the middle part, then windshield and rear window as sloping blocks
@@ -80,10 +84,11 @@ function car(shape: CarShape): Part[] {
       rbox(side * (w / 2 - 8), shape.windshieldBase - 18, belt, 16, 10, 9, color, 2, paint),
     ]),
   ];
-  // Wheels: tyres and rims stand out of the body a little (not drawn in the plan, the body covers them)
+  // Wheels (not drawn in the plan, the body covers them). From the body outwards, 1 cm apart each, so their
+  // faces never share a plane: a dark wheel arch around the tyre, the tyre, the rim
   for (const x of [-1, 1]) {
     for (const y of [-axle, axle]) {
-      // The rim stands out 1 cm from the tyre, so their faces never share a plane (no flicker)
+      parts.push(disc(x * (w / 2 - 4), y, wheel / 2 + ARCH / 2, wheel + ARCH, 4, C.darkGrey, { rotation: 90, hideInPlan: true, finish: 'plastic' }));
       parts.push(disc(x * (w / 2 - 12), y, wheel / 2, wheel, 22, TYRE, { rotation: 90, hideInPlan: true, finish: 'plastic' }));
       parts.push(disc(x * (w / 2 - 10.5), y, wheel / 2, wheel * 0.62, 21, RIM, { rotation: 90, hideInPlan: true, finish: 'steel' }));
     }
