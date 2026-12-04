@@ -31,6 +31,9 @@ function fineDetailShare(pattern: TexturePattern, size = 256, color = '#ffffff',
   return total > 0 ? fine / total : 0;
 }
 
+/** Time limit for tests that generate and analyse many full-size textures (ms). */
+const TEXTURE_ANALYSIS_TIMEOUT_MS = 60_000;
+
 describe('fabric texture without moiré', () => {
   it('draws every thread at least 8 pixels wide', () => {
     expect(256 / FABRIC_THREADS).toBeGreaterThanOrEqual(8);
@@ -55,7 +58,9 @@ describe('fabric texture without moiré', () => {
         expect(fineDetailShare(material.pattern, size, material.color, material.accent), `${material.pattern} @ ${size}`).toBeLessThan(limit);
       }
     }
-  });
+    // Generates and analyses every texture at full size: about 4 s here, slower on the GitHub runner,
+    // so it gets more than the default 5 s
+  }, TEXTURE_ANALYSIS_TIMEOUT_MS);
 
   it('still tiles seamlessly', () => {
     const size = 256;
