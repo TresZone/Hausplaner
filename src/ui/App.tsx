@@ -1,5 +1,5 @@
 import { syncThemeColor } from '../pwa/themeColor';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Editor2D } from '../editor2d/Editor2D';
 import type { EditorServices } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
@@ -18,9 +18,13 @@ import {
   loadTheme,
   loadThemeSetting,
   loadViewPreferences,
+  markHintSeen,
+  markWelcomeSeen,
   resolveStartView,
   saveViewPreferences,
+  shouldShowWelcome,
   systemTheme,
+  welcomeSeen,
 } from './preferences';
 import { ResumeDialog } from './ResumeDialog';
 import { SidePanel } from './SidePanel';
@@ -29,13 +33,18 @@ import { Toast } from './Toast';
 import { ToolHint } from './ToolHint';
 import { ToolOptions } from './ToolOptions';
 import { ToolRail } from './ToolRail';
-import { TopBar } from './TopBar';
+import { openFile, TopBar } from './TopBar';
+import { Tour, type TourResult } from './Tour';
+import { beginTour, endTour, TOUR_STEPS, type TourSession } from './tourSteps';
 import { UpdateBanner } from './UpdateBanner';
+import { WelcomeDialog } from './WelcomeDialog';
 
 interface Startup {
   readonly services: EditorServices;
   /** The last plan was restored and the user wants to be asked first (settings: "Nachfragen"). */
   readonly askToResume: boolean;
+  /** Very first start: greet with the welcome screen (tutorial, new drawing, open a file). */
+  readonly showWelcome: boolean;
 }
 
 function createStartup(): Startup {
@@ -46,6 +55,9 @@ function createStartup(): Startup {
   if (startEmpty) backupAutosave();
   const project = startEmpty ? createEmptyProject() : (saved ?? createEmptyProject());
   const compact = window.matchMedia(COMPACT_QUERY).matches;
+  const showWelcome = shouldShowWelcome(welcomeSeen(), saved !== null && hasContent(saved));
+  // Someone who already has a plan is no newcomer: never greet them later either
+  if (!showWelcome) markWelcomeSeen();
   return {
     services: {
       project: new ProjectStore(project),
@@ -58,6 +70,7 @@ function createStartup(): Startup {
       }),
     },
     askToResume: settings.startup === 'ask' && saved !== null && hasContent(saved),
+    showWelcome,
   };
 }
 
@@ -66,6 +79,8 @@ export function App({ updates }: { updates: UpdateService }) {
   const services = startup.services;
   const [resumeOpen, setResumeOpen] = useState(startup.askToResume);
   const [helpRequested, setHelpRequested] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(startup.showWelcome);
+  const [tour, setTour] = useState<TourSession | null>(null);
   const theme = useStore(services.editor, (s) => s.theme);
   const walking = useStore(services.editor, (s) => s.walking);
 
@@ -92,6 +107,38 @@ export function App({ updates }: { updates: UpdateService }) {
       saveViewPreferences({ renderMode, renderQuality, timeOfDay, lampMode });
     });
   }, [services]);
+  const closeWelcome = useCallback(() => {
+    markWelcomeSeen();
+    setWelcomeOpen(false);
+  }, []);
+  const startTour = useCallback(() => {
+    closeWelcome();
+    setResumeOpen(false);
+    setTour(beginTour(services));
+  }, [closeWelcome, services]);
+  const startDrawing = useCallback(() => {
+    closeWelcome();
+    // The wall tool explains itself with its tip the first time
+    services.editor.set({ tool: 'wall' });
+  }, [closeWelcome, services]);
+  const openFromWelcome = useCallback(async () => {
+    const opened = await openFile(services);
+    if (opened) closeWelcome();
+    return opened;
+  }, [closeWelcome, services]);
+  const finishTour = useCallback(
+    ({ emptyPlan, reachedStep }: TourResult) => {
+      if (!tour) return;
+      endTour(services, tour, emptyPlan);
+      // Tools the tour already explained: their first-use tips would only repeat it
+      for (const step of TOUR_STEPS.slice(0, reachedStep + 1)) if (step.tool) markHintSeen(step.tool);
+      if (emptyPlan) services.editor.notify('Leerer Plan – viel Spaß beim Zeichnen!');
+      else if (tour.loadedSample) services.editor.notify('Das Beispielhaus bleibt offen. Einen leeren Plan gibt es im Menü unter „Neues Projekt“.');
+      setTour(null);
+    },
+    [services, tour],
+  );
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     syncThemeColor(theme);
@@ -100,10 +147,10 @@ export function App({ updates }: { updates: UpdateService }) {
   return (
     <AppContext.Provider value={services}>
       <div className={`app${walking ? ' walking' : ''}`}>
-        <TopBar onHelp={() => setHelpRequested(true)} updates={updates} />
+        <TopBar onHelp={() => setHelpRequested(true)} onStartTour={startTour} updates={updates} />
         <ToolRail />
         <Workspace services={services}>
-          <ToolHint forceOpen={helpRequested} onClose={() => setHelpRequested(false)} />
+          {!tour && !welcomeOpen && <ToolHint forceOpen={helpRequested} onClose={() => setHelpRequested(false)} />}
         </Workspace>
         <SidePanel />
         <StatusBar />
@@ -111,6 +158,8 @@ export function App({ updates }: { updates: UpdateService }) {
         <FileReadySheet />
         <UpdateBanner updates={updates} />
         {resumeOpen && <ResumeDialog onClose={() => setResumeOpen(false)} />}
+        {welcomeOpen && <WelcomeDialog onTutorial={startTour} onNew={startDrawing} onOpen={openFromWelcome} onDismiss={closeWelcome} />}
+        {tour && <Tour session={tour} onClose={finishTour} />}
       </div>
     </AppContext.Provider>
   );

@@ -18,6 +18,10 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 
 ## Was kann der Hausplaner?
 
+**Leicht einsteigen**
+- Beim ersten Öffnen begrüßt dich ein Startbildschirm: **Tutorial starten**, **Neue Zeichnung** oder **Datei laden**
+- Das Tutorial führt in 20 kurzen Schritten durch die ganze App – Zeichnen, Türen und Fenster, Räume, Materialien, Stockwerke, Treppen, Möbel, Garten, 3D, Begehen, Fotos und Speichern. Es zeigt jeweils auf die richtige Stelle, und du kannst alles gleich ausprobieren. Wiederholen: **Menü › Einstellungen › Tutorial starten**
+
 **Grundriss zeichnen**
 - Wände ziehen, Türen und Fenster einsetzen – mit Einrasten an Raster und Winkeln und Maßangaben
 - Türen in fünf Designs (Glatt, Kassette, Landhaus, Glas, Haustür) und fünf Oberflächen, mit Zarge und Türgriff
@@ -85,6 +89,8 @@ Neue Versionen lädt die App von selbst im Hintergrund. Beim nächsten Start sin
 
 Am **PC** mit Maus oder Trackpad, am **Handy und Tablet** mit den Fingern: Zwei Finger zoomen und verschieben, langes Drücken ersetzt den Rechtsklick. Beim Begehen steuert man am Handy mit einem Joystick und wischt zum Umschauen.
 
+Am **Handy** hat die Werkzeugleiste vier große Knöpfe: **Auswählen**, **Bauen**, **Möbel** und **Garten**. Unter **Bauen** stecken Wand, Tür, Fenster und Treppe – ein Tipp darauf öffnet die Auswahl, der Knopf zeigt danach das gewählte Werkzeug an.
+
 | Taste | Wirkung |
 | --- | --- |
 | Mausrad | Zoomen |
@@ -147,7 +153,7 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 | `src/editor2d` | 2D-Editor: Ansicht (Zoom/Verschieben), Einrasten, Wandkonturen, Zeichnen, Eingabe |
 | `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Treppengeländer (`railings`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft |
 | `src/catalog` | Türdesigns und Türgeometrie (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
-| `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste, Eigenschaften-Panel (am Handy von unten), Hinweise, Icons, Styles |
+| `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste (am Handy gruppiert), Eigenschaften-Panel (am Handy von unten), Startbildschirm (`WelcomeDialog`), Tutorial (`Tour` mit den Schritten in `tourSteps`), Hinweise, Icons, Styles |
 | `src/io` | Speichern/Laden als JSON mit Versionsnummer (prüft und repariert auch fremde Dateien), automatische Sicherung, Export (PNG, PDF, glTF), Austausch mit Claude über die Zwischenablage (`claudeExchange`) |
 | `src/pwa` | Web-App: Service Worker anmelden, Updates, dunkle Statusleiste (Uhrzeit, Akku) in der iPhone-App und im Browser, `viewportGuard` (hält die App nach dem Drehen des Handys an ihrem Platz) |
 | `src/utils` | Vektor-Mathematik, Geometrie, Formatierung, Store, `busy` (Ladeanzeige für alles, was dauert) |
