@@ -299,7 +299,9 @@ describe('lamp light', () => {
     const box = hull.geometry.boundingBox!;
     const ceiling = Math.max(...floor.walls.map((w) => w.height)) / 100;
     expect(box.min.y).toBeLessThan(-0.1); // reaches below the floor
-    expect(box.max.y).toBeGreaterThan(ceiling + 0.1); // and above the ceiling
+    // ...and just above the ceiling: enough to close the seam, but not so much that it shades the wall tops
+    expect(box.max.y).toBeGreaterThan(ceiling + 0.002);
+    expect(box.max.y).toBeLessThan(ceiling + 0.02);
     // ...and past the outer walls' ends
     const minX = Math.min(...floor.walls.flatMap((w) => [w.start.x, w.end.x])) / 100;
     expect(box.min.x).toBeLessThan(minX - 0.1);

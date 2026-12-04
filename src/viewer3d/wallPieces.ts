@@ -66,3 +66,109 @@ export function wallPieces(wall: Wall, outline: WallOutline, openings: readonly 
   pieces.push(piece(cursor, length, 0, wall.height));
   return pieces.filter((p): p is WallPiece => p !== null);
 }
+
+/** Which surface of the wall a face belongs to (decides its material). */
+export type WallFaceKind = 'left' | 'right' | 'reveal' | 'top' | 'sill' | 'bottom';
+
+/** One rectangular face of a wall: four corners in plan cm with a height each, plus a point inside the solid. */
+export interface WallFace {
+  readonly kind: WallFaceKind;
+  readonly corners: readonly [WallCorner, WallCorner, WallCorner, WallCorner];
+  /** A point inside the wall next to the face; the face points away from it. */
+  readonly inside: WallCorner;
+}
+
+export interface WallCorner {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/**
+ * The visible faces of a wall with its door and window holes.
+ *
+ * The wall is divided into a grid: one column boundary at every opening edge, one row boundary at every
+ * sill and head height. Every face is made of whole grid cells, so neighboring faces always share their
+ * corners. (Blocks of different heights side by side would leave "T-junctions" where the graphics card
+ * can show hairline cracks.) Faces inside the solid wall – where two cells touch – are left out.
+ */
+export function wallFaces(wall: Wall, outline: WallOutline, openings: readonly Opening[]): WallFace[] {
+  const length = wallLength(wall);
+  if (length < 1e-6 || wall.height < 1e-6) return [];
+  const direction = normalize(sub(wall.end, wall.start));
+  const normal = perp(direction);
+  const half = wall.thickness / 2;
+  const holes = openings
+    .filter((opening) => opening.wallId === wall.id)
+    .map((opening) => {
+      const [from, to] = openingInterval(opening);
+      const bottom = Math.min(Math.max(opening.sillHeight, 0), wall.height);
+      return {
+        from: Math.max(0, from),
+        to: Math.min(length, to),
+        bottom,
+        top: Math.min(opening.sillHeight + opening.height, wall.height),
+      };
+    })
+    .filter((hole) => hole.to - hole.from > 1e-6 && hole.top - hole.bottom > 1e-6);
+
+  const columns = uniqueSorted([0, length, ...holes.flatMap((hole) => [hole.from, hole.to])]);
+  const rows = uniqueSorted([0, wall.height, ...holes.flatMap((hole) => [hole.bottom, hole.top])]);
+  const solid = (column: number, row: number): boolean => {
+    if (column < 0 || column >= columns.length - 1 || row < 0 || row >= rows.length - 1) return false;
+    const u = (columns[column]! + columns[column + 1]!) / 2;
+    const h = (rows[row]! + rows[row + 1]!) / 2;
+    return !holes.some((hole) => u > hole.from && u < hole.to && h > hole.bottom && h < hole.top);
+  };
+  /** Left and right corner at a column boundary (the wall ends follow the mitered outline). */
+  const edge = (u: number): [Vec2, Vec2] => {
+    if (u <= 1e-6) return [outline[0], outline[3]];
+    if (u >= length - 1e-6) return [outline[1], outline[2]];
+    const center = add(wall.start, scale(direction, u));
+    return [add(center, scale(normal, half)), add(center, scale(normal, -half))];
+  };
+  const at = (p: Vec2, z: number): WallCorner => ({ x: p.x, y: p.y, z });
+
+  const faces: WallFace[] = [];
+  for (let column = 0; column < columns.length - 1; column++) {
+    const u0 = columns[column]!;
+    const u1 = columns[column + 1]!;
+    const [l0, r0] = edge(u0);
+    const [l1, r1] = edge(u1);
+    const middle = add(wall.start, scale(direction, (u0 + u1) / 2));
+    for (let row = 0; row < rows.length - 1; row++) {
+      if (!solid(column, row)) continue;
+      const h0 = rows[row]!;
+      const h1 = rows[row + 1]!;
+      const inside = at(middle, (h0 + h1) / 2);
+      faces.push({ kind: 'left', corners: [at(l0, h0), at(l1, h0), at(l1, h1), at(l0, h1)], inside });
+      faces.push({ kind: 'right', corners: [at(r0, h0), at(r1, h0), at(r1, h1), at(r0, h1)], inside });
+      // Wall ends and the sides of doors and windows
+      if (column === 0 || !solid(column - 1, row)) {
+        faces.push({ kind: 'reveal', corners: [at(l0, h0), at(r0, h0), at(r0, h1), at(l0, h1)], inside });
+      }
+      if (column === columns.length - 2 || !solid(column + 1, row)) {
+        faces.push({ kind: 'reveal', corners: [at(l1, h0), at(r1, h0), at(r1, h1), at(l1, h1)], inside });
+      }
+      // Top of the wall (the "cut" seen from above) or a window sill; underside of a lintel
+      if (!solid(column, row + 1)) {
+        const kind = row === rows.length - 2 ? 'top' : 'sill';
+        faces.push({ kind, corners: [at(l0, h1), at(l1, h1), at(r1, h1), at(r0, h1)], inside });
+      }
+      if (!solid(column, row - 1)) {
+        faces.push({ kind: 'bottom', corners: [at(l0, h0), at(l1, h0), at(r1, h0), at(r0, h0)], inside });
+      }
+    }
+  }
+  return faces;
+}
+
+/** Sorted values without near-duplicates (closer than 1/1000 cm). */
+function uniqueSorted(values: readonly number[]): number[] {
+  const sorted = [...values].sort((a, b) => a - b);
+  const result: number[] = [];
+  for (const value of sorted) {
+    if (result.length === 0 || value - result[result.length - 1]! > 1e-3) result.push(value);
+  }
+  return result;
+}
