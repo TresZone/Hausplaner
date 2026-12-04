@@ -154,7 +154,7 @@ describe('garage and car catalog', () => {
     for (const id of ['car-small', 'car-estate', 'car-suv']) {
       const car = CATALOG.find((item) => item.id === id)!;
       const wheels = car.parts.filter((part) => part.shape === 'cylinder' && part.hideInPlan);
-      expect(wheels.length, id).toBe(8); // tyre and rim per wheel
+      expect(wheels.length, id).toBe(12); // wheel arch, tyre and rim per wheel
       expect(car.depth).toBeGreaterThan(car.width * 2);
     }
   });
