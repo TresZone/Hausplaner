@@ -9,6 +9,8 @@ import type { QualityLevel } from './renderSettings';
 import { Joystick } from './Joystick';
 import { Viewer3D } from './Viewer3D';
 import type { WalkStatus } from './walk/WalkMode';
+import { isVRSupported } from './xr/vrSupport';
+import { VR_HELP_LINES } from './xr/vrScenery';
 
 const IDLE: WalkStatus = { active: false, locked: false, touch: false };
 
@@ -18,6 +20,9 @@ export function Viewer3DView() {
   const viewerRef = useRef<Viewer3D | null>(null);
   const services = useServices();
   const [walk, setWalk] = useState<WalkStatus>(IDLE);
+  const [vrSupported, setVRSupported] = useState(false);
+  const [vrActive, setVRActive] = useState(false);
+  const [vrStarting, setVRStarting] = useState(false);
   const [lightOpen, setLightOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [activeQuality, setActiveQuality] = useState<QualityLevel>('high');
@@ -36,14 +41,39 @@ export function Viewer3DView() {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const viewer = new Viewer3D(container, services, setWalk);
+    const viewer = new Viewer3D(container, services, setWalk, setVRActive);
     viewerRef.current = viewer;
     return () => {
       viewer.dispose();
       viewerRef.current = null;
       setWalk(IDLE);
+      setVRActive(false);
     };
   }, [services]);
+
+  // VR button only when the browser finds a headset (checked again when one is plugged in or out)
+  useEffect(() => {
+    let alive = true;
+    const check = () => void isVRSupported().then((supported) => alive && setVRSupported(supported));
+    check();
+    const xr = navigator.xr;
+    xr?.addEventListener('devicechange', check);
+    return () => {
+      alive = false;
+      xr?.removeEventListener('devicechange', check);
+    };
+  }, []);
+
+  const startVR = () => {
+    const viewer = viewerRef.current;
+    if (!viewer || vrStarting) return;
+    setLightOpen(false);
+    setVRStarting(true);
+    viewer
+      .startVR()
+      .catch(() => services.editor.notify('VR konnte nicht starten. Ist die Brille verbunden und Quest Link aktiv?', 'error'))
+      .finally(() => setVRStarting(false));
+  };
 
   // Keep the "Auto (gerade: …)" label current while the card is open
   useEffect(() => {
@@ -71,10 +101,28 @@ export function Viewer3DView() {
   };
 
   return (
-    <div className={`viewer3d${walk.active ? ' walking' : ''}`} data-tour="view3d">
+    <div className={`viewer3d${walk.active || vrActive ? ' walking' : ''}`} data-tour="view3d">
       <div ref={containerRef} className="viewer3d-canvas" />
 
-      {!walk.active && (
+      {vrActive && (
+        <div className="walk-card vr-card" role="dialog" aria-label="VR">
+          <strong>VR läuft</strong>
+          <p>Setz die Brille auf. Die Bedienung steht auch an deiner linken Hand.</p>
+          <ul className="keys">
+            {VR_HELP_LINES.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <div className="walk-card-actions">
+            <button className="primary" onClick={() => viewerRef.current?.stopVR()}>
+              <Icon name="exit" />
+              VR beenden
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!walk.active && !vrActive && (
         <div className="viewer3d-topbar">
           <RenderModeSwitch />
           <div className="viewer3d-topbar-actions">
@@ -116,7 +164,7 @@ export function Viewer3DView() {
       {photoOpen && <PhotoDialog capture={capture} onClose={closePhoto} />}
 
       {/* In "3D" alone the plan with its floor bar is hidden: offer the floors here (Phase 8) */}
-      {!walk.active && viewMode === '3d' && <FloorBar />}
+      {!walk.active && !vrActive && viewMode === '3d' && <FloorBar />}
 
       {walk.active && lightOpen && (walk.touch || !walk.locked) && (
         <div className="walk-settings">
@@ -124,7 +172,7 @@ export function Viewer3DView() {
         </div>
       )}
 
-      {!walk.active && (
+      {!walk.active && !vrActive && (
         <div className="viewer3d-overlay">
           <button
             className="icon-button floating"
@@ -143,6 +191,17 @@ export function Viewer3DView() {
             <Icon name="walk" />
             Begehen
           </button>
+          {vrSupported && (
+            <button
+              className="primary walk-button vr-button"
+              onClick={startVR}
+              disabled={vrStarting}
+              title="Mit der VR-Brille (z. B. Meta Quest) durch das Haus gehen"
+            >
+              <Icon name="vr" />
+              VR
+            </button>
+          )}
           <span className="hint mouse-only">Ziehen: drehen · Rechts ziehen: verschieben · Mausrad: zoomen</span>
           <span className="hint touch-only">1 Finger: drehen · 2 Finger: zoomen</span>
         </div>

@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 4` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 5` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 
 Grundgerüst:
@@ -30,7 +30,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 4,
+  "version": 5,
   "id": "project_1",
   "name": "Mein Haus",
   "floors": [ /* Stockwerke, unterstes zuerst */ ],
@@ -74,7 +74,7 @@ Grundgerüst:
 - Nur Türen, optional:
   - `swingFlipped: true` – Türblatt öffnet zur anderen Wandseite (ohne: zur „linken“ Seite, siehe Wände).
   - `hingeFlipped: true` – Türband auf der Seite des Wandendes (`end`) statt des Wandanfangs (`start`).
-  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
+  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor; übliche Größe `250 × 212.5`, fährt in den Raum hinein, `swingFlipped: true` schickt es zur anderen Seite). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
   - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite`.
 
 ## 5. Räume (`rooms`)
@@ -303,6 +303,20 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `pool-round` | Aufstellpool, rund | 366 × 366 × 107 |
 | `bins` | Mülltonnen | 130 × 75 × 107 |
 | `garden-shed` | Gartenhaus | 250 × 210 × 232 |
+
+### Garage & Auto (`garage`)
+
+Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür im Design `garage`. Autos zeigen mit der Front nach +y (bei `rotation: 0` nach unten im Plan).
+
+| catalogId | Name | B × T × H (cm) |
+|---|---|---|
+| `car-small` | Kleinwagen | 170 × 385 × 150 |
+| `car-estate` | Kombi | 185 × 480 × 150 |
+| `car-suv` | SUV | 192 × 470 × 170 |
+| `carport-single` | Carport | 320 × 520 × 240 |
+| `carport-double` | Doppelcarport | 600 × 520 × 240 |
+| `wallbox` | Wallbox | 26 × 14 × 40 (Höhe über Boden 100) |
+| `garage-shelf` | Schwerlastregal | 180 × 50 × 200 |
 
 ### Treppen (`stairs`)
 

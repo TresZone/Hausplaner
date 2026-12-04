@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 4;
+export const MODEL_VERSION = 5;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -93,9 +93,10 @@ export type OpeningKind = 'door' | 'window';
 
 /**
  * Look of a door leaf (see catalog/doors.ts): plain, raised panels, country-style boards,
- * glass inset or a front door. Missing = automatic: front door in outer walls, plain inside.
+ * glass inset, a front door or (format 5) a sectional garage door that runs up under the ceiling.
+ * Missing = automatic: front door in outer walls, plain inside.
  */
-export type DoorStyle = 'flat' | 'panels' | 'country' | 'glass' | 'entrance';
+export type DoorStyle = 'flat' | 'panels' | 'country' | 'glass' | 'entrance' | 'garage';
 
 /** Surface of door leaf and frame (see catalog/doors.ts). Missing = default of the style. */
 export type DoorFinish = 'white' | 'grey' | 'oak' | 'walnut' | 'anthracite';
@@ -111,7 +112,10 @@ export interface Opening {
   readonly height: number;
   /** Height of the lower edge above the floor; 0 for doors (cm). */
   readonly sillHeight: number;
-  /** Doors: leaf opens to the wall's right (−normal) side instead of the left (+normal) side. */
+  /**
+   * Doors: leaf opens to the wall's right (−normal) side instead of the left (+normal) side.
+   * Garage doors run into the room by default; this flag sends them to the other side.
+   */
   readonly swingFlipped?: boolean;
   /** Doors: hinge at the jamb nearer to the wall's end instead of its start. */
   readonly hingeFlipped?: boolean;

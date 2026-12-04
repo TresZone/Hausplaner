@@ -300,7 +300,9 @@ function OpeningProperties({
   const allWindows = openings.every((opening) => opening.kind === 'window');
   const title = single
     ? single.kind === 'door'
-      ? 'Tür'
+      ? single.doorStyle === 'garage'
+        ? 'Garagentor'
+        : 'Tür'
       : 'Fenster'
     : allDoors
       ? `${openings.length} Türen`
@@ -345,12 +347,14 @@ function OpeningProperties({
         <div className="button-row">
           <button onClick={() => setOpeningProperties(services, ids, { swingFlipped: !single.swingFlipped })}>
             <Icon name="swapSide" />
-            Öffnet zur anderen Seite
+            {single.doorStyle === 'garage' ? 'Läuft zur anderen Seite' : 'Öffnet zur anderen Seite'}
           </button>
-          <button onClick={() => setOpeningProperties(services, ids, { hingeFlipped: !single.hingeFlipped })}>
-            <Icon name="hinge" />
-            Scharnier wechseln
-          </button>
+          {single.doorStyle !== 'garage' && (
+            <button onClick={() => setOpeningProperties(services, ids, { hingeFlipped: !single.hingeFlipped })}>
+              <Icon name="hinge" />
+              Scharnier wechseln
+            </button>
+          )}
         </div>
       )}
       {allDoors && <DoorDesignPicker services={services} doors={openings} />}

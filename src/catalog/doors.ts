@@ -24,7 +24,11 @@ export const DOOR_STYLES: readonly DoorStyleInfo[] = [
   { id: 'country', name: 'Landhaus', description: 'Senkrechte Bretter mit Querleisten', thickness: 4, defaultFinish: 'oak' },
   { id: 'glass', name: 'Glas', description: 'Großer Ausschnitt mit satiniertem Glas', thickness: 4, defaultFinish: 'white' },
   { id: 'entrance', name: 'Haustür', description: 'Dicke Haustür mit Glasstreifen und Stoßgriff', thickness: 7, defaultFinish: 'anthracite' },
+  { id: 'garage', name: 'Garagentor', description: 'Sektionaltor: fährt beim Öffnen nach oben unter die Decke', thickness: 4, defaultFinish: 'white' },
 ];
+
+/** Usual size of a single garage door (cm): what a new garage door gets when the opening is smaller. */
+export const GARAGE_DOOR_SIZE = { width: 250, height: 212.5 } as const;
 
 export interface DoorFinishInfo {
   readonly id: DoorFinish;
@@ -119,6 +123,7 @@ export interface DoorLayout {
   /** Which side the house's outside is on, for front doors: +1 = swing side, −1 = the other side, 0 = none. */
   readonly outside: 1 | -1 | 0;
   readonly wallThickness: number;
+  readonly wallHeight: number;
   readonly openingWidth: number;
   readonly openingHeight: number;
 }
@@ -133,6 +138,9 @@ export function doorLayout(wall: Wall, opening: Opening, rooms: readonly Room[])
   const sides = doorSides(wall, opening, rooms);
   const style = resolveDoorStyle(opening, sides);
   const finish = resolveDoorFinish(opening, style);
+  // Outside of a front door: the side without a room
+  const outsideSide = isOuterDoor(sides) ? (sides.left ? -1 : 1) : 0;
+  if (style === 'garage') return garageDoorLayout(wall, opening, center, direction, normal, sides, finish, outsideSide);
   const side = opening.swingFlipped ? -1 : 1;
   const swing = scale(normal, side);
   const hingeSign = opening.hingeFlipped ? 1 : -1;
@@ -141,8 +149,6 @@ export function doorLayout(wall: Wall, opening: Opening, rooms: readonly Room[])
   const hinge = add(add(center, scale(direction, hingeSign * inner)), scale(swing, wall.thickness / 2));
   const thickness = Math.max(1, Math.min(doorStyleInfo(style).thickness, wall.thickness - 1));
   const height = Math.max(10, opening.height - lining - DOOR_GAP - DOOR_FLOOR_GAP);
-  // Outside of a front door: the side without a room
-  const outsideSide = isOuterDoor(sides) ? (sides.left ? -1 : 1) : 0;
   return {
     openingId: opening.id,
     style,
@@ -158,13 +164,128 @@ export function doorLayout(wall: Wall, opening: Opening, rooms: readonly Room[])
     bottom: DOOR_FLOOR_GAP,
     outside: outsideSide === 0 ? 0 : outsideSide === side ? 1 : -1,
     wallThickness: wall.thickness,
+    wallHeight: wall.height,
     openingWidth: opening.width,
     openingHeight: opening.height,
   };
 }
 
+// ---------------------------------------------------------------- garage doors
+
+/** How far a garage door reaches past the opening on the sides and at the top (cm): it hangs behind the wall. */
+export const GARAGE_DOOR_OVERLAP = 4;
+/** Gap between the wall face and a garage door (cm). */
+const GARAGE_DOOR_WALL_GAP = 0.5;
+/** Largest radius of the bend where the door's track turns from upright to level (cm). */
+const GARAGE_TRACK_RADIUS = 30;
+
+/**
+ * Garage door (sectional door). It hangs on the room side of the wall, just in front of the wall face, and
+ * runs into the room by default (`swingFlipped` sends it to the other side; without a room on either side it
+ * runs to the wall's left side like other doors). `hinge` is the middle of the closed door's lower edge on
+ * the wall face, `swing` points away from the wall into the side it runs to.
+ */
+function garageDoorLayout(
+  wall: Wall,
+  opening: Opening,
+  center: Vec2,
+  direction: Vec2,
+  normal: Vec2,
+  sides: DoorSides,
+  finish: DoorFinish,
+  outsideSide: number,
+): DoorLayout {
+  const roomSide = sides.left === sides.right ? 1 : sides.left ? 1 : -1;
+  const side = opening.swingFlipped ? -roomSide : roomSide;
+  const swing = scale(normal, side);
+  const thickness = doorStyleInfo('garage').thickness;
+  const bottom = DOOR_FLOOR_GAP;
+  return {
+    openingId: opening.id,
+    style: 'garage',
+    finish,
+    center,
+    direction,
+    hinge: add(center, scale(swing, wall.thickness / 2 + GARAGE_DOOR_WALL_GAP)),
+    closed: direction,
+    swing,
+    width: opening.width + 2 * GARAGE_DOOR_OVERLAP,
+    // Up to the wall top at most: there it would run into the ceiling
+    height: Math.max(10, Math.min(opening.height + GARAGE_DOOR_OVERLAP, wall.height - 1) - bottom),
+    thickness,
+    bottom,
+    outside: outsideSide === 0 ? 0 : outsideSide === side ? 1 : -1,
+    wallThickness: wall.thickness,
+    wallHeight: wall.height,
+    openingWidth: opening.width,
+    openingHeight: opening.height,
+  };
+}
+
+/** One section of a garage door: lower edge on the track and how far it leans towards the room. */
+export interface GarageSectionPose {
+  /** Height of the section's lower edge above the floor (cm). */
+  readonly y: number;
+  /** Distance of the lower edge from the closed door's plane, towards the side the door runs to (cm). */
+  readonly z: number;
+  /** Lean from upright (0) to level under the ceiling (π/2), radians. */
+  readonly tilt: number;
+  /** Height of the section (cm). */
+  readonly height: number;
+}
+
+/** Number of sections of a garage door: about 50 cm each, like real sectional doors. */
+export function garageSectionCount(layout: DoorLayout): number {
+  return Math.max(3, Math.min(8, Math.round(layout.height / 50)));
+}
+
+/**
+ * Radius of the bend of the track above the opening (cm). It needs room between the door's top and the
+ * ceiling; with little room the bend gets tighter.
+ */
+export function garageTrackRadius(layout: DoorLayout): number {
+  const room = layout.wallHeight - (layout.bottom + layout.height) - 2;
+  return Math.max(3, Math.min(GARAGE_TRACK_RADIUS, room));
+}
+
+/** Point of the track `s` cm along it from the closed door's lower edge: up, round the bend, then level. */
+export function garageTrackPoint(layout: DoorLayout, s: number): { y: number; z: number } {
+  const h = layout.height;
+  const r = garageTrackRadius(layout);
+  const bend = (Math.PI / 2) * r;
+  if (s <= h) return { y: layout.bottom + s, z: 0 };
+  if (s <= h + bend) {
+    const angle = (s - h) / r;
+    return { y: layout.bottom + h + r * Math.sin(angle), z: r * (1 - Math.cos(angle)) };
+  }
+  return { y: layout.bottom + h + r, z: r + (s - h - bend) };
+}
+
+/**
+ * Where each section of a garage door is when it is `openness` open (0 = closed, 1 = open), from the
+ * bottom section up. Fully open, the lowest section has just passed the bend, so the opening is free.
+ */
+export function garageSectionPoses(layout: DoorLayout, openness: number): GarageSectionPose[] {
+  const count = garageSectionCount(layout);
+  const height = layout.height / count;
+  const travel = layout.height + (Math.PI / 2) * garageTrackRadius(layout);
+  const shift = Math.max(0, Math.min(1, openness)) * travel;
+  return Array.from({ length: count }, (_, i) => {
+    const s = shift + i * height;
+    const lower = garageTrackPoint(layout, s);
+    const upper = garageTrackPoint(layout, s + height);
+    return { y: lower.y, z: lower.z, tilt: Math.atan2(upper.z - lower.z, upper.y - lower.y), height };
+  });
+}
+
+/** Height of a garage door's lower edge above the floor (cm) when it is `openness` open. */
+export function garageDoorClearance(layout: DoorLayout, openness: number): number {
+  return garageSectionPoses(layout, openness)[0]?.y ?? layout.bottom;
+}
+
 /** Footprint of the leaf opened by `angle` (radians, 0 = closed), in plan cm. Convex, four corners. */
 export function doorLeafFootprint(layout: DoorLayout, angle: number): [Vec2, Vec2, Vec2, Vec2] {
+  if (layout.style === 'garage') return garageDoorFootprint(layout);
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const along = add(scale(layout.closed, cos), scale(layout.swing, sin));
@@ -177,4 +298,18 @@ export function doorLeafFootprint(layout: DoorLayout, angle: number): [Vec2, Vec
     add(tip, scale(depth, layout.thickness)),
     add(layout.hinge, scale(depth, layout.thickness)),
   ];
+}
+
+/**
+ * What a garage door closes off in the plan (cm): the whole doorway through the wall up to the door's room
+ * side. Its height range follows the door's lower edge (see garageDoorClearance).
+ */
+export function garageDoorFootprint(layout: DoorLayout): [Vec2, Vec2, Vec2, Vec2] {
+  const half = layout.openingWidth / 2;
+  const back = scale(layout.swing, -layout.wallThickness / 2);
+  const front = sub(layout.hinge, layout.center);
+  const toFront = add(front, scale(layout.swing, layout.thickness));
+  const a = add(layout.center, scale(layout.direction, -half));
+  const b = add(layout.center, scale(layout.direction, half));
+  return [add(a, back), add(b, back), add(b, toFront), add(a, toFront)];
 }

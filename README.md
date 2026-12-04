@@ -31,9 +31,10 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Mehrere Stockwerke, Treppen und ein Dach
 - Treppen mit Geländer nach Wahl (Ohne, Holz, Edelstahl, Glas): an freien Seiten das Geländer, an Wänden ein passender Handlauf (Holz oder Edelstahl), oben um die Öffnung im selben Stil. Die Deckenöffnung ist nur so groß, wie es die Kopfhöhe (2 m) verlangt
 - Garten und Außenbereich: Rasen, Terrasse, Wege, Kies, Beete, Teich und Bäume
+- **Garage:** Wände wie bei einem Raum ziehen, eine Tür einsetzen und als Design **Garagentor** wählen (Sektionaltor, wird automatisch 2,50 × 2,125 m groß). Beim Begehen fährt das Tor langsam nach oben unter die Decke, in den Raum hinein; **Läuft zur anderen Seite** dreht die Richtung um. Im Grundriss zeigt eine gestrichelte Fläche, wo das offene Tor unter der Decke liegt
 
 **Einrichten**
-- Rund 100 Möbel und Gegenstände in Kategorien wie Wohnen, Schlafen, Küche, Bad, Büro, Beleuchtung, Deko und Außen
+- Rund 100 Möbel und Gegenstände in Kategorien wie Wohnen, Schlafen, Küche, Bad, Büro, Beleuchtung, Deko, Außen und **Garage & Auto** (Carport, Doppelcarport, Kleinwagen, Kombi, SUV, Wallbox, Schwerlastregal). Unter dem Carport läuft man beim Begehen hindurch, nur die Pfosten halten auf
 - Möbel platzieren, verschieben, drehen und in der Größe ändern – im Grundriss und in 3D
 - Farben und Materialien für jede Fläche: Wände innen und außen, Böden, Decken
 
@@ -41,6 +42,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Zwei Darstellungen: **Planung** (schlicht und schnell) und **Realistisch** (echte Materialien, Licht und Schatten)
 - Tageszeit einstellen: Sonne und Himmel wandern mit, abends gehen die Lampen an
 - **Begehen:** In Ich-Perspektive durchs Haus laufen, Treppen hinauf und hinunter, Türen öffnen und schließen (eine geschlossene Tür hält das Lampenlicht im Raum)
+- **VR mit Meta Quest:** Mit der VR-Brille durch das Haus gehen (Knopf **VR** in der 3D-Ansicht, erscheint nur, wenn der Browser eine Brille findet). Linker Stick gehen, rechter Stick drehen (30°-Schritte) oder nach vorn halten zum Teleportieren, Trigger öffnet Türen und Garagentore. Im Raum herumgehen geht auch, Wände halten dich auf. Siehe [VR mit Meta Quest](#vr-mit-meta-quest)
 - Fotomodus für schöne Bilder des Entwurfs
 - Eine dünne blaue Linie oben im Zeichen- bzw. 3D-Bereich zeigt, wenn die App kurz arbeitet (3D-Ansicht aufbauen, Lampen, Tageszeit, Begehen, Export)
 
@@ -87,6 +89,26 @@ Der Hausplaner lässt sich wie eine normale App auf den Startbildschirm legen. D
 
 Neue Versionen lädt die App von selbst im Hintergrund. Beim nächsten Start sind sie da.
 
+## VR mit Meta Quest
+
+**Am PC (empfohlen, volle Qualität):**
+1. Die Link-App von Meta auf dem PC installieren und starten (heißt je nach Version „Meta Quest Link“ oder „Meta Horizon Link“). In der App unter *Einstellungen › Allgemein* Meta Quest Link als **aktive OpenXR-Laufzeit** festlegen.
+2. Brille per Kabel (Link) oder WLAN (Air Link) verbinden, in der Brille **Quest Link** starten.
+3. Am PC in **Chrome oder Edge** den Hausplaner öffnen, 3D-Ansicht wählen, auf **VR** klicken und die Brille aufsetzen.
+
+**Direkt in der Brille:** Den Link im **Meta Quest Browser** öffnen und auf **VR** tippen. Die App wählt dort automatisch eine niedrigere Qualitätsstufe, damit es flüssig bleibt.
+
+| Bedienung | Wirkung |
+| --- | --- |
+| Linker Stick | gehen (in Blickrichtung), drücken: schneller |
+| Rechter Stick links / rechts | um 30° drehen |
+| Rechter Stick nach vorn halten, loslassen | Teleport-Bogen zielen und hinspringen (blau = geht, rot = geht nicht) |
+| Trigger oder A / X | Tür oder Garagentor öffnen / schließen (draufzeigen oder davorstehen) |
+| B / Y | Hilfe an der linken Hand ein- und ausblenden |
+| Echtes Gehen im Raum | geht mit, Wände und Möbel halten dich auf |
+
+Grenzen: In VR fallen Ambient Occlusion und das Leuchten (Bloom) weg, weil diese Effekte nur auf ein flaches Bild wirken. Licht, Schatten, Materialien, Himmel und Lampen bleiben. VR braucht eine sichere Adresse (https, wie bei GitHub Pages) und klappt nicht in Firefox und Safari am PC. Erscheint der Knopf **VR** nicht, ist meist die OpenXR-Laufzeit nicht auf Link gestellt oder Link noch nicht verbunden; nach dem Verbinden die Seite neu laden.
+
 ## Bedienung in Kürze
 
 Am **PC** mit Maus oder Trackpad, am **Handy und Tablet** mit den Fingern: Zwei Finger zoomen und verschieben, langes Drücken ersetzt den Rechtsklick. Beim Begehen steuert man am Handy mit einem Joystick und wischt zum Umschauen.
@@ -122,7 +144,7 @@ Der Hausplaner ist ein privates Hobbyprojekt und wird laufend weiterentwickelt. 
 <details>
 <summary><b>English summary</b></summary>
 
-**Hausplaner** is a free house planner that runs entirely in the browser (German interface). Draw floor plans with walls, doors, windows, several floors, stairs and a roof, furnish them from a catalogue of about 100 items, pick materials and colours for every surface, and explore the result in 3D – either as a simple planning view or a realistic view with daylight, lamps and soft shadows, including a first-person walk-through. Works with mouse and touch, can be installed as an app on phones, tablets and desktops, and keeps working offline. No account, no server, no tracking: your plans stay on your device.
+**Hausplaner** is a free house planner that runs entirely in the browser (German interface). Draw floor plans with walls, doors, windows, several floors, stairs and a roof, furnish them from a catalogue of about 100 items, pick materials and colours for every surface, and explore the result in 3D – either as a simple planning view or a realistic view with daylight, lamps and soft shadows, including a first-person walk-through and a VR mode for Meta Quest (WebXR, in the headset's browser or via Quest Link on a PC). Works with mouse and touch, can be installed as an app on phones, tablets and desktops, and keeps working offline. No account, no server, no tracking: your plans stay on your device.
 
 **[Open the app](https://treszone.github.io/Hausplaner/)**
 
@@ -144,7 +166,7 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 
 **Grundsätze:** Ein zentrales Datenmodell ist die einzige Wahrheit – Grundriss und 3D-Szene werden daraus erzeugt. Jede Änderung läuft über einen Befehl (Rückgängig/Wiederholen). Gespeicherte Dateien tragen eine Versionsnummer und ältere Dateien werden beim Öffnen automatisch umgewandelt. Einheit intern: Zentimeter, Grundriss-Koordinaten: x nach rechts, y nach unten.
 
-**Stand:** Grundriss-Editor, Stockwerke, Treppen, Dach, Außengelände, Möbelkatalog, Materialien, beide 3D-Darstellungen, Begehung, Export und installierbare Web-App sind fertig. Aktuell geht es um Verbesserungen, Fehlerbehebungen und neue Funktionen.
+**Stand:** Grundriss-Editor, Stockwerke, Treppen, Dach, Außengelände, Garage mit Garagentor, Carport und Autos, Möbelkatalog, Materialien, beide 3D-Darstellungen, Begehung, VR-Modus (WebXR), Export und installierbare Web-App sind fertig. Dateiformat: Version 5. Aktuell geht es um Verbesserungen, Fehlerbehebungen und neue Funktionen.
 
 <details>
 <summary><b>Ordnerstruktur</b></summary>
@@ -153,8 +175,8 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 | --- | --- |
 | `src/model` | Zentrales Datenmodell (Projekt → Stockwerke → Wände, Öffnungen, Räume …), Befehle (Rückgängig/Wiederholen), Raumerkennung |
 | `src/editor2d` | 2D-Editor: Ansicht (Zoom/Verschieben), Einrasten, Wandkonturen, Zeichnen, Eingabe |
-| `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Treppengeländer (`railings`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft |
-| `src/catalog` | Türdesigns und Türgeometrie (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
+| `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Türen und Garagentore (`doors`), Treppengeländer (`railings`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft; `xr/` VR-Modus (WebXR): Steuerung mit Controllern (`vrInput`), Gehen, Drehen und Teleport (`locomotion`), Controller-Modelle, Teleport-Bogen und Hilfe (`vrScenery`), Qualität in der Brille (`vrSupport`) |
+| `src/catalog` | Türdesigns und Türgeometrie samt Garagentor-Schiene (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
 | `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste (am Handy gruppiert), Eigenschaften-Panel (am Handy von unten), Startbildschirm (`WelcomeDialog`) mit skizziertem Schriftzug (`SketchWordmark`, Buchstaben als eigene Linien in `sketchLettering`, keine Schriftdatei) und Skizzen-Hintergrund (`SketchBackdrop` mit `sketchBackdrop`), Tutorial (`Tour` mit den Schritten in `tourSteps`), Animations-Helfer (`motion`), Hinweise, Icons, Styles |
 | `src/io` | Speichern/Laden als JSON mit Versionsnummer (prüft und repariert auch fremde Dateien), automatische Sicherung, Export (PNG, PDF, glTF), Austausch mit Claude über die Zwischenablage (`claudeExchange`) |
 | `src/pwa` | Web-App: Service Worker anmelden, Updates, dunkle Statusleiste (Uhrzeit, Akku) in der iPhone-App und im Browser, `viewportGuard` (hält die App nach dem Drehen des Handys an ihrem Platz) |
