@@ -23,3 +23,14 @@ export function syncThemeColor(theme: 'light' | 'dark'): void {
   });
   document.documentElement.style.colorScheme = theme;
 }
+
+/**
+ * Switches the page to a colour mode: the CSS variables follow `data-theme` on <html>.
+ * Called before React draws anything (main.tsx) and before each paint after a change (App, layout effect),
+ * so the app never shows a frame in the wrong colours (that was the short flicker on opening).
+ */
+export function applyTheme(theme: 'light' | 'dark', root: HTMLElement | undefined = globalThis.document?.documentElement): void {
+  if (!root) return;
+  root.dataset.theme = theme;
+  syncThemeColor(theme);
+}
