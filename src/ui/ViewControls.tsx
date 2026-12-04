@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { LampMode, QualityLevel, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
 import { formatTime, SUNRISE, SUNSET } from '../viewer3d/daylight';
 import { useStore } from '../utils/store';
@@ -190,7 +191,14 @@ export function PhotoDialog({
       .then((url) => {
         if (id === request.current) setImage(url);
       })
-      .catch(() => editor.notify('Das Foto konnte nicht erstellt werden.', 'error'))
+      .catch((error: unknown) =>
+        editor.notify(
+          error instanceof Error && error.name === 'GraphicsContextLostError'
+            ? 'Das Foto war für dieses Gerät zu aufwendig. Versuche es gleich noch einmal.'
+            : 'Das Foto konnte nicht erstellt werden.',
+          'error',
+        ),
+      )
       .finally(() => {
         if (id === request.current) setBusy(false);
       });
@@ -213,7 +221,9 @@ export function PhotoDialog({
     if (deliverFile(services, await dataUrlFile(image, name))) editor.notify('Foto gespeichert');
   };
 
-  return (
+  // Rendered into <body>: inside the 3D pane, its fade-in animation keeps the pane a separate layer, and on
+  // phones the tool bar and the bottom sheet were drawn over the dialog (the "Speichern" button was hidden).
+  return createPortal(
     <div className="photo-dialog" role="dialog" aria-modal="true" aria-label="Fotomodus">
       <div className="photo-header">
         <strong>
@@ -251,7 +261,8 @@ export function PhotoDialog({
           Speichern
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

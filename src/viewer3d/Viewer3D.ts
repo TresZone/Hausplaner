@@ -12,10 +12,11 @@ import { SceneLighting } from './lighting';
 import { CM } from './meshBuilder';
 import { PostProcessing } from './postProcessing';
 import {
-  PHOTO_PROFILE,
   QUALITY_ORDER,
   QUALITY_PROFILES,
   isIntegratedGraphics,
+  photoProfile,
+  photoRenderPlan,
   type QualityLevel,
   type QualityProfile,
   type QualitySetting,
@@ -62,6 +63,8 @@ const GROUND_SIZE = 400;
 /** Frames slower than this (ms) while the camera moves count as "slow". */
 const SLOW_FRAME_MS = 40;
 const SLOW_FRAMES_BEFORE_DOWNGRADE = 20;
+/** After losing its graphics, the 3D view waits this long (ms) for the browser to give them back. */
+const CONTEXT_RESTORE_TIMEOUT_MS = 5000;
 /**
  * Shadow maps (sun and every lamp) are re-rendered at most this often (ms) while the model keeps changing,
  * e.g. while furniture is dragged. Lamp shadows render the scene six times each, so this keeps dragging smooth.
@@ -121,6 +124,19 @@ interface ObjectDrag {
 export interface PhotoOptions {
   readonly width: number;
   readonly height: number;
+  /**
+   * Phone or tablet: their browsers close the page when the graphics need too much memory, so the photo
+   * uses smaller shadow maps and renders fewer pixels (see photoRenderPlan).
+   */
+  readonly lowMemory?: boolean;
+}
+
+/** The graphics chip dropped the 3D view (e.g. out of memory) while a photo was rendered. */
+export class GraphicsContextLostError extends Error {
+  constructor() {
+    super('WebGL context lost');
+    this.name = 'GraphicsContextLostError';
+  }
 }
 
 /**
@@ -134,6 +150,13 @@ export class Viewer3D {
   private readonly renderer: THREE.WebGLRenderer;
   /** A photo is being rendered: use the photo settings instead of the quality level. */
   private photo = false;
+  /** The photo being rendered uses the lighter settings for phones and tablets. */
+  private photoLowMemory = false;
+  /**
+   * The browser took the graphics away (too little memory, app in the background): nothing can be drawn
+   * until it gives them back ('webglcontextrestored').
+   */
+  private contextLost = false;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
   private readonly controls: OrbitControls;
@@ -225,6 +248,7 @@ export class Viewer3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
+    this.watchContextLoss();
 
     this.materials = createMaterials();
     this.textures = new TextureCache(() => this.requestRender());
@@ -716,7 +740,7 @@ export class Viewer3D {
   }
 
   private get profile(): QualityProfile {
-    return this.photo ? PHOTO_PROFILE : QUALITY_PROFILES[this.qualityLevel];
+    return this.photo ? photoProfile(this.photoLowMemory) : QUALITY_PROFILES[this.qualityLevel];
   }
 
   /** Lamps give light in the realistic view when switched on, or automatically when it is dark. */
@@ -1101,7 +1125,7 @@ export class Viewer3D {
   }
 
   private renderFrame(): void {
-    if (this.width === 0 || this.height === 0) return;
+    if (this.width === 0 || this.height === 0 || this.contextLost) return;
     if (this.paintWait > 0) {
       // A slow update is next: give the browser a frame to show the busy line first
       this.paintWait -= 1;
@@ -1159,49 +1183,105 @@ export class Viewer3D {
   }
 
   /**
-   * Renders a still image from the current camera at the requested size, in the best quality:
-   * all textures finished, high-quality shadows and effects, and rendered at up to twice the size
-   * and scaled down for smooth edges. Returns a PNG data URL.
+   * Renders a still image from the current camera in the best quality the device can afford: all textures
+   * finished, high-quality shadows and effects, rendered larger and scaled down for smooth edges. Phones and
+   * tablets (`lowMemory`) get a smaller pixel budget and lighter shadow maps, because their browsers reload
+   * the page when it needs too much memory. Returns a PNG data URL; the image may be smaller than requested.
+   * Throws GraphicsContextLostError when the graphics chip dropped the view during the render.
    */
   capturePhoto(options: PhotoOptions): string {
+    if (this.contextLost) throw new GraphicsContextLostError();
     if (this.needsRebuild) this.rebuild();
     this.textures.flush();
+    const lowMemory = options.lowMemory ?? false;
+    const plan = photoRenderPlan(options.width, options.height, {
+      maxTextureSize: this.renderer.capabilities.maxTextureSize,
+      lowMemory,
+    });
     const previousPixelRatio = this.renderer.getPixelRatio();
-    const maxSize = Math.min(this.renderer.capabilities.maxTextureSize, 8192);
-    const supersample = Math.max(1, Math.min(2, maxSize / Math.max(options.width, options.height)));
-    const width = Math.round(options.width * supersample);
-    const height = Math.round(options.height * supersample);
-    this.photo = this.mode === 'realistic' && !isWeakDevice();
-    this.applyQuality();
-    this.rebuild();
-    this.renderer.setPixelRatio(1);
-    this.renderer.setSize(width, height, false);
-    this.post?.setSize(width, height, 1);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    this.walk.fitFov();
-    this.shadowsDirty = true;
-    this.lastShadowUpdate = Number.NEGATIVE_INFINITY; // the photo needs current shadows right away
-    this.draw();
-    const canvas = document.createElement('canvas');
-    canvas.width = options.width;
-    canvas.height = options.height;
-    const context = canvas.getContext('2d');
-    if (context) {
-      context.imageSmoothingQuality = 'high';
-      context.drawImage(this.renderer.domElement, 0, 0, options.width, options.height);
+    try {
+      this.photo = this.mode === 'realistic' && !isWeakDevice();
+      this.photoLowMemory = lowMemory;
+      this.applyQuality();
+      this.rebuild();
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(plan.renderWidth, plan.renderHeight, false);
+      this.post?.setSize(plan.renderWidth, plan.renderHeight, 1);
+      this.camera.aspect = plan.renderWidth / plan.renderHeight;
+      this.camera.updateProjectionMatrix();
+      this.walk.fitFov();
+      this.shadowsDirty = true;
+      this.lastShadowUpdate = Number.NEGATIVE_INFINITY; // the photo needs current shadows right away
+      this.draw();
+      if (this.contextLost || this.renderer.getContext().isContextLost()) throw new GraphicsContextLostError();
+      const canvas = document.createElement('canvas');
+      canvas.width = plan.width;
+      canvas.height = plan.height;
+      const context = canvas.getContext('2d');
+      if (context) {
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(this.renderer.domElement, 0, 0, plan.width, plan.height);
+      }
+      const url = canvas.toDataURL('image/png');
+      // Free the copy right away (phones count it against the page's memory until it is collected)
+      canvas.width = 0;
+      canvas.height = 0;
+      return url;
+    } finally {
+      // Back to the normal view, also when the render failed
+      this.photo = false;
+      this.photoLowMemory = false;
+      // First back to the view size, then the pixel ratio: three.js applies a new pixel ratio to the current
+      // size at once, and the photo size times 2 was a huge image for a moment (the main cause of the crash).
+      this.renderer.setSize(Math.max(1, this.width), Math.max(1, this.height), false);
+      this.renderer.setPixelRatio(previousPixelRatio);
+      this.applyQuality();
+      this.needsRebuild = true;
+      this.camera.aspect = this.width / Math.max(1, this.height);
+      this.camera.updateProjectionMatrix();
+      this.walk.fitFov();
+      this.requestRender();
     }
-    const url = canvas.toDataURL('image/png');
+  }
 
-    // Back to the normal view
-    this.photo = false;
-    this.renderer.setPixelRatio(previousPixelRatio);
-    this.applyQuality();
-    this.needsRebuild = true;
-    this.camera.aspect = this.width / this.height;
-    this.camera.updateProjectionMatrix();
-    this.walk.fitFov();
-    this.requestRender();
-    return url;
+  /**
+   * Phones drop the graphics of a page when memory gets short (or the app goes to the background) and give
+   * them back a moment later. three.js keeps the scene and uploads it again; here the view waits meanwhile,
+   * then redraws everything that only lived on the graphics chip (shadow maps, environment light).
+   */
+  private watchContextLoss(): void {
+    const canvas = this.renderer.domElement;
+    let restoreTimer: ReturnType<typeof setTimeout> | null = null;
+    const lost = (event: Event) => {
+      event.preventDefault(); // allows the browser to restore the context
+      this.contextLost = true;
+      if (document.visibilityState !== 'visible') return;
+      this.services.editor.notify('Die 3D-Ansicht braucht gerade zu viel Grafikspeicher und wird neu aufgebaut …');
+      if (restoreTimer !== null) clearTimeout(restoreTimer);
+      restoreTimer = setTimeout(() => {
+        restoreTimer = null;
+        if (this.contextLost) {
+          this.services.editor.notify('Die 3D-Ansicht konnte nicht wiederhergestellt werden. Bitte lade die Seite neu.', 'error');
+        }
+      }, CONTEXT_RESTORE_TIMEOUT_MS);
+    };
+    const restored = () => {
+      if (restoreTimer !== null) clearTimeout(restoreTimer);
+      restoreTimer = null;
+      this.contextLost = false;
+      this.lighting.resetEnvironment();
+      this.needsRebuild = true;
+      this.shadowsDirty = true;
+      this.lampShadowsDirty = true;
+      this.lastShadowUpdate = Number.NEGATIVE_INFINITY;
+      this.requestRender();
+    };
+    canvas.addEventListener('webglcontextlost', lost);
+    canvas.addEventListener('webglcontextrestored', restored);
+    this.cleanups.push(() => {
+      if (restoreTimer !== null) clearTimeout(restoreTimer);
+      canvas.removeEventListener('webglcontextlost', lost);
+      canvas.removeEventListener('webglcontextrestored', restored);
+    });
   }
 }
