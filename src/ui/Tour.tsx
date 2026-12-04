@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
 import { COMPACT_QUERY } from './preferences';
+import type { EditorServices } from '../editor2d/actions';
 import {
   type Rect,
   type TourSession,
+  SELECTED_ROOM_TARGET,
   TOUR_STEPS,
   applyTourStep,
   placeTourCard,
+  selectedRoomRect,
   stepText,
   visiblePart,
 } from './tourSteps';
@@ -17,16 +20,25 @@ const SPOT_PADDING = 6;
 
 interface Layout {
   readonly spot: Rect | null;
-  readonly card: { left: number; top: number } | null;
+  readonly card: { left: number; top: number; maxHeight: number } | null;
 }
 
-/** First element marked with one of the names that is visible on screen, as a rectangle. */
-function findTarget(names: readonly string[], viewport: { width: number; height: number }): Rect | null {
+const toRect = (box: DOMRect): Rect => ({ left: box.left, top: box.top, width: box.width, height: box.height });
+
+/** First target that is visible on screen, as a rectangle: an element marked with the name, or the selected room. */
+function findTarget(names: readonly string[], viewport: { width: number; height: number }, services: EditorServices): Rect | null {
   for (const name of names) {
+    if (name === SELECTED_ROOM_TARGET) {
+      const canvas = document.querySelector('.editor2d canvas');
+      const room = canvas ? selectedRoomRect(services, toRect(canvas.getBoundingClientRect())) : null;
+      const visible = room && visiblePart(room, viewport);
+      if (visible) return visible;
+      continue;
+    }
     for (const element of document.querySelectorAll(`[data-tour~="${name}"]`)) {
       if (getComputedStyle(element).visibility === 'hidden') continue;
       const box = element.getBoundingClientRect();
-      const visible = visiblePart({ left: box.left, top: box.top, width: box.width, height: box.height }, viewport);
+      const visible = visiblePart(toRect(box), viewport);
       if (visible) return visible;
     }
   }
@@ -53,6 +65,7 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
   const [index, setIndex] = useState(0);
   const [layout, setLayout] = useState<Layout>({ spot: null, card: null });
   const cardRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLParagraphElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const step = TOUR_STEPS[index]!;
   const last = index === TOUR_STEPS.length - 1;
@@ -68,8 +81,8 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
     let current: Layout = { spot: null, card: null };
     const update = () => {
       const viewport = { width: window.innerWidth, height: window.innerHeight };
-      const target = step.targets ? findTarget(step.targets, viewport) : null;
-      const spot = target
+      const target = step.targets ? findTarget(step.targets, viewport, services) : null;
+      const padded = target
         ? (visiblePart(
             {
               left: target.left - SPOT_PADDING,
@@ -81,9 +94,17 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
           ) ?? target)
         : null;
       const card = cardRef.current;
-      const size = card ? { width: card.offsetWidth, height: card.offsetHeight } : { width: 0, height: 0 };
-      const position = placeTourCard(spot, size, viewport);
-      const next: Layout = { spot, card: { left: Math.round(position.left), top: Math.round(position.top) } };
+      const text = textRef.current;
+      // Natural height: as if the text did not have to scroll
+      const extra = text ? text.scrollHeight - text.clientHeight : 0;
+      const size = card ? { width: card.offsetWidth, height: card.offsetHeight + extra } : { width: 0, height: 0 };
+      const placement = placeTourCard(padded, size, viewport);
+      const round = (rect: Rect | null) =>
+        rect && { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) };
+      const next: Layout = {
+        spot: round(placement.spot),
+        card: { left: Math.round(placement.left), top: Math.round(placement.top), maxHeight: Math.floor(placement.maxHeight) },
+      };
       if (!sameLayout(next, current)) {
         current = next;
         setLayout(next);
@@ -92,7 +113,7 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
     };
     update();
     return () => cancelAnimationFrame(frame);
-  }, [step]);
+  }, [step, services]);
 
   const context = { touch, compact };
   const progress = ((index + 1) / TOUR_STEPS.length) * 100;
@@ -113,7 +134,11 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
         role="dialog"
         aria-labelledby="tour-title"
         aria-describedby="tour-text"
-        style={layout.card ? { left: layout.card.left, top: layout.card.top } : { visibility: 'hidden' }}
+        style={
+          layout.card
+            ? { left: layout.card.left, top: layout.card.top, maxHeight: layout.card.maxHeight }
+            : { visibility: 'hidden' }
+        }
       >
         <div className="tour-progress" aria-hidden="true">
           <span style={{ width: `${progress}%` }} />
@@ -132,7 +157,7 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
             <Icon name="close" size={20} />
           </button>
         </div>
-        <p id="tour-text" className="tour-text">
+        <p id="tour-text" className="tour-text" ref={textRef}>
           {stepText(step, context)}
         </p>
         <div className="tour-actions">

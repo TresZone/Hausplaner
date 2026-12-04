@@ -54,16 +54,16 @@ export function markHintSeen(tool: ToolId): void {
   write(HINTS_KEY, [...seen].join(','));
 }
 
-/** The welcome screen appears only on the very first start (later the tutorial is in the settings). */
+/** Whether the welcome screen was ever shown on this device. */
 export const welcomeSeen = (): boolean => read(WELCOME_KEY) === '1';
 export const markWelcomeSeen = (): void => write(WELCOME_KEY, '1');
 
 /**
- * Whether the welcome screen shows at this start: only if it was never shown and there is no saved plan yet.
- * People who already drew something (before the welcome screen existed) are not greeted as newcomers.
+ * Whether the welcome screen shows at this start: always with the setting "Startbildschirm" (the default).
+ * With the other settings only once, for a newcomer without a saved plan, so the tutorial can be found.
  */
-export function shouldShowWelcome(seen: boolean, hasSavedPlan: boolean): boolean {
-  return !seen && !hasSavedPlan;
+export function shouldShowWelcome(startup: StartupBehavior, seen: boolean, hasSavedPlan: boolean): boolean {
+  return startup === 'welcome' || (!seen && !hasSavedPlan);
 }
 
 /**
@@ -104,8 +104,11 @@ export const saveViewPreferences = (preferences: ViewPreferences): void => write
 
 // ------------------------------------------------------------------ settings page ("Einstellungen")
 
-/** What happens when the app starts: continue the last plan, ask first, or always start empty. */
-export type StartupBehavior = 'restore' | 'ask' | 'new';
+/**
+ * What happens when the app starts: the welcome screen (continue, new drawing, open a file – the default),
+ * straight back to the last plan, or always an empty plan.
+ */
+export type StartupBehavior = 'welcome' | 'restore' | 'new';
 /** View at start: "auto" = plan only on phones, plan and 3D side by side on larger screens. */
 export type StartView = 'auto' | ViewMode;
 
@@ -119,7 +122,7 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   startTool: DEFAULT_TOOL,
-  startup: 'restore',
+  startup: 'welcome',
   startView: 'auto',
   lookSensitivity: 1,
 };
@@ -128,6 +131,11 @@ export const LOOK_SENSITIVITY_MIN = 0.3;
 export const LOOK_SENSITIVITY_MAX = 3;
 
 const SETTINGS_KEY = 'hausplaner.settings';
+/**
+ * Version of the saved settings. Version 1 had "Weitermachen" as default and "Nachfragen" as an option;
+ * both became the welcome screen in version 2 (asked for: the welcome screen on every start).
+ */
+const SETTINGS_VERSION = 2;
 const TOOL_IDS: readonly ToolId[] = ['select', 'wall', 'door', 'window', 'furniture', 'stairs', 'site'];
 
 /** Reads saved settings; unknown or broken values fall back to the defaults one by one. */
@@ -146,14 +154,24 @@ export function parseSettings(text: string | null): AppSettings {
     : DEFAULT_SETTINGS.lookSensitivity;
   return {
     startTool: pick(data.startTool, TOOL_IDS, DEFAULT_SETTINGS.startTool),
-    startup: pick(data.startup, ['restore', 'ask', 'new'] as const, DEFAULT_SETTINGS.startup),
+    startup: migrateStartup(data.startup, data.version),
     startView: pick(data.startView, ['auto', '2d', 'split', '3d'] as const, DEFAULT_SETTINGS.startView),
     lookSensitivity: sensitivity,
   };
 }
 
+/** Start behaviour from saved settings; older versions are moved to the welcome screen. */
+function migrateStartup(value: unknown, version: unknown): StartupBehavior {
+  const current = typeof version === 'number' && version >= SETTINGS_VERSION;
+  if (value === 'new') return 'new';
+  if (value === 'restore' && current) return 'restore';
+  // "ask" (old), "restore" saved before version 2 (it was the default) and anything unknown
+  return 'welcome';
+}
+
 export const loadSettings = (): AppSettings => parseSettings(read(SETTINGS_KEY));
-export const saveSettings = (settings: AppSettings): void => write(SETTINGS_KEY, JSON.stringify(settings));
+export const saveSettings = (settings: AppSettings): void =>
+  write(SETTINGS_KEY, JSON.stringify({ ...settings, version: SETTINGS_VERSION }));
 
 /** View the app opens with. */
 export function resolveStartView(setting: StartView, compact: boolean): ViewMode {

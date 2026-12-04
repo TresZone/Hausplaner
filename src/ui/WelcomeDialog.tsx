@@ -1,32 +1,65 @@
-import { useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { DEFAULT_HOUSE_NAME } from '../editor2d/actions';
+import { hasContent } from '../io/autosave';
+import { roomAreaSquareMeters } from '../model/rooms';
+import { floorsBottomUp } from '../model/stairs';
+import type { Floor, Project } from '../model/types';
+import { formatSquareMeters } from '../utils/format';
 import { Icon, type IconName } from './icons';
 
+/** Short description of a plan for the welcome screen, e.g. "2 Geschosse · 5 Räume · 71,09 m²". */
+export function planSummary(project: Project): string {
+  const floors = project.floors.length;
+  const rooms = project.floors.flatMap((floor) => floor.rooms);
+  const area = rooms.reduce((sum, room) => sum + roomAreaSquareMeters(room), 0);
+  return [
+    `${floors} ${floors === 1 ? 'Geschoss' : 'Geschosse'}`,
+    rooms.length > 0 ? `${rooms.length} ${rooms.length === 1 ? 'Raum' : 'Räume'}` : null,
+    area > 0 ? formatSquareMeters(area) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 /**
- * Welcome screen on the very first start: a short greeting and three ways to begin – the guided tour,
- * an empty plan or a saved file. Shown once; the tour can be started again from the settings.
+ * Welcome screen at every start (setting "Wenn die App startet: Startbildschirm").
+ * First time (no plan yet): the tutorial on top. Later: "Weitermachen mit <house>" on top, the tutorial as a link.
+ * Below: a new drawing (asks for the house's name) and loading a file.
  */
 export function WelcomeDialog({
+  project,
+  onContinue,
   onTutorial,
   onNew,
   onOpen,
   onDismiss,
 }: {
+  /** The plan that is open behind the welcome screen (the last one, restored). */
+  project: Project;
+  onContinue: () => void;
   onTutorial: () => void;
-  onNew: () => void;
+  /** Starts an empty plan with this name. */
+  onNew: (name: string) => void;
   /** Opens the file dialog; resolves true once a plan was loaded (false: cancelled or failed). */
   onOpen: () => Promise<boolean>;
-  /** Esc: just close (the plan stays empty). */
+  /** Esc on the first start: just close (the plan stays empty). */
   onDismiss: () => void;
 }) {
+  const resume = hasContent(project);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
   const [opening, setOpening] = useState(false);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onDismiss();
+      if (event.key !== 'Escape') return;
+      if (naming) setNaming(false);
+      else if (resume) onContinue();
+      else onDismiss();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onDismiss]);
+  }, [naming, resume, onContinue, onDismiss]);
 
   const open = async () => {
     setOpening(true);
@@ -37,44 +70,112 @@ export function WelcomeDialog({
     }
   };
 
+  const submitName = (event: FormEvent) => {
+    event.preventDefault();
+    onNew(name.trim() || DEFAULT_HOUSE_NAME);
+  };
+
   return (
     <div className="dialog-backdrop welcome-backdrop">
-      <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-text">
+      <div
+        className={`welcome${resume ? ' resume' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="welcome-title"
+        aria-describedby="welcome-text"
+      >
         <div className="welcome-hero">
           <span className="welcome-logo" aria-hidden="true">
-            <Icon name="sample" size={40} />
+            <Icon name="sample" size={resume ? 32 : 40} />
           </span>
-          <h1 id="welcome-title">Willkommen beim Hausplaner</h1>
+          <h1 id="welcome-title">{resume ? 'Willkommen zurück' : 'Willkommen beim Hausplaner'}</h1>
           <p id="welcome-text">
-            Zeichne deinen Grundriss, richte die Räume ein und lauf in 3D durch dein Haus – am PC, Tablet und Handy.
+            {resume
+              ? 'Mach mit deinem Haus weiter, fang ein neues an oder öffne eine Datei.'
+              : 'Zeichne deinen Grundriss, richte die Räume ein und lauf in 3D durch dein Haus – am PC, Tablet und Handy.'}
           </p>
-          <ul className="welcome-features" aria-label="Das kannst du hier tun">
-            <Feature icon="wall" label="Grundriss zeichnen" />
-            <Feature icon="sofa" label="Einrichten" />
-            <Feature icon="walk" label="In 3D begehen" />
-          </ul>
+          {!resume && (
+            <ul className="welcome-features" aria-label="Das kannst du hier tun">
+              <Feature icon="wall" label="Grundriss zeichnen" />
+              <Feature icon="sofa" label="Einrichten" />
+              <Feature icon="walk" label="In 3D begehen" />
+            </ul>
+          )}
         </div>
 
-        <div className="welcome-choices">
-          <Choice
-            primary
-            icon="sparkle"
-            title="Tutorial starten"
-            text="Eine kurze Tour zeigt dir Schritt für Schritt alles Wichtige (ca. 5 Minuten)."
-            onClick={onTutorial}
-            autoFocus
-          />
-          <Choice icon="pencil" title="Neue Zeichnung" text="Gleich loslegen mit einem leeren Plan." onClick={onNew} />
-          <Choice
-            icon="open"
-            title={opening ? 'Datei wird geöffnet …' : 'Datei laden'}
-            text="Einen gespeicherten Plan (.hausplan.json) öffnen."
-            onClick={() => void open()}
-          />
-        </div>
+        {naming ? (
+          <form className="welcome-name" onSubmit={submitName}>
+            <label htmlFor="welcome-house-name">Wie soll dein Haus heißen?</label>
+            <input
+              id="welcome-house-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={`z. B. ${DEFAULT_HOUSE_NAME}`}
+              maxLength={60}
+              autoFocus
+              enterKeyHint="go"
+            />
+            <p>Den Namen kannst du später im Panel ändern, wenn nichts ausgewählt ist.</p>
+            <div className="welcome-name-actions">
+              <button type="button" onClick={() => setNaming(false)}>
+                <Icon name="chevronLeft" size={18} />
+                Zurück
+              </button>
+              <button type="submit" className="primary">
+                Los geht's
+                <Icon name="chevronRight" size={18} />
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="welcome-choices">
+            {resume ? (
+              <Choice
+                primary
+                preview={<PlanPreview project={project} />}
+                title={`Weitermachen mit „${project.name}“`}
+                text={planSummary(project)}
+                onClick={onContinue}
+                autoFocus
+              />
+            ) : (
+              <Choice
+                primary
+                icon="sparkle"
+                title="Tutorial starten"
+                text="Eine kurze Tour zeigt dir Schritt für Schritt alles Wichtige (ca. 5 Minuten)."
+                onClick={onTutorial}
+                autoFocus
+              />
+            )}
+            <Choice
+              icon="pencil"
+              title="Neue Zeichnung"
+              text={
+                resume
+                  ? 'Ein neues Haus mit leerem Plan. Der bisherige bleibt in den Einstellungen wiederherstellbar.'
+                  : 'Gleich loslegen mit einem leeren Plan.'
+              }
+              onClick={() => setNaming(true)}
+            />
+            <Choice
+              icon="open"
+              title={opening ? 'Datei wird geöffnet …' : 'Datei laden'}
+              text="Einen gespeicherten Plan (.hausplan.json) öffnen."
+              onClick={() => void open()}
+            />
+          </div>
+        )}
 
+        {resume && !naming && (
+          <button className="welcome-tutorial-link" onClick={onTutorial}>
+            <Icon name="sparkle" size={18} />
+            Tutorial starten
+          </button>
+        )}
         <p className="welcome-note">
-          Deine Pläne bleiben auf deinem Gerät. Die Tour findest du jederzeit unter Menü › Einstellungen.
+          Deine Pläne bleiben auf deinem Gerät.
+          {resume ? ' Ob dieser Bildschirm beim Start kommt, stellst du unter Menü › Einstellungen ein.' : ' Die Tour findest du jederzeit unter Menü › Einstellungen.'}
         </p>
       </div>
     </div>
@@ -92,13 +193,15 @@ function Feature({ icon, label }: { icon: IconName; label: string }) {
 
 function Choice({
   icon,
+  preview,
   title,
   text,
   onClick,
   primary = false,
   autoFocus = false,
 }: {
-  icon: IconName;
+  icon?: IconName;
+  preview?: ReactNode;
   title: string;
   text: string;
   onClick: () => void;
@@ -107,8 +210,8 @@ function Choice({
 }) {
   return (
     <button className={`welcome-choice${primary ? ' primary' : ''}`} onClick={onClick} autoFocus={autoFocus}>
-      <span className="welcome-choice-icon" aria-hidden="true">
-        <Icon name={icon} size={24} />
+      <span className={`welcome-choice-icon${preview ? ' preview' : ''}`} aria-hidden="true">
+        {preview ?? (icon && <Icon name={icon} size={24} />)}
       </span>
       <span className="welcome-choice-text">
         <strong>{title}</strong>
@@ -116,5 +219,45 @@ function Choice({
       </span>
       <Icon name="chevronRight" size={20} />
     </button>
+  );
+}
+
+/** Floor with the most walls (usually the ground floor) for the small preview. */
+function previewFloor(project: Project): Floor | undefined {
+  return floorsBottomUp(project).reduce<Floor | undefined>(
+    (best, floor) => (!best || floor.walls.length > best.walls.length ? floor : best),
+    undefined,
+  );
+}
+
+/** Tiny drawing of the plan (walls and rooms) on the "Weitermachen" button. */
+export function PlanPreview({ project }: { project: Project }) {
+  const floor = previewFloor(project);
+  const points = floor ? floor.walls.flatMap((wall) => [wall.start, wall.end]) : [];
+  if (!floor || points.length === 0) return <Icon name="sample" size={24} />;
+  const minX = Math.min(...points.map((p) => p.x));
+  const maxX = Math.max(...points.map((p) => p.x));
+  const minY = Math.min(...points.map((p) => p.y));
+  const maxY = Math.max(...points.map((p) => p.y));
+  const size = Math.max(maxX - minX, maxY - minY, 100);
+  const pad = size * 0.08;
+  const viewBox = `${minX - pad} ${minY - pad} ${maxX - minX + 2 * pad} ${maxY - minY + 2 * pad}`;
+  return (
+    <svg className="plan-preview" viewBox={viewBox} preserveAspectRatio="xMidYMid meet">
+      {floor.rooms.map((room) => (
+        <polygon key={room.id} points={room.polygon.map((p) => `${p.x},${p.y}`).join(' ')} className="plan-preview-room" />
+      ))}
+      {floor.walls.map((wall) => (
+        <line
+          key={wall.id}
+          x1={wall.start.x}
+          y1={wall.start.y}
+          x2={wall.end.x}
+          y2={wall.end.y}
+          strokeWidth={Math.max(wall.thickness, size * 0.025)}
+          className="plan-preview-wall"
+        />
+      ))}
+    </svg>
   );
 }
