@@ -9,14 +9,16 @@ import {
   SELECTED_ROOM_TARGET,
   TOUR_STEPS,
   applyTourStep,
-  placeTourCard,
+  highlightFrame,
+  type Insets,
+  NO_INSETS,
+  placeTourCardSafe,
   selectedRoomRect,
   stepText,
   visiblePart,
 } from './tourSteps';
 import { useMediaQuery } from './useMediaQuery';
 
-const SPOT_PADDING = 6;
 
 interface Layout {
   readonly spot: Rect | null;
@@ -45,6 +47,14 @@ function findTarget(names: readonly string[], viewport: { width: number; height:
   return null;
 }
 
+/** Safe-area insets in px, read from an invisible element padded with env(safe-area-inset-*). */
+function safeAreaInsets(probe: HTMLElement | null): Insets {
+  if (!probe) return NO_INSETS;
+  const style = getComputedStyle(probe);
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  return { top: px(style.paddingTop), right: px(style.paddingRight), bottom: px(style.paddingBottom), left: px(style.paddingLeft) };
+}
+
 const sameLayout = (a: Layout, b: Layout) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -66,6 +76,7 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
   const [layout, setLayout] = useState<Layout>({ spot: null, card: null });
   const cardRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLParagraphElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const step = TOUR_STEPS[index]!;
   const last = index === TOUR_STEPS.length - 1;
@@ -81,24 +92,16 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
     let current: Layout = { spot: null, card: null };
     const update = () => {
       const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const insets = safeAreaInsets(probeRef.current);
       const target = step.targets ? findTarget(step.targets, viewport, services) : null;
-      const padded = target
-        ? (visiblePart(
-            {
-              left: target.left - SPOT_PADDING,
-              top: target.top - SPOT_PADDING,
-              width: target.width + 2 * SPOT_PADDING,
-              height: target.height + 2 * SPOT_PADDING,
-            },
-            viewport,
-          ) ?? target)
-        : null;
+      // A target that lies (almost) entirely in the safe-area margin still gets a frame inside the screen
+      const padded = target ? (highlightFrame(target, viewport, insets) ?? highlightFrame(target, viewport) ?? target) : null;
       const card = cardRef.current;
       const text = textRef.current;
       // Natural height: as if the text did not have to scroll
       const extra = text ? text.scrollHeight - text.clientHeight : 0;
       const size = card ? { width: card.offsetWidth, height: card.offsetHeight + extra } : { width: 0, height: 0 };
-      const placement = placeTourCard(padded, size, viewport);
+      const placement = placeTourCardSafe(padded, size, viewport, insets);
       const round = (rect: Rect | null) =>
         rect && { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) };
       const next: Layout = {
@@ -120,6 +123,7 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
 
   return (
     <div className="tour">
+      <div ref={probeRef} className="tour-safe-area-probe" aria-hidden="true" />
       {layout.spot ? (
         <div
           className="tour-spot"
@@ -143,7 +147,8 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
         <div className="tour-progress" aria-hidden="true">
           <span style={{ width: `${progress}%` }} />
         </div>
-        <div className="tour-head">
+        {/* Keyed by step: title and text slide in at each step (styles.css, "motion") */}
+        <div key={`head-${index}`} className="tour-head">
           <span className="tour-icon" aria-hidden="true">
             <Icon name={step.icon} size={20} />
           </span>
@@ -157,7 +162,7 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
             <Icon name="close" size={20} />
           </button>
         </div>
-        <p id="tour-text" className="tour-text" ref={textRef}>
+        <p key={`text-${index}`} id="tour-text" className="tour-text" ref={textRef}>
           {stepText(step, context)}
         </p>
         <div className="tour-actions">
