@@ -15,18 +15,21 @@ import { useMediaQuery } from './useMediaQuery';
 
 const isEmpty = (services: EditorServices) => services.project.project.floors.every((floor) => floor.walls.length === 0);
 
-async function openFile(services: EditorServices): Promise<void> {
+/** Lets the user pick a saved plan and opens it. Resolves true if a plan was opened. */
+export async function openFile(services: EditorServices): Promise<boolean> {
   try {
     const picked = await pickProjectFile();
-    if (!picked) return;
+    if (!picked) return false;
     const { project, warnings } = picked;
     loadProject(services, project);
     services.editor.notify(`„${project.name}“ geöffnet${warnings.length > 0 ? `. Hinweis: ${warnings.join(' ')}` : ''}`);
+    return true;
   } catch (error) {
     services.editor.notify(
       `Datei konnte nicht geöffnet werden. ${error instanceof Error ? error.message : ''}`,
       'error',
     );
+    return false;
   }
 }
 
@@ -37,7 +40,16 @@ const VIEW_OPTIONS: ReadonlyArray<{ mode: ViewMode; icon: IconName; label: strin
 ];
 
 /** App bar: file menu, view switch, undo/redo, theme, settings and help. */
-export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: UpdateService }) {
+export function TopBar({
+  onHelp,
+  onStartTour,
+  updates,
+}: {
+  onHelp: () => void;
+  /** Starts the guided tour (button in the settings). */
+  onStartTour: () => void;
+  updates: UpdateService;
+}) {
   const services = useServices();
   const { editor, project } = services;
   const viewMode = useStore(editor, (s) => s.viewMode);
@@ -118,12 +130,12 @@ export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: Updat
         }}
       />
 
-      <button className="save-button" onClick={save} title="Projekt speichern (Strg+S)" aria-label="Speichern">
+      <button className="save-button" data-tour="save" onClick={save} title="Projekt speichern (Strg+S)" aria-label="Speichern">
         <Icon name="save" />
         <span className="label">Speichern</span>
       </button>
 
-      <div className="segmented" role="tablist" aria-label="Ansicht">
+      <div className="segmented" role="tablist" aria-label="Ansicht" data-tour="views">
         {VIEW_OPTIONS.map((option) => (
           <button
             key={option.mode}
@@ -141,7 +153,7 @@ export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: Updat
 
       <div className="spacer" />
 
-      <div className="button-group">
+      <div className="button-group" data-tour="undo">
         <button className="icon-button" disabled={!canUndo} onClick={() => project.undo()} title={`Rückgängig: ${undoLabel ?? '–'} (Strg+Z)`} aria-label="Rückgängig">
           <Icon name="undo" />
         </button>
@@ -164,7 +176,14 @@ export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: Updat
       >
         <Icon name="gear" />
       </button>
-      {settingsOpen && <SettingsDialog onClose={closeSettings} updates={updates} />}
+      {settingsOpen && <SettingsDialog
+          onClose={closeSettings}
+          updates={updates}
+          onStartTour={() => {
+            closeSettings();
+            onStartTour();
+          }}
+        />}
       {claudeMode && <ClaudeDialog mode={claudeMode} onClose={closeClaude} />}
     </header>
   );
@@ -231,7 +250,7 @@ export function AppMenu({
   );
 
   return (
-    <div className="menu" ref={ref}>
+    <div className="menu" ref={ref} data-tour="menu">
       <button
         className={`menu-trigger brand${open ? ' active' : ''}${updateReady ? ' has-badge' : ''}`}
         onClick={() => setOpen(!open)}

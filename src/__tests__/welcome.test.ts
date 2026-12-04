@@ -1,0 +1,259 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { EditorServices } from '../editor2d/actions';
+import { EditorStore, type ToolId } from '../editor2d/editorState';
+import { hasContent } from '../io/autosave';
+import { createEmptyProject } from '../model/factory';
+import { ProjectStore } from '../model/projectStore';
+import { createSampleProject } from '../model/sampleProject';
+import { UpdateService } from '../pwa/updates';
+import { AppContext } from '../ui/AppContext';
+import { markWelcomeSeen, shouldShowWelcome, welcomeSeen } from '../ui/preferences';
+import { SettingsDialog } from '../ui/SettingsDialog';
+import { groupButtonFace, groupOfTool, TOOL_GROUPS, TOOLS } from '../ui/ToolRail';
+import {
+  applyTourStep,
+  beginTour,
+  endTour,
+  placeTourCard,
+  stepText,
+  TOUR_STEPS,
+  type TourStep,
+  viewForStep,
+  visiblePart,
+} from '../ui/tourSteps';
+import { WelcomeDialog } from '../ui/WelcomeDialog';
+
+function services(project = createEmptyProject()): EditorServices {
+  return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
+}
+
+const step = (id: string): TourStep => {
+  const found = TOUR_STEPS.find((s) => s.id === id);
+  if (!found) throw new Error(`step ${id} missing`);
+  return found;
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('welcome screen', () => {
+  it('shows only on the very first start, never to people who already have a plan', () => {
+    expect(shouldShowWelcome(false, false)).toBe(true);
+    expect(shouldShowWelcome(true, false)).toBe(false);
+    expect(shouldShowWelcome(false, true)).toBe(false);
+    expect(shouldShowWelcome(true, true)).toBe(false);
+  });
+
+  it('remembers in the browser that it was shown', () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    });
+    expect(welcomeSeen()).toBe(false);
+    markWelcomeSeen();
+    expect(welcomeSeen()).toBe(true);
+  });
+
+  it('still works when the browser blocks storage (private mode)', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(welcomeSeen()).toBe(false);
+    expect(() => markWelcomeSeen()).not.toThrow();
+  });
+
+  it('offers tutorial, new drawing and loading a file', () => {
+    const html = renderToStaticMarkup(
+      createElement(WelcomeDialog, {
+        onTutorial: () => undefined,
+        onNew: () => undefined,
+        onOpen: () => Promise.resolve(false),
+        onDismiss: () => undefined,
+      }),
+    );
+    expect(html).toContain('Willkommen beim Hausplaner');
+    const tutorial = html.indexOf('Tutorial starten');
+    const draw = html.indexOf('Neue Zeichnung');
+    const load = html.indexOf('Datei laden');
+    expect(tutorial).toBeGreaterThan(0);
+    expect(draw).toBeGreaterThan(tutorial);
+    expect(load).toBeGreaterThan(draw);
+  });
+
+  it('lets the tutorial be started again from the settings', () => {
+    const updates = new UpdateService({ container: null, reload: () => undefined, isOnline: () => true, now: () => 0 });
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined });
+    const html = renderToStaticMarkup(
+      createElement(
+        AppContext.Provider,
+        { value: services() },
+        createElement(SettingsDialog, { onClose: () => undefined, updates, onStartTour: () => undefined }),
+      ),
+    );
+    expect(html).toContain('Tutorial starten');
+  });
+});
+
+describe('tool bar on phones', () => {
+  it('puts every tool into exactly one of four groups', () => {
+    expect(TOOL_GROUPS).toHaveLength(4);
+    for (const tool of TOOLS) {
+      expect(TOOL_GROUPS.filter((group) => group.tools.includes(tool.id))).toHaveLength(1);
+    }
+    expect(groupOfTool('wall').id).toBe('build');
+    expect(groupOfTool('door').id).toBe('build');
+    expect(groupOfTool('window').id).toBe('build');
+    expect(groupOfTool('stairs').id).toBe('build');
+    expect(groupOfTool('furniture').id).toBe('furniture');
+  });
+
+  it('leaves big buttons even on a small phone (360 px wide)', () => {
+    const buttonWidth = (360 - 12) / TOOL_GROUPS.length;
+    expect(buttonWidth).toBeGreaterThanOrEqual(80);
+  });
+
+  it('shows the active building tool on the "Bauen" button, otherwise the group name', () => {
+    const build = TOOL_GROUPS.find((group) => group.id === 'build')!;
+    expect(groupButtonFace(build, 'door', 'wall')).toEqual({ icon: 'door', label: 'Tür' });
+    expect(groupButtonFace(build, 'select', 'window')).toEqual({ icon: 'window', label: 'Bauen' });
+    expect(groupButtonFace(build, 'select', 'furniture')).toEqual({ icon: 'wall', label: 'Bauen' });
+    const select = TOOL_GROUPS.find((group) => group.id === 'select')!;
+    expect(groupButtonFace(select, 'wall', 'wall')).toEqual({ icon: 'select', label: 'Auswählen' });
+  });
+});
+
+describe('guided tour', () => {
+  it('covers the whole app', () => {
+    const ids = TOUR_STEPS.map((s) => s.id);
+    for (const topic of ['menu', 'views', 'tools', 'wall', 'openings', 'rooms', 'properties', 'undo', 'floors', 'stairs', 'furniture', 'site', 'view3d', 'realistic', 'walk', 'photo', 'save', 'done']) {
+      expect(ids).toContain(topic);
+    }
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('has a text for mouse and touch, phone and big screen', () => {
+    for (const s of TOUR_STEPS) {
+      for (const touch of [false, true]) {
+        for (const compact of [false, true]) {
+          const text = stepText(s, { touch, compact });
+          expect(text.length).toBeGreaterThan(40);
+          expect(text).not.toMatch(/undefined|\$\{/);
+        }
+      }
+    }
+    expect(stepText(step('wall'), { touch: false, compact: false })).toContain('Doppelklick');
+    expect(stepText(step('wall'), { touch: true, compact: true })).toContain('„Bauen“');
+  });
+
+  it('only points at parts of the app that are marked for it', () => {
+    const sources = import.meta.glob(['../ui/*.tsx', '../editor2d/*.tsx', '../viewer3d/*.tsx'], {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    }) as Record<string, string>;
+    const marked = new Set<string>();
+    for (const text of Object.values(sources)) {
+      for (const match of text.matchAll(/data-tour="([^"]+)"/g)) marked.add(match[1]!);
+    }
+    // Marked with a template in ToolRail.tsx
+    for (const tool of TOOLS) marked.add(`tool-${tool.id}`);
+    for (const group of TOOL_GROUPS) marked.add(`tool-group-${group.id}`);
+    for (const s of TOUR_STEPS) for (const target of s.targets ?? []) expect(marked, `${s.id}: ${target}`).toContain(target);
+  });
+
+  it('opens the sample house for an empty plan and offers to start empty afterwards', () => {
+    const app = services();
+    app.editor.set({ tool: 'wall', viewMode: '2d' });
+    const session = beginTour(app);
+    expect(session.loadedSample).toBe(true);
+    expect(hasContent(app.project.project)).toBe(true);
+
+    applyTourStep(app, step('view3d'), true);
+    expect(app.editor.get().viewMode).toBe('3d');
+
+    endTour(app, session, true);
+    expect(hasContent(app.project.project)).toBe(false);
+    expect(app.editor.get().tool).toBe('wall');
+    expect(app.editor.get().viewMode).toBe('2d');
+  });
+
+  it('never replaces a plan the user drew', () => {
+    const own = createSampleProject();
+    const app = services({ ...own, name: 'Mein Haus' });
+    const session = beginTour(app);
+    expect(session.loadedSample).toBe(false);
+    endTour(app, session, true);
+    expect(app.project.project.name).toBe('Mein Haus');
+    expect(hasContent(app.project.project)).toBe(true);
+  });
+
+  it('switches tool, view and selection for a step', () => {
+    const app = services(createSampleProject());
+    applyTourStep(app, step('stairs'), false);
+    expect(app.editor.get().tool).toBe<ToolId>('stairs');
+
+    applyTourStep(app, step('rooms'), false);
+    const state = app.editor.get();
+    expect(state.tool).toBe('select');
+    expect(state.selectedIds).toHaveLength(1);
+    const floor = app.project.project.floors.find((f) => f.id === state.activeFloorId)!;
+    expect(floor.rooms.map((room) => room.id)).toContain(state.selectedIds[0]);
+
+    applyTourStep(app, step('wall'), false);
+    expect(app.editor.get().selectedIds).toEqual([]);
+  });
+
+  it('shows the plan or the 3D view as a step needs it', () => {
+    expect(viewForStep('plan', '3d', true)).toBe('2d');
+    expect(viewForStep('plan', '3d', false)).toBe('split');
+    expect(viewForStep('plan', 'split', false)).toBe('split');
+    expect(viewForStep('3d', '2d', false)).toBe('split');
+    expect(viewForStep('3d', '2d', true)).toBe('3d');
+    expect(viewForStep('3d', 'split', true)).toBe('3d');
+    expect(viewForStep(undefined, '2d', true)).toBe('2d');
+  });
+});
+
+describe('tour card position', () => {
+  const viewport = { width: 390, height: 844 };
+  const card = { width: 366, height: 220 };
+
+  it('is centered without an element', () => {
+    expect(placeTourCard(null, card, viewport)).toEqual({ left: 12, top: 312 });
+  });
+
+  it('goes below an element at the top and above one at the bottom', () => {
+    const menu = { left: 6, top: 6, width: 44, height: 44 };
+    expect(placeTourCard(menu, card, viewport).top).toBe(64);
+    const toolbar = { left: 0, top: 776, width: 390, height: 68 };
+    const above = placeTourCard(toolbar, card, viewport);
+    expect(above.top + card.height).toBeLessThanOrEqual(toolbar.top);
+  });
+
+  it('goes beside a tall element on a big screen', () => {
+    const rail = { left: 0, top: 60, width: 84, height: 770 };
+    const position = placeTourCard(rail, { width: 400, height: 220 }, { width: 1400, height: 860 });
+    expect(position.left).toBeGreaterThanOrEqual(84);
+  });
+
+  it('always stays on screen, even for an element as big as the screen', () => {
+    const plan = { left: 0, top: 120, width: 390, height: 640 };
+    const position = placeTourCard(plan, card, viewport);
+    expect(position.left).toBeGreaterThanOrEqual(12);
+    expect(position.top).toBeGreaterThanOrEqual(12);
+    expect(position.top + card.height).toBeLessThanOrEqual(viewport.height - 12);
+  });
+
+  it('only highlights the part of an element that is on screen', () => {
+    expect(visiblePart({ left: 0, top: 700, width: 390, height: 500 }, viewport)).toEqual({ left: 0, top: 700, width: 390, height: 144 });
+    expect(visiblePart({ left: 0, top: 900, width: 390, height: 500 }, viewport)).toBeNull();
+    expect(visiblePart({ left: 10, top: 10, width: 0, height: 0 }, viewport)).toBeNull();
+  });
+});
