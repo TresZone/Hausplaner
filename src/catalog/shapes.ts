@@ -178,6 +178,13 @@ export function partOutline(part: Part): PartOutline {
         hollow = roundedOutline(prismCorners(part), part.w, part.d, part.hollow.rim, ARC_SEGMENTS, part.hollow.radius ?? 0);
       }
       break;
+    case 'cushion': {
+      // Like a tilted box, a tilted cushion reaches further to the front and back in the top view
+      const pitch = ((part.pitch ?? 0) * Math.PI) / 180;
+      const halfD = (Math.abs(Math.cos(pitch)) * part.d + Math.abs(Math.sin(pitch)) * part.h) / 2;
+      outer = superellipse(part.w / 2, halfD, CUSHION_ROUNDNESS.footprint);
+      break;
+    }
     case 'lathe': {
       const r = latheRadius(part);
       outer = ellipse(part.w * r, part.d * r);
@@ -196,6 +203,24 @@ export function partOutline(part: Part): PartOutline {
     ...(hollow ? { hollow: hollow.map(place) } : {}),
     ...(part.hollow?.through && !tilted ? { hole: true } : {}),
   };
+}
+
+/**
+ * Shape of a cushion as exponents of a "superellipsoid": `footprint` < 1 makes the outline from above almost
+ * square (rounded corners), `profile` gives the soft shape seen from the side (1 = thin lens; 0.7 = full, with
+ * rounded edges that keep some thickness, so lamp shadows do not flicker at the seam).
+ */
+export const CUSHION_ROUNDNESS = { footprint: 0.3, profile: 0.7 } as const;
+
+/** Signed power: keeps the sign of `value` (the building block of superellipses). */
+export const signedPow = (value: number, exponent: number): number =>
+  Math.sign(value) * Math.abs(value) ** exponent;
+
+function superellipse(rx: number, ry: number, exponent: number, segments = 48): Vec2[] {
+  return Array.from({ length: segments }, (_, i) => {
+    const a = (i / segments) * Math.PI * 2;
+    return { x: signedPow(Math.cos(a), exponent) * Math.max(rx, 0.25), y: signedPow(Math.sin(a), exponent) * Math.max(ry, 0.25) };
+  });
 }
 
 function ellipse(rx: number, ry: number, segments = 32): Vec2[] {

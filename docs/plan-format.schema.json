@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/TresZone/Hausplaner/blob/main/docs/plan-format.schema.json",
+  "title": "Hausplaner-Projektdatei",
+  "description": "Projektdatei des Hausplaners (Format-Version 3). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
+  "type": "object",
+  "required": ["version", "floors"],
+  "properties": {
+    "format": { "const": "hausplaner" },
+    "version": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Formatversion; aktuell 3." },
+    "id": { "type": "string" },
+    "name": { "type": "string" },
+    "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
+    "materials": { "type": "array", "description": "Reserviert, leer lassen." },
+    "site": {
+      "type": "object",
+      "properties": { "areas": { "type": "array", "items": { "$ref": "#/$defs/siteArea" } } }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "description": "Im ganzen Projekt eindeutig." },
+    "point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+    },
+    "polygon": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/point" } },
+    "materialId": {
+      "type": "string",
+      "description": "Id aus der Materialliste in PLAN-FORMAT.md oder eine freie Farbe \"color:#rrggbb\"."
+    },
+    "floor": {
+      "type": "object",
+      "required": ["id", "walls"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string" },
+        "elevation": { "type": "number", "description": "Höhe des Fußbodens über Gelände (cm). EG = 0, darüber = elevation + height des Geschosses darunter." },
+        "height": { "type": "number", "exclusiveMinimum": 0, "description": "Geschosshöhe (cm), meist 275." },
+        "walls": { "type": "array", "items": { "$ref": "#/$defs/wall" } },
+        "openings": { "type": "array", "items": { "$ref": "#/$defs/opening" } },
+        "rooms": { "type": "array", "items": { "$ref": "#/$defs/room" } },
+        "objects": { "type": "array", "items": { "$ref": "#/$defs/object" } },
+        "roof": { "$ref": "#/$defs/roof" }
+      }
+    },
+    "wall": {
+      "type": "object",
+      "required": ["id", "start", "end"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "start": { "$ref": "#/$defs/point", "description": "Anfang der Wand-Mittellinie." },
+        "end": { "$ref": "#/$defs/point", "description": "Ende der Wand-Mittellinie." },
+        "thickness": { "type": "number", "exclusiveMinimum": 0, "default": 24 },
+        "height": { "type": "number", "exclusiveMinimum": 0, "default": 250 },
+        "materialLeftId": { "$ref": "#/$defs/materialId" },
+        "materialRightId": { "$ref": "#/$defs/materialId" }
+      }
+    },
+    "opening": {
+      "type": "object",
+      "required": ["id", "wallId", "kind", "offset"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "wallId": { "type": "string" },
+        "kind": { "enum": ["door", "window"] },
+        "offset": { "type": "number", "minimum": 0, "description": "Abstand vom Wandanfang (start) zur Mitte der Öffnung, entlang der Wand (cm)." },
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "sillHeight": { "type": "number", "minimum": 0, "description": "Unterkante über dem Fußboden; Türen 0." },
+        "swingFlipped": { "type": "boolean" },
+        "hingeFlipped": { "type": "boolean" },
+        "doorStyle": { "enum": ["flat", "panels", "country", "glass", "entrance"] },
+        "doorFinish": { "enum": ["white", "grey", "oak", "walnut", "anthracite"] }
+      }
+    },
+    "room": {
+      "type": "object",
+      "required": ["name", "polygon"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string" },
+        "polygon": { "$ref": "#/$defs/polygon" },
+        "floorMaterialId": { "$ref": "#/$defs/materialId" },
+        "ceilingMaterialId": { "$ref": "#/$defs/materialId" }
+      }
+    },
+    "object": {
+      "type": "object",
+      "required": ["catalogId", "position"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "catalogId": { "type": "string", "description": "Id aus dem Möbelkatalog (Liste in PLAN-FORMAT.md)." },
+        "position": { "$ref": "#/$defs/point", "description": "Mitte der Grundfläche." },
+        "elevation": { "type": "number", "default": 0 },
+        "rotation": { "type": "number", "default": 0, "description": "Grad im Uhrzeigersinn; 0 = Vorderseite zeigt nach unten (+y)." },
+        "scale": {
+          "type": "object",
+          "properties": {
+            "x": { "type": "number", "exclusiveMinimum": 0 },
+            "y": { "type": "number", "exclusiveMinimum": 0 },
+            "z": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "brightness": { "type": "number", "minimum": 0, "maximum": 3 }
+      }
+    },
+    "roof": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["gable", "shed", "flat"] },
+        "pitch": { "type": "number", "minimum": 0, "maximum": 60 },
+        "overhang": { "type": "number", "minimum": 0, "maximum": 150 },
+        "ridge": { "enum": ["x", "y"] },
+        "flipped": { "type": "boolean" },
+        "materialId": { "$ref": "#/$defs/materialId" }
+      }
+    },
+    "siteArea": {
+      "type": "object",
+      "required": ["kind", "polygon"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["lawn", "terrace", "paving", "gravel", "bed", "water"] },
+        "polygon": { "$ref": "#/$defs/polygon" }
+      }
+    }
+  }
+}

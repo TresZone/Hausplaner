@@ -5,6 +5,7 @@ import { pickProjectFile, projectFile } from '../io/projectFile';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { deliverFile } from './deliverFile';
+import { ClaudeDialog } from './ClaudeDialog';
 import { ExportDialog } from './ExportDialog';
 import type { UpdateService } from '../pwa/updates';
 import { SettingsDialog } from './SettingsDialog';
@@ -16,10 +17,11 @@ const isEmpty = (services: EditorServices) => services.project.project.floors.ev
 
 async function openFile(services: EditorServices): Promise<void> {
   try {
-    const project = await pickProjectFile();
-    if (!project) return;
+    const picked = await pickProjectFile();
+    if (!picked) return;
+    const { project, warnings } = picked;
     loadProject(services, project);
-    services.editor.notify(`„${project.name}“ geöffnet`);
+    services.editor.notify(`„${project.name}“ geöffnet${warnings.length > 0 ? `. Hinweis: ${warnings.join(' ')}` : ''}`);
   } catch (error) {
     services.editor.notify(
       `Datei konnte nicht geöffnet werden. ${error instanceof Error ? error.message : ''}`,
@@ -46,6 +48,8 @@ export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: Updat
   const redoLabel = useStore(project, (s) => s.redoLabel);
   const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [claudeMode, setClaudeMode] = useState<'edit' | 'paste' | null>(null);
+  const closeClaude = useCallback(() => setClaudeMode(null), []);
   const updateReady = useStore(updates, (s) => s.state === 'ready');
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const compact = useMediaQuery(COMPACT_QUERY);
@@ -81,14 +85,8 @@ export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: Updat
 
   return (
     <header className="topbar">
-      <div className="brand">
-        <span className="logo" aria-hidden="true">
-          <Icon name="sample" size={20} />
-        </span>
-        <span className="brand-name">Hausplaner</span>
-      </div>
-
-      <FileMenu
+      {/* The house opens the app menu (file, sample, settings …); next to it saving is one tap */}
+      <AppMenu
         onNew={() => {
           if (isEmpty(services) || window.confirm('Neues, leeres Projekt beginnen? Das aktuelle Projekt wird ersetzt.')) {
             newProject(services);
@@ -98,13 +96,17 @@ export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: Updat
         onOpen={open}
         onSave={save}
         onExport={() => setExportOpen(true)}
+        onClaude={() => setClaudeMode('edit')}
+        onPaste={() => setClaudeMode('paste')}
+        onSettings={() => setSettingsOpen(true)}
+        settingsLabel={updateReady ? 'Einstellungen · Update bereit' : 'Einstellungen'}
+        updateReady={updateReady}
         // Phones: no room in the bar, so light/dark and help move into the menu
         extra={
           compact
             ? [
                 { icon: theme === 'dark' ? 'sun' : 'moon', label: theme === 'dark' ? 'Heller Modus' : 'Dunkler Modus', action: toggleTheme },
                 { icon: 'help', label: 'Hilfe zum Werkzeug', action: onHelp },
-                { icon: 'gear', label: updateReady ? 'Einstellungen · Update bereit' : 'Einstellungen', action: () => setSettingsOpen(true) },
               ]
             : []
         }
@@ -115,6 +117,11 @@ export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: Updat
           }
         }}
       />
+
+      <button className="save-button" onClick={save} title="Projekt speichern (Strg+S)" aria-label="Speichern">
+        <Icon name="save" />
+        <span className="label">Speichern</span>
+      </button>
 
       <div className="segmented" role="tablist" aria-label="Ansicht">
         {VIEW_OPTIONS.map((option) => (
@@ -158,26 +165,41 @@ export function TopBar({ onHelp, updates }: { onHelp: () => void; updates: Updat
         <Icon name="gear" />
       </button>
       {settingsOpen && <SettingsDialog onClose={closeSettings} updates={updates} />}
+      {claudeMode && <ClaudeDialog mode={claudeMode} onClose={closeClaude} />}
     </header>
   );
 }
 
-function FileMenu({
+/** The app menu behind the house button: all file actions, the sample house and the settings. */
+export function AppMenu({
   onNew,
   onOpen,
   onSave,
   onExport,
   onSample,
+  onClaude,
+  onPaste,
+  onSettings,
+  settingsLabel,
+  updateReady,
   extra,
+  defaultOpen = false,
 }: {
   onNew: () => void;
   onOpen: () => void;
   onSave: () => void;
   onExport: () => void;
   onSample: () => void;
+  onClaude: () => void;
+  onPaste: () => void;
+  onSettings: () => void;
+  settingsLabel: string;
+  updateReady: boolean;
   extra: ReadonlyArray<{ icon: IconName; label: string; action: () => void }>;
+  /** Start opened (used by tests, which render without clicks). */
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -210,9 +232,21 @@ function FileMenu({
 
   return (
     <div className="menu" ref={ref}>
-      <button className={`menu-trigger${open ? ' active' : ''}`} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Datei" title="Datei: neu, öffnen, speichern, exportieren">
-        <Icon name="file" />
-        <span className="label">Datei</span>
+      <button
+        className={`menu-trigger brand${open ? ' active' : ''}${updateReady ? ' has-badge' : ''}`}
+        onClick={() => setOpen(!open)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Menü"
+        title="Menü: neu, öffnen, speichern, exportieren, Einstellungen"
+      >
+        <span className="logo" aria-hidden="true">
+          <Icon name="sample" size={20} />
+        </span>
+        <span className="brand-name">Hausplaner</span>
+        <span className="brand-chevron" aria-hidden="true">
+          <Icon name="chevronDown" size={16} />
+        </span>
       </button>
       {open && (
         <div className="menu-popup" role="menu">
@@ -222,10 +256,14 @@ function FileMenu({
           {item('export', 'Exportieren …', 'PNG · PDF · 3D', onExport)}
           <hr />
           {item('sample', 'Beispielhaus laden', '', onSample)}
-          {extra.length > 0 && <hr />}
+          <hr />
+          {item('chat', 'Mit Claude bearbeiten …', '', onClaude)}
+          {item('paste', 'Aus Zwischenablage laden …', '', onPaste)}
+          <hr />
           {extra.map((entry) => (
             <Fragment key={entry.label}>{item(entry.icon, entry.label, '', entry.action)}</Fragment>
           ))}
+          {item('gear', settingsLabel, '', onSettings)}
         </div>
       )}
     </div>

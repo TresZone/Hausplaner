@@ -1,0 +1,113 @@
+import { CATALOG, CATEGORIES } from '../catalog/catalog';
+import { DOOR_FINISHES, DOOR_STYLES } from '../catalog/doors';
+import { SURFACE_MATERIALS } from '../catalog/materials';
+import type { Command } from '../model/commands';
+import { MODEL_VERSION, type Project } from '../model/types';
+import { type ParsedProject, ProjectFormatError, readProjectData, serializeProject } from './projectJson';
+
+/**
+ * Editing a plan with Claude (or another AI chat) without any server: the app copies a prompt with the
+ * format rules and the current plan to the clipboard, the user pastes it into their own chat, and pastes
+ * the answer back. Nothing is sent anywhere by the app itself.
+ */
+
+/** Full format description in the public repository (for chats that can read web pages). */
+export const PLAN_FORMAT_URL = 'https://github.com/TresZone/Hausplaner/blob/main/docs/PLAN-FORMAT.md';
+
+/** Short version of docs/PLAN-FORMAT.md, enough for a chat to write a valid file. */
+export function formatSummary(): string {
+  const catalog = CATEGORIES.map((category) => {
+    const items = CATALOG.filter((item) => item.category === category.id)
+      .map((item) => `${item.id} (${item.name}, ${item.width}×${item.depth}×${item.height})`)
+      .join('; ');
+    return `- ${category.name}: ${items}`;
+  }).join('\n');
+  const materials = SURFACE_MATERIALS.map((material) => `${material.id} (${material.name})`).join('; ');
+  return [
+    `Hausplaner-Dateiformat (JSON, Version ${MODEL_VERSION}). Ausführlich: ${PLAN_FORMAT_URL}`,
+    '',
+    'Grundregeln:',
+    '- Alle Maße in Zentimetern. Koordinaten im Grundriss: x nach rechts, y nach UNTEN (wie Bildschirm-Pixel).',
+    `- Oberste Ebene: {"format":"hausplaner","version":${MODEL_VERSION},"id","name","floors":[…],"materials":[],"site":{"areas":[]}}`,
+    '- Jede id muss im ganzen Projekt eindeutig sein (z. B. "wall_eg_1").',
+    '- Stockwerk (floors[]): {"id","name","elevation" (Fußbodenhöhe, EG = 0, OG = Höhe EG),"height" (Geschosshöhe, meist 275),"walls","openings","rooms","objects", optional "roof"}.',
+    '- Wand: {"id","start":{"x","y"},"end":{"x","y"},"thickness" (außen 36.5, innen 11.5–17.5),"height" (meist 250)}. start/end liegen auf der MITTELLINIE der Wand.',
+    '  Wände, die sich treffen, müssen exakt denselben Endpunkt haben (oder an einer anderen Wand enden, T-Stoß). Nur geschlossene Wandzüge ergeben Räume.',
+    '- Tür/Fenster (openings[]): {"id","wallId","kind":"door"|"window","offset" (Abstand Wandanfang → MITTE der Öffnung entlang der Wand),"width","height","sillHeight" (Brüstung; Türen 0, Fenster meist 90)}.',
+    `  Türen optional: "swingFlipped" (öffnet zur anderen Wandseite), "hingeFlipped" (Band am Wandende), "doorStyle" (${DOOR_STYLES.map((s) => s.id).join('|')}), "doorFinish" (${DOOR_FINISHES.map((f) => f.id).join('|')}).`,
+    '  Typische Maße: Innentür 88.5×201, Haustür 101×213.5, Fenster 126×138.5 mit Brüstung 90.',
+    '- Räume (rooms[]) erkennt das Programm selbst aus den Wänden. Für Raumnamen: {"id","name","polygon":[Punkte innerhalb des Raums]}; optional "floorMaterialId", "ceilingMaterialId".',
+    '- Möbel (objects[]): {"id","catalogId","position":{"x","y"} (Mitte),"elevation" (cm über Boden, meist 0),"rotation" (Grad, im Uhrzeigersinn; 0 = Vorderseite zeigt nach unten/+y),"scale":{"x":1,"y":1,"z":1}}.',
+    '  Treppen sind Möbel (Kategorie Treppen) und gehen von vorne (unterste Stufe, +y) nach hinten (−y) nach oben; sie stehen im unteren Stockwerk.',
+    '- Dach (nur oberstes Stockwerk): {"kind":"gable"|"shed"|"flat","pitch" (Grad),"overhang" (cm),"ridge":"x"|"y"}.',
+    '- Garten (site.areas[]): {"id","kind":"lawn"|"terrace"|"paving"|"gravel"|"bed"|"water","polygon":[Punkte]}.',
+    '- Wandfarben: "materialLeftId"/"materialRightId" an der Wand (links = Seite, auf die die Wandrichtung um +90° gedreht zeigt; bei einer Wand von links nach rechts ist das UNTEN).',
+    '',
+    'Möbel-Katalog (catalogId (Name, Breite×Tiefe×Höhe in cm)):',
+    catalog,
+    '',
+    `Materialien: ${materials}; außerdem jede Farbe als "color:#rrggbb".`,
+  ].join('\n');
+}
+
+/**
+ * The text that the user pastes into their chat. With a project, Claude is asked to change it;
+ * without one, to create a new plan (e.g. from a floor plan image the user adds in the chat).
+ */
+export function buildClaudePrompt(project: Project | null, request: string): string {
+  const wish = request.trim();
+  const task = project
+    ? 'Ändere den folgenden Grundriss aus meiner App „Hausplaner“.'
+    : 'Erstelle einen Grundriss für meine App „Hausplaner“ (z. B. nach dem Grundriss-Bild oder der Beschreibung, die ich dir gebe).';
+  return [
+    task,
+    wish ? `Mein Wunsch: ${wish}` : 'Meinen Wunsch schreibe ich dir gleich dazu.',
+    '',
+    'Antworte mit der VOLLSTÄNDIGEN, gültigen Datei in GENAU EINEM ```json-Codeblock (keine Kommentare im JSON, nichts weglassen).',
+    'Kurze Erklärungen außerhalb des Codeblocks sind in Ordnung. Behalte vorhandene ids bei, damit nichts verloren geht.',
+    '',
+    formatSummary(),
+    ...(project ? ['', 'Aktueller Plan:', '```json', serializeProject(project), '```'] : []),
+  ].join('\n');
+}
+
+/**
+ * Finds the project JSON in pasted text: a ```json code block (the largest one that looks like a plan),
+ * otherwise everything from the first "{" to the last "}". Returns the parsed data.
+ */
+export function extractProjectData(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed) throw new ProjectFormatError('Die Zwischenablage ist leer. Kopiere zuerst Claudes Antwort.');
+  const candidates: string[] = [];
+  const fence = /```[a-zA-Z]*\s*\n([\s\S]*?)```/g;
+  for (let match = fence.exec(trimmed); match; match = fence.exec(trimmed)) candidates.push(match[1]!.trim());
+  candidates.sort((a, b) => b.length - a.length);
+  const first = trimmed.indexOf('{');
+  const last = trimmed.lastIndexOf('}');
+  if (first >= 0 && last > first) candidates.push(trimmed.slice(first, last + 1));
+  let lastError = '';
+  for (const candidate of candidates) {
+    try {
+      const data: unknown = JSON.parse(candidate);
+      if (typeof data === 'object' && data !== null && 'floors' in data) return data;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : '';
+    }
+  }
+  if (candidates.length === 0) {
+    throw new ProjectFormatError('Im eingefügten Text wurde kein Plan gefunden (kein JSON mit „floors“).');
+  }
+  throw new ProjectFormatError(
+    `Der eingefügte Plan ist kein gültiges JSON${lastError ? ` (${lastError})` : ''}. Bitte Claude, die Datei vollständig in einem Codeblock zu schicken.`,
+  );
+}
+
+/** Reads a plan from pasted text (Claude's answer or a raw file). */
+export function parsePastedProject(text: string): ParsedProject {
+  return readProjectData(extractProjectData(text));
+}
+
+/** Replaces the whole project in one step that can be undone (unlike "Öffnen", which starts a new history). */
+export function replaceProjectCommand(previous: Project, next: Project, label = 'Plan aus Zwischenablage'): Command {
+  return { label, apply: () => next, revert: () => previous };
+}

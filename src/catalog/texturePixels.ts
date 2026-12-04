@@ -101,6 +101,9 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
+/** Threads per fabric texture in each direction (a texture covers 10 cm, see FINISHES in furniture.ts). */
+export const FABRIC_THREADS = 32;
+
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const fract = (v: number) => v - Math.floor(v);
 
@@ -119,7 +122,7 @@ type PixelShader = (u: number, v: number, out: Sample) => void;
 /** How strongly the height is turned into surface relief in the normal map. */
 const RELIEF: Record<TexturePattern, number> = {
   paint: 0.2, plaster: 2.2, wood: 2, tiles: 3, brick: 4, concrete: 1.6, carpet: 2.5, marble: 0.4,
-  roofTiles: 5, grass: 3, cladding: 4, gravel: 4, woodGrain: 1.2, fabric: 2.5, leather: 2.2, brushed: 0.8, plant: 2.5,
+  roofTiles: 5, grass: 3, cladding: 4, gravel: 4, woodGrain: 1.2, fabric: 1.8, leather: 2.2, brushed: 0.8, plant: 2.5,
 };
 
 function shaderFor(spec: TextureSpec, seed: number): PixelShader {
@@ -292,11 +295,30 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
       };
     }
     case 'fabric': {
-      const fibres = new PeriodicNoise(256, 256, seed);
+      // Plain weave: threads alternately over and under. Every thread is at least 8 pixels wide at 256 px,
+      // so the pattern never falls between the pixels (that caused the wavy moiré lines before).
+      const threads = FABRIC_THREADS;
+      const fibres = new PeriodicNoise(64, 64, seed);
+      const mottle = fractal(4, 4, 3, seed + 5);
       return (u, v, o) => {
-        const weave = 0.5 + 0.25 * Math.sin(u * Math.PI * 2 * 96) + 0.25 * Math.sin(v * Math.PI * 2 * 96);
+        const tu = u * threads;
+        const tv = v * threads;
+        const i = Math.floor(tu);
+        const j = Math.floor(tv);
+        const lu = tu - i;
+        const lv = tv - j;
+        const warpOnTop = (i + j) % 2 === 0;
+        // Round cross-section of the thread on top, slightly arched along its length
+        const across = Math.sin(Math.PI * (warpOnTop ? lu : lv));
+        const along = Math.sin(Math.PI * (warpOnTop ? lv : lu));
+        const lift = 0.35 + 0.65 * across * (0.7 + 0.3 * along);
+        // Every yarn has its own, slightly different tone (gives the woven look without regular stripes)
+        const tone = warpOnTop ? hash(i % threads, 0, seed) : hash(0, j % threads, seed + 1);
         const f = fibres.sample(u, v);
-        o.accent = 0; o.shade = 0.86 + 0.1 * weave + 0.06 * f; o.height = weave * 0.7 + f * 0.3; o.roughness = 0.95;
+        o.accent = 0;
+        o.shade = 0.86 + 0.08 * lift + 0.05 * (tone - 0.5) + 0.07 * (mottle(u, v) - 0.5) + 0.03 * (f - 0.5);
+        o.height = lift * 0.8 + f * 0.2;
+        o.roughness = 0.95;
       };
     }
     case 'leather': {
@@ -308,7 +330,8 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
       };
     }
     case 'brushed': {
-      const streaks = new PeriodicNoise(2, 300, seed);
+      // At most one streak per 2 pixels (finer streaks alias into waves)
+      const streaks = new PeriodicNoise(2, 128, seed);
       return (u, v, o) => {
         const s = streaks.sample(v, u);
         o.accent = 0; o.shade = 0.92 + 0.08 * s; o.height = s; o.roughness = 0.3 + 0.15 * s;

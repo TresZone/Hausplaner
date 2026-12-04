@@ -1,4 +1,6 @@
+import { UNKNOWN_ITEM, findCatalogItem } from '../catalog/catalog';
 import { isDoorFinish, isDoorStyle } from '../catalog/doors';
+import { createId } from '../model/ids';
 import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import {
@@ -23,31 +25,61 @@ export function serializeProject(project: Project): string {
 
 export class ProjectFormatError extends Error {}
 
+/** A loaded project plus notes about things that had to be fixed or skipped (shown to the user). */
+export interface ParsedProject {
+  readonly project: Project;
+  readonly warnings: readonly string[];
+}
+
 type Json = Record<string, unknown>;
 type Migration = (data: Json) => Json;
 
 /** migrations[n] upgrades a file from version n to n + 1. */
 const migrations: Record<number, Migration> = {
   // Version 2 (Phase 7) adds the garden; floors, stairs and roofs need no conversion.
-  1: (data) => ({ ...data, site: { areas: [] } }),
+  1: (data) => ({ ...data, site: isObject(data.site) ? data.site : { areas: [] } }),
   // Version 3 adds door designs and finishes; doors without them are shown automatically as before.
   2: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
 export function parseProject(json: string): Project {
+  return parseProjectWithReport(json).project;
+}
+
+/**
+ * Reads a project file and reports what had to be repaired. Files written by hand or by an AI
+ * (see docs/PLAN-FORMAT.md) are accepted as far as possible: missing ids are created, unusable entries
+ * skipped with a note, and only a file without any usable floor is rejected.
+ */
+export function parseProjectWithReport(json: string): ParsedProject {
   let data: unknown;
   try {
     data = JSON.parse(json);
-  } catch {
-    throw new ProjectFormatError('Die Datei ist kein gültiges JSON.');
+  } catch (error) {
+    const detail = error instanceof Error ? ` (${error.message})` : '';
+    throw new ProjectFormatError(`Die Datei ist kein gültiges JSON${detail}.`);
   }
-  if (!isObject(data)) throw new ProjectFormatError('Unbekanntes Dateiformat.');
+  return readProjectData(data);
+}
+
+/** Like parseProjectWithReport, for data that is already parsed. */
+export function readProjectData(data: unknown): ParsedProject {
+  if (!isObject(data)) throw new ProjectFormatError('Unbekanntes Dateiformat: erwartet wird ein JSON-Objekt mit „floors“.');
+  const warnings: string[] = [];
 
   let record = data;
-  let version = typeof record.version === 'number' ? record.version : 0;
+  const rawVersion = typeof record.version === 'string' ? Number(record.version) : record.version;
+  let version: number;
+  if (typeof rawVersion === 'number' && Number.isInteger(rawVersion) && rawVersion >= 1) {
+    version = rawVersion;
+  } else {
+    // Files written by hand often forget the version: read them as the current format
+    version = MODEL_VERSION;
+    warnings.push(`Keine Formatversion angegeben – gelesen als Version ${MODEL_VERSION}.`);
+  }
   if (version > MODEL_VERSION) {
-    throw new ProjectFormatError(`Die Datei stammt aus einer neueren Programmversion (Format ${version}).`);
+    throw new ProjectFormatError(`Die Datei stammt aus einer neueren Programmversion (Format ${version}). Bitte die App aktualisieren.`);
   }
   while (version < MODEL_VERSION) {
     const migrate = migrations[version];
@@ -56,15 +88,24 @@ export function parseProject(json: string): Project {
     version += 1;
   }
   if (!Array.isArray(record.floors) || record.floors.length === 0) {
-    throw new ProjectFormatError('Die Datei enthält keine Stockwerke.');
+    throw new ProjectFormatError('Die Datei enthält keine Stockwerke („floors“ fehlt oder ist leer).');
   }
+  const ids = new Set<string>();
+  const floors: Floor[] = [];
+  record.floors.forEach((value, index) => {
+    const below = floors[floors.length - 1];
+    floors.push(readFloor(value, index, below ? below.elevation + below.height : 0, ids, warnings));
+  });
   return {
-    version: MODEL_VERSION,
-    id: str(record.id, 'project_imported'),
-    name: str(record.name, 'Projekt'),
-    floors: record.floors.map(readFloor),
-    materials: Array.isArray(record.materials) ? (record.materials as Project['materials']) : [],
-    site: readSite(record.site),
+    project: {
+      version: MODEL_VERSION,
+      id: str(record.id, 'project_imported'),
+      name: str(record.name, 'Projekt'),
+      floors,
+      materials: Array.isArray(record.materials) ? (record.materials as Project['materials']) : [],
+      site: readSite(record.site, ids, warnings),
+    },
+    warnings,
   };
 }
 
@@ -73,61 +114,134 @@ export function parseProject(json: string): Project {
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 const num = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+/** Positive number or the fallback (sizes). */
+const size = (value: unknown, fallback: number): number => {
+  const n = num(value, fallback);
+  return n > 0 ? n : fallback;
+};
 const str = (value: unknown, fallback: string): string => (typeof value === 'string' ? value : fallback);
 const list = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isObject) : []);
 
-function point(value: unknown): Vec2 {
-  if (!isObject(value) || typeof value.x !== 'number' || typeof value.y !== 'number') {
-    throw new ProjectFormatError('Ungültiger Punkt in der Datei.');
+/** The stored id if it is a new one, otherwise a fresh id (ids must be unique in the whole project). */
+function uniqueId(value: unknown, prefix: string, ids: Set<string>): string {
+  const id = typeof value === 'string' && value.length > 0 && !ids.has(value) ? value : createId(prefix);
+  ids.add(id);
+  return id;
+}
+
+/** A point as {"x": …, "y": …} (also accepted: [x, y]). */
+function point(value: unknown, where: string): Vec2 {
+  if (Array.isArray(value) && value.length >= 2 && isFiniteNumber(value[0]) && isFiniteNumber(value[1])) {
+    return { x: value[0], y: value[1] };
+  }
+  if (!isObject(value) || !isFiniteNumber(value.x) || !isFiniteNumber(value.y)) {
+    throw new ProjectFormatError(`${where}: ungültiger Punkt (erwartet {"x": Zahl, "y": Zahl} in cm).`);
   }
   return { x: value.x, y: value.y };
 }
 
-function readFloor(value: unknown, index: number): Floor {
-  if (!isObject(value)) throw new ProjectFormatError('Ungültiges Stockwerk in der Datei.');
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+function readFloor(value: unknown, index: number, stackedElevation: number, ids: Set<string>, warnings: string[]): Floor {
+  const where = `Stockwerk ${index + 1}`;
+  if (!isObject(value)) throw new ProjectFormatError(`${where}: kein gültiges Stockwerk.`);
   const base = createFloor(`Geschoss ${index + 1}`);
-  const walls: Wall[] = list(value.walls).map((wall, i) => ({
-    id: str(wall.id, `wall_imported_${i}`),
-    start: point(wall.start),
-    end: point(wall.end),
-    thickness: num(wall.thickness, 24),
-    height: num(wall.height, 250),
-    ...(typeof wall.materialLeftId === 'string' ? { materialLeftId: wall.materialLeftId } : {}),
-    ...(typeof wall.materialRightId === 'string' ? { materialRightId: wall.materialRightId } : {}),
-  }));
-  const wallIds = new Set(walls.map((wall) => wall.id));
-  const openings: Opening[] = list(value.openings)
-    .filter((opening) => typeof opening.wallId === 'string' && wallIds.has(opening.wallId))
-    .map((opening, i) => ({
-      id: str(opening.id, `opening_imported_${i}`),
-      wallId: opening.wallId as string,
-      kind: opening.kind === 'window' ? 'window' : 'door',
-      offset: num(opening.offset, 0),
-      width: num(opening.width, 90),
-      height: num(opening.height, 210),
-      sillHeight: num(opening.sillHeight, 0),
-      ...(opening.swingFlipped === true ? { swingFlipped: true } : {}),
-      ...(opening.hingeFlipped === true ? { hingeFlipped: true } : {}),
-      ...(isDoorStyle(opening.doorStyle) ? { doorStyle: opening.doorStyle } : {}),
-      ...(isDoorFinish(opening.doorFinish) ? { doorFinish: opening.doorFinish } : {}),
-    }));
-  const storedRooms: Room[] = list(value.rooms).map((room, i) => ({
-    id: str(room.id, `room_imported_${i}`),
-    name: str(room.name, `Raum ${i + 1}`),
-    polygon: Array.isArray(room.polygon) ? room.polygon.map(point) : [],
-    ...(typeof room.floorMaterialId === 'string' ? { floorMaterialId: room.floorMaterialId } : {}),
-    ...(typeof room.ceilingMaterialId === 'string' ? { ceilingMaterialId: room.ceilingMaterialId } : {}),
-  }));
+  const height = size(value.height, base.height);
+
+  // Walls: the ids as written in the file, so openings can refer to them even if an id had to be replaced
+  const wallIdsInFile = new Map<string, string>();
+  let shortWalls = 0;
+  const walls: Wall[] = list(value.walls).flatMap((wall, i) => {
+    const start = point(wall.start, `${where}, Wand ${i + 1}, start`);
+    const end = point(wall.end, `${where}, Wand ${i + 1}, end`);
+    if (Math.hypot(end.x - start.x, end.y - start.y) < 1) {
+      shortWalls++;
+      return [];
+    }
+    const id = uniqueId(wall.id, 'wall', ids);
+    if (typeof wall.id === 'string' && !wallIdsInFile.has(wall.id)) wallIdsInFile.set(wall.id, id);
+    return [
+      {
+        id,
+        start,
+        end,
+        thickness: size(wall.thickness, 24),
+        height: size(wall.height, 250),
+        ...(typeof wall.materialLeftId === 'string' ? { materialLeftId: wall.materialLeftId } : {}),
+        ...(typeof wall.materialRightId === 'string' ? { materialRightId: wall.materialRightId } : {}),
+      },
+    ];
+  });
+  if (shortWalls > 0) warnings.push(`${where}: ${shortWalls} Wand/Wände ohne Länge übersprungen.`);
+
+  const wallById = new Map(walls.map((wall) => [wall.id, wall]));
+  let orphans = 0;
+  let moved = 0;
+  const openings: Opening[] = list(value.openings).flatMap((opening) => {
+    const wallId = typeof opening.wallId === 'string' ? wallIdsInFile.get(opening.wallId) : undefined;
+    const wall = wallId ? wallById.get(wallId) : undefined;
+    if (!wall) {
+      orphans++;
+      return [];
+    }
+    const window = opening.kind === 'window';
+    const width = size(opening.width, window ? 126 : 88.5);
+    const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+    let offset = num(opening.offset, length / 2);
+    // Center beyond the wall's ends: put it back onto the wall
+    if (offset < 0 || offset > length) {
+      offset = Math.min(Math.max(offset, Math.min(width / 2, length / 2)), Math.max(length - width / 2, length / 2));
+      moved++;
+    }
+    return [
+      {
+        id: uniqueId(opening.id, window ? 'window' : 'door', ids),
+        wallId: wall.id,
+        kind: window ? 'window' : 'door',
+        offset,
+        width,
+        height: size(opening.height, window ? 138.5 : 201),
+        sillHeight: Math.max(0, num(opening.sillHeight, window ? 90 : 0)),
+        ...(opening.swingFlipped === true ? { swingFlipped: true } : {}),
+        ...(opening.hingeFlipped === true ? { hingeFlipped: true } : {}),
+        ...(isDoorStyle(opening.doorStyle) ? { doorStyle: opening.doorStyle } : {}),
+        ...(isDoorFinish(opening.doorFinish) ? { doorFinish: opening.doorFinish } : {}),
+      },
+    ];
+  });
+  if (orphans > 0) warnings.push(`${where}: ${orphans} Tür(en)/Fenster ohne passende Wand („wallId“) übersprungen.`);
+  if (moved > 0) warnings.push(`${where}: ${moved} Tür(en)/Fenster lagen neben der Wand und wurden auf die Wand gesetzt.`);
+
+  const storedRooms: Room[] = list(value.rooms).flatMap((room, i) => {
+    const polygon = Array.isArray(room.polygon) ? room.polygon.map((p, k) => point(p, `${where}, Raum ${i + 1}, Punkt ${k + 1}`)) : [];
+    if (polygon.length < 3) return [];
+    return [
+      {
+        id: uniqueId(room.id, 'room', ids),
+        name: str(room.name, `Raum ${i + 1}`),
+        polygon,
+        ...(typeof room.floorMaterialId === 'string' ? { floorMaterialId: room.floorMaterialId } : {}),
+        ...(typeof room.ceilingMaterialId === 'string' ? { ceilingMaterialId: room.ceilingMaterialId } : {}),
+      },
+    ];
+  });
+
+  const unknown = new Set<string>();
+  const objects = list(value.objects).flatMap((object, i) => readObject(object, i, height, ids, unknown));
+  if (unknown.size > 0) {
+    warnings.push(`${where}: unbekannte Möbel-IDs (${[...unknown].slice(0, 5).join(', ')}${unknown.size > 5 ? ' …' : ''}) werden als graue Kästen gezeigt.`);
+  }
+
   return {
-    id: str(value.id, base.id),
+    id: uniqueId(value.id, 'floor', ids),
     name: str(value.name, base.name),
-    elevation: num(value.elevation, base.elevation),
-    height: num(value.height, base.height),
+    elevation: num(value.elevation, stackedElevation),
+    height,
     walls,
     openings,
     // Rooms are detected again so they always match the walls; names are kept.
     rooms: reconcileRooms(storedRooms, detectRooms(walls)),
-    objects: list(value.objects).flatMap(readObject),
+    objects,
     ...(isObject(value.roof) ? { roof: readRoof(value.roof) } : {}),
   };
 }
@@ -147,39 +261,48 @@ function readRoof(value: Json): Roof {
   };
 }
 
-function readSite(value: unknown): Site {
+function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
   if (!isObject(value)) return { areas: [] };
-  const areas: SiteArea[] = list(value.areas).flatMap((area, i) => {
-    if (!Array.isArray(area.polygon)) return [];
-    const polygon = area.polygon.map(point);
-    if (polygon.length < 3) return [];
+  let skipped = 0;
+  const areas: SiteArea[] = list(value.areas).flatMap((area) => {
+    const polygon = Array.isArray(area.polygon) ? area.polygon.flatMap((p) => (isPoint(p) ? [toPoint(p)] : [])) : [];
+    if (polygon.length < 3) {
+      skipped++;
+      return [];
+    }
     const kind = SITE_KINDS.includes(area.kind as SiteAreaKind) ? (area.kind as SiteAreaKind) : 'lawn';
-    return [{ id: str(area.id, `site_imported_${i}`), kind, polygon }];
+    return [{ id: uniqueId(area.id, 'site', ids), kind, polygon }];
   });
+  if (skipped > 0) warnings.push(`Garten: ${skipped} Fläche(n) mit weniger als 3 Punkten übersprungen.`);
   return { areas };
 }
+
+const isPoint = (value: unknown): boolean =>
+  (Array.isArray(value) && isFiniteNumber(value[0]) && isFiniteNumber(value[1])) ||
+  (isObject(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y));
+const toPoint = (value: unknown): Vec2 => point(value, 'Garten');
 
 /** Furniture: invalid entries are skipped instead of rejecting the whole file. */
 /** Highest lamp brightness (300 %). */
 const MAX_BRIGHTNESS = 3;
 
-function readObject(value: Json, index: number): PlacedObject[] {
-  if (typeof value.catalogId !== 'string' || !isObject(value.position)) return [];
-  const position = value.position;
-  if (typeof position.x !== 'number' || typeof position.y !== 'number') return [];
+function readObject(value: Json, index: number, floorHeight: number, ids: Set<string>, unknown: Set<string>): PlacedObject[] {
+  if (typeof value.catalogId !== 'string' || !isPoint(value.position)) return [];
+  const position = point(value.position, `Möbel ${index + 1}`);
+  const item = findCatalogItem(value.catalogId);
+  if (item === UNKNOWN_ITEM) unknown.add(value.catalogId);
   const scaleValue = isObject(value.scale) ? value.scale : {};
-  const factor = (v: unknown) => {
-    const n = num(v, 1);
-    return n > 0 ? n : 1;
-  };
+  const factor = (v: unknown, fallback = 1) => size(v, fallback);
+  // Stairs reach the floor above: without a stored height factor they follow the floor height
+  const stairZ = item.stair ? floorHeight / item.height : 1;
   return [
     {
-      id: str(value.id, `object_imported_${index}`),
+      id: uniqueId(value.id, 'object', ids),
       catalogId: value.catalogId,
-      position: { x: position.x, y: position.y },
-      elevation: num(value.elevation, 0),
+      position,
+      elevation: num(value.elevation, item.elevation ?? 0),
       rotation: num(value.rotation, 0),
-      scale: { x: factor(scaleValue.x), y: factor(scaleValue.y), z: factor(scaleValue.z) },
+      scale: { x: factor(scaleValue.x), y: factor(scaleValue.y), z: factor(scaleValue.z, stairZ) },
       ...(typeof value.brightness === 'number' && value.brightness >= 0
         ? { brightness: Math.min(value.brightness, MAX_BRIGHTNESS) }
         : {}),

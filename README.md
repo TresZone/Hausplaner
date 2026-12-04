@@ -40,6 +40,8 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Wird automatisch im Browser gesichert, nichts geht verloren
 - Als Datei speichern und später wieder öffnen
 - Export als Bild (PNG), als druckfertiger Plan (PDF) oder als 3D-Modell (glTF)
+- **Mit Claude bearbeiten:** Die App kopiert einen fertigen Auftrag samt Plan, du fügst ihn in deinen eigenen Claude-Chat ein und holst die Antwort über **Aus Zwischenablage laden** zurück – mit Rückgängig
+- Offenes Dateiformat: [docs/PLAN-FORMAT.md](docs/PLAN-FORMAT.md) beschreibt es so, dass Claude oder andere KI-Assistenten Grundrisse (z. B. aus einem Bild) als Hausplaner-Datei erstellen können
 
 ## Bilder
 
@@ -92,13 +94,14 @@ Am **PC** mit Maus oder Trackpad, am **Handy und Tablet** mit den Fingern: Zwei 
 | W A S D + Maus | Laufen beim Begehen |
 | Strg + S / Strg + O | Speichern / Öffnen |
 
-Unter **Datei → Beispielhaus laden** gibt es ein fertig eingerichtetes Haus zum Ausprobieren.
+Ein Tipp auf das **Haus-Symbol** oben links öffnet das Menü (Neu, Öffnen, Exportieren, Beispielhaus, Mit Claude bearbeiten, Einstellungen). Daneben speichert das **Speichern-Symbol** direkt. Unter **Haus-Menü → Beispielhaus laden** gibt es ein fertig eingerichtetes Haus zum Ausprobieren.
 
 ## Deine Daten bleiben bei dir
 
 - Der Hausplaner läuft komplett in deinem Browser. Es gibt keinen Server, keine Anmeldung, kein Tracking und keine Werbung.
 - Deine Pläne werden nur auf deinem Gerät gespeichert (im Browser oder als Datei, wenn du sie speicherst).
 - Alle Texturen, Möbel und Symbole werden im Programm selbst erzeugt. Es werden keine Inhalte von fremden Servern nachgeladen.
+- „Mit Claude bearbeiten“ nutzt nur die Zwischenablage: Die App schickt nichts ins Internet. Was du in deinen Claude-Chat einfügst, entscheidest du selbst.
 
 ## Rückmeldung
 
@@ -143,11 +146,11 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 | `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft |
 | `src/catalog` | Türdesigns und Türgeometrie (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
 | `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste, Eigenschaften-Panel (am Handy von unten), Hinweise, Icons, Styles |
-| `src/io` | Speichern/Laden als JSON mit Versionsnummer, automatische Sicherung, Export (PNG, PDF, glTF) |
-| `src/pwa` | Web-App: Service Worker anmelden, Statusleisten-Farbe passend zum Hell-/Dunkelmodus |
+| `src/io` | Speichern/Laden als JSON mit Versionsnummer (prüft und repariert auch fremde Dateien), automatische Sicherung, Export (PNG, PDF, glTF), Austausch mit Claude über die Zwischenablage (`claudeExchange`) |
+| `src/pwa` | Web-App: Service Worker anmelden, Updates, Statusleisten-Farbe passend zum Hell-/Dunkelmodus, `viewportGuard` (hält die App nach dem Drehen des Handys an ihrem Platz) |
 | `src/utils` | Vektor-Mathematik, Geometrie, Formatierung, Store |
 | `public` | Dateien, die unverändert mitkommen: Manifest und App-Icons |
-| `docs/screenshots` | Bilder für diese Seite (gehören nicht zur App) |
+| `docs` | [Dateiformat für KI-Assistenten und eigene Werkzeuge](docs/PLAN-FORMAT.md) mit Beispieldatei und JSON-Schema; `screenshots/` Bilder für diese Seite (gehören nicht zur App) |
 
 </details>
 

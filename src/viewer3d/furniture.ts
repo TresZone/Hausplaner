@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { findCatalogItem, partFinish } from '../catalog/catalog';
 import { localToPlan, objectSize } from '../catalog/placement';
 import type { DetailPattern } from '../catalog/texturePixels';
-import { ARC_SEGMENTS, hollowRings, prismCorners, rimBevel, roundedOutline } from '../catalog/shapes';
+import { ARC_SEGMENTS, CUSHION_ROUNDNESS, hollowRings, prismCorners, rimBevel, roundedOutline, signedPow } from '../catalog/shapes';
 import type { CatalogItem, Finish, Part } from '../catalog/types';
 import type { PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
@@ -366,6 +366,9 @@ function partGeometry(part: Part, detailed: boolean): THREE.BufferGeometry {
     case 'prism':
       geometry = prismGeometry(part, detailed);
       break;
+    case 'cushion':
+      geometry = cushionGeometry(detailed ? 40 : 24, detailed ? 20 : 12).scale(w, h, d);
+      break;
     case 'lathe': {
       const profile = part.profile ?? [[0.5, 0], [0.5, 1]];
       const points = profile.map(([r, t]) => new THREE.Vector2(Math.max(r, 1e-4), t - 0.5));
@@ -377,13 +380,48 @@ function partGeometry(part: Part, detailed: boolean): THREE.BufferGeometry {
   // Curved parts keep their own wrap-around texture coordinates (scaled to meters);
   // box mapping would switch direction within a triangle and show stripes
   if (part.rotation) geometry.rotateY(-degToRad(part.rotation)); // clockwise in the plan, like objects
-  if (part.shape === 'box' || part.shape === 'prism') {
+  // Cushions too: their sides are almost flat, so box mapping fits (the sphere's own mapping shows patches)
+  if (part.shape === 'box' || part.shape === 'prism' || part.shape === 'cushion') {
     applyBoxUVs(geometry.translate(part.x * CM, (part.z + part.h / 2) * CM, part.y * CM));
   }
   else {
     scaleCurvedUVs(geometry, w, h, d);
     geometry.translate(part.x * CM, (part.z + part.h / 2) * CM, part.y * CM);
   }
+  return geometry;
+}
+
+/**
+ * Pillow of size 1 × 1 × 1 around the origin: a sphere reshaped into a superellipsoid (see CUSHION_ROUNDNESS).
+ * The normals come from the exact formula, so the surface stays smooth, and the sphere's texture coordinates stay.
+ */
+export function cushionGeometry(widthSegments: number, heightSegments: number): THREE.BufferGeometry {
+  const geometry = new THREE.SphereGeometry(0.5, widthSegments, heightSegments);
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const { footprint: e2, profile: e1 } = CUSHION_ROUNDNESS;
+  for (let i = 0; i < position.count; i++) {
+    // Direction on the unit sphere → latitude (sin = y) and longitude (x, z)
+    const y = position.getY(i) * 2;
+    const ring = Math.hypot(position.getX(i), position.getZ(i)) * 2;
+    const cosV = ring > 1e-6 ? (position.getX(i) * 2) / ring : 1;
+    const sinV = ring > 1e-6 ? (position.getZ(i) * 2) / ring : 0;
+    const cosU = Math.min(1, ring);
+    position.setXYZ(
+      i,
+      0.5 * signedPow(cosU, e1) * signedPow(cosV, e2),
+      0.5 * signedPow(y, e1),
+      0.5 * signedPow(cosU, e1) * signedPow(sinV, e2),
+    );
+    const nx = signedPow(cosU, 2 - e1) * signedPow(cosV, 2 - e2);
+    const ny = signedPow(y, 2 - e1);
+    const nz = signedPow(cosU, 2 - e1) * signedPow(sinV, 2 - e2);
+    const length = Math.hypot(nx, ny, nz) || 1;
+    normal.setXYZ(i, nx / length, ny / length, nz / length);
+  }
+  position.needsUpdate = true;
+  normal.needsUpdate = true;
+  geometry.computeBoundingSphere();
   return geometry;
 }
 
