@@ -5,6 +5,8 @@ import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import {
   MODEL_VERSION,
+  STAIR_RAILING_STYLES,
+  type StairRailingStyle,
   type Floor,
   type Opening,
   type PlacedObject,
@@ -40,6 +42,8 @@ const migrations: Record<number, Migration> = {
   1: (data) => ({ ...data, site: isObject(data.site) ? data.site : { areas: [] } }),
   // Version 3 adds door designs and finishes; doors without them are shown automatically as before.
   2: (data) => data,
+  // Version 4 adds the railing of stairs; stairs without one keep their look (no railing).
+  3: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -282,6 +286,9 @@ const isPoint = (value: unknown): boolean =>
   (isObject(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y));
 const toPoint = (value: unknown): Vec2 => point(value, 'Garten');
 
+const isRailingStyle = (value: unknown): value is StairRailingStyle =>
+  typeof value === 'string' && (STAIR_RAILING_STYLES as readonly string[]).includes(value);
+
 /** Furniture: invalid entries are skipped instead of rejecting the whole file. */
 /** Highest lamp brightness (300 %). */
 const MAX_BRIGHTNESS = 3;
@@ -306,6 +313,7 @@ function readObject(value: Json, index: number, floorHeight: number, ids: Set<st
       ...(typeof value.brightness === 'number' && value.brightness >= 0
         ? { brightness: Math.min(value.brightness, MAX_BRIGHTNESS) }
         : {}),
+      ...(item.stair && isRailingStyle(value.railing) && value.railing !== 'none' ? { railing: value.railing } : {}),
     },
   ];
 }

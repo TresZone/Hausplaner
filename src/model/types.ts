@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 3;
+export const MODEL_VERSION = 4;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -148,7 +148,16 @@ export interface PlacedObject {
   readonly scale: { readonly x: number; readonly y: number; readonly z: number };
   /** Lamps only: brightness relative to the catalog lamp (1 = 100 %, 0 = off). Missing = 1. */
   readonly brightness?: number;
+  /** Stairs only (format 4): railing along the free sides of the stair. Missing = "none". */
+  readonly railing?: StairRailingStyle;
 }
+
+/**
+ * Railing of a stair (format 4): none, wooden handrail with vertical bars, stainless steel with horizontal
+ * rods, or glass panels with a steel handrail. Sides along a wall get a plain wall handrail instead.
+ */
+export type StairRailingStyle = 'none' | 'bars' | 'rods' | 'glass';
+export const STAIR_RAILING_STYLES: readonly StairRailingStyle[] = ['none', 'bars', 'rods', 'glass'];
 
 /** Surface material (Phase 6). */
 export interface Material {

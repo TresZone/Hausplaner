@@ -1,4 +1,4 @@
-import type { CatalogItem, Part } from './types';
+import type { CatalogItem, Part, StairRailPoint } from './types';
 
 /**
  * Stairs for the catalog. They are built from plain step blocks, so the 3D model, the plan symbol and
@@ -37,6 +37,9 @@ const rise = (index: number) => (STAIR_HEIGHT * (index + 1)) / STAIR_RISERS;
  * blocks show as bright dotted lines on the closed side of the stair.
  */
 const OVERLAP = 1;
+/** Railings stand this far (cm) inside the edge of the steps. */
+const RAIL_INSET = 4;
+const rail = (x: number, y: number, z: number): StairRailPoint => ({ x, y, z });
 
 
 /** Straight flight: the top step is level with the floor above. */
@@ -57,7 +60,14 @@ function straight(width: number): CatalogItem {
     depth,
     height: STAIR_HEIGHT,
     againstWall: false,
-    stair: { cutouts: [[{ x: -w, y: -d }, { x: w, y: -d }, { x: w, y: d }, { x: -w, y: d }]] },
+    stair: {
+      cutouts: [[{ x: -w, y: -d }, { x: w, y: -d }, { x: w, y: d }, { x: -w, y: d }]],
+      // Up along both sides: from the first nosing, along the slope to the last one, then over the top step
+      railingSides: [-1, 1].map((side) => {
+        const x = side * (w - RAIL_INSET);
+        return [rail(x, d, rise(0)), rail(x, -d + TREAD, rise(STAIR_RISERS - 1)), rail(x, -d, rise(STAIR_RISERS - 1))];
+      }),
+    },
     parts,
   };
 }
@@ -103,6 +113,24 @@ function lShaped(mirrored: boolean): CatalogItem {
     stair: {
       // Two convex pieces: the first flight (with the landing) and the second flight
       cutouts: [box(w - flight, -d, w, d), box(-w, -d, w - flight, -d + flight)],
+      railingSides: [
+        // Outside: up the first flight, around the landing, up the second flight along the back
+        [
+          rail(mx(w - RAIL_INSET), d, rise(0)),
+          rail(mx(w - RAIL_INSET), -d + flight, rise(first)),
+          rail(mx(w - RAIL_INSET), -d + RAIL_INSET, rise(first)),
+          rail(mx(w - flight + TREAD), -d + RAIL_INSET, rise(first)),
+          rail(mx(-w + TREAD), -d + RAIL_INSET, rise(STAIR_RISERS - 1)),
+          rail(mx(-w), -d + RAIL_INSET, rise(STAIR_RISERS - 1)),
+        ],
+        // Inside: up the first flight to the inner corner, then up the second flight
+        [
+          rail(mx(w - flight + RAIL_INSET), d, rise(0)),
+          rail(mx(w - flight + RAIL_INSET), -d + flight - RAIL_INSET, rise(first)),
+          rail(mx(-w + TREAD), -d + flight - RAIL_INSET, rise(STAIR_RISERS - 1)),
+          rail(mx(-w), -d + flight - RAIL_INSET, rise(STAIR_RISERS - 1)),
+        ],
+      ],
     },
     parts,
   };
@@ -134,7 +162,18 @@ function spiral(diameter: number): CatalogItem {
     width: diameter + 10,
     depth: diameter + 10,
     height: STAIR_HEIGHT,
-    stair: { cutouts: [ring] },
+    stair: {
+      cutouts: [ring],
+      // Along the outer ends of the steps, a little beyond the first and the last one
+      railingSides: [
+        Array.from({ length: STAIR_RISERS + 2 }, (_, k) => {
+          const i = Math.min(Math.max(k - 1, 0), STAIR_RISERS - 1);
+          const angle = (((90 + (k - 1) * turn) * Math.PI) / 180);
+          const r = radius - RAIL_INSET;
+          return rail(Math.cos(angle) * r, Math.sin(angle) * r, rise(i));
+        }),
+      ],
+    },
     parts,
   };
 }

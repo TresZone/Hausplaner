@@ -26,7 +26,7 @@ import { DoorShadowWatch } from './doorShadows';
 import { PAINT_FRAMES } from '../utils/busy';
 import { buildRoof, roofBounds, roofRise } from './roofBuilder';
 import { buildSite } from './siteBuilder';
-import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairRailings } from '../model/stairs';
+import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
 import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache } from './textureCache';
 import { type WalkStatus, WalkMode } from './walk/WalkMode';
@@ -868,7 +868,7 @@ export class Viewer3D {
             floorAbove: hasFloorAbove,
             floorHoles: stairCutouts(below),
             ceilingHoles: stairCutouts(floor),
-            railings: stairRailings(below, floor),
+            railings: stairwellRailings(below, floor),
             aboveShown,
           },
         );

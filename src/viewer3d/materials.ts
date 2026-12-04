@@ -57,6 +57,23 @@ export function createMaterials() {
     fascia: new THREE.MeshStandardMaterial({ color: '#ebe7df', roughness: 0.8 }),
     /** Stair railings (dark steel). */
     railing: new THREE.MeshStandardMaterial({ color: '#4d5257', roughness: 0.45, metalness: 0.6 }),
+    /** Railing styles of stairs (see railings.ts): oiled oak handrail and posts … */
+    railingWood: new THREE.MeshStandardMaterial({ color: '#b07f50', roughness: 0.55 }),
+    /** … white lacquered bars … */
+    railingWhite: new THREE.MeshStandardMaterial({ color: '#f1efe9', roughness: 0.45 }),
+    /** … brushed stainless steel … */
+    railingSteel: new THREE.MeshStandardMaterial({ color: '#c9ccd0', roughness: 0.3, metalness: 0.9 }),
+    /** … and clear glass panels. */
+    railingGlass: new THREE.MeshPhysicalMaterial({
+      color: '#dfeef0',
+      roughness: 0.04,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      envMapIntensity: 1.8,
+    }),
     /** Outline of selected garden areas. */
     siteSelected: new THREE.LineBasicMaterial({ color: '#2f6fe0' }),
   };
