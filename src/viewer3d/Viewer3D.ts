@@ -12,8 +12,10 @@ import { SceneLighting } from './lighting';
 import { CM } from './meshBuilder';
 import { PostProcessing } from './postProcessing';
 import {
+  PHOTO_PROFILE,
   QUALITY_ORDER,
   QUALITY_PROFILES,
+  isIntegratedGraphics,
   type QualityLevel,
   type QualityProfile,
   type QualitySetting,
@@ -27,15 +29,21 @@ import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache } from './textureCache';
 import { type WalkStatus, WalkMode } from './walk/WalkMode';
 
-/**
- * Rough guess whether the device is weak (phones, tablets, small laptops).
- * Such devices get a lower resolution and smaller shadow maps from the start.
- */
 /** Few cores or little memory: start with the lowest quality. */
 function isWeakDevice(): boolean {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
   const cores = navigator.hardwareConcurrency ?? 8;
   return cores <= 2 || memory <= 2;
+}
+
+function graphicsName(renderer: THREE.WebGLRenderer): string {
+  try {
+    const gl = renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+  } catch {
+    return '';
+  }
 }
 
 
@@ -44,7 +52,7 @@ const NO_SELECTION: ReadonlySet<string> = new Set();
 /** Size of the ground plane (m) and of one grass texture repeat (m). */
 const GROUND_SIZE = 400;
 /** Frames slower than this (ms) while the camera moves count as "slow". */
-const SLOW_FRAME_MS = 45;
+const SLOW_FRAME_MS = 40;
 const SLOW_FRAMES_BEFORE_DOWNGRADE = 20;
 /**
  * Shadow maps (sun and every lamp) are re-rendered at most this often (ms) while the model keeps changing,
@@ -110,6 +118,8 @@ export interface PhotoOptions {
  */
 export class Viewer3D {
   private readonly renderer: THREE.WebGLRenderer;
+  /** A photo is being rendered: use the photo settings instead of the quality level. */
+  private photo = false;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
   private readonly controls: OrbitControls;
@@ -127,6 +137,8 @@ export class Viewer3D {
   private appliedShadowType: THREE.ShadowMapType | null = null;
   private sceneKey = '';
   private shadowsDirty = true;
+  /** The house changed: lamp shadows must be drawn again, too (otherwise only the sun's shadow is). */
+  private lampShadowsDirty = true;
   private qualitySetting: QualitySetting | null = null;
   private content: THREE.Group | null = null;
   /**
@@ -467,13 +479,14 @@ export class Viewer3D {
   private initialQuality(): QualityLevel {
     const setting = this.services.editor.get().renderQuality;
     if (setting !== 'auto') return setting;
-    // Phones and tablets start in the middle; slow frames step down from there automatically
+    // Phones, tablets and laptops with built-in graphics start in the middle; slow frames step down from there
     if (isWeakDevice()) return 'low';
-    return window.matchMedia('(pointer: coarse)').matches ? 'medium' : 'high';
+    if (window.matchMedia('(pointer: coarse)').matches || isIntegratedGraphics(graphicsName(this.renderer))) return 'medium';
+    return 'high';
   }
 
   private get profile(): QualityProfile {
-    return QUALITY_PROFILES[this.qualityLevel];
+    return this.photo ? PHOTO_PROFILE : QUALITY_PROFILES[this.qualityLevel];
   }
 
   /** Lamps give light in the realistic view when switched on, or automatically when it is dark. */
@@ -532,8 +545,9 @@ export class Viewer3D {
     const profile = this.profile;
     const realistic = this.mode === 'realistic';
     this.renderer.setPixelRatio(this.targetPixelRatio());
+    // Realistic: the soft AgX curve (warm lamp light at night) plus a daylight look in the last pass
     this.renderer.toneMapping = realistic ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = realistic ? 1 : 1;
+    this.renderer.toneMappingExposure = realistic ? this.lighting.exposure : 1;
     // PCF shadows in both views (softened by the radius in the realistic view). The blurred VSM type
     // cannot be used: three.js does not support it for lamps (point lights), so walls would not block them.
     const shadowType = THREE.PCFShadowMap;
@@ -554,7 +568,15 @@ export class Viewer3D {
     this.furniture.configure({ mode: this.mode, textureSize: profile.textureSize, detailed: realistic && profile.detailedFurniture });
     if (realistic) {
       this.post ??= new PostProcessing(this.renderer, this.scene, this.camera);
-      this.post.configure({ ambientOcclusion: profile.ambientOcclusion, bloom: profile.bloom });
+      this.post.setGrading(this.lighting.current.daylight);
+      this.post.configure({
+        ambientOcclusion: profile.ambientOcclusion,
+        ambientOcclusionScale: profile.ambientOcclusionScale,
+        ambientOcclusionSamples: profile.ambientOcclusionSamples,
+        // The glow only catches lit lamp shades: without lamps it would cost time for nothing
+        bloom: profile.bloom && this.lampsOn,
+        antialiasSamples: profile.antialiasSamples,
+      });
     }
     if (this.width > 0) this.resizeTargets();
   }
@@ -662,6 +684,7 @@ export class Viewer3D {
 
   private rebuild(): void {
     this.shadowsDirty = true;
+    this.lampShadowsDirty = true;
     this.needsRebuild = false;
     if (this.content) this.scene.remove(this.content);
     const project = this.services.project.project;
@@ -688,6 +711,9 @@ export class Viewer3D {
       const hasFloorAbove = above !== undefined;
       const aboveShown = above !== undefined && floors.includes(above);
       const withRoof = showAll && floor.roof !== undefined;
+      // In the cut view the floors below the active one are covered by it: their lamps would light
+      // nothing you can see, but every lamp costs time for every pixel
+      if (!showAll && !isActive) lampBudget = 0;
       // Everything the floor's group depends on: the floor itself, the stairs below (holes, railings),
       // whether a floor lies above (wall height), the roof, the selection and the lamp budget
       const key = [
@@ -795,6 +821,15 @@ export class Viewer3D {
         this.shadowsDirty = false;
         this.lastShadowUpdate = performance.now();
         this.renderer.shadowMap.needsUpdate = true;
+        if (this.lampShadowsDirty) {
+          // Each lamp draws the whole house six times (once per side of a cube) – only after real changes
+          this.lampShadowsDirty = false;
+          this.scene.traverse((object) => {
+            if ((object instanceof THREE.PointLight || object instanceof THREE.SpotLight) && object.castShadow) {
+              object.shadow.needsUpdate = true;
+            }
+          });
+        }
       } else if (this.shadowTimer === null) {
         // Changes keep coming (e.g. dragging): draw now with the old shadows and update them a little later
         this.shadowTimer = setTimeout(() => {
@@ -817,15 +852,14 @@ export class Viewer3D {
   capturePhoto(options: PhotoOptions): string {
     if (this.needsRebuild) this.rebuild();
     this.textures.flush();
-    const previousLevel = this.qualityLevel;
     const previousPixelRatio = this.renderer.getPixelRatio();
     const maxSize = Math.min(this.renderer.capabilities.maxTextureSize, 8192);
     const supersample = Math.max(1, Math.min(2, maxSize / Math.max(options.width, options.height)));
     const width = Math.round(options.width * supersample);
     const height = Math.round(options.height * supersample);
-    this.qualityLevel = this.mode === 'realistic' && !isWeakDevice() ? 'high' : previousLevel;
+    this.photo = this.mode === 'realistic' && !isWeakDevice();
     this.applyQuality();
-    if (this.qualityLevel !== previousLevel) this.rebuild();
+    this.rebuild();
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(width, height, false);
     this.post?.setSize(width, height, 1);
@@ -846,7 +880,7 @@ export class Viewer3D {
     const url = canvas.toDataURL('image/png');
 
     // Back to the normal view
-    this.qualityLevel = previousLevel;
+    this.photo = false;
     this.renderer.setPixelRatio(previousPixelRatio);
     this.applyQuality();
     this.needsRebuild = true;

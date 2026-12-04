@@ -299,6 +299,40 @@ export function lampPositions(objects: readonly PlacedObject[]): LampPosition[] 
   return result;
 }
 
+/** Lamps closer together than this (m) share one light source, e.g. pendants over a dining table. */
+export const LAMP_MERGE_DISTANCE = 1;
+
+/**
+ * Combines lamps of the same kind that hang close together into one light at their (brightness-weighted)
+ * center with their added brightness. Every light is computed for every pixel on screen, so two lights
+ * cost twice as much – but side by side they look almost the same as one.
+ */
+export function mergeNearbyLamps(lamps: readonly LampPosition[], distance = LAMP_MERGE_DISTANCE): LampPosition[] {
+  const groups: LampPosition[][] = [];
+  const sameKind = (a: LampPosition, b: LampPosition) =>
+    a.beam === undefined ? b.beam === undefined : b.beam !== undefined && Math.abs(a.beam - b.beam) <= 15;
+  for (const lamp of lamps) {
+    const group = groups.find(
+      (candidate) => sameKind(candidate[0]!, lamp) && candidate.every((other) => other.position.distanceTo(lamp.position) <= distance),
+    );
+    if (group) group.push(lamp);
+    else groups.push([lamp]);
+  }
+  return groups.map((group) => {
+    if (group.length === 1) return group[0]!;
+    const intensity = group.reduce((sum, lamp) => sum + lamp.intensity, 0);
+    const position = new THREE.Vector3();
+    for (const lamp of group) position.addScaledVector(lamp.position, intensity > 0 ? lamp.intensity / intensity : 1 / group.length);
+    const beams = group.map((lamp) => lamp.beam).filter((beam): beam is number => beam !== undefined);
+    return {
+      objectId: group[0]!.objectId,
+      position,
+      intensity,
+      ...(beams.length > 0 ? { beam: Math.max(...beams) } : {}),
+    };
+  });
+}
+
 /** Geometry of one part in meters: plan x → world x, plan y → world z, part z → world y. */
 function partGeometry(part: Part, detailed: boolean): THREE.BufferGeometry {
   const w = Math.max(part.w, 0.1) * CM;

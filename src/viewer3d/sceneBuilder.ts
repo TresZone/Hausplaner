@@ -6,13 +6,13 @@ import type { Floor, Opening, Room, Wall } from '../model/types';
 import { pointInPolygon, subtractConvexAll } from '../utils/geometry';
 import { RAILING_HEIGHT } from '../model/stairs';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
-import { type FurnitureLibrary, type LampPosition, SHARED_GEOMETRY, applyBoxUVs, lampPositions } from './furniture';
+import { type FurnitureLibrary, type LampPosition, SHARED_GEOMETRY, applyBoxUVs, lampPositions, mergeNearbyLamps } from './furniture';
 import { type Vec2, add, normalize, perp, scale, sub } from '../utils/vec2';
 import type { Materials } from './materials';
 import type { RenderMode } from './renderSettings';
 import type { SurfaceMaterials } from './surfaceMaterials';
-import { CM, MeshBuilder } from './meshBuilder';
-import { wallPieces } from './wallPieces';
+import { CM, MeshBuilder, toWorld } from './meshBuilder';
+import { type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
 
 const FRAME_WIDTH = 6; // cm
 const FRAME_DEPTH = 8; // cm
@@ -105,9 +105,13 @@ export function buildFloor(
       // Reveals (wall ends, sides of doors and windows) take the inside color
       reveal = !rooms.left && rooms.right ? right : left;
     }
-    for (const piece of wallPieces(wall, outline, floor.openings)) {
-      // Footprint edges: left face, end, right face, start
-      builder.addPrism(piece.footprint, piece.bottom, piece.top, [left, reveal, right, reveal], piece.reachesTop ? top : left, left);
+    const groups: Record<WallFaceKind, number> = { left, right, reveal, top, sill: left, bottom: left };
+    for (const face of wallFaces(wall, outline, floor.openings)) {
+      builder.addQuad(
+        face.corners.map((corner) => toWorld(corner, corner.z)),
+        toWorld(face.inside, face.inside.z),
+        groups[face.kind],
+      );
     }
     // Fill the center of joints with three or more walls (triangle passed as a quad with a repeated corner)
     for (const [a, b, c] of caps.get(wall.id) ?? []) builder.addPrism([a, b, c, c], 0, wall.height, left, top, left);
@@ -171,7 +175,7 @@ export function buildFloor(
   // Lamps as light sources (realistic view), with shadows so walls, floors and ceilings stop their light.
   // The viewer renders shadows only when the scene changes, not while the camera moves.
   if (context.mode === 'realistic' && context.lampsOn && context.maxLamps > 0) {
-    const lamps = lampPositions(floor.objects).filter((lamp) => lamp.intensity > 0);
+    const lamps = mergeNearbyLamps(lampPositions(floor.objects).filter((lamp) => lamp.intensity > 0));
     for (const lamp of lamps.slice(0, context.maxLamps)) {
       group.add(...lampLights(lamp, context.lampShadowSize ?? 512));
     }
@@ -218,6 +222,10 @@ function lampLights(lamp: LampPosition, shadowSize: number): THREE.Object3D[] {
 
 function configureShadow(light: THREE.PointLight | THREE.SpotLight, size: number): void {
   light.castShadow = true;
+  // Lamp shadows only change with the house, not with the time of day: the viewer asks for an update
+  // after the model changed (see Viewer3D.draw). The first update happens right away.
+  light.shadow.autoUpdate = false;
+  light.shadow.needsUpdate = true;
   light.shadow.mapSize.set(size, size);
   light.shadow.radius = 3;
   light.shadow.camera.layers.enable(SHADOW_HULL_LAYER);
@@ -227,6 +235,12 @@ function configureShadow(light: THREE.PointLight | THREE.SpotLight, size: number
 export const SHADOW_HULL_LAYER = 1;
 /** How far the hull reaches below the floor and above the ceiling (cm). */
 const HULL_SLAB = 30;
+/**
+ * How far the hull reaches above the top of a wall and of the ceiling (cm). It must overlap the ceiling slab
+ * (which starts 0.2 cm above the ceiling) and stay below the sun's normal bias (2 cm), so it never shades
+ * the visible top of a wall.
+ */
+const HULL_CAP = 0.4;
 
 function ceilingHeightOf(floor: Floor): number {
   return floor.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
@@ -236,9 +250,9 @@ function ceilingHeightOf(floor: Floor): number {
  * Invisible, closed shell that casts all shadows of walls, floors and ceilings.
  * The visible walls meet at mitered joints and the floors are thin sheets; light can slip
  * through such seams in a shadow map. In the hull every wall block is a plain box that runs
- * past the wall's ends into its neighbors, past the floor downwards and past the ceiling upwards,
- * and every room has a thick floor and ceiling slab – so there are no gaps, only the real
- * openings of doors and windows.
+ * past the wall's ends into its neighbors, past the floor downwards and just past the ceiling upwards,
+ * and every room has a floor and ceiling slab – so there are no gaps, only the real openings of
+ * doors and windows.
  */
 function shadowHull(floor: Floor, ceilingHeight: number, layout: FloorLayout): THREE.Mesh {
   const builder = new MeshBuilder();
@@ -259,7 +273,9 @@ function shadowHull(floor: Floor, ceilingHeight: number, layout: FloorLayout): T
       const from = piece.from <= 1e-6 ? -overlap : piece.from;
       const to = piece.to >= length - 1e-6 ? length + overlap : piece.to;
       const bottom = piece.bottom <= 1e-6 ? -HULL_SLAB : piece.bottom;
-      const top = piece.top >= wall.height - 1e-6 ? Math.max(wall.height, ceilingHeight) + HULL_SLAB : piece.top;
+      // Only a hair above the wall top: enough to overlap the ceiling slab, but nothing that sticks out of
+      // the visible top of the wall (in the cut view the sun would draw its shadow there as dark stripes)
+      const top = piece.top >= wall.height - 1e-6 ? wall.height + HULL_CAP : piece.top;
       builder.addPrism([at(from, half), at(to, half), at(to, -half), at(from, -half)], bottom, top);
     }
   }
@@ -273,7 +289,10 @@ function shadowHull(floor: Floor, ceilingHeight: number, layout: FloorLayout): T
     // Floor slab just below the visible floor, ceiling slab just above the visible ceiling (stairwells stay open)
     for (const piece of roomPieces(room, layout.floorHoles)) parts.push(roomSlab(piece, -HULL_SLAB, 0.2));
     if (ceilingHeight > 0) {
-      for (const piece of roomPieces(room, layout.ceilingHoles)) parts.push(roomSlab(piece, ceilingHeight + 0.2, ceilingHeight + HULL_SLAB));
+      // Thin when the ceiling is the top of the cut view (its sides would shade the tops of the walls);
+      // with a floor above, it fills the space up to that floor
+      const slabTop = layout.floorAbove ? Math.max(ceilingHeight + HULL_CAP, Math.min(ceilingHeight + HULL_SLAB, floor.height)) : ceilingHeight + HULL_CAP;
+      for (const piece of roomPieces(room, layout.ceilingHoles)) parts.push(roomSlab(piece, ceilingHeight + 0.2, slabTop));
     }
   }
   const geometry = parts.length > 0 ? (mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part))) ?? new THREE.BufferGeometry()) : new THREE.BufferGeometry();
@@ -296,8 +315,11 @@ function roomSlab(polygon: readonly Vec2[], bottom: number, top: number): THREE.
   return geometry;
 }
 
-/** Reach of lamp light in meters. */
-const LAMP_RANGE = 12;
+/**
+ * Reach of lamp light in meters. Beyond about a room's size the light is too weak to see anyway;
+ * pixels farther away skip the lamp completely, which saves time on large houses.
+ */
+export const LAMP_RANGE = 8;
 
 /** Warm white (about 2700 K), like a classic light bulb. */
 const LAMP_COLOR = '#ffc98a';
