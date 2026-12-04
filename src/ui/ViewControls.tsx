@@ -31,7 +31,7 @@ export function RenderModeSwitch() {
   const { editor } = useServices();
   const renderMode = useStore(editor, (s) => s.renderMode);
   return (
-    <div className="segmented mode-switch" role="radiogroup" aria-label="Darstellung">
+    <div className="segmented mode-switch" data-tour="render-mode" role="radiogroup" aria-label="Darstellung">
       {MODES.map((option) => (
         <button
           key={option.mode}

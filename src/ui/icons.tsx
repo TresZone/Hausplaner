@@ -36,6 +36,8 @@ const PATHS = {
   paste: 'M9 3.5h6v3H9z M9 5H5.5v15.5h13V5H15 M9 12h6 M9 15.5h6',
   chevronUp: 'M6 14.5l6-6 6 6',
   chevronDown: 'M6 9.5l6 6 6-6',
+  chevronLeft: 'M14.5 6l-6 6 6 6',
+  chevronRight: 'M9.5 6l6 6-6 6',
   view2d: 'M4.5 4.5h15v15h-15z M4.5 12h7 M11.5 4.5v15',
   view3d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5',
   split: 'M3.5 5h17v14h-17z M12 5v14',

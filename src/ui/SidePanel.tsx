@@ -33,13 +33,13 @@ export function SidePanel() {
 
   if (!compact) {
     return (
-      <aside className="panel" aria-label={catalog ? catalogTitle : 'Eigenschaften'}>
+      <aside className="panel" data-tour="panel" aria-label={catalog ? catalogTitle : 'Eigenschaften'}>
         {content}
       </aside>
     );
   }
   return (
-    <aside className={`sheet${expanded ? ' expanded' : ''}`} aria-label="Eigenschaften">
+    <aside className={`sheet${expanded ? ' expanded' : ''}`} data-tour="panel" aria-label="Eigenschaften">
       <button className="sheet-header" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
         <span className="sheet-grabber" aria-hidden="true" />
         <span className="sheet-title">{title}</span>

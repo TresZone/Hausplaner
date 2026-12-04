@@ -113,7 +113,7 @@ export function ToolOptions() {
   }
 
   return (
-    <div className="tool-options" role="toolbar" aria-label="Werkzeug-Einstellungen">
+    <div className="tool-options" data-tour="tool-options" role="toolbar" aria-label="Werkzeug-Einstellungen">
       {toolSettings}
       {toolSettings && <span className="divider" />}
       <button
