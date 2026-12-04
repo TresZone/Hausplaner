@@ -777,15 +777,17 @@ button, select, label, .chip, .catalog-item { touch-action: manipulation; }
 }
 
 /* ------------------------------------------------------------------ installed app on iPhone: status bar */
-/* iOS lays the clock/battery bar (with a blur behind it) over the top of the page. Move the whole app below
-   it and paint the strip in the top bar's colour, so no button sits under the blur. 0 everywhere else.
-   The blur reaches a little further down than the safe area, so add up to 10 px more – only where there is a
-   safe area at all (min() is 0 without one, e.g. on PCs and phones held sideways). */
+/* The installed iPhone app draws the page under the clock/battery bar ("black-translucent" in index.html,
+   white text). Move the whole app below it and paint the strip dark in both colour modes, like the dark top
+   bar, so the white status text stays readable. 0 everywhere else. iOS may blur a little below the safe area,
+   so add up to 10 px more – only where there is a safe area at all (min() is 0 without one, e.g. on PCs and
+   phones held sideways). */
 .app { padding-top: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 10px)); }
 .app::before {
   content: ''; position: absolute; z-index: 1; top: 0; left: 0; right: 0; pointer-events: none;
-  height: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 10px)); background: var(--surface);
+  height: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 10px)); background: var(--status-bar);
 }
+:root { --status-bar: #1b1d21; } /* = the dark top bar (THEME_COLORS.dark in pwa/themeColor.ts) */
 @media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
   .sheet { top: calc(48px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 10px)); }
 }

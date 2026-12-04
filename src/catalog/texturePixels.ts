@@ -77,7 +77,17 @@ class PeriodicNoise {
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** Fractal noise: several octaves, each with double frequency and half weight. Returns about 0..1. */
-function fractal(periodX: number, periodY: number, octaves: number, seed: number): (u: number, v: number) => number {
+function fractalNoise(
+  periodX: number,
+  periodY: number,
+  octaves: number,
+  seed: number,
+  maxCells = Number.POSITIVE_INFINITY,
+): (u: number, v: number) => number {
+  // Octaves finer than maxCells cells per texture would fall between the pixels (moiré): leave them out
+  let usable = 1;
+  while (usable < octaves && Math.max(periodX, periodY) << usable <= maxCells) usable++;
+  octaves = usable;
   const layers = Array.from({ length: octaves }, (_, i) => new PeriodicNoise(periodX << i, periodY << i, seed + i * 101));
   let total = 0;
   for (let i = 0; i < octaves; i++) total += 0.5 ** i;
@@ -125,8 +135,20 @@ const RELIEF: Record<TexturePattern, number> = {
   roofTiles: 5, grass: 3, cladding: 4, gravel: 4, woodGrain: 1.2, fabric: 1.8, leather: 2.2, brushed: 0.8, plant: 2.5,
 };
 
-function shaderFor(spec: TextureSpec, seed: number): PixelShader {
+/**
+ * Finest detail a texture may have: one noise cell per MIN_CELL_PIXELS pixels. Anything finer cannot be shown
+ * by the pixel grid and turns into wavy moiré lines, above all on phones (see the "moiré" tests).
+ */
+export const MIN_CELL_PIXELS = 3;
+
+function shaderFor(spec: TextureSpec, seed: number, size: number): PixelShader {
   const base = spec.roughness;
+  const maxCells = Math.max(4, Math.floor(size / MIN_CELL_PIXELS));
+  /** Periodic noise with at most maxCells cells per texture side. */
+  const noiseCells = (periodX: number, periodY: number, noiseSeed: number) =>
+    new PeriodicNoise(Math.min(periodX, maxCells), Math.min(periodY, maxCells), noiseSeed);
+  const fractal = (periodX: number, periodY: number, octaves: number, noiseSeed: number) =>
+    fractalNoise(periodX, periodY, octaves, noiseSeed, maxCells);
   switch (spec.pattern) {
     case 'paint': {
       const noise = fractal(8, 8, 4, seed);
@@ -137,7 +159,7 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
     }
     case 'plaster': {
       const noise = fractal(12, 12, 5, seed);
-      const fine = new PeriodicNoise(160, 160, seed + 7);
+      const fine = noiseCells(160, 160, seed + 7);
       return (u, v, o) => {
         const n = noise(u, v);
         const f = fine.sample(u, v);
@@ -146,7 +168,7 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
     }
     case 'concrete': {
       const noise = fractal(6, 6, 5, seed);
-      const pores = new PeriodicNoise(90, 90, seed + 3);
+      const pores = noiseCells(90, 90, seed + 3);
       return (u, v, o) => {
         const n = noise(u, v);
         const pore = pores.sample(u, v) > 0.86 ? 1 : 0;
@@ -154,7 +176,7 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
       };
     }
     case 'carpet': {
-      const fibres = new PeriodicNoise(200, 200, seed);
+      const fibres = noiseCells(200, 200, seed);
       const patches = fractal(6, 6, 3, seed + 9);
       return (u, v, o) => {
         const f = fibres.sample(u, v);
@@ -162,7 +184,7 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
       };
     }
     case 'grass': {
-      const blades = new PeriodicNoise(220, 90, seed);
+      const blades = noiseCells(220, 90, seed);
       const patches = fractal(5, 5, 4, seed + 5);
       return (u, v, o) => {
         const b = blades.sample(u, v);
@@ -182,22 +204,26 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
     case 'wood':
     case 'woodGrain':
     case 'cladding': {
-      const grain = fractal(48, 3, 4, seed);
+      // Grain: coarse enough that its lines stay several pixels apart (finer grain shimmered in waves)
+      const grain = fractal(32, 3, 3, seed);
       const knots = fractal(6, 6, 3, seed + 11);
       const columns = spec.pattern === 'wood' ? 8 : spec.pattern === 'cladding' ? 6 : 1;
       const rowsPerColumn = spec.pattern === 'wood' ? 2 : 1;
+      // Joints between planks: at least 0.75 pixels on each side (1.5 in all), so they never break up into dots
+      const jointU = Math.max((0.75 * columns) / size, 0.0044);
+      const jointV = Math.max((0.75 * rowsPerColumn) / size, 0.0022);
       return (u, v, o) => {
         const column = Math.floor(u * columns);
         const shifted = v + hash(column, 0, seed);
         const row = Math.floor(fract(shifted) * rowsPerColumn);
         const plank = column * 7 + row;
         const g = grain(u + hash(plank, 1, seed) * 0.37, fract(shifted));
-        const lines = 0.5 + 0.5 * Math.sin((g * 18 + u * columns * 2.5) * Math.PI);
+        const lines = 0.5 + 0.5 * Math.sin((g * 12 + u * columns * 2.5) * Math.PI);
         const localU = fract(u * columns);
         const localV = fract(fract(shifted) * rowsPerColumn);
-        const edge = Math.min(localU, 1 - localU) * (spec.pattern === 'cladding' ? 6 : 8);
-        const end = rowsPerColumn > 1 ? Math.min(localV, 1 - localV) * 16 : 1;
-        const gap = columns > 1 && (edge < 0.035 || end < 0.035) ? 1 : 0;
+        const edge = Math.min(localU, 1 - localU);
+        const end = rowsPerColumn > 1 ? Math.min(localV, 1 - localV) : 1;
+        const gap = columns > 1 && (edge < jointU || end < jointV) ? 1 : 0;
         const tint = 0.88 + 0.22 * hash(plank, 2, seed);
         o.accent = gap ? 1 : clamp01(lines * 0.35 + (knots(u, v) - 0.5) * 0.25);
         o.shade = gap ? 0.55 : tint;
@@ -298,7 +324,7 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
       // Plain weave: threads alternately over and under. Every thread is at least 8 pixels wide at 256 px,
       // so the pattern never falls between the pixels (that caused the wavy moiré lines before).
       const threads = FABRIC_THREADS;
-      const fibres = new PeriodicNoise(64, 64, seed);
+      const fibres = noiseCells(64, 64, seed);
       const mottle = fractal(4, 4, 3, seed + 5);
       return (u, v, o) => {
         const tu = u * threads;
@@ -322,7 +348,7 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
       };
     }
     case 'leather': {
-      const cells = new PeriodicNoise(64, 64, seed);
+      const cells = noiseCells(64, 64, seed);
       const fine = fractal(16, 16, 3, seed + 2);
       return (u, v, o) => {
         const ridge = 1 - Math.abs(2 * cells.sample(u, v) - 1);
@@ -331,7 +357,7 @@ function shaderFor(spec: TextureSpec, seed: number): PixelShader {
     }
     case 'brushed': {
       // At most one streak per 2 pixels (finer streaks alias into waves)
-      const streaks = new PeriodicNoise(2, 128, seed);
+      const streaks = noiseCells(2, 128, seed);
       return (u, v, o) => {
         const s = streaks.sample(v, u);
         o.accent = 0; o.shade = 0.92 + 0.08 * s; o.height = s; o.roughness = 0.3 + 0.15 * s;
@@ -354,7 +380,7 @@ const isDetail = (pattern: TexturePattern) =>
 
 export function generateTexturePixels(spec: TextureSpec, size: number): TexturePixels {
   const seed = spec.seed ?? 1234;
-  const shader = shaderFor(spec, seed);
+  const shader = shaderFor(spec, seed, size);
   const detail = isDetail(spec.pattern);
   const base = detail ? ([235, 235, 235] as const) : hexToRgb(spec.color);
   const accent = detail ? base : hexToRgb(spec.accent ?? spec.color);

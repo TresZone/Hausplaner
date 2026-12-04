@@ -15,3 +15,15 @@ describe('service worker', () => {
     expect(PUBLIC_FILES).toEqual(expect.arrayContaining(['icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png']));
   });
 });
+
+import indexHtml from '../../index.html?raw';
+
+describe('installed iPhone app: status bar', () => {
+  it('reaches under the status bar (white text on the dark strip from styles.css)', () => {
+    expect(indexHtml).toContain('name="apple-mobile-web-app-status-bar-style" content="black-translucent"');
+  });
+
+  it('keeps search engines away', () => {
+    expect(indexHtml).toContain('name="robots" content="noindex');
+  });
+});
