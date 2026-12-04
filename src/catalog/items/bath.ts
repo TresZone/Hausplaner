@@ -13,7 +13,9 @@ function toiletBowl(y: number, top: number): Part[] {
   return [
     prism(0, y, top - 12, 37, 50, 12, ceramic, { radius: 18, hollow: { rim: 4, depth: 10, radius: 12, taper: 4, bottomRadius: 4 } }),
     cyl(0, y + 3, top - 8.6, 12, 15, 0.5, C.water),
-    prism(0, y + 1, top, 37, 46, 2.5, C.white, { radius: 18, hollow: { rim: 6.5, depth: 0, radius: 11, through: true } }),
+    // The seat rests on the flat top of the rim, a little inside its rounded edge: flush edges would meet in
+    // a sharp crease that the shadow maps draw as a dotted dark line
+    prism(0, y + 1, top, 34, 44, 2.5, C.white, { radius: 16.5, hollow: { rim: 5, depth: 0, radius: 11, through: true } }),
   ];
 }
 

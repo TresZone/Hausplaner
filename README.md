@@ -27,7 +27,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Türen in fünf Designs (Glatt, Kassette, Landhaus, Glas, Haustür) und fünf Oberflächen, mit Zarge und Türgriff
 - Räume werden automatisch erkannt, die Wohnfläche in m² steht gleich daneben
 - Mehrere Stockwerke, Treppen und ein Dach
-- Treppen mit Geländer nach Wahl (Ohne, Holz, Edelstahl, Glas): an freien Seiten das Geländer, an Wänden ein Handlauf, oben um die Öffnung im selben Stil. Die Deckenöffnung ist nur so groß, wie es die Kopfhöhe (2 m) verlangt
+- Treppen mit Geländer nach Wahl (Ohne, Holz, Edelstahl, Glas): an freien Seiten das Geländer, an Wänden ein passender Handlauf (Holz oder Edelstahl), oben um die Öffnung im selben Stil. Die Deckenöffnung ist nur so groß, wie es die Kopfhöhe (2 m) verlangt
 - Garten und Außenbereich: Rasen, Terrasse, Wege, Kies, Beete, Teich und Bäume
 
 **Einrichten**
