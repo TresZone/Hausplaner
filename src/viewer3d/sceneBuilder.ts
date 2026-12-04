@@ -14,7 +14,7 @@ import type { RenderMode } from './renderSettings';
 import type { SurfaceMaterials } from './surfaceMaterials';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import { type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
-import { buildDoorLeaf, doorFrameGeometry } from './doors';
+import { buildDoorLeaf, buildGarageDoor, doorFrameGeometry } from './doors';
 import { doorFinishInfo, doorLayout } from '../catalog/doors';
 
 const FRAME_WIDTH = 6; // cm
@@ -178,7 +178,8 @@ export function buildFloor(
           list.push(frame);
           doorFrames.set(finish, list);
         }
-        group.add(buildDoorLeaf(layout, { leaf: finish, glass: materials.doorGlass, handle: materials.doorHandle }));
+        const doorMaterials = { leaf: finish, glass: materials.doorGlass, handle: materials.doorHandle };
+        group.add(layout.style === 'garage' ? buildGarageDoor(layout, doorMaterials) : buildDoorLeaf(layout, doorMaterials));
       }
       // Floor through the doorway (room floors end at the wall surface): use the floor of a neighboring room
       const rooms = wallSideRooms(wall, floor.rooms);

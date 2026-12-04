@@ -44,6 +44,8 @@ const migrations: Record<number, Migration> = {
   2: (data) => data,
   // Version 4 adds the railing of stairs; stairs without one keep their look (no railing).
   3: (data) => data,
+  // Version 5 adds the garage door ("garage" door design); older doors keep their design.
+  4: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */

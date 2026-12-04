@@ -7,7 +7,7 @@
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 4, "description": "Formatversion; aktuell 4." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Formatversion; aktuell 5." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -70,7 +70,7 @@
         "sillHeight": { "type": "number", "minimum": 0, "description": "Unterkante über dem Fußboden; Türen 0." },
         "swingFlipped": { "type": "boolean" },
         "hingeFlipped": { "type": "boolean" },
-        "doorStyle": { "enum": ["flat", "panels", "country", "glass", "entrance"] },
+        "doorStyle": { "enum": ["flat", "panels", "country", "glass", "entrance", "garage"] },
         "doorFinish": { "enum": ["white", "grey", "oak", "walnut", "anthracite"] }
       }
     },
