@@ -95,7 +95,7 @@ describe('top bar: house opens the menu, next to it saving', () => {
   const updates = new UpdateService({ container: null, reload: () => undefined, isOnline: () => true, now: () => 0 });
 
   it('makes the house the menu button and the old paper icon a save button', () => {
-    const html = renderToStaticMarkup(createElement(AppContext.Provider, { value: services() }, createElement(TopBar, { onHelp: () => undefined, updates })));
+    const html = renderToStaticMarkup(createElement(AppContext.Provider, { value: services() }, createElement(TopBar, { onHelp: () => undefined, onStartTour: () => undefined, updates })));
     const menuButton = html.indexOf('aria-label="Menü"');
     const logo = html.indexOf('class="logo"');
     const save = html.indexOf('aria-label="Speichern"');

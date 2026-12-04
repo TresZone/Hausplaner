@@ -19,7 +19,7 @@ export function Editor2D() {
   }, [services]);
 
   return (
-    <div className="editor2d">
+    <div className="editor2d" data-tour="plan">
       <canvas ref={canvasRef} tabIndex={0} aria-label="Grundriss-Editor" />
       <div className="zoom-controls">
         <button className="icon-button zoom-step" onClick={() => zoomBy(services, 1.25)} title="Vergrößern (Mausrad)" aria-label="Vergrößern">

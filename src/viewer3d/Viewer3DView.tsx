@@ -71,7 +71,7 @@ export function Viewer3DView() {
   };
 
   return (
-    <div className={`viewer3d${walk.active ? ' walking' : ''}`}>
+    <div className={`viewer3d${walk.active ? ' walking' : ''}`} data-tour="view3d">
       <div ref={containerRef} className="viewer3d-canvas" />
 
       {!walk.active && (
@@ -104,6 +104,7 @@ export function Viewer3DView() {
               }}
               title="Foto der aktuellen Ansicht"
               aria-label="Fotomodus"
+              data-tour="photo"
             >
               <Icon name="photo" />
             </button>
@@ -135,6 +136,7 @@ export function Viewer3DView() {
           </button>
           <button
             className="primary walk-button"
+            data-tour="walk"
             onClick={(e) => startWalk((e.nativeEvent as PointerEvent).pointerType ?? 'mouse')}
             title="In der Ich-Perspektive durch das Haus laufen"
           >

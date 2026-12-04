@@ -4,6 +4,7 @@ import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSet
 /** Small user preferences kept in the browser (not part of the project file). */
 const THEME_KEY = 'hausplaner.theme';
 const HINTS_KEY = 'hausplaner.hintsSeen';
+const WELCOME_KEY = 'hausplaner.welcomeSeen';
 
 function read(key: string): string | null {
   try {
@@ -51,6 +52,18 @@ export function markHintSeen(tool: ToolId): void {
   const seen = new Set((read(HINTS_KEY) ?? '').split(',').filter(Boolean));
   seen.add(tool);
   write(HINTS_KEY, [...seen].join(','));
+}
+
+/** The welcome screen appears only on the very first start (later the tutorial is in the settings). */
+export const welcomeSeen = (): boolean => read(WELCOME_KEY) === '1';
+export const markWelcomeSeen = (): void => write(WELCOME_KEY, '1');
+
+/**
+ * Whether the welcome screen shows at this start: only if it was never shown and there is no saved plan yet.
+ * People who already drew something (before the welcome screen existed) are not greeted as newcomers.
+ */
+export function shouldShowWelcome(seen: boolean, hasSavedPlan: boolean): boolean {
+  return !seen && !hasSavedPlan;
 }
 
 /**

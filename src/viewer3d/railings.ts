@@ -71,14 +71,16 @@ function addRun(run: RailingRun, parts: Record<keyof RailingMaterials, THREE.Buf
   const height = run.height ?? HANDRAIL_HEIGHT;
   const points = run.points;
   if (points.length < 2) return;
+  // The handrail matches the railing: wood with the wooden bars, stainless steel otherwise (also along a
+  // wall, so both sides of the stair look alike)
   const handrailMaterial = run.style === 'bars' ? 'wood' : 'steel';
-  // Handrail on top (the wall handrail is round-ish and slimmer)
+  // Handrail on top (the wall handrail is slimmer)
   for (let i = 0; i + 1 < points.length; i++) {
     const a = points[i]!;
     const b = points[i + 1]!;
-    if (run.kind === 'wall') parts.steel.push(sloped(a, b, height - 4, height, 4));
+    if (run.kind === 'wall') parts[handrailMaterial].push(sloped(a, b, height - 4.5, height, run.style === 'bars' ? 5 : 4));
     else if (run.style === 'bars') parts.wood.push(sloped(a, b, height - 5, height, 6));
-    else parts[handrailMaterial].push(sloped(a, b, height - 4.5, height, 4.5));
+    else parts.steel.push(sloped(a, b, height - 4.5, height, 4.5));
   }
   if (run.kind === 'wall') {
     // Brackets that hold the handrail (towards the wall is not known here: short stubs below it)

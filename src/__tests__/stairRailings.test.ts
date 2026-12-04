@@ -241,3 +241,17 @@ describe('railing geometry', () => {
     }
   });
 });
+
+describe('wall handrail', () => {
+  it('matches the railing of the stair: wood with wooden bars, steel otherwise', () => {
+    const materials = createMaterials();
+    const railingMaterials = { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, glass: materials.railingGlass };
+    const points = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 300, z: 250 }];
+    const names = (style: 'bars' | 'rods' | 'glass') =>
+      buildRailings([{ style, kind: 'wall', points }], railingMaterials).children.map((child) => child.name).sort();
+    // Wood handrail on steel brackets
+    expect(names('bars')).toEqual(['stair-railing-steel', 'stair-railing-wood']);
+    expect(names('rods')).toEqual(['stair-railing-steel']);
+    expect(names('glass')).toEqual(['stair-railing-steel']);
+  });
+});

@@ -29,7 +29,7 @@ export function FloorBar() {
   const activeId = useStore(services.editor, (s) => s.activeFloorId);
   const floors = floorsBottomUp(project).reverse();
   return (
-    <div className="floor-bar" role="toolbar" aria-label="Geschosse">
+    <div className="floor-bar" data-tour="floors" role="toolbar" aria-label="Geschosse">
       <button className="icon-button" onClick={() => addFloor(services)} title="Neues Geschoss oben drauf (mit den Außenwänden von unten)" aria-label="Geschoss hinzufügen">
         <Icon name="plus" />
       </button>

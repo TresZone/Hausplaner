@@ -55,7 +55,16 @@ const UPDATE_TEXT: Record<UpdateState, string> = {
 const sensitivityFormat = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** "Einstellungen": how the app starts, look, walking and version/updates. Stored in the browser, not in the plan. */
-export function SettingsDialog({ onClose, updates }: { onClose: () => void; updates: UpdateService }) {
+export function SettingsDialog({
+  onClose,
+  updates,
+  onStartTour,
+}: {
+  onClose: () => void;
+  updates: UpdateService;
+  /** Closes the settings and starts the guided tour. */
+  onStartTour: () => void;
+}) {
   const services = useServices();
   const { editor } = services;
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
@@ -174,6 +183,17 @@ export function SettingsDialog({ onClose, updates }: { onClose: () => void; upda
 
           <section className="export-section">
             <h3>Hilfe und Sicherung</h3>
+            <Setting
+              title="Tutorial"
+              text="Die geführte Tour zeigt dir Schritt für Schritt alle Funktionen. Ist dein Plan leer, öffnet sie dafür das Beispielhaus."
+            >
+              <div className="settings-actions">
+                <button className="primary" onClick={onStartTour}>
+                  <Icon name="sparkle" />
+                  Tutorial starten
+                </button>
+              </div>
+            </Setting>
             <div className="settings-actions">
               <button
                 onClick={() => {
