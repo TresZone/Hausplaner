@@ -156,7 +156,7 @@ export function Viewer3DView() {
             <li><kbd>Maus</kbd> oder <kbd>←</kbd><kbd>→</kbd> / <kbd>Q</kbd><kbd>E</kbd> umsehen</li>
             <li><kbd>Shift</kbd> rennen</li>
             <li><kbd>Leertaste</kbd> springen</li>
-            <li><kbd>E</kbd> oder <kbd>Klick</kbd> Tür öffnen/schließen</li>
+            <li><kbd>F</kbd> oder <kbd>Klick</kbd> Tür öffnen/schließen</li>
             <li><kbd>Esc</kbd> beenden</li>
           </ul>
           <div className="walk-card-actions">
@@ -180,10 +180,10 @@ export function Viewer3DView() {
           <div className="crosshair" aria-hidden="true" />
           {walk.door && (
             <div className="walk-door-hint" role="status">
-              <kbd>E</kbd> {walk.door === 'open' ? 'Tür schließen' : 'Tür öffnen'}
+              <kbd>F</kbd> {walk.door === 'open' ? 'Tür schließen' : 'Tür öffnen'}
             </div>
           )}
-          <div className="walk-legend">WASD laufen · Shift rennen · Leertaste springen · E Tür · Esc beenden</div>
+          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür · Esc beenden</div>
         </>
       )}
 

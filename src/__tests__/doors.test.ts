@@ -13,6 +13,7 @@ import { TextureCache } from '../viewer3d/textureCache';
 import { DOOR_PIVOT, type DoorPivotData } from '../viewer3d/doors';
 import { DoorStates, targetDoor } from '../viewer3d/walk/doors';
 import { buildDoors, buildObstacles, doorObstacle, moveWithCollisions } from '../viewer3d/walk/physics';
+import { walkInput } from '../viewer3d/walk/WalkMode';
 
 const baseFloor = (): Floor => createEmptyProject().floors[0]!;
 
@@ -106,6 +107,11 @@ describe('opening and closing doors while walking', () => {
     expect(walkThrough(floorWithDoor(), DOOR_OPEN_ANGLE).y).toBeCloseTo(1, 5);
     // The closed leaf sits at the wall face of the swing side (+y): you stop in front of it
     expect(walkThrough(floorWithDoor(), 0).y).toBeLessThan(0);
+  });
+
+  it('the door key F does not move or turn the player (E turns right)', () => {
+    expect(walkInput(new Set(['KeyF']))).toEqual({ forward: 0, right: 0, turn: 0 });
+    expect(walkInput(new Set(['KeyE'])).turn).toBe(1);
   });
 
   it('doors start open, toggle and swing smoothly', () => {

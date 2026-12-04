@@ -20,6 +20,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 
 **Grundriss zeichnen**
 - Wände ziehen, Türen und Fenster einsetzen – mit Einrasten an Raster und Winkeln und Maßangaben
+- Türen in fünf Designs (Glatt, Kassette, Landhaus, Glas, Haustür) und fünf Oberflächen, mit Zarge und Türgriff
 - Räume werden automatisch erkannt, die Wohnfläche in m² steht gleich daneben
 - Mehrere Stockwerke, Treppen und ein Dach
 - Garten und Außenbereich: Rasen, Terrasse, Wege, Kies, Beete, Teich und Bäume
@@ -32,7 +33,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 **In 3D erleben**
 - Zwei Darstellungen: **Planung** (schlicht und schnell) und **Realistisch** (echte Materialien, Licht und Schatten)
 - Tageszeit einstellen: Sonne und Himmel wandern mit, abends gehen die Lampen an
-- **Begehen:** In Ich-Perspektive durchs Haus laufen, Treppen hinauf und hinunter
+- **Begehen:** In Ich-Perspektive durchs Haus laufen, Treppen hinauf und hinunter, Türen öffnen und schließen
 - Fotomodus für schöne Bilder des Entwurfs
 
 **Speichern und weitergeben**
@@ -103,9 +104,6 @@ Unter **Datei → Beispielhaus laden** gibt es ein fertig eingerichtetes Haus zu
 
 Der Hausplaner ist ein privates Hobbyprojekt und wird laufend weiterentwickelt. Fehler gefunden oder eine Idee? Gerne als [Issue](https://github.com/TresZone/Hausplaner/issues) melden.
 
-**Türen:** Türen haben Zarge, Türdrücker und Bänder und es gibt fünf Designs (Glatt, Kassette, Landhaus, Glas, Haustür) in fünf Oberflächen; Türen in Außenwänden werden automatisch als Haustür gezeigt. Beim Begehen öffnet und schließt man Türen mit E, einem Klick oder der Tür-Taste (Handy), in der 3D-Ansicht mit einem Doppelklick; geschlossene Türen versperren den Weg. Das Dateiformat hat dafür die Version 3, ältere Dateien werden automatisch übernommen.
-
-## Starten
 ---
 
 <details>
@@ -140,12 +138,12 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/model` | Zentrales Datenmodell (Projekt → Stockwerke → Wände, Öffnungen, Räume …), Befehle (Undo/Redo), Raumerkennung |
-| `src/editor2d` | 2D-Editor: Ansicht (Zoom/Pan), Einrasten, Wandkonturen, Zeichnen, Eingabe |
-| `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen (Wände mit Öffnungen, Böden, Decken, Fenster, Türen), Kamera; Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft |
-| `src/catalog` | Türdesigns und -oberflächen samt Türgeometrie (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung und Einrasten an Wänden; Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
-| `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste, Werkzeug-Einstellungen, Eigenschaften-Panel (am Handy von unten), Hinweise, Icons, Styles |
-| `src/io` | JSON speichern/laden mit Versionsnummer, automatische Sicherung im Browser |
+| `src/model` | Zentrales Datenmodell (Projekt → Stockwerke → Wände, Öffnungen, Räume …), Befehle (Rückgängig/Wiederholen), Raumerkennung |
+| `src/editor2d` | 2D-Editor: Ansicht (Zoom/Verschieben), Einrasten, Wandkonturen, Zeichnen, Eingabe |
+| `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft |
+| `src/catalog` | Türdesigns und Türgeometrie (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
+| `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste, Eigenschaften-Panel (am Handy von unten), Hinweise, Icons, Styles |
+| `src/io` | Speichern/Laden als JSON mit Versionsnummer, automatische Sicherung, Export (PNG, PDF, glTF) |
 | `src/pwa` | Web-App: Service Worker anmelden, Statusleisten-Farbe passend zum Hell-/Dunkelmodus |
 | `src/utils` | Vektor-Mathematik, Geometrie, Formatierung, Store |
 | `public` | Dateien, die unverändert mitkommen: Manifest und App-Icons |
