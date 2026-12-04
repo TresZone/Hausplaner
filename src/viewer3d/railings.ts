@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { StairPlanPoint, StairSideRailing, StairwellRailing } from '../model/stairs';
-import { HANDRAIL_HEIGHT, RAILING_HEIGHT } from '../model/stairs';
+import type { StairPlanPoint, StairSideRailing, StairStep, StairwellRailing } from '../model/stairs';
+import { HANDRAIL_HEIGHT, RAILING_HEIGHT, stepTopAt } from '../model/stairs';
 import type { StairRailingStyle } from '../model/types';
 import { CM } from './meshBuilder';
 
@@ -54,11 +54,16 @@ export interface RailingRun {
   readonly points: readonly StairPlanPoint[];
   /** Stairwell railings stand on the floor and are a little higher than on the stair. */
   readonly height?: number;
+  /**
+   * Steps under a stair railing: bars and posts stand on the step below them. The line runs along the
+   * step edges, so between two edges it lies above the tread (the rear bar of a step would float).
+   */
+  readonly steps?: readonly StairStep[];
 }
 
 /** Stair sides and stairwell edges (not the plain "none" ones) as railing runs. */
 export function railingRuns(sides: readonly StairSideRailing[], stairwell: readonly StairwellRailing[]): RailingRun[] {
-  const runs: RailingRun[] = sides.map((side) => ({ style: side.style, kind: side.kind, points: side.points }));
+  const runs: RailingRun[] = sides.map((side) => ({ style: side.style, kind: side.kind, points: side.points, steps: side.steps }));
   for (const { segment, style } of stairwell) {
     if (style === 'none') continue;
     const [a, b] = segment;
@@ -87,14 +92,16 @@ function addRun(run: RailingRun, parts: Record<keyof RailingMaterials, THREE.Buf
     for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, height - 9, height - 4, 1.5));
     return;
   }
+  // Bottom of a bar or post standing at p, relative to the line: the step under it, or the line itself
+  const foot = (p: StairPlanPoint) => (run.steps ? stepTopAt(run.steps, p, p.z) - p.z : 0);
   switch (run.style) {
     case 'bars': {
-      for (const p of [points[0]!, points[points.length - 1]!]) parts.wood.push(post(p, 0, height + 8, 9));
-      for (const p of spaced(points, BAR_SPACING, true)) parts.white.push(post(p, 0, height - 5, 2.2));
+      for (const p of [points[0]!, points[points.length - 1]!]) parts.wood.push(post(p, foot(p), height + 8, 9));
+      for (const p of spaced(points, BAR_SPACING, true)) parts.white.push(post(p, foot(p), height - 5, 2.2));
       break;
     }
     case 'rods': {
-      for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, 0, height - 4.5, 4));
+      for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, foot(p), height - 4.5, 4));
       for (let i = 0; i + 1 < points.length; i++) {
         for (const level of [0.2, 0.4, 0.6, 0.8]) {
           parts.steel.push(sloped(points[i]!, points[i + 1]!, height * level - 0.6, height * level + 0.6, 1.2));
