@@ -20,6 +20,8 @@ export interface Daylight {
 export const SUNRISE = 6;
 export const SUNSET = 20;
 const MAX_ELEVATION = 58;
+/** Sun brightness at noon (the realistic view scales it to its own look). */
+export const MAX_SUN_INTENSITY = 3.4;
 
 const HORIZON_COLOR = new THREE.Color('#ffa565');
 const NOON_COLOR = new THREE.Color('#fff4e2');
@@ -42,7 +44,7 @@ export function daylightAt(hours: number): Daylight {
     direction,
     elevation,
     sunColor: HORIZON_COLOR.clone().lerp(NOON_COLOR, THREE.MathUtils.clamp(elevation / 30, 0, 1)),
-    sunIntensity: 3.4 * THREE.MathUtils.clamp(height * 2.5, 0, 1),
+    sunIntensity: MAX_SUN_INTENSITY * THREE.MathUtils.clamp(height * 2.5, 0, 1),
     daylight,
     dark: elevation < 7,
   };
