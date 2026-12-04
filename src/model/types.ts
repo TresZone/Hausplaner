@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 2;
+export const MODEL_VERSION = 3;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -91,6 +91,15 @@ export interface Wall {
 
 export type OpeningKind = 'door' | 'window';
 
+/**
+ * Look of a door leaf (see catalog/doors.ts): plain, raised panels, country-style boards,
+ * glass inset or a front door. Missing = automatic: front door in outer walls, plain inside.
+ */
+export type DoorStyle = 'flat' | 'panels' | 'country' | 'glass' | 'entrance';
+
+/** Surface of door leaf and frame (see catalog/doors.ts). Missing = default of the style. */
+export type DoorFinish = 'white' | 'grey' | 'oak' | 'walnut' | 'anthracite';
+
 /** Door or window cut into a wall. */
 export interface Opening {
   readonly id: Id;
@@ -106,6 +115,10 @@ export interface Opening {
   readonly swingFlipped?: boolean;
   /** Doors: hinge at the jamb nearer to the wall's end instead of its start. */
   readonly hingeFlipped?: boolean;
+  /** Doors: design of the leaf (format version 3). Missing = automatic. */
+  readonly doorStyle?: DoorStyle;
+  /** Doors: color or wood of leaf and frame (format version 3). Missing = default of the style. */
+  readonly doorFinish?: DoorFinish;
 }
 
 /**

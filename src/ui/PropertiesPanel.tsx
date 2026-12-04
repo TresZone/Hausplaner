@@ -33,6 +33,7 @@ import {
 import { wallLength } from '../model/queries';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
+import { DoorDesignPicker } from './DoorDesignPicker';
 import type { Floor, Opening, PlacedObject, Roof, RoofKind, Room, SiteArea, Wall } from '../model/types';
 import { DEFAULT_ROOF, MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
@@ -349,6 +350,7 @@ function OpeningProperties({
           </button>
         </div>
       )}
+      {allDoors && <DoorDesignPicker services={services} doors={openings} />}
     </>
   );
 }

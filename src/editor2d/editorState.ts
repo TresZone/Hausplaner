@@ -8,7 +8,10 @@ import type { Vec2 } from '../utils/vec2';
 import type { SnapKind } from './snapping';
 import { DEFAULT_VIEW, type ViewState } from './viewport';
 
-export type ToolId = 'select' | 'wall' | 'door' | 'window' | 'furniture' | 'site';
+export type ToolId = 'select' | 'wall' | 'door' | 'window' | 'furniture' | 'stairs' | 'site';
+
+/** Tools that place items from the catalog: furniture and (in their own tool) stairs. */
+export const isCatalogTool = (tool: ToolId): boolean => tool === 'furniture' || tool === 'stairs';
 
 /**
  * Tool that is active when the app starts and after a project is replaced (new, opened, example).
@@ -44,6 +47,10 @@ export interface DraftInfo {
 /** Editor/UI state. Not part of the project model and therefore not saved or undoable. */
 export interface EditorState {
   readonly tool: ToolId;
+  /** Tool that is active at start and after a project is replaced (chosen in the settings). */
+  readonly startTool: ToolId;
+  /** Speed of looking around with mouse / touchpad / finger while walking (1 = normal). */
+  readonly lookSensitivity: number;
   readonly viewMode: ViewMode;
   readonly activeFloorId: Id;
   /** Selected walls, openings, rooms and furniture (ids are unique across all types). */
@@ -108,6 +115,8 @@ export type EditorRequest =
   | { readonly type: 'cancelSiteArea' };
 
 export interface EditorStoreOptions {
+  readonly startTool?: ToolId;
+  readonly lookSensitivity?: number;
   readonly theme?: Theme;
   readonly viewMode?: ViewMode;
   readonly renderMode?: RenderMode;
@@ -122,7 +131,9 @@ export class EditorStore extends Store<EditorState> {
 
   constructor(activeFloorId: Id, options: EditorStoreOptions = {}) {
     super({
-      tool: DEFAULT_TOOL,
+      tool: options.startTool ?? DEFAULT_TOOL,
+      startTool: options.startTool ?? DEFAULT_TOOL,
+      lookSensitivity: options.lookSensitivity ?? 1,
       viewMode: options.viewMode ?? 'split',
       activeFloorId,
       selectedIds: [],
