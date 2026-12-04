@@ -6,6 +6,7 @@ import { floorsBottomUp } from '../model/stairs';
 import type { Floor, Project } from '../model/types';
 import { formatSquareMeters } from '../utils/format';
 import { Icon, type IconName } from './icons';
+import { SketchBackdrop } from './SketchBackdrop';
 import { SketchWordmark } from './SketchWordmark';
 
 /** Short description of a plan for the welcome screen, e.g. "2 Geschosse · 5 Räume · 71,09 m²". */
@@ -90,9 +91,10 @@ export function WelcomeDialog({
         aria-labelledby="welcome-title"
         aria-describedby="welcome-text"
       >
+        <SketchBackdrop />
         <div className="welcome-hero">
           <span className="welcome-logo" aria-hidden="true">
-            <Icon name="sample" size={resume ? 32 : 40} />
+            <Icon name="sample" size={resume ? 40 : 52} />
           </span>
           <SketchWordmark />
           <h1 id="welcome-title">{resume ? 'Willkommen zurück' : 'Willkommen!'}</h1>
