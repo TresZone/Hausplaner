@@ -75,31 +75,72 @@ describe('furniture surfaces', () => {
   it('has no two differently colored faces or lids on the same plane (they would flicker)', () => {
     const problems: string[] = [];
     for (const item of CATALOG) {
-      // Tilted or turned parts are left out: their faces are not axis-aligned
-      const boxes = item.parts.filter((part) => (part.shape === 'box' || part.shape === 'cylinder') && !part.pitch && !part.rotation);
-      const lo = (p: (typeof boxes)[number]) => [p.x - p.w / 2, p.y - p.d / 2, p.z];
-      const hi = (p: (typeof boxes)[number]) => [p.x + p.w / 2, p.y + p.d / 2, p.z + p.h];
-      for (let i = 0; i < boxes.length; i++) {
-        for (let j = i + 1; j < boxes.length; j++) {
-          const a = boxes[i]!;
-          const b = boxes[j]!;
+      const solids = item.parts.map(flatFaces).filter((solid): solid is FlatSolid => solid !== null);
+      for (let i = 0; i < solids.length; i++) {
+        for (let j = i + 1; j < solids.length; j++) {
+          const a = solids[i]!;
+          const b = solids[j]!;
           if (a.color === b.color) continue;
           for (let axis = 0; axis < 3; axis++) {
-            // Round parts only have flat lids (top and bottom)
-            if (axis !== 2 && (a.shape !== 'box' || b.shape !== 'box')) continue;
+            if (!a.flat.includes(axis) || !b.flat.includes(axis)) continue;
             const others = [0, 1, 2].filter((k) => k !== axis);
-            const overlap = others.every((k) => Math.min(hi(a)[k]!, hi(b)[k]!) - Math.max(lo(a)[k]!, lo(b)[k]!) > 0.5);
+            const overlap = others.every((k) => Math.min(a.hi[k]!, b.hi[k]!) - Math.max(a.lo[k]!, b.lo[k]!) > 0.5);
             if (!overlap) continue;
             // Visible faces: all sides and tops (bottoms rest on something)
-            const faces = axis === 2 ? [[hi(a)[2]!, hi(b)[2]!]] : [[lo(a)[axis]!, lo(b)[axis]!], [hi(a)[axis]!, hi(b)[axis]!]];
-            if (faces.some(([fa, fb]) => Math.abs(fa! - fb!) < 0.01)) problems.push(`${item.id} ${i}/${j}`);
+            const faces = axis === 2 ? [[a.hi[2]!, b.hi[2]!]] : [[a.lo[axis]!, b.lo[axis]!], [a.hi[axis]!, b.hi[axis]!]];
+            if (faces.some(([fa, fb]) => Math.abs(fa! - fb!) < 0.01)) problems.push(`${item.id} ${a.index}/${b.index}`);
           }
         }
       }
     }
     expect(problems).toEqual([]);
   });
+
+  it('lets the car wheels stand out of the body (the rims flickered in the body side before)', () => {
+    for (const id of ['car-small', 'car-estate', 'car-suv']) {
+      const parts = CATALOG.find((item) => item.id === id)!.parts;
+      const body = parts[0]!;
+      const wheels = parts.filter((part) => part.shape === 'cylinder' && part.pitch === 90 && part.x > 0);
+      expect(wheels.length).toBeGreaterThanOrEqual(6);
+      const outerFaces = wheels.map((part) => part.x + part.h / 2);
+      for (const face of outerFaces) expect(face).toBeGreaterThan(body.x + body.w / 2 + 0.5);
+    }
+  });
 });
+
+/** A part's bounding box and the axes along which it has flat faces (0 = x, 1 = y, 2 = z). */
+interface FlatSolid {
+  readonly index: number;
+  readonly color: string;
+  readonly lo: readonly number[];
+  readonly hi: readonly number[];
+  readonly flat: readonly number[];
+}
+
+/**
+ * Boxes have flat faces on all sides, upright cylinders only their lids (top), discs (cylinders laid on
+ * their side, pitch 90) their lids facing front or sideways. Other tilted or turned parts are left out:
+ * their faces are not axis-aligned.
+ */
+function flatFaces(part: (typeof CATALOG)[number]['parts'][number], index: number): FlatSolid | null {
+  const quarter = (part.rotation ?? 0) % 180;
+  if (part.shape === 'box' && !part.pitch && !part.rotation) {
+    return { index, color: part.color, lo: [part.x - part.w / 2, part.y - part.d / 2, part.z], hi: [part.x + part.w / 2, part.y + part.d / 2, part.z + part.h], flat: [0, 1, 2] };
+  }
+  if (part.shape !== 'cylinder') return null;
+  if (!part.pitch && !part.rotation) {
+    return { index, color: part.color, lo: [part.x - part.w / 2, part.y - part.d / 2, part.z], hi: [part.x + part.w / 2, part.y + part.d / 2, part.z + part.h], flat: [2] };
+  }
+  if (Math.abs(part.pitch ?? 0) !== 90 || (quarter !== 0 && quarter !== 90)) return null;
+  // Laid on its side: the thickness (h) runs along y, or along x when turned by 90°
+  const zMid = part.z + part.h / 2;
+  const across = quarter === 0 ? 1 : 0;
+  const lo = [part.x - part.w / 2, part.y - part.w / 2, zMid - part.d / 2];
+  const hi = [part.x + part.w / 2, part.y + part.w / 2, zMid + part.d / 2];
+  lo[across] = (across === 0 ? part.x : part.y) - part.h / 2;
+  hi[across] = (across === 0 ? part.x : part.y) + part.h / 2;
+  return { index, color: part.color, lo, hi, flat: [across] };
+}
 
 describe('surface materials', () => {
   it('resolves presets, free colors and unknown ids', () => {

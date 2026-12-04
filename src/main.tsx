@@ -3,11 +3,17 @@ import { createRoot } from 'react-dom/client';
 import { App } from './ui/App';
 import './ui/styles.css';
 import { registerServiceWorker } from './pwa/registerServiceWorker';
+import { applyTheme } from './pwa/themeColor';
 import { createUpdateService } from './pwa/updates';
 import { installViewportGuard } from './pwa/viewportGuard';
+import { loadTheme } from './ui/preferences';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root element missing');
+
+// Colour mode first: the very first frame of the app must already be dark when dark mode is on
+// (otherwise it flashes light for a moment when opening the app)
+applyTheme(loadTheme());
 
 // Phones: the page must never stay scrolled (e.g. after rotating the phone), see viewportGuard.ts
 installViewportGuard(window, document);
