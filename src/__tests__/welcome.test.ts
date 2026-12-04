@@ -97,7 +97,7 @@ describe('welcome screen', () => {
 
   it('first start: tutorial on top, then new drawing and loading a file', () => {
     const html = welcome();
-    expect(html).toContain('Willkommen beim Hausplaner');
+    expect(html).toContain('Willkommen!');
     const tutorial = html.indexOf('Tutorial starten');
     const draw = html.indexOf('Neue Zeichnung');
     const load = html.indexOf('Datei laden');
