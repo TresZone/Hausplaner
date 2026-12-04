@@ -82,7 +82,7 @@ export class SceneLighting {
     // The sun also sees the invisible shadow hull of walls, floors and ceilings (see sceneBuilder)
     this.sun.shadow.camera.layers.enable(SHADOW_HULL_LAYER);
     this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.02;
+    this.sun.shadow.normalBias = SUN_MIN_NORMAL_BIAS;
     scene.add(this.hemisphere, this.sun, this.sun.target);
     this.sky.scale.setScalar(900);
     // The atmosphere shader is tuned for a darker exposure; scale it down so the sky seen through
@@ -131,6 +131,15 @@ export class SceneLighting {
     this.scene.environment = this.environment.texture;
   }
 
+  /**
+   * Keeps the sun's normal bias in step with the size of its shadow-map texels (house size, map size and
+   * softness change it): enough that a sunlit door leaf or drawer front never shadows itself.
+   */
+  updateSunShadowBias(): void {
+    const shadow = this.sun.shadow;
+    shadow.normalBias = sunShadowNormalBias(this.radius, shadow.mapSize.x, shadow.radius);
+  }
+
   dispose(): void {
     this.environment?.dispose();
     this.pmrem.dispose();
@@ -154,6 +163,7 @@ export class SceneLighting {
     shadow.near = 0.5;
     shadow.far = this.radius * 4.5;
     shadow.updateProjectionMatrix();
+    this.updateSunShadowBias();
 
     if (realistic) {
       this.sun.color.copy(light.sunColor);
@@ -190,4 +200,19 @@ export class SceneLighting {
       this.groundMaterial.color.set(colors.ground);
     }
   }
+}
+
+/** Smallest normal bias (m) of the sun's shadow; the shadow hull's cap above the walls must stay below it. */
+export const SUN_MIN_NORMAL_BIAS = 0.02;
+
+/**
+ * Normal bias (m) of the sun's shadow map that spans 2 × `radius` meters with `mapSize` texels, softened
+ * over `softness` texels. The soft-shadow samples reach about softness + 1 texels to the side; on a thin
+ * board that the sun lights at a flat angle, samples farther than its thickness plus the bias land on its
+ * own back side and draw faint stepped bands. So the bias grows with the reach of the samples.
+ */
+export function sunShadowNormalBias(radius: number, mapSize: number, softness: number): number {
+  const texel = (2 * radius) / Math.max(mapSize, 1);
+  const reach = (Math.max(softness, 1) + 1) * texel;
+  return Math.min(0.05, Math.max(SUN_MIN_NORMAL_BIAS, reach * 0.6));
 }

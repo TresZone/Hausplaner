@@ -60,10 +60,9 @@ export function Viewer3DView() {
     if (!viewer || !container) throw new Error('3D view not ready');
     const compact = window.matchMedia(COMPACT_QUERY).matches || window.matchMedia('(pointer: coarse)').matches;
     const size = photoSize(format, container.clientWidth, container.clientHeight, compact);
-    // Let the dialog show "wird berechnet" before the (blocking) render starts
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    return viewer.capturePhoto(size);
-  }, []);
+    // The busy line and "wird berechnet" show before the (blocking) render starts
+    return services.editor.busy.run(() => viewer.capturePhoto(size));
+  }, [services]);
   const closePhoto = useCallback(() => setPhotoOpen(false), []);
 
   const startWalk = (pointerType: string) => {

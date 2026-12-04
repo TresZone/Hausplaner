@@ -10,6 +10,7 @@ import { ProjectStore } from '../model/projectStore';
 import { useStore } from '../utils/store';
 import { Viewer3DView } from '../viewer3d/Viewer3DView';
 import { AppContext } from './AppContext';
+import { BusyBar } from './BusyBar';
 import { FileReadySheet } from './FileReadySheet';
 import {
   COMPACT_QUERY,
@@ -122,6 +123,7 @@ function Workspace({ services, children }: { services: EditorServices; children:
     <main className={`workspace view-${viewMode}`}>
       {viewMode !== '3d' && <ToolOptions />}
       <div className="views">
+        <BusyBar busy={services.editor.busy} />
         <Editor2D />
         {viewMode !== '2d' && <Viewer3DView />}
         {viewMode !== '3d' && <div className="overlay-top">{children}</div>}

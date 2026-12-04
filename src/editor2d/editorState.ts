@@ -3,6 +3,7 @@ import type { CategoryId } from '../catalog/types';
 import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
 import type { Id, SiteAreaKind } from '../model/types';
 import { DEFAULT_DOOR, DEFAULT_WALL_HEIGHT, DEFAULT_WALL_THICKNESS, DEFAULT_WINDOW, type OpeningSize } from '../model/factory';
+import { BusyTracker } from '../utils/busy';
 import { Store } from '../utils/store';
 import type { Vec2 } from '../utils/vec2';
 import type { SnapKind } from './snapping';
@@ -126,6 +127,8 @@ export interface EditorStoreOptions {
 }
 
 export class EditorStore extends Store<EditorState> {
+  /** Slow jobs (3D scene, textures, files) show the busy line while they run. */
+  readonly busy = new BusyTracker();
   private readonly requestHandlers = new Set<(request: EditorRequest) => void>();
   private toastCounter = 0;
 

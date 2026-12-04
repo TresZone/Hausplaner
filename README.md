@@ -35,6 +35,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Tageszeit einstellen: Sonne und Himmel wandern mit, abends gehen die Lampen an
 - **Begehen:** In Ich-Perspektive durchs Haus laufen, Treppen hinauf und hinunter, Türen öffnen und schließen
 - Fotomodus für schöne Bilder des Entwurfs
+- Eine dünne blaue Linie oben im Zeichen- bzw. 3D-Bereich zeigt, wenn die App kurz arbeitet (3D-Ansicht aufbauen, Lampen, Tageszeit, Begehen, Export)
 
 **Speichern und weitergeben**
 - Wird automatisch im Browser gesichert, nichts geht verloren
@@ -147,8 +148,8 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 | `src/catalog` | Türdesigns und Türgeometrie (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
 | `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste, Eigenschaften-Panel (am Handy von unten), Hinweise, Icons, Styles |
 | `src/io` | Speichern/Laden als JSON mit Versionsnummer (prüft und repariert auch fremde Dateien), automatische Sicherung, Export (PNG, PDF, glTF), Austausch mit Claude über die Zwischenablage (`claudeExchange`) |
-| `src/pwa` | Web-App: Service Worker anmelden, Updates, Statusleisten-Farbe passend zum Hell-/Dunkelmodus, `viewportGuard` (hält die App nach dem Drehen des Handys an ihrem Platz) |
-| `src/utils` | Vektor-Mathematik, Geometrie, Formatierung, Store |
+| `src/pwa` | Web-App: Service Worker anmelden, Updates, dunkle Statusleiste (Uhrzeit, Akku) in der iPhone-App und im Browser, `viewportGuard` (hält die App nach dem Drehen des Handys an ihrem Platz) |
+| `src/utils` | Vektor-Mathematik, Geometrie, Formatierung, Store, `busy` (Ladeanzeige für alles, was dauert) |
 | `public` | Dateien, die unverändert mitkommen: Manifest und App-Icons |
 | `docs` | [Dateiformat für KI-Assistenten und eigene Werkzeuge](docs/PLAN-FORMAT.md) mit Beispieldatei und JSON-Schema; `screenshots/` Bilder für diese Seite (gehören nicht zur App) |
 
