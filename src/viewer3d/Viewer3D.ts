@@ -35,6 +35,7 @@ import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, apply
 import { DOOR_OPEN_ANGLE } from '../catalog/doors';
 import { VRMode } from './xr/VRMode';
 import { VR_SLOW_FRAME_MS, vrRenderPlan } from './xr/vrSupport';
+import { buildVRShading, disposeVRShading } from './xr/vrShading';
 
 /** Few cores or little memory: start with the lowest quality. */
 function isWeakDevice(): boolean {
@@ -190,6 +191,9 @@ export class Viewer3D {
   private readonly vr: VRMode;
   /** Quality level before VR started (VR may use a lower one). */
   private qualityBeforeVR: QualityLevel | null = null;
+  /** VR only, "Realistisch": baked shade and lamp glow instead of ambient occlusion and bloom. */
+  private vrShading: THREE.Group | null = null;
+  private vrShadingKey = '';
   /** How far each door is open (view state, not saved) and the turning parts of the doors in the scene. */
   private readonly doorStates = new DoorStates();
   private doorPivots: Array<{ readonly object: THREE.Object3D; readonly data: DoorPivotData }> = [];
@@ -322,6 +326,7 @@ export class Viewer3D {
     void this.renderer.xr.getSession()?.end().catch(() => undefined);
     this.renderer.setAnimationLoop(null);
     this.vr.dispose();
+    if (this.vrShading) disposeVRShading(this.vrShading);
     this.walk.dispose();
     for (const cleanup of this.cleanups) cleanup();
     if (this.frameHandle !== null) cancelAnimationFrame(this.frameHandle);
@@ -401,6 +406,7 @@ export class Viewer3D {
     this.needsRebuild = true;
     this.rebuild();
     this.vr.start(this.services.project.project, activeFloor(this.services));
+    this.updateVRShading();
     this.shadowsDirty = true;
     this.lampShadowsDirty = true;
     this.timer.update();
@@ -417,6 +423,7 @@ export class Viewer3D {
   private endVR(): void {
     this.renderer.setAnimationLoop(null);
     this.vr.stop();
+    this.updateVRShading();
     if (this.qualityBeforeVR) this.qualityLevel = this.qualityBeforeVR;
     this.qualityBeforeVR = null;
     this.controls.enabled = !this.walk.isActive;
@@ -425,6 +432,27 @@ export class Viewer3D {
     this.onResize();
     this.invalidate();
     this.onVRStatus(false);
+  }
+
+  /**
+   * VR in the realistic look: lays the baked shade over floors and ceilings and puts a glow around lit
+   * lamps (see xr/vrShading.ts). Outside VR (or in "Planung") it removes them again, so the normal views
+   * stay exactly as they are. Built again only when the house, the look or the lamps change.
+   */
+  private updateVRShading(): void {
+    const wanted = this.vr.isActive && this.mode === 'realistic';
+    const project = this.services.project.project;
+    const key = wanted ? `${refId(project)}|${this.lampsOn}` : '';
+    if (key === this.vrShadingKey) return;
+    this.vrShadingKey = key;
+    if (this.vrShading) {
+      this.scene.remove(this.vrShading);
+      disposeVRShading(this.vrShading);
+      this.vrShading = null;
+    }
+    if (!wanted) return;
+    this.vrShading = buildVRShading(project, this.lampsOn);
+    this.scene.add(this.vrShading);
   }
 
   /** One frame in VR: called by the headset 72–120 times per second. */
@@ -1047,6 +1075,7 @@ export class Viewer3D {
     this.lighting.fitTo(this.planBounds(true));
     if (this.walk.isActive) this.walk.updateWorld(project);
     if (this.vr.isActive) this.vr.updateWorld(project);
+    this.updateVRShading();
 
     // Frame the house when a project is opened (or the first walls appear)
     if (this.fittedProjectId !== project.id && active.walls.length > 0 && !this.walk.isActive && !this.vr.isActive) {
