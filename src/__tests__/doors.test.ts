@@ -57,7 +57,7 @@ describe('door designs in the project file (format version 3)', () => {
     };
     const project = parseProject(JSON.stringify(v2));
     expect(project.version).toBe(MODEL_VERSION);
-    expect(MODEL_VERSION).toBe(3);
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(3);
     const door = project.floors[0]!.openings[0]!;
     expect(door.width).toBe(90);
     expect(door.doorStyle).toBeUndefined();

@@ -1,0 +1,182 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { StairPlanPoint, StairSideRailing, StairwellRailing } from '../model/stairs';
+import { HANDRAIL_HEIGHT, RAILING_HEIGHT } from '../model/stairs';
+import type { StairRailingStyle } from '../model/types';
+import { CM } from './meshBuilder';
+
+/** Materials of the railing styles (from materials.ts). */
+export interface RailingMaterials {
+  readonly wood: THREE.Material;
+  readonly white: THREE.Material;
+  readonly steel: THREE.Material;
+  readonly glass: THREE.Material;
+}
+
+type Style = Exclude<StairRailingStyle, 'none'>;
+
+/** Largest gap between two bars of the wooden railing (cm, building codes ask for at most 12). */
+const BAR_SPACING = 11;
+/** Largest distance between two posts of the steel railing (cm). */
+const POST_SPACING = 100;
+
+/**
+ * Railings along the sides of stairs and around stairwells, in one of the styles:
+ * - bars: oak handrail and newel posts, white square bars (classic),
+ * - rods: stainless steel posts, handrail and four horizontal rods following the slope,
+ * - glass: clear glass panels with a stainless steel handrail.
+ * Along a wall a side only gets a handrail. Lines run in plan cm; z is the height above the floor.
+ */
+export function buildRailings(runs: readonly RailingRun[], materials: RailingMaterials): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'stair-railings';
+  const parts: Record<keyof RailingMaterials, THREE.BufferGeometry[]> = { wood: [], white: [], steel: [], glass: [] };
+  for (const run of runs) addRun(run, parts);
+  for (const key of Object.keys(parts) as Array<keyof RailingMaterials>) {
+    const geometries = parts[key];
+    if (geometries.length === 0) continue;
+    const merged = mergeGeometries(geometries);
+    for (const geometry of geometries) geometry.dispose();
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, materials[key]);
+    mesh.name = `stair-railing-${key}`;
+    mesh.castShadow = key !== 'glass';
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
+}
+
+/** One continuous railing: a line of points (plan cm, z = height of the step edges / floor in cm). */
+export interface RailingRun {
+  readonly style: Style;
+  readonly kind: 'railing' | 'wall';
+  readonly points: readonly StairPlanPoint[];
+  /** Stairwell railings stand on the floor and are a little higher than on the stair. */
+  readonly height?: number;
+}
+
+/** Stair sides and stairwell edges (not the plain "none" ones) as railing runs. */
+export function railingRuns(sides: readonly StairSideRailing[], stairwell: readonly StairwellRailing[]): RailingRun[] {
+  const runs: RailingRun[] = sides.map((side) => ({ style: side.style, kind: side.kind, points: side.points }));
+  for (const { segment, style } of stairwell) {
+    if (style === 'none') continue;
+    const [a, b] = segment;
+    runs.push({ style, kind: 'railing', points: [{ ...a, z: 0 }, { ...b, z: 0 }], height: RAILING_HEIGHT });
+  }
+  return runs;
+}
+
+function addRun(run: RailingRun, parts: Record<keyof RailingMaterials, THREE.BufferGeometry[]>): void {
+  const height = run.height ?? HANDRAIL_HEIGHT;
+  const points = run.points;
+  if (points.length < 2) return;
+  const handrailMaterial = run.style === 'bars' ? 'wood' : 'steel';
+  // Handrail on top (the wall handrail is round-ish and slimmer)
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    if (run.kind === 'wall') parts.steel.push(sloped(a, b, height - 4, height, 4));
+    else if (run.style === 'bars') parts.wood.push(sloped(a, b, height - 5, height, 6));
+    else parts[handrailMaterial].push(sloped(a, b, height - 4.5, height, 4.5));
+  }
+  if (run.kind === 'wall') {
+    // Brackets that hold the handrail (towards the wall is not known here: short stubs below it)
+    for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, height - 9, height - 4, 1.5));
+    return;
+  }
+  switch (run.style) {
+    case 'bars': {
+      for (const p of [points[0]!, points[points.length - 1]!]) parts.wood.push(post(p, 0, height + 8, 9));
+      for (const p of spaced(points, BAR_SPACING, true)) parts.white.push(post(p, 0, height - 5, 2.2));
+      break;
+    }
+    case 'rods': {
+      for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, 0, height - 4.5, 4));
+      for (let i = 0; i + 1 < points.length; i++) {
+        for (const level of [0.2, 0.4, 0.6, 0.8]) {
+          parts.steel.push(sloped(points[i]!, points[i + 1]!, height * level - 0.6, height * level + 0.6, 1.2));
+        }
+      }
+      break;
+    }
+    case 'glass': {
+      for (let i = 0; i + 1 < points.length; i++) parts.glass.push(sloped(points[i]!, points[i + 1]!, 6, height - 6, 1.2));
+      // Small steel clamps at the foot of each panel
+      for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, 2, 10, 3));
+      break;
+    }
+  }
+}
+
+/**
+ * Points along the line at most `spacing` cm apart (measured in the plan), always including the corners.
+ * `inner` leaves out the ends (where newel posts stand).
+ */
+function spaced(points: readonly StairPlanPoint[], spacing: number, inner = false): StairPlanPoint[] {
+  const result: StairPlanPoint[] = [];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const count = Math.max(1, Math.ceil(length / spacing));
+    for (let k = 0; k < count; k++) {
+      if (inner && i === 0 && k === 0) continue;
+      const t = k / count;
+      result.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
+    }
+  }
+  if (!inner) result.push(points[points.length - 1]!);
+  return result;
+}
+
+/** Upright square post of `size` cm from `bottom` to `top` cm above the point. */
+function post(p: StairPlanPoint, bottom: number, top: number, size: number): THREE.BufferGeometry {
+  // Same attributes as the sloped bars (no index, no uv), so all parts merge into one mesh per material
+  const geometry = new THREE.BoxGeometry(size * CM, (top - bottom) * CM, size * CM).toNonIndexed();
+  geometry.deleteAttribute('uv');
+  geometry.translate(p.x * CM, (p.z + (bottom + top) / 2) * CM, p.y * CM);
+  return geometry;
+}
+
+/**
+ * Bar along a (sloped) line from a to b: its cross-section stays upright, from `bottom` to `top` cm above
+ * the line, `thickness` cm across. The ends reach half the thickness further, so corners close.
+ */
+function sloped(a: StairPlanPoint, b: StairPlanPoint, bottom: number, top: number, thickness: number): THREE.BufferGeometry {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const ux = dx / length;
+  const uy = dy / length;
+  const extend = thickness / 2;
+  const slope = (b.z - a.z) / length;
+  const start = { x: a.x - ux * extend, y: a.y - uy * extend, z: a.z - slope * extend };
+  const end = { x: b.x + ux * extend, y: b.y + uy * extend, z: b.z + slope * extend };
+  const nx = -uy * (thickness / 2);
+  const ny = ux * (thickness / 2);
+  // 8 corners: start/end × left/right × bottom/top
+  const corner = (p: { x: number; y: number; z: number }, side: number, level: number) =>
+    [(p.x + nx * side) * CM, (p.z + level) * CM, (p.y + ny * side) * CM] as const;
+  const c = [
+    corner(start, -1, bottom), corner(start, 1, bottom), corner(start, 1, top), corner(start, -1, top),
+    corner(end, -1, bottom), corner(end, 1, bottom), corner(end, 1, top), corner(end, -1, top),
+  ];
+  // Outward-facing quads (each as two triangles), flat shaded
+  const faces = [
+    [0, 3, 2, 1], // start
+    [4, 5, 6, 7], // end
+    [0, 1, 5, 4], // bottom
+    [3, 7, 6, 2], // top
+    [0, 4, 7, 3], // left
+    [1, 2, 6, 5], // right
+  ];
+  const positions: number[] = [];
+  for (const [p, q, r, s] of faces) {
+    for (const index of [p, q, r, p, r, s]) positions.push(...c[index!]!);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}

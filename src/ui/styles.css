@@ -558,6 +558,7 @@ details.help b { color: var(--text); }
 .door-style span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .door-style.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .door-finishes { margin-bottom: 8px; }
+.railing-styles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .roof-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 10px; }
 .roof-kinds button { min-height: var(--touch); padding: 0 4px; font-size: 13px; }
 .roof-kinds button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }

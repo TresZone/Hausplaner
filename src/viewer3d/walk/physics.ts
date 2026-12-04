@@ -2,7 +2,7 @@ import type { Floor, PlacedObject, Project } from '../../model/types';
 import type { Part } from '../../catalog/types';
 import { findCatalogItem } from '../../catalog/catalog';
 import { localToPlan, objectCorners, objectSize } from '../../catalog/placement';
-import { floorBelow, RAILING_HEIGHT, stairCutouts, stairRailings } from '../../model/stairs';
+import { floorBelow, HANDRAIL_HEIGHT, RAILING_HEIGHT, stairCutouts, stairRailings, stairSideRailings } from '../../model/stairs';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
 import { pointInPolygon, projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../../utils/vec2';
@@ -86,12 +86,57 @@ export function buildWorld(project: Project): WalkWorld {
         top: height + RAILING_HEIGHT / 100,
       });
     }
+    obstacles.push(...stairSideObstacles(floor));
     for (const room of floor.rooms) surfaces.push({ polygon: toMeters(room.polygon), height, holes });
     // Under doorways (between two rooms) the floor is the wall's footprint
     const outlines = computeWallOutlines(floor.walls);
     for (const outline of outlines.values()) surfaces.push({ polygon: toMeters(outline), height, holes: [] });
   }
   return { obstacles, surfaces, doors };
+}
+
+/** Longest piece of a sloped stair railing that becomes one (flat) obstacle (cm). */
+const RAILING_PIECE = 30;
+
+/**
+ * The railings on the free sides of a floor's stairs as obstacles (meters): the sloped railing is cut
+ * into short pieces, each reaching from the step edge below it to the handrail above it. Wall handrails
+ * need none, the wall already blocks.
+ */
+export function stairSideObstacles(floor: Floor): Obstacle[] {
+  const obstacles: Obstacle[] = [];
+  for (const side of stairSideRailings(floor)) {
+    if (side.kind !== 'railing') continue;
+    for (let i = 1; i < side.points.length; i += 1) {
+      const a = side.points[i - 1];
+      const b = side.points[i];
+      if (!a || !b) continue;
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (length < 1e-6) continue;
+      const nx = (-(b.y - a.y) / length) * 3;
+      const ny = ((b.x - a.x) / length) * 3;
+      const pieces = Math.max(1, Math.ceil(length / RAILING_PIECE));
+      for (let k = 0; k < pieces; k += 1) {
+        const t0 = k / pieces;
+        const t1 = (k + 1) / pieces;
+        const p0 = { x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0 };
+        const p1 = { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 };
+        const z0 = a.z + (b.z - a.z) * t0;
+        const z1 = a.z + (b.z - a.z) * t1;
+        obstacles.push({
+          polygon: toMeters([
+            { x: p0.x + nx, y: p0.y + ny },
+            { x: p1.x + nx, y: p1.y + ny },
+            { x: p1.x - nx, y: p1.y - ny },
+            { x: p0.x - nx, y: p0.y - ny },
+          ]),
+          bottom: (floor.elevation + Math.min(z0, z1)) / 100,
+          top: (floor.elevation + Math.max(z0, z1) + HANDRAIL_HEIGHT) / 100,
+        });
+      }
+    }
+  }
+  return obstacles;
 }
 
 /** The doors of a floor with their leaf layout. */

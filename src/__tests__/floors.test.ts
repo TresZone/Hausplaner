@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { findCatalogItem } from '../catalog/catalog';
-import { createPlacedObject } from '../catalog/placement';
+import { createPlacedObject, localToPlan } from '../catalog/placement';
 import { addObjects } from '../model/commands';
 import { createEmptyProject, createWall } from '../model/factory';
 import { ProjectStore } from '../model/projectStore';
@@ -16,11 +16,11 @@ import {
   stackFloors,
 } from '../model/projectCommands';
 import { createSampleProject } from '../model/sampleProject';
-import { floorsBottomUp, stairCutouts, stairRailings } from '../model/stairs';
+import { ceilingUnderside, floorsBottomUp, STAIR_HEADROOM, stairCutouts, stairRailings } from '../model/stairs';
 import type { Project, Vec2 } from '../model/types';
 import { MODEL_VERSION } from '../model/types';
 import { parseProject, serializeProject } from '../io/projectJson';
-import { polygonArea, subtractConvex, subtractConvexAll } from '../utils/geometry';
+import { pointInPolygon, polygonArea, subtractConvex, subtractConvexAll } from '../utils/geometry';
 import { buildRoof, roofBounds, roofRise } from '../viewer3d/roofBuilder';
 import { buildFloor } from '../viewer3d/sceneBuilder';
 import { buildWorld, PLAYER, stepBody, worldGround, type BodyState } from '../viewer3d/walk/physics';
@@ -130,7 +130,31 @@ describe('stairs', () => {
     const [ground] = floorsBottomUp(project);
     const holes = stairCutouts(ground);
     expect(holes).toHaveLength(1);
-    expect(polygonArea(holes[0]!)).toBeCloseTo(100 * 375, 3);
+    // Only as long as headroom needs it: over the lowest steps the upper floor stays closed
+    const area = polygonArea(holes[0]!);
+    expect(area).toBeLessThan(100 * 375);
+    expect(area).toBeGreaterThan(100 * 250);
+  });
+
+  it('leaves the upper floor closed where 2 m headroom remain above a step', () => {
+    const project = createSampleProject();
+    const [ground] = floorsBottomUp(project);
+    const stair = ground!.objects.find((object) => object.catalogId === 'stair-straight')!;
+    const item = findCatalogItem(stair.catalogId);
+    const hole = stairCutouts(ground)[0]!;
+    const underside = ceilingUnderside(ground!);
+    for (const step of item.parts.filter((part) => part.shape === 'box')) {
+      const center = localToPlan(stair, { x: step.x, y: step.y });
+      const top = stair.elevation + (step.z + step.h) * stair.scale.z;
+      expect(pointInPolygon(center, hole)).toBe(top + STAIR_HEADROOM > underside);
+    }
+  });
+
+  it('keeps the whole stairwell when the ceiling is low everywhere', () => {
+    const project = createSampleProject();
+    const [ground] = floorsBottomUp(project);
+    const low = { ...ground!, walls: ground!.walls.map((wall) => ({ ...wall, height: 150 })) };
+    expect(polygonArea(stairCutouts(low)[0]!)).toBeCloseTo(100 * 375, 3);
   });
 
   it('every stair reaches the default floor height with comfortable steps', () => {
@@ -164,7 +188,9 @@ describe('stairs', () => {
     // Straight stair along the middle wall: railing on the open long side and across the bottom end
     expect(railings).toHaveLength(2);
     const lengths = railings.map(([a, b]) => Math.round(Math.hypot(b.x - a.x, b.y - a.y))).sort((a, b) => a - b);
-    expect(lengths).toEqual([100, 375]);
+    expect(lengths[0]).toBe(100);
+    // The long side is as long as the (shortened) stairwell, which is 100 cm wide
+    expect(lengths[1]).toBe(Math.round(polygonArea(stairCutouts(ground)[0]!) / 100));
   });
 
   it('falls through the stairwell, not through the floor', () => {
@@ -172,7 +198,8 @@ describe('stairs', () => {
     const ground = worldGround(world);
     expect(ground({ x: 2.5, y: 2.5 }, 2.75)).toBeCloseTo(2.75, 6); // gallery floor
     expect(ground({ x: 5.41, y: 3.0 }, 2.75)).toBeLessThan(2.0); // above the middle of the stair: a lower step
-    expect(ground({ x: 5.41, y: 1.4 }, 2.75)).toBeLessThan(0.5); // above the bottom step
+    expect(ground({ x: 5.41, y: 2.2 }, 2.75)).toBeLessThan(1.0); // above a low step at the start of the hole
+    expect(ground({ x: 5.41, y: 1.4 }, 2.75)).toBeCloseTo(2.75, 6); // above the bottom step the floor is closed
   });
 });
 
