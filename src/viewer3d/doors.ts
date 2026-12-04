@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { DOOR_LINING, DOOR_OPEN_ANGLE, type DoorLayout } from '../catalog/doors';
+import { DOOR_LINING, DOOR_OPEN_ANGLE, type DoorLayout, garageSectionCount, garageSectionPoses } from '../catalog/doors';
 import { perp } from '../utils/vec2';
 import { CM } from './meshBuilder';
 
@@ -15,6 +15,14 @@ import { CM } from './meshBuilder';
 
 /** userData key of a leaf's pivot: `{ id, sign }`, turned by `sign * angle` around its y axis. */
 export const DOOR_PIVOT = 'doorPivot';
+
+/** userData key of a garage door's holder: `{ id, layout }`; its sections follow the track (see applyGarageDoor). */
+export const GARAGE_DOOR = 'garageDoor';
+
+export interface GarageDoorData {
+  readonly id: string;
+  readonly layout: DoorLayout;
+}
 
 export interface DoorPivotData {
   readonly id: string;
@@ -35,7 +43,7 @@ const CASING_DEPTH = 1.2;
 const HANDLE_HEIGHT = 105;
 const HANDLE_FROM_EDGE = 6.5;
 
-interface Parts {
+export interface Parts {
   leaf: THREE.BufferGeometry[];
   glass: THREE.BufferGeometry[];
   metal: THREE.BufferGeometry[];
@@ -264,6 +272,8 @@ export function leafParts(layout: DoorLayout): Parts {
  * coordinates (meters). Front doors get a casing only inside: outside the plaster runs into the reveal.
  */
 export function doorFrameGeometry(layout: DoorLayout, wallHeight: number): THREE.BufferGeometry | null {
+  // Garage doors hang behind the wall: the plaster runs into the reveal, no lining
+  if (layout.style === 'garage') return null;
   const w = layout.openingWidth;
   const h = Math.min(layout.openingHeight, wallHeight);
   const t = layout.wallThickness;
@@ -356,4 +366,85 @@ function flipWinding(geometry: THREE.BufferGeometry): void {
     index.needsUpdate = true;
   }
   // scale(1, 1, −1) already mirrored the normals' z component correctly; nothing else to do
+}
+
+// ---------------------------------------------------------------- garage doors
+
+/** Gap between two sections of a garage door (cm): the joints you see from outside. */
+const SECTION_JOINT = 0.25;
+
+/**
+ * Parts of one garage door section (cm), in section coordinates: x across the door (centered), y up along
+ * the section from its lower edge, z from the door's wall side (0) to its room side (thickness). Each
+ * section has a groove in the middle; the lowest one gets a handle on both faces.
+ */
+export function garageSectionParts(layout: DoorLayout, sectionHeight: number, lowest: boolean): Parts {
+  const parts: Parts = { leaf: [], glass: [], metal: [] };
+  const w = layout.width / 2;
+  const t = layout.thickness;
+  const h = sectionHeight;
+  const groove = Math.min(0.7, h / 20);
+  parts.leaf.push(box(-w, w, SECTION_JOINT, h / 2 - groove, 0, t));
+  parts.leaf.push(box(-w, w, h / 2 + groove, h - SECTION_JOINT, 0, t));
+  // Groove: the core shows between the two halves
+  parts.leaf.push(box(-w, w, h / 2 - groove - 0.1, h / 2 + groove + 0.1, 0.8, t - 0.8));
+  if (lowest) {
+    const y = Math.min(h - 8, 18);
+    for (const [z0, z1] of [[-2.6, 0], [t, t + 2.6]] as const) {
+      parts.metal.push(box(-12, 12, y, y + 2.4, z0 < 0 ? z0 : z1 - 0.8, z0 < 0 ? z0 + 0.8 : z1));
+      parts.metal.push(box(-12, -10, y, y + 2.4, z0, z1), box(10, 12, y, y + 2.4, z0, z1));
+    }
+  }
+  return parts;
+}
+
+/**
+ * A garage door: a holder at the middle of the closed door's lower edge (local x along the wall, z towards
+ * the side it runs to) with one group per section. Opening moves the sections along their track: nothing
+ * has to be rebuilt. Built opened by `openness` (0 = closed, 1 = open).
+ */
+export function buildGarageDoor(layout: DoorLayout, materials: DoorMaterials, openness = 0): THREE.Group {
+  const holder = new THREE.Group();
+  holder.name = `garage-door:${layout.openingId}`;
+  holder.position.set(layout.hinge.x * CM, 0, layout.hinge.y * CM);
+  // Local z of a rotation by θ is (sin θ, cos θ) in the plan, i.e. perp(direction): turn round for the other side
+  const normal = perp(layout.direction);
+  const flipped = normal.x * layout.swing.x + normal.y * layout.swing.y < 0;
+  holder.rotation.y = Math.atan2(-layout.direction.y, layout.direction.x) + (flipped ? Math.PI : 0);
+  const data: GarageDoorData = { id: layout.openingId, layout };
+  holder.userData[GARAGE_DOOR] = data;
+  const count = garageSectionCount(layout);
+  const sectionHeight = layout.height / count;
+  for (let i = 0; i < count; i++) {
+    const section = new THREE.Group();
+    section.name = `garage-section:${i}`;
+    const parts = garageSectionParts(layout, sectionHeight, i === 0);
+    for (const [geometries, material, name, castShadow] of [
+      [parts.leaf, materials.leaf, 'door-panel', true],
+      [parts.metal, materials.handle, 'door-handle', false],
+    ] as const) {
+      const geometry = merge(geometries);
+      if (!geometry) continue;
+      const mesh = new THREE.Mesh(name === 'door-panel' ? doorUVs(geometry) : geometry, material);
+      mesh.name = name;
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      section.add(mesh);
+    }
+    holder.add(section);
+  }
+  applyGarageDoor(holder, layout, openness);
+  return holder;
+}
+
+/** Moves the sections of a garage door (built by buildGarageDoor) to `openness` (0 = closed, 1 = open). */
+export function applyGarageDoor(holder: THREE.Object3D, layout: DoorLayout, openness: number): void {
+  const poses = garageSectionPoses(layout, openness);
+  holder.children.forEach((section, i) => {
+    const pose = poses[i];
+    if (!pose) return;
+    section.position.set(0, pose.y * CM, pose.z * CM);
+    // Turning around local x by +a lifts the section's top towards +z (the side it runs to)
+    section.rotation.x = pose.tilt;
+  });
 }

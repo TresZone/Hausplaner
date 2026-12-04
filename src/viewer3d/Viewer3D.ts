@@ -31,7 +31,10 @@ import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache } from './textureCache';
 import { type WalkStatus, WalkMode } from './walk/WalkMode';
 import { DoorStates } from './walk/doors';
-import { DOOR_PIVOT, type DoorPivotData } from './doors';
+import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyGarageDoor } from './doors';
+import { DOOR_OPEN_ANGLE } from '../catalog/doors';
+import { VRMode } from './xr/VRMode';
+import { VR_SLOW_FRAME_MS, vrRenderPlan } from './xr/vrSupport';
 
 /** Few cores or little memory: start with the lowest quality. */
 function isWeakDevice(): boolean {
@@ -184,9 +187,13 @@ export class Viewer3D {
   /** True once the user moved the camera; until then it is re-fitted when the view size changes. */
   private cameraTouched = false;
   private readonly walk: WalkMode;
+  private readonly vr: VRMode;
+  /** Quality level before VR started (VR may use a lower one). */
+  private qualityBeforeVR: QualityLevel | null = null;
   /** How far each door is open (view state, not saved) and the turning parts of the doors in the scene. */
   private readonly doorStates = new DoorStates();
   private doorPivots: Array<{ readonly object: THREE.Object3D; readonly data: DoorPivotData }> = [];
+  private garageDoors: Array<{ readonly object: THREE.Object3D; readonly data: GarageDoorData }> = [];
   private lastDoorTap: { readonly id: string; readonly time: number } | null = null;
   private readonly timer = new THREE.Timer();
   private lastFrameTime = 0;
@@ -201,8 +208,11 @@ export class Viewer3D {
     private readonly container: HTMLElement,
     private readonly services: EditorServices,
     onWalkStatus: (status: WalkStatus) => void = () => undefined,
+    private readonly onVRStatus: (active: boolean) => void = () => undefined,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // VR (WebXR): only used once a session starts; until then rendering is unchanged
+    this.renderer.xr.enabled = true;
     this.renderer.shadowMap.enabled = true;
     // Nothing that casts shadows moves while the camera moves: render shadows only after changes
     // (see shadowsDirty). This keeps lamp shadows affordable on phones.
@@ -251,6 +261,11 @@ export class Viewer3D {
       services.editor.set({ walking: status.active });
       onWalkStatus(status);
     }, this.doorStates);
+
+    this.vr = new VRMode(this.renderer, this.scene, this.camera, this.doorStates, (origin, direction, maxDistance) => {
+      this.raycaster.set(origin, direction);
+      return this.doorAt(this.raycaster, maxDistance);
+    });
 
     // Look speed while walking (settings); follows changes right away
     this.walk.setLookSensitivity(services.editor.get().lookSensitivity);
@@ -304,6 +319,9 @@ export class Viewer3D {
   dispose(): void {
     this.busyEnd?.();
     this.textureBusyEnd?.();
+    void this.renderer.xr.getSession()?.end().catch(() => undefined);
+    this.renderer.setAnimationLoop(null);
+    this.vr.dispose();
     this.walk.dispose();
     for (const cleanup of this.cleanups) cleanup();
     if (this.frameHandle !== null) cancelAnimationFrame(this.frameHandle);
@@ -337,6 +355,104 @@ export class Viewer3D {
     this.invalidate();
   }
 
+  get vrActive(): boolean {
+    return this.vr.isActive;
+  }
+
+  /**
+   * Starts VR (must be called from a click: browsers only open VR after a user action). The headset shows
+   * the whole house; the player starts in the largest room of the selected floor. Throws if the browser
+   * refuses (no headset, permission denied).
+   */
+  async startVR(): Promise<void> {
+    const xr = navigator.xr;
+    if (!xr || this.vr.isActive) return;
+    // Request first: the click only counts for a moment
+    const session = await xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+    if (this.walk.isActive) this.walk.stop();
+    const plan = vrRenderPlan(navigator.userAgent, this.services.editor.get().renderQuality, this.qualityLevel);
+    this.renderer.xr.setReferenceSpaceType('local-floor');
+    this.renderer.xr.setFramebufferScaleFactor(plan.framebufferScale);
+    this.qualityBeforeVR = this.qualityLevel;
+    this.qualityLevel = plan.quality;
+    this.slowFrames = 0;
+    // three.js restores the canvas size after the session ends and then reports 'sessionend'
+    const onEnd = () => {
+      this.renderer.xr.removeEventListener('sessionend', onEnd);
+      this.endVR();
+    };
+    this.renderer.xr.addEventListener('sessionend', onEnd);
+    try {
+      await this.renderer.xr.setSession(session);
+    } catch (error) {
+      this.renderer.xr.removeEventListener('sessionend', onEnd);
+      void session.end().catch(() => undefined);
+      this.qualityLevel = this.qualityBeforeVR;
+      this.qualityBeforeVR = null;
+      throw error;
+    }
+    this.renderer.xr.setFoveation(plan.foveation);
+    if (this.frameHandle !== null) {
+      cancelAnimationFrame(this.frameHandle);
+      this.frameHandle = null;
+    }
+    this.controls.enabled = false;
+    this.applyQuality();
+    this.needsRebuild = true;
+    this.rebuild();
+    this.vr.start(this.services.project.project, activeFloor(this.services));
+    this.shadowsDirty = true;
+    this.lampShadowsDirty = true;
+    this.timer.update();
+    this.renderer.setAnimationLoop((_time, frame) => this.renderXRFrame(frame));
+    this.onVRStatus(true);
+  }
+
+  /** Leaves VR (the headset's own button or "VR beenden" on the screen). */
+  stopVR(): void {
+    void this.renderer.xr.getSession()?.end().catch(() => undefined);
+  }
+
+  /** The VR session ended: back to the normal view. */
+  private endVR(): void {
+    this.renderer.setAnimationLoop(null);
+    this.vr.stop();
+    if (this.qualityBeforeVR) this.qualityLevel = this.qualityBeforeVR;
+    this.qualityBeforeVR = null;
+    this.controls.enabled = !this.walk.isActive;
+    this.controls.update();
+    this.applyQuality();
+    this.onResize();
+    this.invalidate();
+    this.onVRStatus(false);
+  }
+
+  /** One frame in VR: called by the headset 72–120 times per second. */
+  private renderXRFrame(frame: XRFrame | undefined): void {
+    if (this.paintWait > 0) this.paintWait -= 1;
+    if (this.needsRebuild) this.rebuild();
+    const dt = Math.min(this.timer.update().getDelta(), 0.1);
+    this.stepDoors(dt);
+    this.vr.update(dt, frame);
+    this.draw();
+    this.updateBusy();
+    this.trackFrameTime();
+  }
+
+  /** Doors swing open or shut; their shadows follow. */
+  private stepDoors(dt: number): void {
+    // A pause before the first frame must not make them jump
+    const doorMoved = this.doorStates.step(Math.min(dt, 0.1));
+    if (doorMoved) this.applyDoorAngles();
+    const refresh = this.doorShadows.update(doorMoved);
+    if (refresh) {
+      // Door leaves cast shadows: the sun's follow at once, the lamps' once the door has stopped
+      this.shadowsDirty = true;
+      if (refresh.lamps) this.lampShadowsDirty = true;
+      this.requestRender();
+    }
+  }
+
   /** Desktop: capture the mouse again after the browser released it. */
   lockPointer(): void {
     this.walk.lock();
@@ -359,16 +475,27 @@ export class Viewer3D {
   /** Turns every door leaf in the scene to its current angle. */
   private applyDoorAngles(): void {
     for (const { object, data } of this.doorPivots) object.rotation.y = data.sign * this.doorStates.angle(data.id);
+    for (const { object, data } of this.garageDoors) {
+      applyGarageDoor(object, data.layout, this.doorStates.angle(data.id) / DOOR_OPEN_ANGLE);
+    }
   }
 
   /** Id of the door leaf under the pointer (any floor shown). */
   private pickDoor(event: PointerEvent): string | null {
-    if (!this.content || this.doorPivots.length === 0) return null;
+    if (!this.content || this.doorPivots.length + this.garageDoors.length === 0) return null;
     this.setPointerFromEvent(event);
-    const hit = this.raycaster.intersectObjects(this.doorPivots.map((pivot) => pivot.object), true)[0];
-    let object: THREE.Object3D | null = hit?.object ?? null;
-    while (object && !object.userData[DOOR_PIVOT]) object = object.parent;
-    return object ? (object.userData[DOOR_PIVOT] as DoorPivotData).id : null;
+    return this.doorAt(this.raycaster);
+  }
+
+  /** Id of the first door leaf or garage door the ray hits. */
+  private doorAt(raycaster: THREE.Raycaster, maxDistance = Infinity): string | null {
+    const targets = [...this.doorPivots.map((pivot) => pivot.object), ...this.garageDoors.map((door) => door.object)];
+    const hit = raycaster.intersectObjects(targets, true)[0];
+    if (!hit || hit.distance > maxDistance) return null;
+    let object: THREE.Object3D | null = hit.object;
+    while (object && !object.userData[DOOR_PIVOT] && !object.userData[GARAGE_DOOR]) object = object.parent;
+    if (!object) return null;
+    return ((object.userData[DOOR_PIVOT] ?? object.userData[GARAGE_DOOR]) as { id: string }).id;
   }
 
   /** Moves the camera so that the whole floor is visible from a raised front-left angle. */
@@ -667,7 +794,7 @@ export class Viewer3D {
     }
     const profile = this.profile;
     const realistic = this.mode === 'realistic';
-    this.renderer.setPixelRatio(this.targetPixelRatio());
+    if (!this.renderer.xr.isPresenting) this.renderer.setPixelRatio(this.targetPixelRatio());
     // Realistic: the soft AgX curve (warm lamp light at night) plus a daylight look in the last pass
     this.renderer.toneMapping = realistic ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = realistic ? this.lighting.exposure : 1;
@@ -713,6 +840,7 @@ export class Viewer3D {
 
   /** Walking starts or ends: switch between the walk and the still resolution. */
   private applyPixelRatio(): void {
+    if (this.renderer.xr.isPresenting) return;
     const ratio = this.targetPixelRatio();
     if (this.renderer.getPixelRatio() === ratio) return;
     this.renderer.setPixelRatio(ratio);
@@ -729,6 +857,8 @@ export class Viewer3D {
   }
 
   private resizeTargets(): void {
+    // The headset decides the size while VR runs
+    if (this.renderer.xr.isPresenting) return;
     this.renderer.setSize(this.width, this.height);
     this.post?.setSize(this.width, this.height, this.renderer.getPixelRatio());
   }
@@ -739,7 +869,9 @@ export class Viewer3D {
     const interval = now - this.lastFrameTime;
     this.lastFrameTime = now;
     if (interval > 200) return; // first frame after a pause, not representative
-    this.slowFrames = interval > SLOW_FRAME_MS ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 1);
+    // In VR every missed frame of the headset counts (it shows stutter there)
+    const slow = this.renderer.xr.isPresenting ? VR_SLOW_FRAME_MS : SLOW_FRAME_MS;
+    this.slowFrames = interval > slow ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 1);
     if (this.slowFrames < SLOW_FRAMES_BEFORE_DOWNGRADE || this.services.editor.get().renderQuality !== 'auto') return;
     const next = QUALITY_ORDER[QUALITY_ORDER.indexOf(this.qualityLevel) + 1];
     this.slowFrames = 0;
@@ -800,7 +932,8 @@ export class Viewer3D {
   }
 
   private requestRender(): void {
-    if (this.frameHandle !== null) return;
+    // In VR the headset asks for every frame itself
+    if (this.frameHandle !== null || this.renderer.xr.isPresenting) return;
     this.frameHandle = requestAnimationFrame(() => {
       this.frameHandle = null;
       this.renderFrame();
@@ -819,7 +952,7 @@ export class Viewer3D {
     const selectionKey = selectedIds.join(',');
     // Normally the house is cut above the active floor so you can look into it;
     // "Ganzes Haus" and the walk show every floor and the roof.
-    const showAll = wholeHouse || this.walk.isActive;
+    const showAll = wholeHouse || this.walk.isActive || this.vr.isActive;
     const floors = floorsBottomUp(project).filter((floor) => showAll || floor.elevation <= active.elevation);
     const content = new THREE.Group();
     content.name = 'house';
@@ -899,16 +1032,24 @@ export class Viewer3D {
     this.content = content;
     this.scene.add(this.content);
     this.doorPivots = [];
+    this.garageDoors = [];
     content.traverse((object) => {
       const data = object.userData[DOOR_PIVOT] as DoorPivotData | undefined;
       if (data) this.doorPivots.push({ object, data });
+      const garage = object.userData[GARAGE_DOOR] as GarageDoorData | undefined;
+      if (garage) {
+        // Garage doors start closed (a garage seen from outside) and move slowly, like a motor-driven door
+        this.doorStates.ensure(garage.id, false, true);
+        this.garageDoors.push({ object, data: garage });
+      }
     });
     this.applyDoorAngles();
     this.lighting.fitTo(this.planBounds(true));
     if (this.walk.isActive) this.walk.updateWorld(project);
+    if (this.vr.isActive) this.vr.updateWorld(project);
 
     // Frame the house when a project is opened (or the first walls appear)
-    if (this.fittedProjectId !== project.id && active.walls.length > 0 && !this.walk.isActive) {
+    if (this.fittedProjectId !== project.id && active.walls.length > 0 && !this.walk.isActive && !this.vr.isActive) {
       this.fittedProjectId = project.id;
       this.resetCamera();
     }
@@ -940,16 +1081,7 @@ export class Viewer3D {
     }
     if (this.needsRebuild) this.rebuild();
     const dt = this.timer.update().getDelta();
-    // Doors swing open or shut (a pause before the first frame must not make them jump)
-    const doorMoved = this.doorStates.step(Math.min(dt, 0.1));
-    if (doorMoved) this.applyDoorAngles();
-    const refresh = this.doorShadows.update(doorMoved);
-    if (refresh) {
-      // Door leaves cast shadows: the sun's follow at once, the lamps' once the door has stopped
-      this.shadowsDirty = true;
-      if (refresh.lamps) this.lampShadowsDirty = true;
-      this.requestRender();
-    }
+    this.stepDoors(dt);
     if (this.walk.isActive) {
       // Walking needs a continuous loop (physics and gravity run every frame)
       this.walk.update(dt);
@@ -987,7 +1119,11 @@ export class Viewer3D {
         }, wait);
       }
     }
-    if (this.mode === 'realistic' && this.post) {
+    if (this.renderer.xr.isPresenting) {
+      // VR: the effects (ambient occlusion, bloom) work on one flat image and cannot be used for two eyes
+      if (this.mode === 'realistic') this.lighting.updateEnvironment();
+      this.renderer.render(this.scene, this.camera);
+    } else if (this.mode === 'realistic' && this.post) {
       this.lighting.updateEnvironment();
       this.post.render();
     } else this.renderer.render(this.scene, this.camera);

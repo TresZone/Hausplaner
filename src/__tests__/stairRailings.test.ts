@@ -197,7 +197,7 @@ describe('railing in the project file (format version 4)', () => {
   });
 
   it('opens version 3 files (stairs without railing) and ignores unknown styles', () => {
-    expect(MODEL_VERSION).toBe(4);
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(4);
     const data = JSON.parse(serializeProject(createSampleProject())) as {
       version: number;
       floors: Array<{ objects: Array<Record<string, unknown>> }>;

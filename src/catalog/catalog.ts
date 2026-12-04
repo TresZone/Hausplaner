@@ -1,5 +1,6 @@
 import { BATH_ITEMS } from './items/bath';
 import { DECOR_ITEMS } from './items/decor';
+import { GARAGE_ITEMS } from './items/garage';
 import { KITCHEN_ITEMS } from './items/kitchen';
 import { LIGHTING_ITEMS } from './items/lighting';
 import { LIVING_ITEMS } from './items/living';
@@ -21,6 +22,7 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'lighting', name: 'Beleuchtung' },
   { id: 'decor', name: 'Pflanzen & Deko' },
   { id: 'outdoor', name: 'Außen' },
+  { id: 'garage', name: 'Garage & Auto' },
   { id: 'stairs', name: 'Treppen' },
 ];
 
@@ -37,6 +39,7 @@ export const CATALOG: readonly CatalogItem[] = [
   ...LIGHTING_ITEMS,
   ...DECOR_ITEMS,
   ...OUTDOOR_ITEMS,
+  ...GARAGE_ITEMS,
   ...STAIR_ITEMS,
 ];
 

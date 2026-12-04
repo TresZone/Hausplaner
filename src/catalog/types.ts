@@ -8,7 +8,7 @@
  * The item's center is at x = 0, y = 0.
  */
 
-export type CategoryId = 'living' | 'sleeping' | 'kitchen' | 'bath' | 'office' | 'lighting' | 'decor' | 'outdoor' | 'stairs';
+export type CategoryId = 'living' | 'sleeping' | 'kitchen' | 'bath' | 'office' | 'lighting' | 'decor' | 'outdoor' | 'garage' | 'stairs';
 
 export interface Category {
   readonly id: CategoryId;

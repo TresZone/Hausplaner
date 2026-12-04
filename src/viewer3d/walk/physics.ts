@@ -7,7 +7,7 @@ import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines'
 import { pointInPolygon, projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../../utils/vec2';
 import { wallPieces } from '../wallPieces';
-import { type DoorLayout, doorLayout, doorLeafFootprint } from '../../catalog/doors';
+import { DOOR_OPEN_ANGLE, type DoorLayout, doorLayout, doorLeafFootprint, garageDoorClearance } from '../../catalog/doors';
 
 /**
  * Simple walking physics in meters. The world is seen from above (plan x/y = world x/z);
@@ -154,6 +154,14 @@ export function buildDoors(floor: Floor): WalkDoor[] {
 /** The leaf of a door opened by `angle` (radians, 0 = closed) as an obstacle (meters). */
 export function doorObstacle(door: WalkDoor, angle: number): Obstacle {
   const { layout, base } = door;
+  if (layout.style === 'garage') {
+    // A garage door closes the doorway below its lower edge, which rises as it opens
+    return {
+      polygon: toMeters(doorLeafFootprint(layout, angle)),
+      bottom: base + garageDoorClearance(layout, angle / DOOR_OPEN_ANGLE) / 100,
+      top: base + Math.max(layout.openingHeight, layout.bottom + 1) / 100,
+    };
+  }
   return {
     polygon: toMeters(doorLeafFootprint(layout, angle)),
     bottom: base + layout.bottom / 100,
