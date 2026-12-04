@@ -33,7 +33,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 **In 3D erleben**
 - Zwei Darstellungen: **Planung** (schlicht und schnell) und **Realistisch** (echte Materialien, Licht und Schatten)
 - Tageszeit einstellen: Sonne und Himmel wandern mit, abends gehen die Lampen an
-- **Begehen:** In Ich-Perspektive durchs Haus laufen, Treppen hinauf und hinunter, Türen öffnen und schließen
+- **Begehen:** In Ich-Perspektive durchs Haus laufen, Treppen hinauf und hinunter, Türen öffnen und schließen (eine geschlossene Tür hält das Lampenlicht im Raum)
 - Fotomodus für schöne Bilder des Entwurfs
 - Eine dünne blaue Linie oben im Zeichen- bzw. 3D-Bereich zeigt, wenn die App kurz arbeitet (3D-Ansicht aufbauen, Lampen, Tageszeit, Begehen, Export)
 
