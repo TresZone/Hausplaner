@@ -6,6 +6,7 @@ import { floorsBottomUp } from '../model/stairs';
 import type { Floor, Project } from '../model/types';
 import { formatSquareMeters } from '../utils/format';
 import { Icon, type IconName } from './icons';
+import { SketchWordmark } from './SketchWordmark';
 
 /** Short description of a plan for the welcome screen, e.g. "2 Geschosse · 5 Räume · 71,09 m²". */
 export function planSummary(project: Project): string {
@@ -93,7 +94,8 @@ export function WelcomeDialog({
           <span className="welcome-logo" aria-hidden="true">
             <Icon name="sample" size={resume ? 32 : 40} />
           </span>
-          <h1 id="welcome-title">{resume ? 'Willkommen zurück' : 'Willkommen beim Hausplaner'}</h1>
+          <SketchWordmark />
+          <h1 id="welcome-title">{resume ? 'Willkommen zurück' : 'Willkommen!'}</h1>
           <p id="welcome-text">
             {resume
               ? 'Mach mit deinem Haus weiter, fang ein neues an oder öffne eine Datei.'
