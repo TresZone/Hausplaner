@@ -1126,7 +1126,7 @@ body { background-color: var(--status-bar); }
 /* "Hausplaner" lettering (SketchWordmark): dashed guide lines, then dashed sketch letters, then the ink traces
    over them; at the end the sketch stays as a faint trace. The base styles are the finished picture, so
    "Bewegung reduzieren" (all animations off) shows the lettering at once. Delays come from the inline --delay. */
-.wordmark { display: block; width: auto; height: 50px; max-width: 100%; margin-top: 2px; overflow: visible; }
+.wordmark { display: block; width: auto; height: 66px; max-width: 100%; margin-top: 4px; overflow: visible; }
 .wordmark path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .wordmark-guides { stroke: var(--accent); stroke-width: 0.9; opacity: 0.3; animation: wordmark-settle-guides 0.5s ease 1.95s both; }
 .wordmark-sketch { stroke: var(--accent); stroke-width: 1.5; opacity: 0.45; transform: translate(1.6px, 1.2px); animation: wordmark-settle-sketch 0.5s ease 1.95s both; }
@@ -1137,14 +1137,54 @@ body { background-color: var(--status-bar); }
 @keyframes wordmark-ink { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: 0; } }
 @keyframes wordmark-settle-guides { from { opacity: 0.85; } to { opacity: 0.3; } }
 @keyframes wordmark-settle-sketch { from { opacity: 1; } to { opacity: 0.45; } }
-.welcome.resume .wordmark { height: 40px; }
+.welcome.resume .wordmark { height: 54px; }
 @media (max-width: 760px) {
-  .wordmark { height: 42px; }
-  .welcome.resume .wordmark { height: 36px; }
+  .wordmark { height: 56px; }
+  .welcome.resume .wordmark { height: 46px; }
 }
 @media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
-  .wordmark { height: 32px; }
+  .wordmark { height: 30px; }
   .welcome.resume .wordmark { display: none; }
+}
+
+/* Bigger logo on the welcome screen */
+.welcome-logo { width: 96px; height: 96px; border-radius: 26px; }
+.welcome.resume .welcome-logo { width: 72px; height: 72px; border-radius: 20px; }
+@media (max-width: 760px) {
+  .welcome-logo { width: 84px; height: 84px; border-radius: 23px; }
+  .welcome.resume .welcome-logo { width: 64px; height: 64px; border-radius: 18px; }
+}
+@media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .welcome-logo { width: 52px; height: 52px; border-radius: 14px; }
+}
+
+/* Sketch lines behind the whole welcome screen (SketchBackdrop): a frame of construction lines that run
+   past each other at the corners, a house front top left, a floor plan top right. Drawn once, then still.
+   Faint, so text stays easy to read; the content sits above them. */
+.welcome { position: relative; isolation: isolate; }
+.welcome > :not(.welcome-art) { position: relative; z-index: 1; }
+.welcome-art { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; color: var(--accent); }
+.welcome-art-line { position: absolute; display: block; opacity: 0.22; animation: art-line-h 0.9s var(--ease) var(--delay, 0s) both; }
+.welcome-art-line.horizontal { left: 0; right: 0; top: var(--pos); height: 1px; background: currentColor; }
+.welcome-art-line.vertical { top: 0; bottom: 0; left: var(--pos); width: 1px; background: currentColor; animation-name: art-line-v; }
+.welcome-art-line.horizontal.dashed { background: repeating-linear-gradient(90deg, currentColor 0 7px, transparent 7px 13px); }
+.welcome-art-line.vertical.dashed { background: repeating-linear-gradient(180deg, currentColor 0 7px, transparent 7px 13px); opacity: 0.14; }
+.welcome-art-sketch { position: absolute; overflow: visible; }
+.welcome-art-sketch path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.welcome-art-sketch.house { top: max(18px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); width: 132px; opacity: 0.5; }
+.welcome-art-sketch.plan { top: max(14px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); width: 138px; opacity: 0.42; }
+.welcome-art-strokes { stroke-width: 1.6; }
+.welcome-art-strokes path { animation: wordmark-ink var(--dur, 0.3s) cubic-bezier(0.45, 0, 0.4, 1) var(--delay, 0s) both; }
+.welcome-art-helpers { stroke-width: 0.9; stroke-dasharray: 4 4; opacity: 0.6; }
+.welcome-art-helpers path { animation: fadeIn 0.5s ease var(--delay, 0s) both; }
+@keyframes art-line-h { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes art-line-v { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+@media (max-width: 760px) {
+  .welcome-art-sketch.house { width: 104px; }
+  .welcome-art-sketch.plan { width: 108px; }
+}
+@media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .welcome-art-sketch { display: none; }
 }
 /* After a choice the screen fades away instead of vanishing */
 .welcome-backdrop.leaving { animation: fade-out 0.2s var(--ease) both; pointer-events: none; }

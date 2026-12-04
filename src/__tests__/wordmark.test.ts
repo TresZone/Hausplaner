@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createEmptyProject } from '../model/factory';
 import { createSampleProject } from '../model/sampleProject';
+import { BACKDROP_MS, GUIDE_LINES, HOUSE_SKETCH, PLAN_SKETCH, shapeLength, shapePath } from '../ui/sketchBackdrop';
+import { SketchBackdrop } from '../ui/SketchBackdrop';
 import { GLYPHS, WORDMARK_MS, WORDMARK_TIMING, wordmarkLayout } from '../ui/sketchLettering';
 import { SketchWordmark } from '../ui/SketchWordmark';
 import { WelcomeDialog } from '../ui/WelcomeDialog';
@@ -98,5 +100,73 @@ describe('sketched "Hausplaner" lettering', () => {
       expect(wordmark).toBeGreaterThan(logo);
       expect(title).toBeGreaterThan(wordmark);
     }
+  });
+});
+
+describe('sketch lines behind the welcome screen', () => {
+  const sketches = [HOUSE_SKETCH, PLAN_SKETCH];
+
+  it('draws each sketch stroke by stroke, the pen never in two places at once', () => {
+    for (const sketch of sketches) {
+      expect(sketch.strokes.length).toBeGreaterThan(5);
+      for (let i = 1; i < sketch.strokes.length; i++) {
+        const previous = sketch.strokes[i - 1]!;
+        expect(sketch.strokes[i]!.delay).toBeGreaterThanOrEqual(previous.delay + previous.duration - 0.002);
+      }
+      for (const stroke of sketch.strokes) {
+        expect(stroke.length).toBeGreaterThan(0);
+        expect(stroke.d).not.toContain('NaN');
+      }
+    }
+  });
+
+  it('keeps every line inside its little drawing', () => {
+    for (const sketch of sketches) {
+      const [, , width, height] = sketch.viewBox.split(' ').map(Number) as [number, number, number, number];
+      for (const part of [...sketch.strokes, ...sketch.helpers]) {
+        for (const segment of part.d.split(/(?=[MLA])/)) {
+          const values = numbers(segment.slice(1));
+          const [x, y] = segment[0] === 'A' ? values.slice(-2) : values;
+          expect(x).toBeGreaterThanOrEqual(0);
+          expect(x).toBeLessThanOrEqual(width);
+          expect(y).toBeGreaterThanOrEqual(0);
+          expect(y).toBeLessThanOrEqual(height);
+        }
+      }
+    }
+  });
+
+  it('measures lines and the door swing correctly', () => {
+    expect(shapeLength({ kind: 'polyline', points: [[0, 0], [3, 4], [3, 10]] })).toBeCloseTo(11);
+    expect(shapeLength({ kind: 'arc', center: [0, 0], radius: 10, from: 0, to: 90 })).toBeCloseTo(5 * Math.PI);
+    expect(shapePath({ kind: 'arc', center: [0, 0], radius: 10, from: 0, to: 90 })).toBe('M10 0A10 10 0 0 1 0 10');
+  });
+
+  it('is finished about together with the lettering and then stays still', () => {
+    expect(BACKDROP_MS).toBeLessThanOrEqual(WORDMARK_MS + 300);
+    expect(GUIDE_LINES.length).toBeGreaterThanOrEqual(4);
+    for (const line of GUIDE_LINES) {
+      expect(line.position).toBeGreaterThanOrEqual(0);
+      expect(line.position).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it('lies behind the content of the welcome screen and is hidden from screen readers', () => {
+    const html = renderToStaticMarkup(createElement(SketchBackdrop));
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).not.toMatch(/href|url\(|<text/);
+    const welcome = renderToStaticMarkup(
+      createElement(WelcomeDialog, {
+        project: createEmptyProject(),
+        onContinue: () => undefined,
+        onTutorial: () => undefined,
+        onNew: () => undefined,
+        onOpen: () => Promise.resolve(false),
+        onDismiss: () => undefined,
+      }),
+    );
+    // First child of the card, so the content is painted above it
+    expect(welcome.indexOf('class="welcome-art"')).toBeLessThan(welcome.indexOf('welcome-hero'));
+    expect(welcome.indexOf('class="welcome-art"')).toBeGreaterThan(welcome.indexOf('role="dialog"'));
   });
 });
