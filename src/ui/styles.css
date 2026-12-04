@@ -42,12 +42,15 @@
 
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; overflow: hidden; }
+/* The page itself never scrolls: pinned body, so iOS cannot leave it shifted after a rotation (see viewportGuard.ts) */
+body { position: fixed; inset: 0; width: 100%; }
 body { transition: background-color 0.2s var(--ease), color 0.2s var(--ease); }
 
 /* ------------------------------------------------------------------ layout (desktop) */
 .app {
   display: grid;
-  height: 100dvh;
+  /* Real window height from viewportGuard.ts (100dvh is sometimes stale on iOS after rotating) */
+  height: var(--app-height, 100dvh);
   grid-template-columns: 84px minmax(0, 1fr) 300px;
   grid-template-rows: 60px minmax(0, 1fr) 30px;
   grid-template-areas:
@@ -126,12 +129,22 @@ select:hover, input:hover { border-color: var(--muted); }
 .menu { position: relative; }
 .menu-trigger { border-color: transparent; background: transparent; }
 .menu-trigger.active { background: var(--surface-2); }
+/* The house (logo + name) is the menu button; saving sits right next to it */
+.menu-trigger.brand { gap: 8px; padding: 0 8px 0 4px; margin-right: 0; font-weight: 700; font-size: 16px; color: var(--text); }
+.menu-trigger.brand .brand-chevron { display: grid; color: var(--muted); transition: transform 0.15s var(--ease); }
+@media (max-width: 760px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .menu-trigger.brand .brand-chevron { display: none; }
+}
+.menu-trigger.brand.active .brand-chevron { transform: rotate(180deg); }
+.menu-trigger.brand.has-badge::after { top: 2px; right: 2px; }
+.save-button { border-color: transparent; background: transparent; margin-right: 6px; }
+.save-button:hover { background: var(--surface-2); }
 .menu-popup {
   position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 240px; padding: 6px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
   animation: pop 0.14s var(--ease);
 }
-.menu-popup button { width: 100%; justify-content: flex-start; border: none; background: transparent; }
+.menu-popup button { width: 100%; justify-content: flex-start; border: none; background: transparent; text-align: left; white-space: nowrap; }
 .menu-popup button:hover { background: var(--surface-2); }
 .menu-popup kbd { margin-left: auto; color: var(--muted); font: inherit; font-size: 12px; }
 .menu-popup hr { border: none; border-top: 1px solid var(--border); margin: 6px 4px; }
@@ -277,8 +290,10 @@ details.help b { color: var(--text); }
     grid-template-rows: 56px minmax(0, 1fr) calc(68px + env(safe-area-inset-bottom));
     grid-template-areas: 'top' 'main' 'rail';
   }
-  .statusbar, .hide-compact, .brand-name, .segmented .label, .menu-trigger .label { display: none; }
+  .statusbar, .hide-compact, .brand-name, .segmented .label, .menu-trigger .label, .save-button .label, .brand-chevron { display: none; }
   .topbar { gap: 4px; padding: 0 6px; }
+  .menu-trigger.brand { padding: 0; min-width: var(--touch); justify-content: center; }
+  .save-button { margin-right: 0; padding: 0; min-width: var(--touch); justify-content: center; }
   .brand { margin-right: 0; }
   .segmented button { padding: 0 10px; min-width: var(--touch); }
   .toolrail {
@@ -654,7 +669,8 @@ details.help b { color: var(--text); }
     grid-template-rows: 48px minmax(0, 1fr);
     grid-template-areas: 'top top' 'rail main';
   }
-  .statusbar, .hide-compact, .brand-name, .segmented .label, .menu-trigger .label { display: none; }
+  .statusbar, .hide-compact, .brand-name, .segmented .label, .menu-trigger .label, .save-button .label, .brand-chevron { display: none; }
+  .menu-trigger.brand, .save-button { padding: 0; min-width: var(--touch); justify-content: center; margin-right: 0; }
   .topbar { gap: 4px; padding: 0 max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); }
   .topbar .segmented button { min-height: 36px; }
   .toolrail {
@@ -762,11 +778,16 @@ button, select, label, .chip, .catalog-item { touch-action: manipulation; }
 
 /* ------------------------------------------------------------------ installed app on iPhone: status bar */
 /* iOS lays the clock/battery bar (with a blur behind it) over the top of the page. Move the whole app below
-   it and paint the strip in the top bar's colour, so no button sits under the blur. 0 everywhere else. */
-.app { padding-top: env(safe-area-inset-top); }
-.topbar { box-shadow: 0 calc(-1 * env(safe-area-inset-top)) 0 0 var(--surface); }
+   it and paint the strip in the top bar's colour, so no button sits under the blur. 0 everywhere else.
+   The blur reaches a little further down than the safe area, so add up to 10 px more – only where there is a
+   safe area at all (min() is 0 without one, e.g. on PCs and phones held sideways). */
+.app { padding-top: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 10px)); }
+.app::before {
+  content: ''; position: absolute; z-index: 1; top: 0; left: 0; right: 0; pointer-events: none;
+  height: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 10px)); background: var(--surface);
+}
 @media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
-  .sheet { top: calc(48px + env(safe-area-inset-top)); }
+  .sheet { top: calc(48px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 10px)); }
 }
 
 /* ------------------------------------------------------------------ tool rail with 7 tools */
@@ -801,8 +822,8 @@ button, select, label, .chip, .catalog-item { touch-action: manipulation; }
   .settings-choice { align-self: stretch; }
   .settings-choice button { flex: 1 1 auto; }
 }
-.icon-button.has-badge { position: relative; }
-.icon-button.has-badge::after {
+.icon-button.has-badge, .menu-trigger.has-badge { position: relative; }
+.icon-button.has-badge::after, .menu-trigger.has-badge::after {
   content: ''; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 0 2px var(--surface);
 }
@@ -813,7 +834,7 @@ button, select, label, .chip, .catalog-item { touch-action: manipulation; }
 
 /* New version arrived: small card below the top bar */
 .update-banner {
-  position: fixed; z-index: 40; left: 50%; top: calc(68px + env(safe-area-inset-top)); transform: translateX(-50%);
+  position: fixed; z-index: 40; left: 50%; top: calc(68px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 10px)); transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; max-width: calc(100vw - 24px);
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 999px;
   box-shadow: var(--shadow); font-size: 14px; font-weight: 600; animation: fadeIn 0.2s var(--ease);
@@ -823,4 +844,18 @@ button, select, label, .chip, .catalog-item { touch-action: manipulation; }
 @media (pointer: coarse) {
   .update-banner .primary, .update-banner .icon-button { min-height: var(--touch); }
   .update-banner .icon-button { width: var(--touch); min-width: var(--touch); }
+}
+
+/* ------------------------------------------------------------------ "Mit Claude bearbeiten" */
+.claude-dialog { width: min(600px, 100%); }
+.claude-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.claude-field textarea {
+  width: 100%; min-height: 84px; resize: vertical; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-small);
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; line-height: 1.4;
+}
+.claude-field textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.claude-check { display: flex; align-items: center; gap: 10px; min-height: var(--touch); font-size: 14px; cursor: pointer; }
+.claude-check input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); flex: none; }
+@media (pointer: coarse) {
+  .claude-field textarea { font-size: 16px; } /* iOS zooms into fields below 16 px */
 }

@@ -1,3 +1,4 @@
+import { replaceProjectCommand } from '../io/claudeExchange';
 import { findCatalogItem } from '../catalog/catalog';
 import { createPlacedObject, normalizeRotation, snapObject } from '../catalog/placement';
 import {
@@ -244,6 +245,21 @@ export function loadProject(services: EditorServices, project: Project): void {
   services.editor.set({
     tool: services.editor.get().startTool,
     activeFloorId: project.floors[0]?.id ?? '',
+    selectedIds: [],
+    placingItemId: null,
+  });
+  fitView(services);
+}
+
+/**
+ * Replaces the plan with one pasted from Claude's answer, as one undoable step: Strg+Z brings the
+ * previous plan back.
+ */
+export function replaceProjectUndoable(services: EditorServices, project: Project): void {
+  services.project.execute(replaceProjectCommand(services.project.project, project));
+  const activeFloorId = services.editor.get().activeFloorId;
+  services.editor.set({
+    activeFloorId: project.floors.some((floor) => floor.id === activeFloorId) ? activeFloorId : (project.floors[0]?.id ?? ''),
     selectedIds: [],
     placingItemId: null,
   });

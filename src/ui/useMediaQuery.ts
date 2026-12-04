@@ -9,5 +9,7 @@ export function useMediaQuery(query: string): boolean {
       return () => list.removeEventListener('change', onChange);
     },
     () => window.matchMedia(query).matches,
+    // No window while rendering to a string (tests): treat as "not matching"
+    () => false,
   );
 }

@@ -1,6 +1,6 @@
 /**
  * Furniture catalog types. Every item is built from simple parts (boxes, cylinders, spheres, cones,
- * rounded prisms with an optional hollow such as a bathtub, and turned shapes such as vases).
+ * rounded prisms with an optional hollow such as a bathtub, turned shapes such as vases, and pillows).
  * The same parts produce the 3D model and the top-view symbol in the plan, so both always match.
  *
  * Local coordinates of an item (cm, at its default size):
@@ -15,7 +15,8 @@ export interface Category {
   readonly name: string;
 }
 
-export type PartShape = 'box' | 'cylinder' | 'sphere' | 'cone' | 'prism' | 'lathe';
+/** cushion: soft pillow shape, almost square from above, thin at the seam and full in the middle. */
+export type PartShape = 'box' | 'cylinder' | 'sphere' | 'cone' | 'prism' | 'lathe' | 'cushion';
 
 /** Corner of a prism footprint: position in units of the part size (−0.5 … 0.5) and corner radius in cm. */
 export interface Corner {

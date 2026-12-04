@@ -105,6 +105,10 @@ export const ball = (x: number, y: number, z: number, w: number, d: number, h: n
 export const cone = (x: number, y: number, z: number, w: number, d: number, h: number, color: string, extra: Extra = {}): Part => ({
   shape: 'cone', x, y, z, w, d, h, color, ...extra,
 });
+/** Pillow / cushion: puffy in the middle, thin at the seam, almost square from above. */
+export const cushion = (x: number, y: number, z: number, w: number, d: number, h: number, color: string, extra: Extra = {}): Part => ({
+  shape: 'cushion', x, y, z, w, d, h, color, ...extra,
+});
 /** Rounded block or bowl: footprint with rounded corners, optionally hollow on top. */
 export const prism = (
   x: number, y: number, z: number, w: number, d: number, h: number, color: string,

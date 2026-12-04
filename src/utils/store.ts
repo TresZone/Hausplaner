@@ -48,5 +48,7 @@ export class Store<T extends object> {
  * (never a freshly created object), otherwise React would re-render endlessly.
  */
 export function useStore<T extends object, S>(store: Store<T>, selector: (state: T) => S): S {
-  return useSyncExternalStore(store.subscribe, () => selector(store.get()));
+  const read = () => selector(store.get());
+  // The same value when rendering to a string (tests), where there is no browser
+  return useSyncExternalStore(store.subscribe, read, read);
 }
