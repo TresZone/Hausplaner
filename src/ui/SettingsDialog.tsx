@@ -24,8 +24,12 @@ import {
 import { TOOLS } from './ToolRail';
 
 const STARTUP_OPTIONS: ReadonlyArray<{ value: StartupBehavior; label: string; text: string }> = [
-  { value: 'restore', label: 'Weitermachen', text: 'Der zuletzt bearbeitete Grundriss ist sofort wieder da.' },
-  { value: 'ask', label: 'Nachfragen', text: 'Beim Start fragt die App, ob du weitermachen oder neu beginnen willst.' },
+  {
+    value: 'welcome',
+    label: 'Startbildschirm',
+    text: 'Beim Start wählst du: mit dem letzten Haus weitermachen, eine neue Zeichnung beginnen oder eine Datei laden.',
+  },
+  { value: 'restore', label: 'Direkt weitermachen', text: 'Der zuletzt bearbeitete Grundriss ist sofort wieder da, ohne Startbildschirm.' },
   { value: 'new', label: 'Leerer Plan', text: 'Jedes Mal ein leerer Plan. Der letzte Stand bleibt hier unten wiederherstellbar.' },
 ];
 

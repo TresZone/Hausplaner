@@ -26,6 +26,7 @@ import {
   deleteFloor,
   deleteSiteAreas,
   renameFloor as renameFloorCommand,
+  renameProject as renameProjectCommand,
   setFloorHeight as setFloorHeightCommand,
   setRoof as setRoofCommand,
   updateSiteAreas,
@@ -306,6 +307,22 @@ export function renameFloor(services: EditorServices, floorId: Id, name: string)
   const trimmed = name.trim();
   if (trimmed) services.project.execute(renameFloorCommand(services.project.project, floorId, trimmed));
 }
+
+/** Name of the house; empty names are ignored. */
+export function renameProject(services: EditorServices, name: string): void {
+  const trimmed = name.trim();
+  if (trimmed && trimmed !== services.project.project.name) {
+    services.project.execute(renameProjectCommand(services.project.project, trimmed));
+  }
+}
+
+/** Starts an empty plan with a name chosen by the user (welcome screen, "Neue Zeichnung"). */
+export function newNamedProject(services: EditorServices, name: string): void {
+  loadProject(services, createEmptyProject(name.trim() || DEFAULT_HOUSE_NAME));
+}
+
+/** Name of a new house when the user does not type one. */
+export const DEFAULT_HOUSE_NAME = 'Mein Haus';
 
 export function setFloorHeight(services: EditorServices, floorId: Id, height: number): void {
   services.project.execute(setFloorHeightCommand(services.project.project, floorId, height));

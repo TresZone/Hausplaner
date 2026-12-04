@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { EditorServices } from '../editor2d/actions';
+import { newNamedProject, renameProject, type EditorServices } from '../editor2d/actions';
 import { EditorStore, type ToolId } from '../editor2d/editorState';
 import { hasContent } from '../io/autosave';
 import { createEmptyProject } from '../model/factory';
@@ -16,14 +16,18 @@ import {
   applyTourStep,
   beginTour,
   endTour,
+  MIN_CARD_HEIGHT,
+  SELECTED_ROOM_TARGET,
   placeTourCard,
+  type Rect,
+  selectedRoomRect,
   stepText,
   TOUR_STEPS,
   type TourStep,
   viewForStep,
   visiblePart,
 } from '../ui/tourSteps';
-import { WelcomeDialog } from '../ui/WelcomeDialog';
+import { planSummary, WelcomeDialog } from '../ui/WelcomeDialog';
 
 function services(project = createEmptyProject()): EditorServices {
   return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
@@ -38,11 +42,17 @@ const step = (id: string): TourStep => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('welcome screen', () => {
-  it('shows only on the very first start, never to people who already have a plan', () => {
-    expect(shouldShowWelcome(false, false)).toBe(true);
-    expect(shouldShowWelcome(true, false)).toBe(false);
-    expect(shouldShowWelcome(false, true)).toBe(false);
-    expect(shouldShowWelcome(true, true)).toBe(false);
+  it('shows at every start with the setting "Startbildschirm" (the default)', () => {
+    expect(shouldShowWelcome('welcome', false, false)).toBe(true);
+    expect(shouldShowWelcome('welcome', true, true)).toBe(true);
+  });
+
+  it('with the other settings only once, for a newcomer without a plan', () => {
+    for (const startup of ['restore', 'new'] as const) {
+      expect(shouldShowWelcome(startup, false, false)).toBe(true);
+      expect(shouldShowWelcome(startup, true, false)).toBe(false);
+      expect(shouldShowWelcome(startup, false, true)).toBe(false);
+    }
   });
 
   it('remembers in the browser that it was shown', () => {
@@ -69,15 +79,20 @@ describe('welcome screen', () => {
     expect(() => markWelcomeSeen()).not.toThrow();
   });
 
-  it('offers tutorial, new drawing and loading a file', () => {
-    const html = renderToStaticMarkup(
+  const welcome = (project = createEmptyProject()) =>
+    renderToStaticMarkup(
       createElement(WelcomeDialog, {
+        project,
+        onContinue: () => undefined,
         onTutorial: () => undefined,
         onNew: () => undefined,
         onOpen: () => Promise.resolve(false),
         onDismiss: () => undefined,
       }),
     );
+
+  it('first start: tutorial on top, then new drawing and loading a file', () => {
+    const html = welcome();
     expect(html).toContain('Willkommen beim Hausplaner');
     const tutorial = html.indexOf('Tutorial starten');
     const draw = html.indexOf('Neue Zeichnung');
@@ -85,6 +100,42 @@ describe('welcome screen', () => {
     expect(tutorial).toBeGreaterThan(0);
     expect(draw).toBeGreaterThan(tutorial);
     expect(load).toBeGreaterThan(draw);
+    expect(html).not.toContain('Weitermachen');
+  });
+
+  it('with a house: "Weitermachen mit <name>" on top, the tutorial as a link below', () => {
+    const html = welcome({ ...createSampleProject(), name: 'Haus am See' });
+    expect(html).toContain('Willkommen zurück');
+    const resume = html.indexOf('Weitermachen mit „Haus am See“');
+    const draw = html.indexOf('Neue Zeichnung');
+    const load = html.indexOf('Datei laden');
+    const tutorial = html.indexOf('Tutorial starten');
+    expect(resume).toBeGreaterThan(0);
+    expect(draw).toBeGreaterThan(resume);
+    expect(load).toBeGreaterThan(draw);
+    expect(tutorial).toBeGreaterThan(load);
+    expect(html).toContain('class="plan-preview"');
+  });
+
+  it('describes the plan in a few words', () => {
+    expect(planSummary(createEmptyProject())).toBe('1 Geschoss');
+    expect(planSummary(createSampleProject())).toMatch(/^2 Geschosse · \d+ Räume · [\d,]+ m²$/);
+  });
+
+  it('starts a new drawing with the chosen name, and the name can be changed later (with undo)', () => {
+    const app = services(createSampleProject());
+    newNamedProject(app, '  Haus am See ');
+    expect(app.project.project.name).toBe('Haus am See');
+    expect(hasContent(app.project.project)).toBe(false);
+    newNamedProject(app, '   ');
+    expect(app.project.project.name).toBe('Mein Haus');
+
+    renameProject(app, 'Ferienhaus');
+    expect(app.project.project.name).toBe('Ferienhaus');
+    renameProject(app, '  ');
+    expect(app.project.project.name).toBe('Ferienhaus');
+    app.project.undo();
+    expect(app.project.project.name).toBe('Mein Haus');
   });
 
   it('lets the tutorial be started again from the settings', () => {
@@ -165,6 +216,8 @@ describe('guided tour', () => {
     // Marked with a template in ToolRail.tsx
     for (const tool of TOOLS) marked.add(`tool-${tool.id}`);
     for (const group of TOOL_GROUPS) marked.add(`tool-group-${group.id}`);
+    // Not an element: the tour finds the selected room in the plan itself
+    marked.add(SELECTED_ROOM_TARGET);
     for (const s of TOUR_STEPS) for (const target of s.targets ?? []) expect(marked, `${s.id}: ${target}`).toContain(target);
   });
 
@@ -224,12 +277,21 @@ describe('guided tour', () => {
 describe('tour card position', () => {
   const viewport = { width: 390, height: 844 };
   const card = { width: 366, height: 220 };
-
-  it('is centered without an element', () => {
-    expect(placeTourCard(null, card, viewport)).toEqual({ left: 12, top: 312 });
+  const overlaps = (a: Rect, b: Rect) =>
+    Math.min(a.left + a.width, b.left + b.width) > Math.max(a.left, b.left) &&
+    Math.min(a.top + a.height, b.top + b.height) > Math.max(a.top, b.top);
+  const cardRect = (placement: ReturnType<typeof placeTourCard>, size: { width: number; height: number }): Rect => ({
+    left: placement.left,
+    top: placement.top,
+    width: size.width,
+    height: Math.min(size.height, placement.maxHeight),
   });
 
-  it('goes below an element at the top and above one at the bottom', () => {
+  it('is centered without an element', () => {
+    expect(placeTourCard(null, card, viewport)).toMatchObject({ left: 12, top: 312, spot: null });
+  });
+
+  it('goes below an element at the top and above the tool bar at the bottom', () => {
     const menu = { left: 6, top: 6, width: 44, height: 44 };
     expect(placeTourCard(menu, card, viewport).top).toBe(64);
     const toolbar = { left: 0, top: 776, width: 390, height: 68 };
@@ -243,17 +305,77 @@ describe('tour card position', () => {
     expect(position.left).toBeGreaterThanOrEqual(84);
   });
 
-  it('always stays on screen, even for an element as big as the screen', () => {
+  it('never covers the element: a too tall card gets a scrolling text instead (small phone)', () => {
+    const small = { width: 375, height: 548 };
+    const tall = { width: 351, height: 500 };
+    const toolbar = { left: 0, top: 480, width: 375, height: 68 };
+    const placement = placeTourCard(toolbar, tall, small);
+    expect(placement.maxHeight).toBeLessThan(tall.height);
+    expect(placement.maxHeight).toBeGreaterThanOrEqual(MIN_CARD_HEIGHT);
+    expect(overlaps(cardRect(placement, tall), toolbar)).toBe(false);
+  });
+
+  it('never covers any element that leaves room for it – checked on many places and phone sizes', () => {
+    const sizes = [
+      { width: 375, height: 548 },
+      { width: 390, height: 664 },
+      { width: 360, height: 740 },
+      { width: 667, height: 375 },
+      { width: 1024, height: 640 },
+    ];
+    for (const view of sizes) {
+      const size = { width: Math.min(400, view.width - 24), height: 260 };
+      for (let top = 0; top < view.height - 40; top += 37) {
+        for (const height of [44, 68, 120]) {
+          for (const [left, width] of [[0, 64], [8, 44], [0, view.width], [view.width - 60, 52]] as const) {
+            const target = { left, top, width, height: Math.min(height, view.height - top) };
+            const placement = placeTourCard(target, size, view);
+            const rect = cardRect(placement, size);
+            // A target too big to leave room is trimmed to its free part: that part must stay free
+            const highlighted = placement.spot ?? target;
+            expect(overlaps(rect, highlighted), JSON.stringify({ view, target })).toBe(false);
+            expect(rect.top).toBeGreaterThanOrEqual(0);
+            expect(rect.top + rect.height).toBeLessThanOrEqual(view.height);
+          }
+        }
+      }
+    }
+  });
+
+  it('docks at the edge for an element as big as the screen and highlights only the free part', () => {
     const plan = { left: 0, top: 120, width: 390, height: 640 };
-    const position = placeTourCard(plan, card, viewport);
-    expect(position.left).toBeGreaterThanOrEqual(12);
-    expect(position.top).toBeGreaterThanOrEqual(12);
-    expect(position.top + card.height).toBeLessThanOrEqual(viewport.height - 12);
+    const placement = placeTourCard(plan, card, viewport);
+    const rect = cardRect(placement, card);
+    expect(rect.top).toBeGreaterThanOrEqual(12);
+    expect(rect.top + rect.height).toBeLessThanOrEqual(viewport.height - 12);
+    expect(placement.spot).not.toBeNull();
+    expect(overlaps(rect, placement.spot!)).toBe(false);
+  });
+
+  it('docks at the side when held sideways, keeping the card readable', () => {
+    const view3d = { left: 64, top: 48, width: 686, height: 294 };
+    const size = { width: 320, height: 200 };
+    const placement = placeTourCard(view3d, size, { width: 750, height: 342 });
+    expect(placement.maxHeight).toBeGreaterThanOrEqual(size.height);
+    expect(overlaps(cardRect(placement, size), placement.spot!)).toBe(false);
   });
 
   it('only highlights the part of an element that is on screen', () => {
     expect(visiblePart({ left: 0, top: 700, width: 390, height: 500 }, viewport)).toEqual({ left: 0, top: 700, width: 390, height: 144 });
     expect(visiblePart({ left: 0, top: 900, width: 390, height: 500 }, viewport)).toBeNull();
     expect(visiblePart({ left: 10, top: 10, width: 0, height: 0 }, viewport)).toBeNull();
+  });
+
+  it('finds the selected room on screen (rooms step)', () => {
+    const app = services(createSampleProject());
+    applyTourStep(app, step('rooms'), true);
+    app.editor.set({ view: { scale: 0.5, offsetX: 0, offsetY: 0 } });
+    const canvas = { left: 0, top: 100, width: 390, height: 600 };
+    const rect = selectedRoomRect(app, canvas)!;
+    expect(rect).not.toBeNull();
+    expect(rect.top).toBeGreaterThanOrEqual(canvas.top);
+    expect(rect.top + rect.height).toBeLessThanOrEqual(canvas.top + canvas.height);
+    app.editor.set({ selectedIds: [] });
+    expect(selectedRoomRect(app, canvas)).toBeNull();
   });
 });
