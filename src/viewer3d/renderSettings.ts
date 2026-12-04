@@ -50,7 +50,8 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
   },
   medium: {
     pixelRatio: 1.5, walkPixelRatio: 1.25, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 4,
-    ambientOcclusion: true, ambientOcclusionScale: 0.5, ambientOcclusionSamples: 8, bloom: true,
+    // AO at 3/4 resolution: at half resolution thin creases (toilet seat on the bowl) became dotted lines
+    ambientOcclusion: true, ambientOcclusionScale: 0.75, ambientOcclusionSamples: 8, bloom: true,
     textureSize: 512, detailedFurniture: true, maxLamps: 4, lampShadowSize: 512, anisotropy: 4,
   },
   high: {

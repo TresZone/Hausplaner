@@ -50,13 +50,34 @@ export function roundedOutline(
     const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     return { x: (sign * -(b.y - a.y)) / length, y: (sign * (b.x - a.x)) / length };
   });
+  // Distance of each arc's center from the edges. Deep insets with a large smallest radius (the bottom of
+  // a basin) would push the centers of neighbouring corners past each other and fold the outline over
+  // itself; so along every edge the corners together may use at most the edge's length.
+  const offsets = points.map((p) => Math.max(p.r, inset + minRadius));
+  const tangents = points.map((_, i) => {
+    const n1 = normals[(i - 1 + n) % n]!;
+    const n2 = normals[i]!;
+    const cross = Math.abs(n1.x * n2.y - n1.y * n2.x);
+    return cross / Math.max(1e-9, 1 + n1.x * n2.x + n1.y * n2.y);
+  });
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < n; i++) {
+      const next = (i + 1) % n;
+      const length = Math.hypot(points[next]!.x - points[i]!.x, points[next]!.y - points[i]!.y);
+      const used = offsets[i]! * tangents[i]! + offsets[next]! * tangents[next]!;
+      if (used <= length + 1e-9) continue;
+      const factor = length / used;
+      offsets[i] = Math.max(inset, offsets[i]! * factor);
+      offsets[next] = Math.max(inset, offsets[next]! * factor);
+    }
+  }
   const result: Vec2[] = [];
   for (let i = 0; i < n; i++) {
     const previous = (i - 1 + n) % n;
     const p = points[i]!;
     const n1 = normals[previous]!;
     const n2 = normals[i]!;
-    const offset = Math.max(p.r, inset + minRadius);
+    const offset = offsets[i]!;
     const center = intersectOffsetLines(p, n1, n2, offset);
     const radius = offset - inset;
     const a0 = Math.atan2(-n1.y, -n1.x);
