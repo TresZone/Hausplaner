@@ -1,0 +1,44 @@
+{
+  "format": "hausplaner",
+  "version": 3,
+  "id": "project_beispiel",
+  "name": "Beispiel: kleines Haus",
+  "floors": [
+    {
+      "id": "floor_eg",
+      "name": "Erdgeschoss",
+      "elevation": 0,
+      "height": 275,
+      "walls": [
+        { "id": "wall_oben", "start": { "x": 0, "y": 0 }, "end": { "x": 1000, "y": 0 }, "thickness": 36.5, "height": 250 },
+        { "id": "wall_rechts", "start": { "x": 1000, "y": 0 }, "end": { "x": 1000, "y": 800 }, "thickness": 36.5, "height": 250 },
+        { "id": "wall_unten", "start": { "x": 1000, "y": 800 }, "end": { "x": 0, "y": 800 }, "thickness": 36.5, "height": 250 },
+        { "id": "wall_links", "start": { "x": 0, "y": 800 }, "end": { "x": 0, "y": 0 }, "thickness": 36.5, "height": 250 },
+        { "id": "wall_innen", "start": { "x": 600, "y": 0 }, "end": { "x": 600, "y": 800 }, "thickness": 11.5, "height": 250 }
+      ],
+      "openings": [
+        { "id": "door_haustuer", "wallId": "wall_unten", "kind": "door", "offset": 700, "width": 101, "height": 213.5, "sillHeight": 0, "doorStyle": "entrance" },
+        { "id": "door_schlafen", "wallId": "wall_innen", "kind": "door", "offset": 650, "width": 88.5, "height": 201, "sillHeight": 0 },
+        { "id": "window_wohnen", "wallId": "wall_oben", "kind": "window", "offset": 300, "width": 201, "height": 138.5, "sillHeight": 90 },
+        { "id": "window_schlafen", "wallId": "wall_rechts", "kind": "window", "offset": 400, "width": 126, "height": 138.5, "sillHeight": 90 }
+      ],
+      "rooms": [
+        { "id": "room_wohnen", "name": "Wohnen / Essen", "polygon": [{ "x": 20, "y": 20 }, { "x": 590, "y": 20 }, { "x": 590, "y": 780 }, { "x": 20, "y": 780 }], "floorMaterialId": "oak-parquet" },
+        { "id": "room_schlafen", "name": "Schlafen", "polygon": [{ "x": 610, "y": 20 }, { "x": 980, "y": 20 }, { "x": 980, "y": 780 }, { "x": 610, "y": 780 }], "floorMaterialId": "carpet-beige" }
+      ],
+      "objects": [
+        { "id": "object_bett", "catalogId": "double-bed", "position": { "x": 800, "y": 125 }, "elevation": 0, "rotation": 0, "scale": { "x": 1, "y": 1, "z": 1 } },
+        { "id": "object_schrank", "catalogId": "wardrobe", "position": { "x": 800, "y": 700 }, "elevation": 0, "rotation": 180, "scale": { "x": 1, "y": 1, "z": 1 } },
+        { "id": "object_sofa", "catalogId": "sofa-3", "position": { "x": 300, "y": 600 }, "elevation": 0, "rotation": 180, "scale": { "x": 1, "y": 1, "z": 1 } },
+        { "id": "object_tisch", "catalogId": "dining-table", "position": { "x": 300, "y": 200 }, "elevation": 0, "rotation": 0, "scale": { "x": 1, "y": 1, "z": 1 } }
+      ],
+      "roof": { "kind": "gable", "pitch": 35, "overhang": 50, "ridge": "x" }
+    }
+  ],
+  "materials": [],
+  "site": {
+    "areas": [
+      { "id": "site_terrasse", "kind": "terrace", "polygon": [{ "x": 620, "y": 818 }, { "x": 980, "y": 818 }, { "x": 980, "y": 1100 }, { "x": 620, "y": 1100 }] }
+    ]
+  }
+}
