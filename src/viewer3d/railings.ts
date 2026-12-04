@@ -143,7 +143,7 @@ function post(p: StairPlanPoint, bottom: number, top: number, size: number): THR
  * Bar along a (sloped) line from a to b: its cross-section stays upright, from `bottom` to `top` cm above
  * the line, `thickness` cm across. The ends reach half the thickness further, so corners close.
  */
-function sloped(a: StairPlanPoint, b: StairPlanPoint, bottom: number, top: number, thickness: number): THREE.BufferGeometry {
+export function sloped(a: StairPlanPoint, b: StairPlanPoint, bottom: number, top: number, thickness: number): THREE.BufferGeometry {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = Math.hypot(dx, dy) || 1;
@@ -162,14 +162,15 @@ function sloped(a: StairPlanPoint, b: StairPlanPoint, bottom: number, top: numbe
     corner(start, -1, bottom), corner(start, 1, bottom), corner(start, 1, top), corner(start, -1, top),
     corner(end, -1, bottom), corner(end, 1, bottom), corner(end, 1, top), corner(end, -1, top),
   ];
-  // Outward-facing quads (each as two triangles), flat shaded
+  // Quads (each as two triangles), counter-clockwise seen from outside, so their front faces point
+  // outwards. Plan y becomes world z, which mirrors the plan: the order is the reverse of the plan view.
   const faces = [
-    [0, 3, 2, 1], // start
-    [4, 5, 6, 7], // end
-    [0, 1, 5, 4], // bottom
-    [3, 7, 6, 2], // top
-    [0, 4, 7, 3], // left
-    [1, 2, 6, 5], // right
+    [0, 1, 2, 3], // start
+    [4, 7, 6, 5], // end
+    [0, 4, 5, 1], // bottom
+    [3, 2, 6, 7], // top
+    [0, 3, 7, 4], // left
+    [1, 5, 6, 2], // right
   ];
   const positions: number[] = [];
   for (const [p, q, r, s] of faces) {
