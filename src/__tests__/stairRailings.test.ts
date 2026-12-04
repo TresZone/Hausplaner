@@ -10,7 +10,7 @@ import { createSampleProject } from '../model/sampleProject';
 import { floorsBottomUp, HANDRAIL_HEIGHT, stairRailings, stairSideRailings, stairwellRailings } from '../model/stairs';
 import { MODEL_VERSION, STAIR_RAILING_STYLES, type Floor, type Project, type StairRailingStyle } from '../model/types';
 import { createMaterials } from '../viewer3d/materials';
-import { buildRailings, railingRuns } from '../viewer3d/railings';
+import { buildRailings, railingRuns, sloped } from '../viewer3d/railings';
 import { FurnitureLibrary } from '../viewer3d/furniture';
 import { buildFloor } from '../viewer3d/sceneBuilder';
 import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
@@ -214,5 +214,30 @@ describe('railing in the project file (format version 4)', () => {
     expect(loaded.find((object) => object.id === stair.id)!.railing).toBeUndefined();
     // Only stairs have a railing
     expect(loaded.find((object) => object.id === sofa.id)!.railing).toBeUndefined();
+  });
+});
+
+describe('railing geometry', () => {
+  it('turns every face of a sloped handrail outwards, so nothing shows through it', () => {
+    // Handrails rising in all four plan directions (the plan is mirrored in the 3D world)
+    const lines: Array<[{ x: number; y: number; z: number }, { x: number; y: number; z: number }]> = [
+      [{ x: 0, y: 0, z: 0 }, { x: 200, y: 0, z: 150 }],
+      [{ x: 0, y: 0, z: 0 }, { x: 0, y: 200, z: 150 }],
+      [{ x: 0, y: 0, z: 0 }, { x: -200, y: 0, z: 150 }],
+      [{ x: 0, y: 0, z: 0 }, { x: 0, y: -200, z: 150 }],
+    ];
+    for (const [a, b] of lines) {
+      const geometry = sloped(a, b, 85, 90, 6);
+      geometry.computeBoundingBox();
+      const center = geometry.boundingBox!.getCenter(new THREE.Vector3());
+      const position = geometry.getAttribute('position');
+      const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      for (let i = 0; i < position.count; i += 3) {
+        corners.forEach((corner, k) => corner.fromBufferAttribute(position, i + k));
+        const normal = new THREE.Triangle(corners[0], corners[1], corners[2]).getNormal(new THREE.Vector3());
+        const middle = corners[0]!.clone().add(corners[1]!).add(corners[2]!).divideScalar(3);
+        expect(normal.dot(middle.sub(center))).toBeGreaterThan(0);
+      }
+    }
   });
 });
