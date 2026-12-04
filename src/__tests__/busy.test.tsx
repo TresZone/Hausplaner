@@ -1,9 +1,13 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorStore } from '../editor2d/editorState';
 import { BusyBar } from '../ui/BusyBar';
-import { BusyTracker, nextPaint } from '../utils/busy';
+import { BusyTracker, PAINT_FRAMES, nextPaint } from '../utils/busy';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('busy line', () => {
   it('shows while at least one job runs', () => {
@@ -56,6 +60,23 @@ describe('busy line', () => {
 
   it('nextPaint resolves outside the browser too', async () => {
     await expect(nextPaint()).resolves.toBeUndefined();
+  });
+
+  it('waits several frames, so the line is surely on screen before a job blocks the page', async () => {
+    const frames: Array<() => void> = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => frames.push(callback));
+    let painted = false;
+    const waiting = nextPaint().then(() => {
+      painted = true;
+    });
+    for (let frame = 1; frame <= PAINT_FRAMES; frame++) {
+      expect(painted).toBe(false);
+      frames.shift()!();
+      await Promise.resolve();
+    }
+    await waiting;
+    expect(painted).toBe(true);
+    expect(PAINT_FRAMES).toBeGreaterThanOrEqual(2);
   });
 
   it('is part of every editor, so every slow job can use it', () => {

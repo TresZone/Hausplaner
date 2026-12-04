@@ -4,8 +4,8 @@ import { Store } from './store';
  * Tells the user that the app is working (thin animated line below the bars, see ui/BusyBar.tsx).
  *
  * Any slow job announces itself with `begin()` (and calls the returned function when done) or runs through
- * `run()`. Several jobs may overlap; the line shows while at least one is running. It fades in only after a
- * short moment (CSS), so quick jobs do not make it flicker.
+ * `run()`. Several jobs may overlap; the line shows while at least one is running. A job that blocks the page
+ * must start only after the line has been painted (`run()` and the 3D view wait for that).
  */
 export class BusyTracker extends Store<{ readonly jobs: number }> {
   constructor() {
@@ -42,13 +42,22 @@ export class BusyTracker extends Store<{ readonly jobs: number }> {
   }
 }
 
-/** Resolves after the browser has drawn the current state of the page (two animation frames). */
+/** Animation frames to wait so a change of the page is surely on screen (Safari on iPhones needs more than one). */
+export const PAINT_FRAMES = 3;
+
+/** Resolves after the browser has drawn the current state of the page. */
 export function nextPaint(): Promise<void> {
   return new Promise((resolve) => {
     if (typeof requestAnimationFrame !== 'function') {
       setTimeout(resolve, 0);
       return;
     }
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    let left = PAINT_FRAMES;
+    const tick = () => {
+      left -= 1;
+      if (left <= 0) resolve();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   });
 }
