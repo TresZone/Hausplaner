@@ -3,8 +3,12 @@ import type { CatalogItem, Part } from '../types';
 
 /** Bedroom: upholstered beds with mattress, duvet and pillows, wardrobes, children's furniture. */
 
-/** Puffy pillow lying on the mattress (lower edge at z), tilted a little towards the headboard. */
-const pillow = (x: number, y: number, z: number, w: number): Part => cushion(x, y, z, w, 42, 13, C.pillow, { pitch: 12 });
+/**
+ * Puffy pillow lying flat on a mattress whose top is at `mattressTop`: it sinks in, so its thin seam rests
+ * just above the mattress and the full middle bulges up.
+ */
+const pillow = (x: number, y: number, mattressTop: number, w: number): Part =>
+  cushion(x, y, mattressTop - 4, w, 42, 12, C.pillow);
 
 /** Bed with the headboard at the back (against the wall), d = length. */
 function bed(w: number, d: number, frame: string, pillows: number, options: { duvet?: string; throw?: string } = {}): Part[] {
@@ -18,10 +22,10 @@ function bed(w: number, d: number, frame: string, pillows: number, options: { du
     rbox(0, -d * 0.24, 52, w - 4, 10, 6.5, options.duvet ?? C.blanket, 3),
   ];
   if (options.throw) parts.push(rbox(0, d / 2 - 24, 55.5, w - 4, 32, 3, options.throw, 1.5));
-  // Soft pillows (80 × 40 cm style), leaning slightly against the headboard
+  // Soft pillows (80 × 40 cm style), lying flat in front of the headboard
   const pillowW = (w - 14) / pillows;
   for (let i = 0; i < pillows; i++) {
-    parts.push(pillow(-w / 2 + 7 + pillowW * (i + 0.5), -d / 2 + 30, 52, Math.min(pillowW - 4, 80)));
+    parts.push(pillow(-w / 2 + 7 + pillowW * (i + 0.5), -d / 2 + 30, 53, Math.min(pillowW - 4, 80)));
   }
   return parts;
 }
@@ -37,7 +41,7 @@ export const SLEEPING_ITEMS: CatalogItem[] = [
     rbox(0, -101, 0, 180, 8, 120, C.velvet, 3),
     rbox(0, 22, 62, 178, 150, 7, C.linen, 3),
     rbox(0, 70, 68.5, 174, 34, 3, C.fabricSand, 1.5),
-    ...[-42, 42].map((x) => pillow(x, -72, 62, 78)),
+    ...[-42, 42].map((x) => pillow(x, -72, 63, 78)),
   ], { againstWall: true }),
   item('bunk-bed', 'Etagenbett', 'sleeping', [100, 208, 165], [
     ...[[-47, -101], [47, -101], [-47, 101], [47, 101]].map(([x, y]) => box(x!, y!, 0, 6, 6, 165, C.lightWood)),
@@ -49,7 +53,7 @@ export const SLEEPING_ITEMS: CatalogItem[] = [
       box(0, 101, z, 88, 6, 14, C.lightWood),
       rbox(0, 0, z + 4, 88, 196, 14, C.pillow, 4),
       rbox(0, 20, z + 17.5, 86, 140, 4, C.blanket, 2),
-      pillow(0, -76, z + 17, 62),
+      pillow(0, -76, z + 18, 62),
     ]),
     // Guard rail above and the ladder at the foot end
     box(-47, 0, 150, 6, 196, 6, C.lightWood),
