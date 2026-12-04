@@ -7,7 +7,7 @@ import { EditorStore } from '../editor2d/editorState';
 import { parseProject, serializeProject } from '../io/projectJson';
 import { ProjectStore } from '../model/projectStore';
 import { createSampleProject } from '../model/sampleProject';
-import { floorsBottomUp, HANDRAIL_HEIGHT, stairRailings, stairSideRailings, stairwellRailings } from '../model/stairs';
+import { floorsBottomUp, HANDRAIL_HEIGHT, stairRailings, stairSideRailings, stairwellRailings, stepTopAt } from '../model/stairs';
 import { MODEL_VERSION, STAIR_RAILING_STYLES, type Floor, type Project, type StairRailingStyle } from '../model/types';
 import { createMaterials } from '../viewer3d/materials';
 import { buildRailings, railingRuns, sloped } from '../viewer3d/railings';
@@ -253,5 +253,39 @@ describe('wall handrail', () => {
     expect(names('bars')).toEqual(['stair-railing-steel', 'stair-railing-wood']);
     expect(names('rods')).toEqual(['stair-railing-steel']);
     expect(names('glass')).toEqual(['stair-railing-steel']);
+  });
+});
+
+describe('railing bars on the steps', () => {
+  it('stands every bar on the step below it, the rear bar of a step too', () => {
+    const materials = createMaterials();
+    const railingMaterials = { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, glass: materials.railingGlass };
+    for (const id of STAIR_IDS) {
+      const sides = stairSideRailings(freeStair(id, 'bars'));
+      const group = buildRailings(railingRuns(sides, []), railingMaterials);
+      const bars = group.getObjectByName('stair-railing-white') as THREE.Mesh;
+      const position = bars.geometry.getAttribute('position');
+      const steps = sides.flatMap((side) => side.steps);
+      let floating = 0;
+      let count = 0;
+      // Each bar is one box of 36 vertices (non-indexed)
+      for (let start = 0; start < position.count; start += 36) {
+        let minY = Infinity;
+        let x = 0;
+        let z = 0;
+        for (let i = start; i < start + 36; i++) {
+          minY = Math.min(minY, position.getY(i));
+          x += position.getX(i) / 36;
+          z += position.getZ(i) / 36;
+        }
+        const bottom = minY * 100;
+        const tread = stepTopAt(steps, { x: x * 100, y: z * 100 }, NaN);
+        count += 1;
+        expect(tread, `${id}: a bar outside the steps`).not.toBeNaN();
+        if (Math.abs(bottom - tread) > 0.01) floating += 1;
+      }
+      expect(count, id).toBeGreaterThan(10);
+      expect(floating, id).toBe(0);
+    }
   });
 });

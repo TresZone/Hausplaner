@@ -19,8 +19,9 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 ## Was kann der Hausplaner?
 
 **Leicht einsteigen**
-- Beim ersten Öffnen begrüßt dich ein Startbildschirm: **Tutorial starten**, **Neue Zeichnung** oder **Datei laden**
-- Das Tutorial führt in 20 kurzen Schritten durch die ganze App – Zeichnen, Türen und Fenster, Räume, Materialien, Stockwerke, Treppen, Möbel, Garten, 3D, Begehen, Fotos und Speichern. Es zeigt jeweils auf die richtige Stelle, und du kannst alles gleich ausprobieren. Wiederholen: **Menü › Einstellungen › Tutorial starten**
+- Ein Startbildschirm begrüßt dich bei jedem Start: beim ersten Mal mit **Tutorial starten**, später mit **Weitermachen mit „Name deines Hauses“** (mit kleinem Grundriss), dazu **Neue Zeichnung** (fragt nach dem Namen des Hauses) und **Datei laden**. Wer direkt weitermachen will, stellt das unter **Einstellungen › Beim Start** um
+- Den Namen des Hauses änderst du im Panel, wenn nichts ausgewählt ist
+- Das Tutorial führt in 20 kurzen Schritten durch die ganze App – Zeichnen, Türen und Fenster, Räume, Materialien, Stockwerke, Treppen, Möbel, Garten, 3D, Begehen, Fotos und Speichern. Es zeigt jeweils auf die richtige Stelle, ohne sie zu verdecken, und du kannst alles gleich ausprobieren. Wiederholen: **Menü › Einstellungen › Tutorial starten**
 
 **Grundriss zeichnen**
 - Wände ziehen, Türen und Fenster einsetzen – mit Einrasten an Raster und Winkeln und Maßangaben

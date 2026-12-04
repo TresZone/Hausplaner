@@ -24,12 +24,21 @@ describe('settings', () => {
     expect(parseSettings('{kaputt')).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings('"text"')).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS.startTool).toBe('select');
-    expect(DEFAULT_SETTINGS.startup).toBe('restore');
+    expect(DEFAULT_SETTINGS.startup).toBe('welcome');
   });
 
   it('reads saved values and replaces unknown ones one by one', () => {
-    const settings = parseSettings(JSON.stringify({ startTool: 'wall', startup: 'ask', startView: 'laser', lookSensitivity: 1.5 }));
-    expect(settings).toEqual({ startTool: 'wall', startup: 'ask', startView: 'auto', lookSensitivity: 1.5 });
+    const settings = parseSettings(JSON.stringify({ version: 2, startTool: 'wall', startup: 'new', startView: 'laser', lookSensitivity: 1.5 }));
+    expect(settings).toEqual({ startTool: 'wall', startup: 'new', startView: 'auto', lookSensitivity: 1.5 });
+  });
+
+  it('moves older start settings to the welcome screen ("Nachfragen" and the old default "Weitermachen")', () => {
+    expect(parseSettings('{"startup": "ask"}').startup).toBe('welcome');
+    expect(parseSettings('{"startup": "restore"}').startup).toBe('welcome');
+    expect(parseSettings('{"startup": "new"}').startup).toBe('new');
+    // Chosen again after the change: kept
+    expect(parseSettings('{"version": 2, "startup": "restore"}').startup).toBe('restore');
+    expect(parseSettings('{"version": 2, "startup": "ask"}').startup).toBe('welcome');
   });
 
   it('keeps the look speed within its limits', () => {
