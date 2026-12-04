@@ -89,7 +89,7 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
           </button>
         ))}
       </div>
-      <p className="note">Zu sehen in der 3D-Ansicht. Beim Begehen öffnest und schließt du Türen mit E, einem Klick oder der Tür-Taste; in der 3D-Ansicht mit einem Doppelklick.</p>
+      <p className="note">Zu sehen in der 3D-Ansicht. Beim Begehen öffnest und schließt du Türen mit F, einem Klick oder der Tür-Taste; in der 3D-Ansicht mit einem Doppelklick.</p>
     </>
   );
 }
