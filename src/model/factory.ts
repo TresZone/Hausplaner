@@ -2,7 +2,7 @@ import { createId } from './ids';
 import { pointInPolygon } from '../utils/geometry';
 import { detectRooms, reconcileRooms } from './rooms';
 import { wallSideRooms } from './surfaces';
-import { MODEL_VERSION, type Floor, type Opening, type OpeningKind, type PlacedObject, type Project, type Room, type Vec2, type Wall } from './types';
+import { MODEL_VERSION, type Floor, type Opening, type OpeningKind, type PlacedObject, type Project, type ProjectMode, type Room, type Vec2, type Wall } from './types';
 
 export const DEFAULT_WALL_THICKNESS = 24;
 export const DEFAULT_WALL_HEIGHT = 250;
@@ -31,7 +31,7 @@ export function createFloor(name: string, elevation = 0): Floor {
   };
 }
 
-export function createEmptyProject(name = 'Neues Projekt'): Project {
+export function createEmptyProject(name = 'Neues Projekt', mode: ProjectMode = 'offline'): Project {
   return {
     version: MODEL_VERSION,
     id: createId('project'),
@@ -39,6 +39,7 @@ export function createEmptyProject(name = 'Neues Projekt'): Project {
     floors: [createFloor('Erdgeschoss')],
     materials: [],
     site: { areas: [] },
+    mode,
   };
 }
 

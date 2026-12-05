@@ -2,6 +2,7 @@ import { DEFAULT_HOUSE_NAME, loadSample, newNamedProject, type EditorServices } 
 import type { ToolId, ViewMode } from '../editor2d/editorState';
 import { hasContent } from '../io/autosave';
 import { worldToScreen } from '../editor2d/viewport';
+import { floorsBottomUp as floorsBottomUpOf } from '../model/stairs';
 import type { IconName } from './icons';
 
 /**
@@ -34,6 +35,8 @@ export interface TourStep {
   readonly view?: 'plan' | '3d';
   /** Select a room of the active floor, so the panel shows its properties and materials. */
   readonly selectRoom?: boolean;
+  /** Switch to the ground floor with nothing selected, so the panel shows the plot ("Grundstück"). */
+  readonly showPlot?: boolean;
 }
 
 const click = (c: TourContext) => (c.touch ? 'Tippe' : 'Klicke');
@@ -47,7 +50,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: 'intro',
     icon: 'sample',
     title: 'Willkommen zur Tour',
-    text: 'In 20 kurzen Schritten lernst du alles Wichtige kennen. Die Tour bleibt offen, während du etwas ausprobierst. Aufhören kannst du jederzeit mit dem ×.',
+    text: 'In 21 kurzen Schritten lernst du alles Wichtige kennen. Die Tour bleibt offen, während du etwas ausprobierst. Aufhören kannst du jederzeit mit dem ×.',
   },
   {
     id: 'menu',
@@ -176,6 +179,18 @@ export const TOUR_STEPS: readonly TourStep[] = [
       `Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Bäume gibt es bei den Möbeln unter „Außen“.`,
   },
   {
+    id: 'plot',
+    icon: 'globe',
+    title: 'Dein echtes Grundstück',
+    targets: ['plot', 'online', 'panel'],
+    tool: 'select',
+    view: 'plan',
+    showPlot: true,
+    text:
+      'Im Online-Modus lädst du dein Grundstück per Adresse oder Flurstück vom Land Hessen; die Grenze erscheint wie die orange Linie hier. ' +
+      'Dieses Beispiel ist erfunden und kommt nicht aus dem Internet. Den Modus wählst du bei „Neue Zeichnung“.',
+  },
+  {
     id: 'view3d',
     icon: 'view3d',
     title: 'Dein Haus in 3D',
@@ -262,7 +277,11 @@ export function applyTourStep(services: EditorServices, step: TourStep, compact:
   if (step.tool && state.tool !== step.tool) Object.assign(patch, { tool: step.tool, placingItemId: null });
   const view = viewForStep(step.view, state.viewMode, compact);
   if (view !== state.viewMode) Object.assign(patch, { viewMode: view });
-  if (step.selectRoom) {
+  if (step.showPlot) {
+    const ground = floorsBottomUpOf(project.project)[0];
+    if (ground && state.activeFloorId !== ground.id) Object.assign(patch, { activeFloorId: ground.id });
+    if (state.selectedIds.length > 0) Object.assign(patch, { selectedIds: [] });
+  } else if (step.selectRoom) {
     const floor = project.project.floors.find((f) => f.id === state.activeFloorId) ?? project.project.floors[0];
     // Pick the biggest room: easy to see and to recognise
     const room = [...(floor?.rooms ?? [])].sort((a, b) => polygonArea(b.polygon) - polygonArea(a.polygon))[0];

@@ -76,6 +76,12 @@ export function createMaterials() {
     }),
     /** Outline of selected garden areas. */
     siteSelected: new THREE.LineBasicMaterial({ color: '#2f6fe0' }),
+    /** Boundary of the own plot (format 6): a bright band on the ground … */
+    plotBoundary: new THREE.MeshStandardMaterial({ color: '#d9722b', roughness: 0.7 }),
+    /** … with boundary stones (granite) at the corners … */
+    boundaryStone: new THREE.MeshStandardMaterial({ color: '#cfccc4', roughness: 0.85 }),
+    /** … and the neighbours' boundaries as thin grey lines. */
+    neighbourBoundary: new THREE.MeshStandardMaterial({ color: '#8b8a84', roughness: 0.9 }),
   };
 }
 
