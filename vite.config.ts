@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { serviceWorkerPlugin } from './serviceWorkerPlugin.ts';
+import { securityPolicyPlugin } from './securityPolicyPlugin.ts';
 
 // "npm run build"        -> installable web app (PWA) in /dist, e.g. for GitHub Pages
 // "npm run build:single" -> one self-contained HTML file in /dist-single (opens via double-click)
@@ -17,7 +18,10 @@ export default defineConfig(({ mode, command }) => {
       __BUILD_TIME__: JSON.stringify(command === 'build' ? new Date().toISOString() : ''),
       __BUILD_COMMIT__: JSON.stringify((env.GITHUB_SHA ?? '').slice(0, 7)),
     },
-    plugins: single ? [react(), viteSingleFile()] : [react(), serviceWorkerPlugin()],
+    // The security policy (allowed servers, see securityPolicyPlugin.ts) is added to every built page
+    plugins: single
+      ? [react(), viteSingleFile(), securityPolicyPlugin(true)]
+      : [react(), serviceWorkerPlugin(), securityPolicyPlugin(false)],
     // Relative paths, so the app works in any sub folder (GitHub Pages: user.github.io/repo/)
     base: './',
     // Three.js alone is ~600 kB, so the default 500 kB warning is expected

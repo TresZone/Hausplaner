@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 5;
+export const MODEL_VERSION = 6;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -23,7 +23,14 @@ export interface Project {
   readonly materials: readonly Material[];
   /** Garden and outdoor surfaces around the house (Phase 7). */
   readonly site: Site;
+  /**
+   * Offline (default) or online project (format 6). Only online projects may contact the official map servers,
+   * e.g. to load the real plot ("Grundstück"); offline projects never contact any server.
+   */
+  readonly mode: ProjectMode;
 }
+
+export type ProjectMode = 'offline' | 'online';
 
 export interface Floor {
   readonly id: Id;
@@ -73,6 +80,42 @@ export interface SiteArea {
 
 export interface Site {
   readonly areas: readonly SiteArea[];
+  /** Where the plan lies on earth (format 6). Missing: not placed (no real plot loaded). */
+  readonly geo?: GeoReference;
+  /** Land parcels ("Flurstücke") around the house (format 6): the own plot and its neighbours. */
+  readonly parcels?: readonly Parcel[];
+}
+
+/**
+ * Link between the plan and the official coordinate system ETRS89 / UTM zone 32N (EPSG:25832, meters),
+ * which the land survey offices in Hessen use. See model/parcels.ts for the conversion.
+ */
+export interface GeoReference {
+  readonly crs: 'EPSG:25832';
+  /** UTM easting (m) of the plan point (0, 0). */
+  readonly easting: number;
+  /** UTM northing (m) of the plan point (0, 0). */
+  readonly northing: number;
+  /** Clockwise rotation of the plan against grid north (degrees). 0: north is up in the plan. */
+  readonly rotation: number;
+}
+
+/** A land parcel ("Flurstück") as a polygon in the plan (cm). Read-only data from the land registry or a file. */
+export interface Parcel {
+  readonly id: Id;
+  /** The user's own plot (drawn strongly); false: a neighbour (drawn thin). */
+  readonly main: boolean;
+  /** Short name, e.g. "Flurstück 123/4". */
+  readonly label: string;
+  /** Gemarkung (cadastral district), e.g. "Musterhausen". */
+  readonly district?: string;
+  /** Flur number within the Gemarkung. */
+  readonly flur?: string;
+  /** Flurstück number, e.g. "123/4". */
+  readonly number?: string;
+  /** Official area (m²) when known; otherwise computed from the polygon. */
+  readonly officialArea?: number;
+  readonly polygon: readonly Vec2[];
 }
 
 /** A straight wall segment. start/end lie on the wall's center line. */

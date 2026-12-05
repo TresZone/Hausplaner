@@ -121,17 +121,17 @@ describe('garage door', () => {
     expect(garageDoorClearance(layout, 1) / 100).toBeGreaterThan(PLAYER.height);
   });
 
-  it('is saved in format 5 and older files still open', () => {
-    expect(MODEL_VERSION).toBe(5);
+  it('is saved in format 5 (or later) and older files still open', () => {
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(5);
     const project = projectOf(garageFloor());
     const loaded = parseProject(serializeProject(project));
     expect(loaded.floors[0]!.openings[0]!.doorStyle).toBe('garage');
-    // A version 4 file (no garage doors yet) is read and lifted to version 5
+    // A version 4 file (no garage doors yet) is read and lifted to the current version
     const old = JSON.parse(serializeProject(project)) as { version: number; floors: Array<{ openings: Array<Record<string, unknown>> }> };
     old.version = 4;
     delete old.floors[0]!.openings[0]!.doorStyle;
     const migrated = parseProject(JSON.stringify(old));
-    expect(migrated.version).toBe(5);
+    expect(migrated.version).toBe(MODEL_VERSION);
     expect(migrated.floors[0]!.openings[0]!.doorStyle).toBeUndefined();
   });
 });

@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 5` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 6` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 
 Grundgerüst:
@@ -30,9 +30,10 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 5,
+  "version": 6,
   "id": "project_1",
   "name": "Mein Haus",
+  "mode": "offline",
   "floors": [ /* Stockwerke, unterstes zuerst */ ],
   "materials": [],
   "site": { "areas": [ /* Garten */ ] }
@@ -119,6 +120,11 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
 ```
 
 `kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich). Bäume und Gartenmöbel sind Objekte (Kategorie „Außen“) im Erdgeschoss.
+
+**Grundstück (ab Format 6, optional):** `mode` ist `"offline"` (Standard) oder `"online"`. Ein geladenes Grundstück steht in
+`site.parcels` (Flurstücke mit `polygon` in cm, `main: true` für das eigene Grundstück, dazu `label`, `district` = Gemarkung,
+`flur`, `number`, `officialArea` in m²) und `site.geo` (UTM-Koordinaten EPSG:25832 des Planpunkts (0, 0) und `rotation` gegen Norden).
+Beides erzeugt der Hausplaner selbst beim Laden des Grundstücks – beim Schreiben von Hand einfach weglassen.
 
 ## 9. Materialien
 

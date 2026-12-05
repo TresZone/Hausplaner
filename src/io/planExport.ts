@@ -59,7 +59,11 @@ export function exportBounds(project: Project, floors: readonly Floor[], content
         );
       }
     }
-    if (content.garden && floor.id === ground?.id) points.push(...project.site.areas.flatMap((area) => area.polygon));
+    if (content.garden && floor.id === ground?.id) {
+      points.push(...project.site.areas.flatMap((area) => area.polygon));
+      // The own plot is printed whole; neighbours are cut off at the edge of the sheet
+      points.push(...(project.site.parcels ?? []).filter((parcel) => parcel.main).flatMap((parcel) => parcel.polygon));
+    }
   }
   return boundsOf(points);
 }
@@ -116,6 +120,7 @@ function renderSheet(
     stairwells: stairCutouts(below),
     railings: stairRailings(below, floor),
     siteAreas: withGarden ? project.site.areas : [],
+    parcels: withGarden ? (project.site.parcels ?? []) : [],
     siteDraft: null,
     width,
     height,

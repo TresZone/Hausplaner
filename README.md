@@ -8,7 +8,7 @@
 
 ### [▶ Hausplaner jetzt öffnen](https://treszone.github.io/Hausplaner/)
 
-Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch offline
+Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch offline · auf Wunsch mit deinem echten Grundstück (Hessen)
 
 [![Veröffentlichung](https://github.com/TresZone/Hausplaner/actions/workflows/deploy.yml/badge.svg)](https://github.com/TresZone/Hausplaner/actions/workflows/deploy.yml)
 
@@ -22,7 +22,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Ein Startbildschirm begrüßt dich bei jedem Start: beim ersten Mal mit **Tutorial starten**, später mit **Weitermachen mit „Name deines Hauses“** (mit kleinem Grundriss), dazu **Neue Zeichnung** (fragt nach dem Namen des Hauses) und **Datei laden**. Wer direkt weitermachen will, stellt das unter **Einstellungen › Beim Start** um
 - Den Namen des Hauses änderst du im Panel, wenn nichts ausgewählt ist
 - Sanfte, kurze Animationen: Die App baut sich beim Start auf, der Startbildschirm blendet sich ein und wird nach deiner Wahl wie ein Blatt vom Block abgerissen und fliegt zur Seite weg, unter dem großen Logo entsteht der Schriftzug „Hausplaner“ wie eine Skizze aus gestrichelten Hilfslinien und wird dann nachgezeichnet, im Hintergrund der Startseite zeichnen sich feine Konstruktionslinien, eine Hausansicht und ein kleiner Grundriss, der kleine Grundriss bei „Weitermachen“ zeichnet sich selbst, Werkzeuge, Dialoge und Ansichten gleiten herein. Ist am Gerät „Bewegung reduzieren“ eingeschaltet, bleibt alles ruhig
-- Das Tutorial führt in 20 kurzen Schritten durch die ganze App – Zeichnen, Türen und Fenster, Räume, Materialien, Stockwerke, Treppen, Möbel, Garten, 3D, Begehen, Fotos und Speichern. Es zeigt jeweils auf die richtige Stelle, ohne sie zu verdecken (der blaue Rahmen bleibt auch an Notch, Home-Leiste und Bildschirmrand ganz sichtbar), und du kannst alles gleich ausprobieren. Wiederholen: **Menü › Einstellungen › Tutorial starten**
+- Das Tutorial führt in 21 kurzen Schritten durch die ganze App – Zeichnen, Türen und Fenster, Räume, Materialien, Stockwerke, Treppen, Möbel, Garten, Grundstück (Online-Modus), 3D, Begehen, Fotos und Speichern. Es zeigt jeweils auf die richtige Stelle, ohne sie zu verdecken (der blaue Rahmen bleibt auch an Notch, Home-Leiste und Bildschirmrand ganz sichtbar), und du kannst alles gleich ausprobieren. Wiederholen: **Menü › Einstellungen › Tutorial starten**
 
 **Grundriss zeichnen**
 - Wände ziehen, Türen und Fenster einsetzen – mit Einrasten an Raster und Winkeln und Maßangaben
@@ -32,6 +32,15 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Treppen mit Geländer nach Wahl (Ohne, Holz, Edelstahl, Glas): an freien Seiten das Geländer, an Wänden ein passender Handlauf (Holz oder Edelstahl), oben um die Öffnung im selben Stil. Die Deckenöffnung ist nur so groß, wie es die Kopfhöhe (2 m) verlangt
 - Garten und Außenbereich: Rasen, Terrasse, Wege, Kies, Beete, Teich und Bäume
 - **Garage:** Wände wie bei einem Raum ziehen, eine Tür einsetzen und als Design **Garagentor** wählen (Sektionaltor, wird automatisch 2,50 × 2,125 m groß). Beim Begehen fährt das Tor langsam nach oben unter die Decke, in den Raum hinein; **Läuft zur anderen Seite** dreht die Richtung um. Im Grundriss zeigt eine gestrichelte Fläche, wo das offene Tor unter der Decke liegt
+
+**Offline oder online – mit deinem echten Grundstück** *(Online-Modus zurzeit nur in Hessen)*
+- Bei **Neue Zeichnung** wählst du, wie du planen möchtest:
+  - **Offline** (Standard): genau wie bisher. Alles bleibt auf deinem Gerät, die App baut keine einzige Verbindung ins Internet auf.
+  - **Online mit Grundstückssuche:** Du gibst die **Adresse** oder **Gemarkung, Flur und Flurstück** ein, und die App lädt die amtliche Grundstücksgrenze samt Nachbarflurstücken direkt in deinen Grundriss – mit Fläche in m², Seitenlängen, Grenzsteinen und Nordpfeil, im Plan und in 3D.
+- Das Grundstück lässt sich in 50-cm-Schritten verschieben und drehen, bis das Haus richtig darauf steht. Einmal geladen, wird es mit dem Projekt gespeichert und funktioniert danach ohne Internet.
+- **Zurzeit funktioniert der Online-Modus nur für Grundstücke in Hessen**, weil die Flurstücke vom Land Hessen kommen (andere Bundesländer haben eigene Dienste). Die Adresssuche nimmt deshalb nur Treffer in Hessen an.
+- Ohne Online-Modus geht es auch: Eine **Grundstücksdatei** (GeoJSON oder GML, z. B. aus dem Geoportal Hessen) lässt sich jederzeit offline öffnen.
+- Den Modus eines Projekts änderst du im Menü. Das Tutorial stellt den Online-Modus an einem erfundenen Beispielgrundstück vor, ohne etwas aus dem Internet zu laden. Mehr dazu unter [Online-Modus: was passiert, und warum er sicher ist](#online-modus-was-passiert-und-warum-er-sicher-ist)
 
 **Einrichten**
 - Rund 100 Möbel und Gegenstände in Kategorien wie Wohnen, Schlafen, Küche, Bad, Büro, Beleuchtung, Deko, Außen und **Garage & Auto** (Carport, Doppelcarport, Kleinwagen, Kombi, SUV, Wallbox, Schwerlastregal). Unter dem Carport läuft man beim Begehen hindurch, nur die Pfosten halten auf
@@ -128,14 +137,42 @@ Am **Handy** hat die Werkzeugleiste vier große Knöpfe: **Auswählen**, **Bauen
 | W A S D + Maus | Laufen beim Begehen |
 | Strg + S / Strg + O | Speichern / Öffnen |
 
-Ein Tipp auf das **Haus-Symbol** oben links öffnet das Menü (Neu, Öffnen, Exportieren, Beispielhaus, Mit Claude bearbeiten, Einstellungen). Daneben speichert das **Speichern-Symbol** direkt. Unter **Haus-Menü → Beispielhaus laden** gibt es ein fertig eingerichtetes Haus zum Ausprobieren.
+Ein Tipp auf das **Haus-Symbol** oben links öffnet das Menü (Neu, Öffnen, Exportieren, Grundstück laden, Offline/Online-Modus, Beispielhaus, Mit Claude bearbeiten, Einstellungen). Daneben speichert das **Speichern-Symbol** direkt. Unter **Haus-Menü → Beispielhaus laden** gibt es ein fertig eingerichtetes Haus zum Ausprobieren.
 
 ## Deine Daten bleiben bei dir
 
-- Der Hausplaner läuft komplett in deinem Browser. Es gibt keinen Server, keine Anmeldung, kein Tracking und keine Werbung.
+- Der Hausplaner läuft komplett in deinem Browser. Es gibt keinen eigenen Server, keine Anmeldung, kein Tracking und keine Werbung.
 - Deine Pläne werden nur auf deinem Gerät gespeichert (im Browser oder als Datei, wenn du sie speicherst).
 - Alle Texturen, Möbel und Symbole werden im Programm selbst erzeugt. Es werden keine Inhalte von fremden Servern nachgeladen.
+- Im **Offline-Modus** (Standard) baut die App überhaupt keine Verbindung auf. Nur im **Online-Modus** fragt sie – und nur auf Knopfdruck – die unten genannten Server.
 - „Mit Claude bearbeiten“ nutzt nur die Zwischenablage: Die App schickt nichts ins Internet. Was du in deinen Claude-Chat einfügst, entscheidest du selbst.
+
+## Online-Modus: was passiert, und warum er sicher ist
+
+Der Online-Modus ist dafür da, dein echtes Grundstück in den Plan zu holen. **Er funktioniert zurzeit nur in Hessen.**
+
+**Was an wen gesendet wird** – nur wenn du auf **Suchen** tippst:
+
+| Aktion | Empfänger | Was gesendet wird |
+| --- | --- | --- |
+| Adresse suchen | OpenStreetMap Foundation ([Nominatim](https://nominatim.org)) | der eingegebene Adresstext |
+| Flurstück suchen | Land Hessen ([HVBG](https://hvbg.hessen.de)) | Gemarkung, Flur und Flurstücksnummer |
+| Grundstück an einer Adresse laden | Land Hessen (HVBG) | ein Kartenausschnitt von etwa 120 × 120 m als Koordinaten |
+
+Wie bei jedem Webseitenaufruf sieht der Server dabei die IP-Adresse deines Geräts. Dein Grundriss, deine Möbel und deine Dateien verlassen das Gerät nie.
+
+**Sicherheitsregeln**
+- **Feste Liste erlaubter Server:** Eine Sicherheitsregel in der Seite (Content Security Policy) erlaubt Verbindungen nur zur App selbst und zu den zwei Servern oben. Alles andere blockiert der Browser selbst – auch Geräte in deinem Heimnetz wie Router oder NAS. Die App kann sie also gar nicht erreichen, selbst wenn ein Fehler im Programm es versuchen würde.
+- **Nur verschlüsselt (HTTPS)**, ohne Cookies, ohne Anmeldung, ohne Weiterleitungen zu anderen Adressen.
+- **Nur auf Knopfdruck:** keine Anfragen im Hintergrund. Offline-Projekte stellen gar keine Anfrage.
+- **Antworten sind nur Daten:** Was zurückkommt, wird als Zahlen und Koordinaten gelesen und geprüft, nie als Programmcode oder Webseite ausgeführt. Größen- und Zeitlimits verhindern, dass eine kaputte Antwort die App hängen lässt.
+- Der Browser hält die App wie jede Webseite in einem abgeschotteten Bereich: Sie kommt nicht an andere Apps, Dateien oder Einstellungen deines Handys oder PCs.
+
+**Datenquellen und Lizenzen**
+- Flurstücke: © Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), [ALKIS-Webdienst „vereinfacht“](https://hvbg.hessen.de/geoinformation/geodateninfrastruktur/geoportalhessen), frei nutzbar nach § 18 Hessisches Vermessungs- und Geoinformationsgesetz unter der [Datenlizenz Deutschland – Zero – 2.0](https://www.govdata.de/dl-de/zero-2-0)
+- Adresssuche: Daten © [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/); die [Nutzungsregeln von Nominatim](https://operations.osmfoundation.org/policies/nominatim/) (höchstens eine Anfrage pro Sekunde, keine Suche während des Tippens) hält die App ein
+
+Die amtliche Grenze ist für die Planung gut geeignet, ersetzt aber keinen Lageplan vom Vermesser für einen Bauantrag.
 
 ## Rückmeldung
 
@@ -146,7 +183,7 @@ Der Hausplaner ist ein privates Hobbyprojekt und wird laufend weiterentwickelt. 
 <details>
 <summary><b>English summary</b></summary>
 
-**Hausplaner** is a free house planner that runs entirely in the browser (German interface). Draw floor plans with walls, doors, windows, several floors, stairs and a roof, furnish them from a catalogue of about 100 items, pick materials and colours for every surface, and explore the result in 3D – either as a simple planning view or a realistic view with daylight, lamps and soft shadows, including a first-person walk-through and a VR mode for Meta Quest (WebXR, in the headset's browser or via Quest Link on a PC). Works with mouse and touch, can be installed as an app on phones, tablets and desktops, and keeps working offline. No account, no server, no tracking: your plans stay on your device.
+**Hausplaner** is a free house planner that runs entirely in the browser (German interface). Draw floor plans with walls, doors, windows, several floors, stairs and a roof, optionally on your real plot (online mode, currently Hessen only: the official parcel boundary is loaded by address or parcel number from the state land registry; offline by default), furnish them from a catalogue of about 100 items, pick materials and colours for every surface, and explore the result in 3D – either as a simple planning view or a realistic view with daylight, lamps and soft shadows, including a first-person walk-through and a VR mode for Meta Quest (WebXR, in the headset's browser or via Quest Link on a PC). Works with mouse and touch, can be installed as an app on phones, tablets and desktops, and keeps working offline. No account, no own server, no tracking: your plans stay on your device. The opt-in online mode only contacts a fixed list of official servers (enforced by a Content Security Policy) when you press "search".
 
 **[Open the app](https://treszone.github.io/Hausplaner/)**
 
@@ -164,28 +201,28 @@ npm run build          # installierbare Web-App in dist/
 npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 ```
 
-**Veröffentlichung:** Nach jedem Push auf `main` testet, baut und veröffentlicht der Workflow `.github/workflows/deploy.yml` die App auf GitHub Pages (Einstellung: *Settings → Pages → Source: GitHub Actions*). Alle Pfade sind relativ, die App läuft also unter jeder Unteradresse. Der Service Worker (`sw.js`, erzeugt von `serviceWorkerPlugin.ts`) bekommt bei jedem Build einen neuen Cache-Namen, damit Updates auch auf installierten Apps ankommen.
+**Veröffentlichung:** Nach jedem Push auf `main` testet, baut und veröffentlicht der Workflow `.github/workflows/deploy.yml` die App auf GitHub Pages (Einstellung: *Settings → Pages → Source: GitHub Actions*). Alle Pfade sind relativ, die App läuft also unter jeder Unteradresse. Der Service Worker (`sw.js`, erzeugt von `serviceWorkerPlugin.ts`) bekommt bei jedem Build einen neuen Cache-Namen, damit Updates auch auf installierten Apps ankommen. `securityPolicyPlugin.ts` setzt beim Bauen die Content Security Policy in `index.html` (erlaubte Server: Liste in `src/io/online/onlineFetch.ts`).
 
 **Grundsätze:** Ein zentrales Datenmodell ist die einzige Wahrheit – Grundriss und 3D-Szene werden daraus erzeugt. Jede Änderung läuft über einen Befehl (Rückgängig/Wiederholen). Gespeicherte Dateien tragen eine Versionsnummer und ältere Dateien werden beim Öffnen automatisch umgewandelt. Einheit intern: Zentimeter, Grundriss-Koordinaten: x nach rechts, y nach unten.
 
-**Stand:** Grundriss-Editor, Stockwerke, Treppen, Dach, Außengelände, Garage mit Garagentor, Carport und Autos, Möbelkatalog, Materialien, beide 3D-Darstellungen, Begehung, VR-Modus (WebXR), Export und installierbare Web-App sind fertig. Dateiformat: Version 5. Aktuell geht es um Verbesserungen, Fehlerbehebungen und neue Funktionen.
+**Stand:** Grundriss-Editor, Stockwerke, Treppen, Dach, Außengelände, Garage mit Garagentor, Carport und Autos, Möbelkatalog, Materialien, beide 3D-Darstellungen, Begehung, VR-Modus (WebXR), Export, installierbare Web-App sowie Offline/Online-Modus mit Grundstückssuche (Hessen) sind fertig. Dateiformat: Version 6. Aktuell geht es um Verbesserungen, Fehlerbehebungen und neue Funktionen.
 
 <details>
 <summary><b>Ordnerstruktur</b></summary>
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/model` | Zentrales Datenmodell (Projekt → Stockwerke → Wände, Öffnungen, Räume …), Befehle (Rückgängig/Wiederholen), Raumerkennung |
-| `src/editor2d` | 2D-Editor: Ansicht (Zoom/Verschieben), Einrasten, Wandkonturen, Zeichnen, Eingabe |
+| `src/model` | Zentrales Datenmodell (Projekt → Stockwerke → Wände, Öffnungen, Räume …), Befehle (Rückgängig/Wiederholen), Raumerkennung, Grundstück und Umrechnung Plan ↔ Karte (`parcels`) |
+| `src/editor2d` | 2D-Editor: Ansicht (Zoom/Verschieben), Einrasten, Wandkonturen, Zeichnen, Eingabe, Grundstücksgrenzen und Nordpfeil; Aktionen für Grundstück und Modus (`plotActions`) |
 | `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Türen und Garagentore (`doors`), Treppengeländer (`railings`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft; `xr/` VR-Modus (WebXR): Steuerung mit Controllern (`vrInput`), Gehen, Drehen und Teleport (`locomotion`), Controller-Modelle, Teleport-Bogen und Hilfe (`vrScenery`), Qualität in der Brille (`vrSupport`), Ersatz für Ambient Occlusion und Bloom nur in VR (`vrShading`) |
 | `src/catalog` | Türdesigns und Türgeometrie samt Garagentor-Schiene (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
-| `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste (am Handy gruppiert), Eigenschaften-Panel (am Handy von unten), Startbildschirm (`WelcomeDialog`) mit skizziertem Schriftzug (`SketchWordmark`, Buchstaben als eigene Linien in `sketchLettering`, keine Schriftdatei) und Skizzen-Hintergrund (`SketchBackdrop` mit `sketchBackdrop`), Tutorial (`Tour` mit den Schritten in `tourSteps`), Animations-Helfer (`motion`), Hinweise, Icons, Styles |
-| `src/io` | Speichern/Laden als JSON mit Versionsnummer (prüft und repariert auch fremde Dateien), automatische Sicherung, Export (PNG, PDF, glTF), Austausch mit Claude über die Zwischenablage (`claudeExchange`) |
+| `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste (am Handy gruppiert), Eigenschaften-Panel (am Handy von unten), Startbildschirm (`WelcomeDialog`, mit Wahl Offline/Online) mit skizziertem Schriftzug (`SketchWordmark`, Buchstaben als eigene Linien in `sketchLettering`, keine Schriftdatei) und Skizzen-Hintergrund (`SketchBackdrop` mit `sketchBackdrop`), Tutorial (`Tour` mit den Schritten in `tourSteps`), Grundstück laden (`PlotDialog`, `PlotSection` im Panel, Texte zum Online-Modus in `OnlineInfo`), Animations-Helfer (`motion`), Hinweise, Icons, Styles |
+| `src/io` | Speichern/Laden als JSON mit Versionsnummer (prüft und repariert auch fremde Dateien), automatische Sicherung, Export (PNG, PDF, glTF), Austausch mit Claude über die Zwischenablage (`claudeExchange`), Grundstücksdateien GeoJSON/GML (`parcelFile`); `online/` Online-Modus: die einzige Stelle mit Internetzugriff (`onlineFetch` mit Server-Liste und Sicherheitsregeln), Adresssuche (`addressSearch`), Flurstücke aus ALKIS Hessen (`alkis`, `gml`), strenger XML-Leser (`xml`) |
 | `src/pwa` | Web-App: Service Worker anmelden, Updates, dunkle Statusleiste (Uhrzeit, Akku) in der iPhone-App und im Browser, `viewportGuard` (hält die App nach dem Drehen des Handys an ihrem Platz) |
-| `src/utils` | Vektor-Mathematik, Geometrie, Formatierung, Store, `busy` (Ladeanzeige für alles, was dauert) |
+| `src/utils` | Vektor-Mathematik, Geometrie, Formatierung, Store, `busy` (Ladeanzeige für alles, was dauert), `utm` (Umrechnung Längen-/Breitengrad ↔ UTM 32) |
 | `public` | Dateien, die unverändert mitkommen: Manifest und App-Icons |
 | `docs` | [Dateiformat für KI-Assistenten und eigene Werkzeuge](docs/PLAN-FORMAT.md) mit Beispieldatei und JSON-Schema; `screenshots/` Bilder für diese Seite (gehören nicht zur App) |
 
 </details>
 
-**Fremde Inhalte:** Keine. Texturen, Möbel, Icons und App-Symbole sind selbst erstellt bzw. werden im Code erzeugt. Die Schrift ist die Systemschrift des Geräts. Eingebundene Bibliotheken (React, Three.js) stehen unter der MIT-Lizenz.
+**Fremde Inhalte:** Keine. Texturen, Möbel, Icons und App-Symbole sind selbst erstellt bzw. werden im Code erzeugt. Die Schrift ist die Systemschrift des Geräts. Eingebundene Bibliotheken (React, Three.js) stehen unter der MIT-Lizenz. Im Online-Modus geladene Daten: Flurstücke © HVBG (Datenlizenz Deutschland – Zero – 2.0), Adresssuche © OpenStreetMap-Mitwirkende (ODbL) – siehe [Online-Modus](#online-modus-was-passiert-und-warum-er-sicher-ist).
