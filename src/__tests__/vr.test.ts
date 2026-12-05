@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+// three.js's own code that picks the picture layer for VR
+import xrManagerSource from 'three/src/renderers/webxr/WebXRManager.js?raw';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEmptyProject, createWall } from '../model/factory';
 import { reconcileRooms, detectRooms } from '../model/rooms';
@@ -16,7 +18,14 @@ import {
   turnAroundHead,
 } from '../viewer3d/xr/locomotion';
 import { VRControls, applyDeadzone, readController, type ControllerState } from '../viewer3d/xr/vrInput';
-import { isStandaloneHeadset, vrRenderPlan } from '../viewer3d/xr/vrSupport';
+import {
+  VR_MAX_LAMPS_PC,
+  VR_MAX_LAMPS_STANDALONE,
+  isStandaloneHeadset,
+  useProjectionLayer,
+  vrRenderPlan,
+  withClassicLayer,
+} from '../viewer3d/xr/vrSupport';
 import { VRMode } from '../viewer3d/xr/VRMode';
 
 const idle: ControllerState = { stick: { x: 0, y: 0 }, trigger: false, squeeze: false, stickPressed: false, primary: false, secondary: false };
@@ -121,10 +130,76 @@ describe('VR quality', () => {
   it('keeps the quality on a PC and lowers it on the headset itself', () => {
     expect(isStandaloneHeadset(questBrowser)).toBe(true);
     expect(isStandaloneHeadset(windowsChrome)).toBe(false);
-    expect(vrRenderPlan(windowsChrome, 'auto', 'high')).toEqual({ quality: 'high', framebufferScale: 1.2, foveation: 0 });
+    expect(vrRenderPlan(windowsChrome, 'auto', 'high')).toEqual({ quality: 'high', framebufferScale: 1, foveation: 0, maxLamps: VR_MAX_LAMPS_PC });
     expect(vrRenderPlan(questBrowser, 'auto', 'high').quality).toBe('low');
     expect(vrRenderPlan(questBrowser, 'high', 'high').quality).toBe('medium');
     expect(vrRenderPlan(questBrowser, 'low', 'low').foveation).toBe(1);
+  });
+
+  it('gives far fewer lamps light in VR than "Hoch" on the screen (up to 20)', () => {
+    expect(VR_MAX_LAMPS_PC).toBeLessThanOrEqual(6);
+    expect(vrRenderPlan(windowsChrome, 'high', 'high').maxLamps).toBe(VR_MAX_LAMPS_PC);
+    // "Niedrig" keeps its own, smaller number
+    expect(vrRenderPlan(windowsChrome, 'low', 'low').maxLamps).toBe(3);
+    expect(vrRenderPlan(questBrowser, 'high', 'high').maxLamps).toBeLessThanOrEqual(VR_MAX_LAMPS_STANDALONE);
+  });
+
+  it('draws at the headset\'s own resolution on a PC (no extra pixels on top)', () => {
+    for (const level of ['low', 'medium', 'high'] as const) expect(vrRenderPlan(windowsChrome, level, level).framebufferScale).toBe(1);
+  });
+});
+
+describe('VR picture layer (Chrome on Windows)', () => {
+  const questBrowser = 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/35.0 Chrome/126.0 VR Safari/537.36';
+  const windowsChrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0 Safari/537.36';
+
+  it('uses the classic layer on a PC whose session has no "layers" (the headset stayed black there)', () => {
+    expect(useProjectionLayer(['viewer', 'local', 'local-floor'], windowsChrome)).toBe(false);
+    expect(useProjectionLayer(undefined, windowsChrome)).toBe(false);
+    expect(useProjectionLayer(['local-floor', 'layers'], windowsChrome)).toBe(true);
+    // The headset's own browser keeps the projection layer (and its foveation)
+    expect(useProjectionLayer(['local-floor'], questBrowser)).toBe(true);
+  });
+
+  /** Stand-in for XRWebGLBinding: the method lives on the prototype, like in a browser. */
+  class FakeBinding {
+    createProjectionLayer(): string {
+      return 'projection layer';
+    }
+  }
+
+  it('hides createProjectionLayer while the session starts, so three.js picks the classic layer', async () => {
+    const prototype = FakeBinding.prototype as { createProjectionLayer?: unknown };
+    let seenWhileStarting: boolean | null = null;
+    const result = await withClassicLayer(prototype, async () => {
+      // This is the check three.js makes in setSession
+      seenWhileStarting = 'createProjectionLayer' in prototype;
+      return 'started';
+    });
+    expect(result).toBe('started');
+    expect(seenWhileStarting).toBe(false);
+    // Back afterwards, and still works
+    expect('createProjectionLayer' in prototype).toBe(true);
+    expect(new FakeBinding().createProjectionLayer()).toBe('projection layer');
+  });
+
+  it('puts the method back even when starting fails', async () => {
+    const prototype = FakeBinding.prototype as { createProjectionLayer?: unknown };
+    await expect(
+      withClassicLayer(prototype, async () => {
+        throw new Error('no headset');
+      }),
+    ).rejects.toThrow('no headset');
+    expect(new FakeBinding().createProjectionLayer()).toBe('projection layer');
+  });
+
+  it('simply starts when the browser has no XRWebGLBinding', async () => {
+    expect(await withClassicLayer(undefined, async () => 42)).toBe(42);
+  });
+
+  it('three.js still decides by looking for createProjectionLayer on XRWebGLBinding.prototype', () => {
+    // If a three.js update changes how it picks the layer, the workaround above must be checked again
+    expect(xrManagerSource).toContain("'createProjectionLayer' in XRWebGLBinding.prototype");
   });
 });
 
@@ -205,6 +280,20 @@ describe('VR mode (simulated headset)', () => {
     expect(world.y).toBeCloseTo(1.7);
     vr.stop();
     expect(camera.parent).toBeNull();
+  });
+
+  it('knows the player\'s place before the headset reports (lamps near the start get the lights)', () => {
+    const { vr } = start();
+    expect(vr.hasTracking).toBe(false);
+    const eyes = vr.viewerPosition();
+    // In the room at eye height, not at the origin where the headset camera waits for its first pose
+    expect(eyes.x).toBeGreaterThan(0.2);
+    expect(eyes.x).toBeLessThan(3.8);
+    expect(eyes.z).toBeGreaterThan(0.2);
+    expect(eyes.z).toBeLessThan(3.8);
+    expect(eyes.y).toBeCloseTo(PLAYER.eyeHeight);
+    vr.update(1 / 72, fakeFrame({ x: 0, y: 1.7, z: 0 }, []));
+    expect(vr.hasTracking).toBe(true);
   });
 
   it('walks with the left stick and stops at the wall', () => {

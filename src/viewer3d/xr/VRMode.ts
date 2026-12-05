@@ -64,6 +64,8 @@ export class VRMode {
   private readonly teleport = new TeleportVisual(70);
   private readonly helpCard = createHelpCard();
   private active = false;
+  /** The headset reported where the head is at least once in this session. */
+  private tracked = false;
   /** Start point waits for the first head pose: the head is then put there. */
   private pendingStart: { position: Vec2; yaw: number } | null = null;
   private savedCamera: { parent: THREE.Object3D | null; position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number } | null = null;
@@ -106,6 +108,21 @@ export class VRMode {
     return this.active;
   }
 
+  /** True once the headset has sent a head position (until then it shows nothing of the house). */
+  get hasTracking(): boolean {
+    return this.tracked;
+  }
+
+  /** Where the player's eyes are in the world (m): their place in the house at standing eye height. */
+  viewerPosition(target = new THREE.Vector3()): THREE.Vector3 {
+    return target.set(this.body.position.x, this.body.feet + PLAYER.eyeHeight, this.body.position.y);
+  }
+
+  /** Height of the floor under the player (m, world). */
+  get floorHeight(): number {
+    return this.body.feet;
+  }
+
   /** Puts the player on the given floor (like the walk on the screen: in its largest room). */
   start(project: Project, floor: Floor): void {
     this.updateWorld(project);
@@ -121,6 +138,7 @@ export class VRMode {
       fov: this.camera.fov,
     };
     this.controls.reset();
+    this.tracked = false;
     this.rig.add(this.camera);
     for (const hand of this.hands) this.rig.add(hand.ray, hand.grip);
     this.scene.add(this.rig, this.teleport.group);
@@ -165,6 +183,7 @@ export class VRMode {
     const space = this.renderer.xr.getReferenceSpace();
     const viewer = space ? frame.getViewerPose(space) : undefined;
     if (!space || !viewer) return;
+    this.tracked = true;
     const { position, orientation } = viewer.transform;
     const head: Vec3 = { x: position.x, y: position.y, z: position.z };
 
