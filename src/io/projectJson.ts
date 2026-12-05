@@ -268,18 +268,30 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
 
   // Rooms are detected again so they always match the walls; names are kept.
   const rooms = reconcileRooms(storedRooms, detectRooms(walls));
-  const outwardGarageDoors = openings.filter((opening) => {
-    if (opening.doorStyle !== 'garage' || !opening.swingFlipped) return false;
-    const wall = wallById.get(opening.wallId);
-    const sides = wall ? doorSides(wall, opening, rooms) : { left: false, right: false };
-    return sides.left !== sides.right;
-  });
-  if (outwardGarageDoors.length > 0) {
+  // A sectional door always runs up under the garage ceiling. One that would run out into the open
+  // (swingFlipped on a wall with a room on one side only) is turned round: tools copy swingFlipped from
+  // ordinary doors, where it means something else.
+  const outwardGarageDoors = new Set(
+    openings
+      .filter((opening) => {
+        if (opening.doorStyle !== 'garage' || !opening.swingFlipped) return false;
+        const wall = wallById.get(opening.wallId);
+        const sides = wall ? doorSides(wall, opening, rooms) : { left: false, right: false };
+        return sides.left !== sides.right;
+      })
+      .map((opening) => opening.id),
+  );
+  if (outwardGarageDoors.size > 0) {
     warnings.push(
-      `${where}: Garagentor ${outwardGarageDoors.map((opening) => `„${opening.id}“`).join(', ')} fährt nach außen statt in die Garage ` +
-        '(„swingFlipped“ ist gesetzt). Im Panel mit „Läuft zur anderen Seite“ umstellen, falls das nicht gewollt ist.',
+      `${where}: Garagentor ${[...outwardGarageDoors].map((id) => `„${id}“`).join(', ')} wäre nach außen gefahren ` +
+        '(„swingFlipped“ war gesetzt) und fährt jetzt in die Garage.',
     );
   }
+  const fixedOpenings = outwardGarageDoors.size === 0 ? openings : openings.map((opening) => {
+    if (!outwardGarageDoors.has(opening.id)) return opening;
+    const { swingFlipped: _outward, ...rest } = opening;
+    return rest;
+  });
 
   return {
     id: uniqueId(value.id, 'floor', ids),
@@ -287,7 +299,7 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     elevation: num(value.elevation, stackedElevation),
     height,
     walls,
-    openings,
+    openings: fixedOpenings,
     rooms,
     objects,
     ...(isObject(value.roof) ? { roof: readRoof(value.roof) } : {}),

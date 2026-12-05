@@ -26,6 +26,13 @@ export const PLAYER = {
   /** Real walking pace is about 1.4 m/s (5 km/h); faster makes rooms feel tiny. */
   walkSpeed: 1.5,
   runSpeed: 3.2,
+  /**
+   * In VR the stick feels much slower than walking with the keyboard (the room around you is life-size),
+   * so walking there is about as fast as running on the screen, and sprinting (press the left stick) is
+   * clearly faster still.
+   */
+  vrWalkSpeed: 2.8,
+  vrRunSpeed: 5,
   jumpSpeed: 4.2,
   gravity: 14,
 } as const;
@@ -211,7 +218,7 @@ export function buildObstacles(floor: Floor): Obstacle[] {
       // Only what stands in the way: the trunk, not the crown above your head
       for (const part of item.parts) {
         const bottom = (object.elevation + part.z * object.scale.z) / 100;
-        if (bottom >= OVERHEAD) continue;
+        if (bottom >= OVERHEAD || part.passable) continue;
         obstacles.push({
           polygon: partFootprint(object, part),
           bottom: base + bottom,
@@ -265,6 +272,8 @@ export interface MoveInput {
   readonly direction: Vec2;
   readonly run: boolean;
   readonly jump: boolean;
+  /** Walking and running speed (m/s); default: PLAYER.walkSpeed / PLAYER.runSpeed. */
+  readonly speeds?: { readonly walk: number; readonly run: number };
 }
 
 /** Height of the ground below a point for a player whose feet are at `feet` (m). */
@@ -305,7 +314,8 @@ export function stepBody(
   dt: number,
   ground: GroundHeight = flatGround,
 ): BodyState {
-  const speed = input.run ? PLAYER.runSpeed : PLAYER.walkSpeed;
+  const speeds = input.speeds ?? { walk: PLAYER.walkSpeed, run: PLAYER.runSpeed };
+  const speed = input.run ? speeds.run : speeds.walk;
   const move = scale(input.direction, speed * dt);
   const position = moveWithCollisions(body.position, move, body.feet, obstacles);
 

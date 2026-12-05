@@ -87,7 +87,7 @@ export function partFinish(part: Part): Finish {
 
 // ------------------------------------------------------------ part helpers
 
-export type Extra = Pick<Part, 'opacity' | 'glow' | 'hideInPlan' | 'finish' | 'radius' | 'pitch' | 'rotation' | 'sharp'>;
+export type Extra = Pick<Part, 'opacity' | 'glow' | 'hideInPlan' | 'finish' | 'radius' | 'pitch' | 'rotation' | 'sharp' | 'passable'>;
 
 export const box = (x: number, y: number, z: number, w: number, d: number, h: number, color: string, extra: Extra = {}): Part => ({
   shape: 'box', x, y, z, w, d, h, color, ...extra,

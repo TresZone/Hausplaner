@@ -93,7 +93,7 @@ export class TeleportVisual {
 
 /** Lines of the help card (German, like the app). */
 export const VR_HELP_LINES: readonly string[] = [
-  'Linker Stick: gehen (drücken: schneller)',
+  'Linker Stick: gehen (drücken: sprinten)',
   'Rechter Stick zur Seite: drehen',
   'Rechter Stick nach vorn: zielen, loslassen: springen',
   'Trigger oder A / X: Tür öffnen / schließen',
