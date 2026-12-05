@@ -22,7 +22,8 @@ import {
   type QualitySetting,
   type RenderMode,
 } from './renderSettings';
-import { buildFloor, disposeGroup } from './sceneBuilder';
+import { buildFloor, disposeGroup, lampLights } from './sceneBuilder';
+import { type FloorLamp, LAMP_CHOICE_STEP, chooseLamps, floorAtHeight, floorLamps, lampChoiceKey } from './lampChoice';
 import { DoorShadowWatch } from './doorShadows';
 import { PAINT_FRAMES } from '../utils/busy';
 import { buildRoof, roofBounds, roofRise } from './roofBuilder';
@@ -176,6 +177,13 @@ export class Viewer3D {
   private shadowsDirty = true;
   /** The house changed: lamp shadows must be drawn again, too (otherwise only the sun's shadow is). */
   private lampShadowsDirty = true;
+  /** Light sources of the lamps nearest to the viewer (see lampChoice.ts), kept apart from the cached floors. */
+  private lampGroup: THREE.Group | null = null;
+  private lampKey = '';
+  /** Lamps that may get a light, the floors they are on, and where the viewer was at the last choice. */
+  private lampCandidates: FloorLamp[] = [];
+  private lampFloors: Floor[] = [];
+  private lampFocus: THREE.Vector3 | null = null;
   private qualitySetting: QualitySetting | null = null;
   private content: THREE.Group | null = null;
   /**
@@ -357,6 +365,7 @@ export class Viewer3D {
     this.controls.dispose();
     if (this.shadowTimer !== null) clearTimeout(this.shadowTimer);
     this.clearGroupCache();
+    this.removeLamps();
     this.furniture.dispose();
     this.surfaces.dispose();
     this.textures.dispose();
@@ -1010,8 +1019,6 @@ export class Viewer3D {
     content.name = 'house';
     this.activeContent = null;
     const used = new Set<string>();
-    let lampBudget = this.mode === 'realistic' ? this.profile.maxLamps : 0;
-    // The active floor first, so its lamps get light sources before the others
     const ordered = [active, ...floors.filter((floor) => floor.id !== active.id)];
     for (const floor of ordered) {
       if (!floors.includes(floor)) continue;
@@ -1021,11 +1028,9 @@ export class Viewer3D {
       const hasFloorAbove = above !== undefined;
       const aboveShown = above !== undefined && floors.includes(above);
       const withRoof = showAll && floor.roof !== undefined;
-      // In the cut view the floors below the active one are covered by it: their lamps would light
-      // nothing you can see, but every lamp costs time for every pixel
-      if (!showAll && !isActive) lampBudget = 0;
       // Everything the floor's group depends on: the floor itself, the stairs below (holes, railings),
-      // whether a floor lies above (wall height), the roof, the selection and the lamp budget
+      // whether a floor lies above (wall height), the roof and the selection. Lamp lights are built apart
+      // (updateLamps), so walking from room to room does not build the floors again
       const key = [
         this.cacheVersion,
         refId(floor),
@@ -1034,7 +1039,6 @@ export class Viewer3D {
         aboveShown,
         withRoof,
         isActive ? selectionKey : '',
-        lampBudget,
       ].join('|');
       const group = this.cachedGroup(`floor:${floor.id}`, key, used, () => {
         const built = buildFloor(
@@ -1045,7 +1049,7 @@ export class Viewer3D {
             surfaces: this.surfaces,
             furniture: this.furniture,
             mode: this.mode,
-            maxLamps: lampBudget,
+            maxLamps: 0,
             lampShadowSize: this.profile.lampShadowSize,
             lampsOn: this.lampsOn,
           },
@@ -1062,9 +1066,6 @@ export class Viewer3D {
           if (roof) built.add(roof);
         }
         return built;
-      });
-      group.traverse((object) => {
-        if (object instanceof THREE.Light) lampBudget -= 1;
       });
       if (isActive) this.activeContent = group;
       content.add(group);
@@ -1100,6 +1101,11 @@ export class Viewer3D {
       }
     });
     this.applyDoorAngles();
+    // In the cut view the floors below the active one are covered by it: their lamps would light nothing
+    // you can see, but every lamp costs time for every pixel
+    this.lampFloors = floors;
+    this.lampCandidates = this.mode === 'realistic' && this.lampsOn ? floorLamps(showAll ? floors : [active]) : [];
+    this.updateLamps();
     this.lighting.fitTo(this.planBounds(true));
     if (this.walk.isActive) this.walk.updateWorld(project);
     if (this.vr.isActive) this.vr.updateWorld(project);
@@ -1110,6 +1116,58 @@ export class Viewer3D {
       this.fittedProjectId = project.id;
       this.resetCamera();
     }
+  }
+
+  /** Where the viewer is (walk, VR) or looks at (orbit camera), in world meters. */
+  private lampFocusPoint(): THREE.Vector3 {
+    if (this.vr.isActive) return this.renderer.xr.getCamera().getWorldPosition(new THREE.Vector3());
+    if (this.walk.isActive) return this.camera.position.clone();
+    return this.controls.target.clone();
+  }
+
+  /** Chooses the lamps nearest to the viewer again once they moved far enough (only if not all are lit). */
+  private followLamps(): void {
+    if (this.lampCandidates.length <= this.profile.maxLamps) return;
+    const focus = this.lampFocusPoint();
+    if (this.lampFocus && this.lampFocus.distanceTo(focus) < LAMP_CHOICE_STEP) return;
+    this.updateLamps();
+  }
+
+  /** Gives the lamps nearest to the viewer real light sources; builds them only when the choice changed. */
+  private updateLamps(): void {
+    const focus = this.lampFocusPoint();
+    this.lampFocus = focus;
+    const focusFloor = floorAtHeight(this.lampFloors, focus.y);
+    const chosen = chooseLamps(this.lampCandidates, focus, focusFloor?.id, this.profile.maxLamps);
+    const shadowSize = this.profile.lampShadowSize;
+    const key = lampChoiceKey(chosen, shadowSize);
+    if (key === this.lampKey && (this.lampGroup !== null) === chosen.length > 0) return;
+    this.lampKey = key;
+    this.removeLamps();
+    if (chosen.length === 0) return;
+    const group = new THREE.Group();
+    group.name = 'lamp-lights';
+    chosen.forEach(({ elevation, lamp }, index) => {
+      const holder = new THREE.Group();
+      holder.position.y = elevation;
+      holder.add(...lampLights(lamp, shadowSize, index));
+      group.add(holder);
+    });
+    this.lampGroup = group;
+    this.scene.add(group);
+    this.shadowsDirty = true;
+    this.lampShadowsDirty = true;
+    this.requestRender();
+  }
+
+  private removeLamps(): void {
+    if (!this.lampGroup) return;
+    this.scene.remove(this.lampGroup);
+    this.lampGroup.traverse((object) => {
+      if (object instanceof THREE.Light) object.dispose();
+      if (object instanceof THREE.Mesh) object.geometry.dispose();
+    });
+    this.lampGroup = null;
   }
 
   /** Returns the cached group if it was built from the same inputs, otherwise builds it again. */
@@ -1147,6 +1205,7 @@ export class Viewer3D {
       // With damping the camera keeps gliding for a few frames; update() emits 'change' while it moves
       this.controls.update();
     }
+    this.followLamps();
     this.draw();
     this.updateBusy();
     this.trackFrameTime();

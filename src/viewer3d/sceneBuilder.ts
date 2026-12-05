@@ -222,7 +222,7 @@ export function buildFloor(
  * - very wide shades (ceiling lamps) are point lights; an invisible cap above the light keeps the ceiling dark,
  * - narrower spots get a finer shadow map and a normal bias that matches the size of its texels.
  */
-function lampLights(lamp: LampPosition, shadowSize: number, index: number): THREE.Object3D[] {
+export function lampLights(lamp: LampPosition, shadowSize: number, index: number): THREE.Object3D[] {
   const intensity = lamp.intensity * LAMP_INTENSITY_SCALE;
   if (lamp.beam !== undefined && lamp.beam < WIDE_SHADE_BEAM) {
     const angle = THREE.MathUtils.degToRad(lamp.beam);
