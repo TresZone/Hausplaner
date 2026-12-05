@@ -103,7 +103,7 @@ describe('stair railings', () => {
     const railings = stairwellRailings(ground, upper!);
     expect(railings.length).toBe(stairRailings(ground, upper!).length);
     expect(railings.every((railing) => railing.style === 'rods')).toBe(true);
-    const plain = stairwellRailings(floorsBottomUp(createSampleProject())[0], upper!);
+    const plain = stairwellRailings(floorsBottomUp(sampleWithRailing('none'))[0], upper!);
     expect(plain.every((railing) => railing.style === 'none')).toBe(true);
   });
 
@@ -127,7 +127,7 @@ describe('stair railings', () => {
   });
 
   it('shows the railings in the 3D floor and keeps the plain stairwell railing without a style', () => {
-    const plain = createSampleProject();
+    const plain = sampleWithRailing('none');
     const [plainGround, plainUpper] = floorsBottomUp(plain);
     const plainLower = buildFloor(plainGround!, new Set(), context());
     expect(plainLower.getObjectByName('stair-railings')).toBeUndefined();
@@ -167,11 +167,11 @@ describe('stair railings', () => {
     const [ground] = floorsBottomUp(sampleWithRailing('rods'));
     const sides = stairSideRailings(ground!).filter((side) => side.kind === 'railing');
     expect(sides).toHaveLength(1);
-    expect(buildWorld(sampleWithRailing('rods')).obstacles.length).toBeGreaterThan(buildWorld(createSampleProject()).obstacles.length);
+    expect(buildWorld(sampleWithRailing('rods')).obstacles.length).toBeGreaterThan(buildWorld(sampleWithRailing('none')).obstacles.length);
   });
 
   it('can be set and undone, and leaves other objects alone', () => {
-    const services = sampleServices(createSampleProject());
+    const services = sampleServices(sampleWithRailing('none'));
     const ground = () => floorsBottomUp(services.project.project)[0]!;
     const stair = ground().objects.find((object) => findCatalogItem(object.catalogId).stair)!;
     const other = ground().objects.find((object) => !findCatalogItem(object.catalogId).stair)!;

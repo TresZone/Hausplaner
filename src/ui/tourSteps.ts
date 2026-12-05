@@ -1,6 +1,7 @@
 import { DEFAULT_HOUSE_NAME, loadSample, newNamedProject, type EditorServices } from '../editor2d/actions';
 import type { ToolId, ViewMode } from '../editor2d/editorState';
 import { hasContent } from '../io/autosave';
+import { showPlot } from '../editor2d/plotActions';
 import { worldToScreen } from '../editor2d/viewport';
 import { floorsBottomUp as floorsBottomUpOf } from '../model/stairs';
 import type { IconName } from './icons';
@@ -35,7 +36,7 @@ export interface TourStep {
   readonly view?: 'plan' | '3d';
   /** Select a room of the active floor, so the panel shows its properties and materials. */
   readonly selectRoom?: boolean;
-  /** Switch to the ground floor with nothing selected, so the panel shows the plot ("Grundstück"). */
+  /** Switch to the ground floor with nothing selected and zoom to the plot, so plan and panel show it ("Grundstück"). */
   readonly showPlot?: boolean;
 }
 
@@ -154,7 +155,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'stairs',
     view: 'plan',
     text: (c) =>
-      `${inBuild(c, 'Treppe')}Gerade, L-Form oder Wendeltreppe wählen und in den Plan setzen. Die Öffnung in der Decke entsteht von selbst.`,
+      `${inBuild(c, 'Treppe')}Gerade, L-Form oder Wendeltreppe wählen und in den Plan setzen. Die Deckenöffnung entsteht von selbst, das Geländer wählst du im Panel.`,
   },
   {
     id: 'furniture',
@@ -165,8 +166,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     view: 'plan',
     text: (c) =>
       c.touch
-        ? 'Rund 100 Möbel in Kategorien. Antippen setzt ein Möbel in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
-        : 'Rund 100 Möbel in Kategorien. Wählen, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
+        ? 'Rund 100 Möbel bis hin zum Auto. Antippen setzt ein Möbel in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
+        : 'Rund 100 Möbel bis hin zum Auto. Wählen, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
   },
   {
     id: 'site',
@@ -216,8 +217,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     view: '3d',
     text: (c) =>
       c.touch
-        ? '„Begehen“ stellt dich ins Haus: Joystick links zum Laufen, wischen zum Umsehen, der Tür-Knopf öffnet Türen, × beendet.'
-        : '„Begehen“ stellt dich ins Haus: W A S D zum Laufen, Maus zum Umsehen, F öffnet Türen, Esc beendet.',
+        ? '„Begehen“ stellt dich ins Haus: Joystick links zum Laufen, wischen zum Umsehen, der Tür-Knopf öffnet Türen und das Garagentor, × beendet.'
+        : '„Begehen“ stellt dich ins Haus: W A S D zum Laufen, Maus zum Umsehen, F öffnet Türen und das Garagentor, Esc beendet.',
   },
   {
     id: 'photo',
@@ -292,6 +293,8 @@ export function applyTourStep(services: EditorServices, step: TourStep, compact:
     Object.assign(patch, { selectedIds: [] });
   }
   if (Object.keys(patch).length > 0) editor.set(patch);
+  // Zoom out so the whole plot with its orange boundary is in view (on phones it is larger than the screen)
+  if (step.showPlot) showPlot(services);
 }
 
 function polygonArea(points: ReadonlyArray<{ x: number; y: number }>): number {

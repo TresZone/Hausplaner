@@ -171,14 +171,14 @@ describe('stairs', () => {
     const project = createSampleProject();
     const world = buildWorld(project);
     const ground = worldGround(world);
-    // Start in front of the bottom step (stair runs from y = 130 up to y = 505 at x = 541)
-    let body: BodyState = { position: { x: 5.41, y: 0.9 }, feet: 0, velocityY: 0, onGround: true };
+    // Start in front of the bottom step (stair runs from y = 895 up to y = 520 at x = 641, the hallway's east wall)
+    let body: BodyState = { position: { x: 6.41, y: 9.5 }, feet: 0, velocityY: 0, onGround: true };
     for (let i = 0; i < 400; i++) {
-      body = stepBody(body, { direction: { x: 0, y: 1 }, run: false, jump: false }, world.obstacles, 1 / 60, ground);
+      body = stepBody(body, { direction: { x: 0, y: -1 }, run: false, jump: false }, world.obstacles, 1 / 60, ground);
     }
     const upper = floorsBottomUp(project)[1]!;
     expect(body.feet).toBeCloseTo(upper.elevation / 100, 2);
-    expect(body.position.y).toBeGreaterThan(5.05);
+    expect(body.position.y).toBeLessThan(5.2);
   });
 
   it('puts railings around the stairwell, open where the stair arrives and along walls', () => {
@@ -196,10 +196,10 @@ describe('stairs', () => {
   it('falls through the stairwell, not through the floor', () => {
     const world = buildWorld(createSampleProject());
     const ground = worldGround(world);
-    expect(ground({ x: 2.5, y: 2.5 }, 2.75)).toBeCloseTo(2.75, 6); // gallery floor
-    expect(ground({ x: 5.41, y: 3.0 }, 2.75)).toBeLessThan(2.0); // above the middle of the stair: a lower step
-    expect(ground({ x: 5.41, y: 2.2 }, 2.75)).toBeLessThan(1.0); // above a low step at the start of the hole
-    expect(ground({ x: 5.41, y: 1.4 }, 2.75)).toBeCloseTo(2.75, 6); // above the bottom step the floor is closed
+    expect(ground({ x: 2.5, y: 2.5 }, 2.75)).toBeCloseTo(2.75, 6); // upper floor
+    expect(ground({ x: 6.41, y: 7.0 }, 2.75)).toBeLessThan(2.0); // above the middle of the stair: a lower step
+    expect(ground({ x: 6.41, y: 8.0 }, 2.75)).toBeLessThan(1.0); // above a low step at the start of the hole
+    expect(ground({ x: 6.41, y: 8.8 }, 2.75)).toBeCloseTo(2.75, 6); // above the bottom step the floor is closed
   });
 });
 
@@ -241,8 +241,8 @@ describe('roof and garden', () => {
       lampsOn: false,
     };
     const group = buildFloor(upper!, new Set(), context, { floorAbove: false, floorHoles: stairCutouts(ground), ceilingHoles: [] });
-    // The gallery floor is split around the stairwell: more than one piece
-    const gallery = upper!.rooms.find((room) => room.name === 'Galerie')!;
+    // The landing's floor is split around the stairwell: more than one piece
+    const gallery = upper!.rooms.find((room) => room.name === 'Flur')!;
     const pieces = group.children.filter((child) => child.name === `room-floor:${gallery.id}`);
     expect(pieces.length).toBeGreaterThan(1);
     const lower = buildFloor(ground!, new Set(), context, { floorAbove: true, floorHoles: [], ceilingHoles: stairCutouts(ground) });
