@@ -49,6 +49,44 @@ describe('walking physics', () => {
     expect(isFree({ x: 1, y: 0 }, obstacles, 0.6)).toBe(true);
   });
 
+  it('lets you walk into a shower through its glass door, but not through its side pane', () => {
+    const shower = createPlacedObject(findCatalogItem('shower'), { x: 0, y: 0 });
+    const obstacles = buildObstacles({ ...baseFloor(), objects: [shower] });
+    // Standing in the middle of the shower is possible (the tray is low enough to step onto)
+    expect(isFree({ x: 0, y: 0 }, obstacles)).toBe(true);
+    // From the bathroom in front (+y) straight in through the door
+    let position = { x: 0, y: 1.2 };
+    for (let i = 0; i < 100; i++) position = moveWithCollisions(position, { x: 0, y: -0.02 }, 0, obstacles);
+    expect(position.y).toBeLessThan(0.05);
+    // From the side (+x) the fixed pane stops you
+    position = { x: 1.2, y: 0 };
+    for (let i = 0; i < 100; i++) position = moveWithCollisions(position, { x: -0.02, y: 0 }, 0, obstacles);
+    expect(position.x).toBeGreaterThan(0.44 + PLAYER.radius - 0.01);
+  });
+
+  it('lets you walk into a walk-in shower from its open side', () => {
+    const shower = createPlacedObject(findCatalogItem('shower-walkin'), { x: 0, y: 0 });
+    const obstacles = buildObstacles({ ...baseFloor(), objects: [shower] });
+    let position = { x: 0.45, y: 1.2 };
+    for (let i = 0; i < 100; i++) position = moveWithCollisions(position, { x: 0, y: -0.02 }, 0, obstacles);
+    expect(position.y).toBeLessThan(0.05);
+    expect(isFree({ x: 0.3, y: 0 }, obstacles)).toBe(true);
+  });
+
+  it('walks faster in VR: about as fast as running on the screen, sprinting clearly faster', () => {
+    expect(PLAYER.vrWalkSpeed).toBeGreaterThanOrEqual(PLAYER.runSpeed * 0.85);
+    expect(PLAYER.vrWalkSpeed).toBeLessThanOrEqual(PLAYER.runSpeed);
+    expect(PLAYER.vrRunSpeed).toBeGreaterThanOrEqual(PLAYER.vrWalkSpeed * 1.5);
+    const speeds = { walk: PLAYER.vrWalkSpeed, run: PLAYER.vrRunSpeed };
+    const start = { position: { x: 0, y: 0 }, feet: 0, velocityY: 0, onGround: true };
+    const walked = stepBody(start, { direction: { x: 1, y: 0 }, run: false, jump: false, speeds }, [], 0.5);
+    const sprinted = stepBody(start, { direction: { x: 1, y: 0 }, run: true, jump: false, speeds }, [], 0.5);
+    expect(walked.position.x).toBeCloseTo(PLAYER.vrWalkSpeed * 0.5, 5);
+    expect(sprinted.position.x).toBeCloseTo(PLAYER.vrRunSpeed * 0.5, 5);
+    // Without speeds: the screen walking speed as before
+    expect(stepBody(start, { direction: { x: 1, y: 0 }, run: false, jump: false }, [], 0.5).position.x).toBeCloseTo(PLAYER.walkSpeed * 0.5, 5);
+  });
+
   it('jumps while running and keeps moving forward in the air', () => {
     let body = { position: { x: 0, y: 0 }, feet: 0, velocityY: 0, onGround: true };
     let highest = 0;
