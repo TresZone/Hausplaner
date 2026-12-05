@@ -343,6 +343,9 @@ details.help b { color: var(--text); }
   color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
 }
 .walk-card-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.walk-card .vr-status { display: grid; gap: 6px; margin: 0 0 12px; color: var(--muted); line-height: 1.4; }
+.walk-card .vr-status progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.walk-card .vr-status.warning { color: var(--danger); }
 .crosshair { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; }
 .crosshair::before, .crosshair::after { content: ''; position: absolute; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
 .crosshair::before { left: 6px; top: 0; width: 2px; height: 14px; }
