@@ -132,6 +132,17 @@ export class SceneLighting {
   }
 
   /**
+   * The graphics context was lost and restored: the environment map only lived on the graphics chip, so it
+   * is created again on the next realistic frame.
+   */
+  resetEnvironment(): void {
+    this.environment?.dispose();
+    this.environment = null;
+    this.environmentDirty = true;
+    if (this.scene.environment) this.scene.environment = null;
+  }
+
+  /**
    * Keeps the sun's normal bias in step with the size of its shadow-map texels (house size, map size and
    * softness change it): enough that a sunlit door leaf or drawer front never shadows itself.
    */
