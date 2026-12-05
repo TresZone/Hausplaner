@@ -10,7 +10,7 @@ Diese Seite beschreibt das Dateiformat des Hausplaners so, dass **Claude oder ei
 
 Dazugehörige Dateien:
 
-- [`beispiel-plan.hausplan.json`](beispiel-plan.hausplan.json) – kleines, vollständiges Beispiel (ein Geschoss, zwei Räume, Türen, Fenster, Möbel, Dach, Terrasse)
+- [`beispiel-plan.hausplan.json`](beispiel-plan.hausplan.json) – kleines, vollständiges Beispiel (ein Geschoss, zwei Räume, Türen, Fenster, Möbel, gespiegeltes Ecksofa, Platzhalter, Dach, Terrasse)
 - [`plan-format.schema.json`](plan-format.schema.json) – JSON-Schema zum Prüfen
 
 ---
@@ -22,15 +22,16 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 6` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 7` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
+| **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
 Grundgerüst:
 
 ```json
 {
   "format": "hausplaner",
-  "version": 6,
+  "version": 7,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -48,7 +49,7 @@ Grundgerüst:
 ```
 
 - `elevation`: Höhe des Fußbodens über dem Gelände. Erdgeschoss `0`, Obergeschoss = `elevation + height` des Geschosses darunter (z. B. `275`). Fehlt der Wert, stapelt die App die Geschosse selbst.
-- `height`: Geschosshöhe inkl. Decke, üblich `275`.
+- `height`: Geschosshöhe **von Fußboden zu Fußboden inklusive Decke**, üblich `275`–`290`. Die Wände sind niedriger: Wandhöhe = lichte Raumhöhe (Unterkante Decke), z. B. Geschosshöhe `280` mit Wandhöhe `255` (25 cm Decke).
 - `roof` (optional, nur beim obersten Geschoss): siehe Abschnitt 7.
 
 ## 3. Wände (`walls`)
@@ -58,7 +59,8 @@ Grundgerüst:
 ```
 
 - `start` und `end` liegen auf der **Mittellinie** der Wand. Eine 36,5 cm dicke Außenwand von (0,0) nach (1000,0) reicht also von y = −18,25 bis y = 18,25.
-- Übliche Dicken: Außenwand `36.5` (oder 30–42), tragende Innenwand `17.5` oder `24`, leichte Innenwand `11.5`. Wandhöhe meist `250`.
+- Übliche Dicken: Außenwand `36.5` (oder 30–42), tragende Innenwand `17.5` oder `24`, leichte Innenwand `11.5`. Wandhöhe meist `250` (= lichte Raumhöhe, siehe Geschosshöhe).
+- **Jede Wand nur einmal eintragen.** Zwei Wände mit denselben Endpunkten (z. B. einmal von A nach B und einmal von B nach A) sind ein Fehler; die App meldet sie beim Öffnen.
 - **Wichtig für die Raumerkennung:** Wände, die sich treffen, müssen **exakt denselben Endpunkt** haben (Ecken), oder eine Wand endet genau auf der Mittellinie einer anderen (T-Stoß). Nur rundum geschlossene Wandzüge ergeben einen Raum mit Fläche.
 - Beim Übertragen aus einem Bild: Maßstab aus einer bekannten Länge (Bemaßung) bestimmen, dann alle Wände auf glatte Werte runden (z. B. auf 0,5 cm oder 1 cm) und Ecken exakt gleich setzen.
 - Optional: `materialLeftId`, `materialRightId` (Wandfarbe je Seite, Abschnitt 9). „Links“ ist die Seite, auf die die Wandrichtung (start → end) um +90° gedreht zeigt. Bei einer Wand von links nach rechts ist das **unten** (größeres y), bei einer Wand von oben nach unten ist es **links**.
@@ -73,10 +75,12 @@ Grundgerüst:
 - `offset`: Abstand vom **Wandanfang (`start`) bis zur Mitte** der Öffnung, entlang der Wand. Die Öffnung muss ganz auf die Wand passen: `width/2 ≤ offset ≤ Wandlänge − width/2`.
 - Typische Maße: Innentür `88.5 × 201`, Bad/WC `76 × 201`, Haustür `101 × 213.5`, Fenster `126 × 138.5` mit Brüstung `sillHeight: 90`, bodentiefes Fenster `sillHeight: 0`, Höhe `213.5`.
 - Nur Türen, optional:
-  - `swingFlipped: true` – Türblatt öffnet zur anderen Wandseite (ohne: zur „linken“ Seite, siehe Wände).
+  - `swingFlipped: true` – Türblatt öffnet zur anderen Wandseite. Ohne: zur „linken“ Seite der Wand (siehe Wände: bei einer Wand von links nach rechts ist das **unten**, bei einer Wand von oben nach unten **links**). So rechnest du es aus: Liegt der Raum, in den die Tür aufgehen soll, auf der linken Seite der Wandrichtung, `swingFlipped` weglassen, sonst `true`.
   - `hingeFlipped: true` – Türband auf der Seite des Wandendes (`end`) statt des Wandanfangs (`start`).
-  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor; übliche Größe `250 × 212.5`, fährt in den Raum hinein, `swingFlipped: true` schickt es zur anderen Seite). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
+  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
   - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite`.
+- **Garagentore (`doorStyle: "garage"`): `swingFlipped` weglassen!** Ein Garagentor fährt beim Öffnen automatisch nach oben unter die Decke **in den Raum hinein** (in die Garage), egal wie die Wand läuft. Hier bedeutet `swingFlipped: true` „läuft aus dem Raum hinaus“, also fast immer falsch. Die App warnt beim Öffnen, wenn ein Garagentor nach außen fährt.
+- **Schiebetüren und Hebeschiebetüren** gibt es (noch) nicht als eigene Tür: als bodentiefes Fenster eintragen (`kind: "window"`, `sillHeight: 0`, Höhe z. B. `213.5`–`230`).
 
 ## 5. Räume (`rooms`)
 
@@ -100,10 +104,51 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
   Beispiel: Ein Bett mit dem Kopfteil an der rechten Wand bekommt `rotation: 90`.
 - Grundfläche bei `rotation: 0`: Breite (B) entlang x, Tiefe (T) entlang y. Bei 90°/270° sind sie vertauscht.
 - `elevation`: Unterkante über dem Fußboden (z. B. Oberschränke 145). Fehlt der Wert, nimmt die App den Standard aus dem Katalog.
-- `scale`: Größe relativ zum Katalogmaß (1 = Standard). `{"x": 1.2}` macht ein Möbel 20 % breiter.
-- **Treppen** sind Objekte der Kategorie „Treppen“. Sie stehen im **unteren** Geschoss und führen von der Vorderseite (unterste Stufe, +y bei `rotation: 0`) nach hinten (−y) hinauf; im Geschoss darüber entsteht automatisch das Treppenloch. `scale.z` weglassen – dann passt die App die Treppe an die Geschosshöhe an.
-  Treppen haben optional `railing`: `"bars"` (Holz-Handlauf mit Stäben), `"rods"` (Edelstahl-Reling) oder `"glass"` (Glas). Fehlt der Wert (oder `"none"`), hat die Treppe kein Geländer. An freien Seiten erscheint das Geländer, an Wänden ein Handlauf; oben um das Treppenloch das Geländer im selben Stil.
+- `scale`: Größe relativ zum Katalogmaß (1 = Standard). `{"x": 1.2}` macht ein Möbel 20 % breiter. Für Dinge, die es im Katalog nicht gibt, lieber einen Platzhalter nehmen (siehe unten) als ein anderes Möbel stark zu verzerren.
+- `mirrored: true` (ab Format 7) – Möbel links/rechts gespiegelt. Beispiel Ecksofa (`corner-sofa`): bei `rotation: 0` liegt die lange Liegefläche (Récamiere) **rechts**, mit `mirrored: true` **links**. Gilt für alle Möbel.
 - Lampen haben optional `brightness` (0 … 3, 1 = normal).
+
+### Platzhalter (ab Format 7)
+
+Für alles, was es im Katalog nicht gibt – Wärmepumpe, Lüftungsgerät, Zählerschrank, Batteriespeicher, Einbauschrank, Kamin, Pfeiler –, **nicht** ein ähnliches Möbel verbiegen, sondern einen Platzhalter nehmen:
+
+```json
+{ "id": "object_wp", "catalogId": "placeholder", "label": "Wärmepumpe", "color": "#9fc3e6", "position": { "x": 360, "y": 2480 }, "rotation": 0, "scale": { "x": 0.7, "y": 0.65, "z": 1.9 } }
+```
+
+- `catalogId`: `placeholder` (eckiger Block) oder `placeholder-round` (rund).
+- Grundmaß ist 100 × 100 × 100 cm, also ist `scale` direkt die Größe in Metern: `{"x": 0.7, "y": 0.65, "z": 1.9}` = 70 × 65 × 190 cm.
+- `label` (optional, höchstens 60 Zeichen): Beschriftung im Plan. `color` (optional): Farbe `"#rrggbb"`.
+
+### Treppen
+
+**Treppen** sind Objekte der Kategorie „Treppen“. Sie stehen im **unteren** Geschoss und führen von der Vorderseite (unterste Stufe, +y bei `rotation: 0`) nach hinten (−y) hinauf; im Geschoss darüber entsteht automatisch das Treppenloch. `scale.z` weglassen – dann passt die App die Treppe an die Geschosshöhe an.
+Treppen haben optional `railing`: `"bars"` (Holz-Handlauf mit Stäben), `"rods"` (Edelstahl-Reling) oder `"glass"` (Glas). Fehlt der Wert (oder `"none"`), hat die Treppe kein Geländer. An freien Seiten erscheint das Geländer, an Wänden ein Handlauf; oben um das Treppenloch das Geländer im selben Stil.
+
+**Treppe nach Maß (ab Format 7, empfohlen für echte Grundrisse):** `catalogId: "stair-custom"` mit allen Maßen in `stair`. Die Katalog-Treppen (`stair-straight`, `stair-l-…`) haben feste Maße und sollten **nicht** über `scale` gestaucht werden – dann stimmen Stufen und Podest nicht mehr.
+
+```json
+{ "id": "object_treppe", "catalogId": "stair-custom", "position": { "x": 1073, "y": 2545 }, "rotation": 180, "railing": "glass",
+  "stair": { "shape": "u", "turn": "left", "width": 100, "risers": 16, "tread": 26, "landingAfter": 7, "landingDepth": 100, "gap": 10 } }
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `shape` | `straight` (gerade, optional mit Zwischenpodest), `l` (L-Form / viertelgewendelt mit Eckpodest), `u` (U-Form / halbgewendelt, zwei Läufe nebeneinander mit Podest) |
+| `turn` | `left` oder `right`: wohin man beim Hinaufgehen abbiegt (nur L und U) |
+| `width` | Laufbreite in cm (50–250, üblich 90–110) |
+| `risers` | Anzahl Steigungen (3–30). Die oberste Stufe liegt auf Höhe des oberen Fußbodens. Stufenhöhe = Geschosshöhe ÷ `risers` |
+| `tread` | Auftritt in cm (15–45, üblich 25–28) |
+| `landingAfter` | Steigungen vor dem Podest. Gerade Treppe: `0` = ohne Podest. L/U: mindestens 1. Das Podest zählt selbst als eine Steigung |
+| `landingDepth` | Gerade Treppe: Länge des Podests in Laufrichtung. U-Treppe: Tiefe des Podests. L-Treppe: nicht benutzt (Podest = Laufbreite × Laufbreite) |
+| `gap` | Nur U: Abstand zwischen den beiden Läufen (Treppenauge) in cm |
+
+Die Grundfläche ergibt sich aus den Maßen (`scale.x` und `scale.y` weglassen):
+- gerade ohne Podest: Breite `width`, Tiefe `risers × tread`; mit Podest: Tiefe `(risers − 1) × tread + landingDepth`,
+- L: Breite `width + (risers − landingAfter − 1) × tread`, Tiefe `width + landingAfter × tread`; der erste Lauf liegt bei `turn: "left"` an der rechten Seite,
+- U: Breite `2 × width + gap`, Tiefe `landingDepth + max(landingAfter, risers − landingAfter − 1) × tread`; der erste Lauf liegt bei `turn: "left"` rechts, das Podest hinten (−y), der zweite Lauf kommt links nach vorne zurück.
+
+Faustregel für bequeme Treppen: Stufenhöhe 15–20 cm und `2 × Stufenhöhe + tread` = 59–65 cm.
 
 ## 7. Dach (`roof`, beim obersten Geschoss)
 
@@ -111,7 +156,13 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
 "roof": { "kind": "gable", "pitch": 35, "overhang": 50, "ridge": "x" }
 ```
 
-`kind`: `gable` (Satteldach), `shed` (Pultdach), `flat` (Flachdach). `pitch`: Neigung in Grad (0–60). `overhang`: Dachüberstand in cm. `ridge`: First entlang `x` (links–rechts) oder `y` (oben–unten). Optional `flipped` (Pultdach: hohe Seite gegenüber) und `materialId`.
+`kind`: `gable` (Satteldach), `shed` (Pultdach), `flat` (Flachdach). `pitch`: Neigung in Grad (0–60). `overhang`: Dachüberstand in cm. `ridge`: First entlang `x` (links–rechts) oder `y` (oben–unten). Optional `flipped` (Pultdach: hohe Seite gegenüber), `materialId` und `angle` (ab Format 7: Drehung des Dachs in Grad im Uhrzeigersinn; setzt die App selbst, wenn der Grundriss schräg gedreht wird – beim Schreiben von Hand weglassen).
+
+So baut die App das Dach:
+- Das Dach gehört **nur ins oberste Geschoss**.
+- **Flachdach** (`flat`): folgt dem echten Umriss der Außenwände (auch L-Form, vorspringende Garage), mit Attika am Rand.
+- **Sattel- und Pultdach** liegen über dem Rechteck um alle Außenwände des obersten Geschosses.
+- **Teile eines unteren Geschosses ohne Geschoss darüber** (z. B. Garage oder Einliegerwohnung neben einem zweigeschossigen Haupthaus) bekommen **automatisch ein Flachdach**. Dafür nichts eintragen. Wer dort eine bestimmte Eindeckung möchte, gibt dem unteren Geschoss `"roof": {"kind": "flat", "materialId": "roof-green"}` (wird nur für diese Flächen benutzt).
 
 ## 8. Garten (`site.areas`)
 
@@ -332,6 +383,14 @@ Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür
 | `stair-l-left` | L-Treppe, nach links | 275 × 275 × 275 |
 | `stair-l-right` | L-Treppe, nach rechts | 275 × 275 × 275 |
 | `stair-spiral` | Wendeltreppe | 170 × 170 × 275 |
+| `stair-custom` | Treppe nach Maß (ab Format 7) | aus `stair` berechnet, siehe Abschnitt 6 |
+
+### Platzhalter (`placeholder`, ab Format 7)
+
+| catalogId | Name | B × T × H (cm) |
+|---|---|---|
+| `placeholder` | Platzhalter, eckig | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |
+| `placeholder-round` | Platzhalter, rund | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |
 
 
 ## 11. Prüfen und Fehler
@@ -341,16 +400,21 @@ Beim Öffnen prüft die App die Datei und repariert, was geht:
 - fehlende oder doppelte ids werden neu vergeben,
 - Wände ohne Länge, Türen/Fenster ohne passende Wand und Gartenflächen mit weniger als drei Punkten werden übersprungen,
 - Öffnungen neben der Wand werden auf die Wand gesetzt,
-- fehlende Werte bekommen Standardwerte (Wanddicke 24, Wandhöhe 250, Geschosshöhe 275 …).
+- fehlende Werte bekommen Standardwerte (Wanddicke 24, Wandhöhe 250, Geschosshöhe 275 …),
+- Treppenmaße außerhalb der erlaubten Bereiche werden auf den nächsten gültigen Wert gesetzt.
+
+Außerdem **warnt** die App (ohne etwas zu ändern) bei doppelt eingetragenen Wänden und bei Garagentoren, die nach außen statt in die Garage fahren.
 
 Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateien (kein JSON, keine Stockwerke, neuere Formatversion) werden mit einer verständlichen Meldung abgelehnt – der aktuelle Plan bleibt dann unverändert.
 
 ## 12. Checkliste für KI-Assistenten
 
-1. Maßstab bestimmen (bekannte Bemaßung im Bild), alle Werte in **cm**, **y zeigt nach unten**.
-2. Außenwände als geschlossenen Zug mit exakt gleichen Eckpunkten anlegen, dann Innenwände mit Endpunkten genau auf den Mittellinien.
-3. Türen/Fenster: `offset` = Abstand vom `start` der Wand bis zur **Mitte** der Öffnung.
-4. Räume benennen (`rooms` mit grobem Polygon im Raum).
-5. Möbel nur mit Ids aus dem Katalog; Vorderseite zeigt bei `rotation: 0` nach unten.
-6. Mehrere Geschosse: `elevation` stapeln, Treppe im unteren Geschoss, Dach beim obersten.
-7. Komplette Datei in **einem** JSON-Codeblock ausgeben.
+1. Maßstab bestimmen (bekannte Bemaßung im Bild), alle Werte in **cm**, **y zeigt nach unten**. Plan so übernehmen, wie er gezeichnet ist (nicht selbst drehen).
+2. Außenwände als geschlossenen Zug mit exakt gleichen Eckpunkten anlegen, dann Innenwände mit Endpunkten genau auf den Mittellinien. **Keine Wand doppelt.**
+3. Geschosshöhe = Fußboden bis Fußboden (z. B. 280), Wandhöhe = lichte Raumhöhe (z. B. 255).
+4. Türen/Fenster: `offset` = Abstand vom `start` der Wand bis zur **Mitte** der Öffnung. Öffnungsrichtung mit `swingFlipped` nach der Regel in Abschnitt 4 bestimmen. **Garagentor: `swingFlipped` weglassen.** Schiebetüren als bodentiefes Fenster.
+5. Räume benennen (`rooms` mit grobem Polygon im Raum).
+6. Möbel nur mit Ids aus dem Katalog; Vorderseite zeigt bei `rotation: 0` nach unten. Seitenverkehrte Möbel (z. B. Ecksofa) mit `mirrored: true`. Alles andere als **Platzhalter** (`placeholder` mit `label`), nicht als verzerrtes Möbel.
+7. Treppen aus echten Plänen als **`stair-custom`** mit den Maßen aus dem Plan (Laufbreite, Steigungen, Auftritt, Podest). Treppe im unteren Geschoss, unterste Stufe vorne (+y bei `rotation: 0`).
+8. Mehrere Geschosse: `elevation` stapeln, Dach nur beim obersten. Eingeschossige Anbauten bekommen ihr Flachdach automatisch.
+9. Komplette Datei in **einem** JSON-Codeblock ausgeben.

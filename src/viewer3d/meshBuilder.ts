@@ -79,6 +79,44 @@ export class MeshBuilder {
     this.addQuad(low, inside, bottomGroup);
   }
 
+  /**
+   * Solid from any simple polygon (also concave, e.g. an L-shaped house) between two heights (cm).
+   * The top and bottom are triangulated; `bottomGroup` null leaves the bottom open (it lies on the walls).
+   */
+  addSlab(polygon: readonly Vec2[], bottom: number, top: number, topGroup = 0, sideGroup = 0, bottomGroup: number | null = topGroup): void {
+    if (polygon.length < 3 || top <= bottom) return;
+    let area = 0;
+    for (let i = 0; i < polygon.length; i++) {
+      const a = polygon[i]!;
+      const b = polygon[(i + 1) % polygon.length]!;
+      area += a.x * b.y - b.x * a.y;
+    }
+    // Inward direction of an edge: left of it for positive area (as room polygons), right otherwise
+    const inwardSign = area > 0 ? 1 : -1;
+    const n = polygon.length;
+    for (let i = 0; i < n; i++) {
+      const a = polygon[i]!;
+      const b = polygon[(i + 1) % n]!;
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (length < 1e-6) continue;
+      const inward = { x: (-(b.y - a.y) / length) * inwardSign, y: ((b.x - a.x) / length) * inwardSign };
+      const inside = toWorld({ x: (a.x + b.x) / 2 + inward.x, y: (a.y + b.y) / 2 + inward.y }, (bottom + top) / 2);
+      this.addQuad([toWorld(a, bottom), toWorld(b, bottom), toWorld(b, top), toWorld(a, top)], inside, sideGroup);
+    }
+    const contour = polygon.map((p) => new THREE.Vector2(p.x, p.y));
+    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, [])) {
+      const triangle = [polygon[i!]!, polygon[j!]!, polygon[k!]!];
+      const center = { x: (triangle[0]!.x + triangle[1]!.x + triangle[2]!.x) / 3, y: (triangle[0]!.y + triangle[1]!.y + triangle[2]!.y) / 3 };
+      const middle = toWorld(center, (bottom + top) / 2);
+      const high = triangle.map((p) => toWorld(p, top));
+      this.addQuad([high[0]!, high[1]!, high[2]!, high[2]!], middle, topGroup);
+      if (bottomGroup !== null) {
+        const low = triangle.map((p) => toWorld(p, bottom));
+        this.addQuad([low[0]!, low[1]!, low[2]!, low[2]!], middle, bottomGroup);
+      }
+    }
+  }
+
   get isEmpty(): boolean {
     return this.positions.length === 0;
   }

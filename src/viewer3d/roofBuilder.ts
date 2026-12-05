@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { DEFAULT_MATERIALS } from '../catalog/materials';
+import { detectOutlines } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Roof } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
-import { boundsOf, type Bounds } from '../utils/geometry';
-import { CM, MeshBuilder } from './meshBuilder';
+import { boundsOf, labelPoint, offsetPolygon, pointInPolygon, type Bounds } from '../utils/geometry';
+import { rotate, type Vec2 } from '../utils/vec2';
+import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import type { SurfaceMaterials } from './surfaceMaterials';
 
 /** Thickness of the roof (rafters + covering), measured vertically (cm). */
@@ -13,11 +15,22 @@ const ROOF_THICKNESS = 22;
 const FLAT_THICKNESS = 30;
 const PARAPET_HEIGHT = 35;
 const PARAPET_WIDTH = 20;
+/** How far the covering of an automatic flat roof lies above the wall tops (cm). */
+const COVER_LIFT = 0.3;
+/** Flat roofs with at least this much overhang (cm) have no parapet. */
+const PARAPET_MAX_OVERHANG = 5;
 
-/** Rectangle around the outer faces of a floor's walls (plan cm), or null without walls. */
-export function roofBounds(floor: Floor): Bounds | null {
+/** Turn of the roof in the plan (radians, clockwise); 0 = ridge along x or y as stored. */
+const roofTurn = (roof: Roof | undefined): number => ((roof?.angle ?? 0) * Math.PI) / 180;
+
+/**
+ * Rectangle around the outer faces of a floor's walls (plan cm), or null without walls.
+ * For a turned roof (Roof.angle) the rectangle is measured in the roof's own, turned directions.
+ */
+export function roofBounds(floor: Floor, roof?: Roof): Bounds | null {
+  const turn = roofTurn(roof);
   const points = [...computeWallOutlines(floor.walls).values()].flat();
-  return boundsOf(points);
+  return boundsOf(turn === 0 ? points : points.map((p) => rotate(p, -turn)));
 }
 
 /** Height of the wall tops the roof sits on, relative to the floor (cm). */
@@ -34,6 +47,107 @@ export function roofRise(roof: Roof, bounds: Bounds): number {
 }
 
 /**
+ * Everything on top of a floor, relative to the floor's group:
+ * - with a floor above: flat roofs over the rooms that the floor above does not cover (e.g. a garage or
+ *   granny flat next to a two-storey house), so they are not open to the sky;
+ * - on the top floor: its roof (Floor.roof), if it has one.
+ */
+export function buildFloorRoof(
+  floor: Floor,
+  above: Floor | undefined,
+  surfaces: SurfaceMaterials,
+  fascia: THREE.Material,
+): THREE.Group | null {
+  if (above) return buildUncoveredRoofs(floor, above, surfaces);
+  return floor.roof ? buildRoof(floor, floor.roof, surfaces, fascia) : null;
+}
+
+/**
+ * Rooms of `floor` that the floor above does not cover (plan cm): a room counts as covered when its
+ * label point lies inside the outline of the floor above.
+ */
+export function uncoveredRooms(floor: Floor, above: Floor): Floor['rooms'] {
+  const outlines = detectOutlines(above.walls);
+  return floor.rooms.filter((room) => !outlines.some((outline) => pointInPolygon(labelPoint(room.polygon), outline)));
+}
+
+/**
+ * Flat roofs over the uncovered rooms of a floor with another floor above. The walls of such a floor
+ * already reach up to the next floor (through the ceiling slab), so the roof is the top of that slab with a
+ * parapet on the outer walls. The covering comes from the floor's own flat roof setting, if any.
+ */
+function buildUncoveredRoofs(floor: Floor, above: Floor, surfaces: SurfaceMaterials): THREE.Group | null {
+  const rooms = uncoveredRooms(floor, above);
+  if (rooms.length === 0) return null;
+  const ceiling = roofBase(floor);
+  const top = Math.max(floor.height, ceiling);
+  // The covering lies a hair above the wall tops and also covers the inner walls, so the roof is one surface
+  const coverHeight = top + COVER_LIFT;
+  const cover = new MeshBuilder();
+  for (const room of rooms) addFlatTop(cover, room.polygon, coverHeight);
+  // Parapet on outer walls next to an uncovered room that are not below the floor above
+  const parapets = new MeshBuilder();
+  const outlines = computeWallOutlines(floor.walls);
+  const aboveOutlines = detectOutlines(above.walls);
+  for (const wall of floor.walls) {
+    if (wall.height < ceiling - 0.5) continue;
+    const sides = wallSideRooms(wall, floor.rooms);
+    if (sides.left && sides.right) {
+      const outline = outlines.get(wall.id);
+      if (outline && rooms.includes(sides.left) && rooms.includes(sides.right)) addFlatTop(cover, outline, coverHeight);
+      continue;
+    }
+    const room = sides.left ?? sides.right;
+    if (!room || !rooms.includes(room)) continue;
+    const middle = { x: (wall.start.x + wall.end.x) / 2, y: (wall.start.y + wall.end.y) / 2 };
+    if (aboveOutlines.some((outline) => pointInPolygon(middle, outline))) continue;
+    const outline = outlines.get(wall.id);
+    if (outline) parapets.addPrism(outline, top, top + PARAPET_HEIGHT);
+  }
+  const group = new THREE.Group();
+  group.name = 'roof';
+  const material = floor.roof?.kind === 'flat' ? floor.roof.materialId : undefined;
+  if (!cover.isEmpty) group.add(solid(cover.build(), surfaces.get(material, DEFAULT_MATERIALS.flatRoof, 'wall'), 'roof-covering'));
+  if (!parapets.isEmpty) group.add(solid(parapets.build(), facadeMaterial(floor, surfaces), 'roof-gables'));
+  return group;
+}
+
+/** Up-facing surface over a (possibly concave) polygon at `height` (cm). */
+function addFlatTop(builder: MeshBuilder, polygon: readonly Vec2[], height: number): void {
+  const contour = polygon.map((p) => new THREE.Vector2(p.x, p.y));
+  for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, [])) {
+    const corners = [polygon[i!]!, polygon[j!]!, polygon[k!]!].map((p) => toWorld(p, height));
+    const below = corners.reduce((sum, p) => sum.add(p), new THREE.Vector3()).multiplyScalar(1 / 3);
+    below.y -= 1;
+    builder.addQuad([corners[0]!, corners[1]!, corners[2]!, corners[2]!], below);
+  }
+}
+
+/**
+ * Flat roof that follows the real outline of the house (outer wall faces), so an L-shaped house or a
+ * garage sticking out gets no roof over the garden next to it. Returns false when the walls form no closed
+ * outline; the caller then uses the rectangle around the walls.
+ */
+function addFlatRoofOnOutline(floor: Floor, roof: Roof, cover: MeshBuilder, parapets: MeshBuilder): boolean {
+  const outlines = detectOutlines(floor.walls);
+  if (outlines.length === 0) return false;
+  const base = roofBase(floor);
+  const overhang = Math.max(roof.overhang, 0);
+  for (const outline of outlines) {
+    cover.addSlab(overhang > 0 ? offsetPolygon(outline, overhang) : outline, base, base + FLAT_THICKNESS, 0, 1, 1);
+    if (overhang >= PARAPET_MAX_OVERHANG) continue;
+    // Parapet: a ring along the edge, one block per outline edge
+    const inner = offsetPolygon(outline, -PARAPET_WIDTH);
+    if (inner.length !== outline.length) continue;
+    for (let i = 0; i < outline.length; i++) {
+      const j = (i + 1) % outline.length;
+      parapets.addPrism([outline[i]!, outline[j]!, inner[j]!, inner[i]!], base + FLAT_THICKNESS, base + FLAT_THICKNESS + PARAPET_HEIGHT);
+    }
+  }
+  return true;
+}
+
+/**
  * Roof of a floor as 3D meshes (relative to the floor's group): the roof surfaces with the covering on top,
  * a light fascia around the edges and the gable walls in the facade material.
  *
@@ -41,7 +155,19 @@ export function roofRise(roof: Roof, bounds: Bounds): number {
  * `across` is the direction in which the roof rises and falls.
  */
 export function buildRoof(floor: Floor, roof: Roof, surfaces: SurfaceMaterials, fascia: THREE.Material): THREE.Group | null {
-  const bounds = roofBounds(floor);
+  if (roof.kind === 'flat') {
+    const cover = new MeshBuilder();
+    const parapets = new MeshBuilder();
+    if (addFlatRoofOnOutline(floor, roof, cover, parapets)) {
+      const group = new THREE.Group();
+      group.name = 'roof';
+      const covering = surfaces.get(roof.materialId, DEFAULT_MATERIALS.flatRoof, 'wall');
+      if (!cover.isEmpty) group.add(solid(cover.build(), [covering, fascia], 'roof-covering'));
+      if (!parapets.isEmpty) group.add(solid(parapets.build(), facadeMaterial(floor, surfaces), 'roof-gables'));
+      return group;
+    }
+  }
+  const bounds = roofBounds(floor, roof);
   if (!bounds) return null;
   const base = roofBase(floor);
   const alongX = roof.ridge === 'x';
@@ -152,6 +278,8 @@ export function buildRoof(floor: Floor, roof: Roof, surfaces: SurfaceMaterials, 
 
   const group = new THREE.Group();
   group.name = 'roof';
+  // Built in the roof's own directions, then turned into place (plan clockwise = world counter-clockwise about y)
+  group.rotation.y = -roofTurn(roof);
   const covering = surfaces.get(roof.materialId, roof.kind === 'flat' ? DEFAULT_MATERIALS.flatRoof : DEFAULT_MATERIALS.roof, 'wall');
   if (!cover.isEmpty) group.add(solid(cover.build(), [covering, fascia], 'roof-covering'));
   if (!gables.isEmpty) group.add(solid(gables.build(), facadeMaterial(floor, surfaces), 'roof-gables'));

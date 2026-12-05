@@ -6,6 +6,7 @@ import { LIGHTING_ITEMS } from './items/lighting';
 import { LIVING_ITEMS } from './items/living';
 import { OFFICE_ITEMS } from './items/office';
 import { OUTDOOR_ITEMS } from './items/outdoor';
+import { PLACEHOLDER_ITEMS } from './items/placeholder';
 import { SLEEPING_ITEMS } from './items/sleeping';
 import { C, box } from './parts';
 import { STAIR_ITEMS } from './stairs';
@@ -24,6 +25,7 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'outdoor', name: 'Außen' },
   { id: 'garage', name: 'Garage & Auto' },
   { id: 'stairs', name: 'Treppen' },
+  { id: 'placeholder', name: 'Platzhalter' },
 ];
 
 /**
@@ -41,6 +43,7 @@ export const CATALOG: readonly CatalogItem[] = [
   ...OUTDOOR_ITEMS,
   ...GARAGE_ITEMS,
   ...STAIR_ITEMS,
+  ...PLACEHOLDER_ITEMS,
 ];
 
 const BY_ID = new Map(CATALOG.map((entry) => [entry.id, entry]));

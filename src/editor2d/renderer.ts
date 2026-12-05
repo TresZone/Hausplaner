@@ -7,7 +7,7 @@ import { type Vec2, add, angleOf, cross, distance, normalize, perp, scale, sub }
 import { doorLeaf, type OpeningFrame, openingFrame } from './openingGeometry';
 import { doorLayout } from '../catalog/doors';
 import type { SnapResult } from './snapping';
-import { type ViewState, screenToWorld, worldToScreen } from './viewport';
+import { type ViewState, screenToWorld, viewRotation, worldToScreen } from './viewport';
 import { computeJointCaps, computeWallOutlines, type JointCap, type WallOutline } from '../model/wallOutlines';
 import { type ObjectHandleId, type ObjectHandles, drawObject, drawObjectHandles } from './furnitureRenderer';
 
@@ -259,8 +259,8 @@ function drawParcelLines(ctx: CanvasRenderingContext2D, view: ViewState, input: 
     ctx.strokeStyle = COLORS.neighbourLine;
     ctx.lineWidth = 1;
     ctx.stroke();
-    const bounds = boundsOf(parcel.polygon);
-    if (parcel.number && bounds && (bounds.maxX - bounds.minX) * view.scale > 50 && (bounds.maxY - bounds.minY) * view.scale > 20) {
+    const bounds = screenBounds(view, parcel.polygon);
+    if (parcel.number && bounds && bounds.maxX - bounds.minX > 50 && bounds.maxY - bounds.minY > 20) {
       const label = worldToScreen(view, labelPoint(parcel.polygon));
       ctx.font = '11px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -306,10 +306,13 @@ function drawParcelSides(ctx: CanvasRenderingContext2D, view: ViewState, parcel:
     const b = polygon[(i + 1) % polygon.length]!;
     const length = distance(a, b);
     if (length * view.scale < 70) continue;
-    const direction = normalize(sub(b, a));
+    // Directions on screen (the view may be turned); turning keeps the polygon's orientation
+    const sa = worldToScreen(view, a);
+    const sb = worldToScreen(view, b);
+    const direction = normalize(sub(sb, sa));
     // Outside of the plot: to the left of the side for a clockwise polygon (on screen), otherwise to the right
     const outward = scale(perp(direction), clockwise ? -1 : 1);
-    const middle = worldToScreen(view, scale(add(a, b), 0.5));
+    const middle = scale(add(sa, sb), 0.5);
     const at = add(middle, scale(outward, 12));
     let angle = angleOf(direction);
     if (angle > Math.PI / 2) angle -= Math.PI;
@@ -374,7 +377,7 @@ function drawNorthArrow(ctx: CanvasRenderingContext2D, view: ViewState, degrees:
   ctx.strokeStyle = COLORS.gridMajor;
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.rotate((degrees * Math.PI) / 180);
+  ctx.rotate((degrees * Math.PI) / 180 + viewRotation(view));
   ctx.beginPath();
   ctx.moveTo(0, -12);
   ctx.lineTo(5, 4);
@@ -419,8 +422,8 @@ function drawSite(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderI
     ctx.lineWidth = selected ? 2 : 1;
     ctx.stroke();
     // Name in the middle when there is room for it
-    const bounds = boundsOf(area.polygon);
-    if (bounds && (bounds.maxX - bounds.minX) * view.scale > 60 && (bounds.maxY - bounds.minY) * view.scale > 24) {
+    const bounds = screenBounds(view, area.polygon);
+    if (bounds && bounds.maxX - bounds.minX > 60 && bounds.maxY - bounds.minY > 24) {
       const label = worldToScreen(view, labelPoint(area.polygon));
       ctx.font = '12px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -508,11 +511,13 @@ function drawStairwells(ctx: CanvasRenderingContext2D, view: ViewState, input: R
     ctx.clip();
     const a = worldToScreen(view, { x: bounds.minX, y: bounds.minY });
     const b = worldToScreen(view, { x: bounds.maxX, y: bounds.maxY });
+    const c = worldToScreen(view, { x: bounds.maxX, y: bounds.minY });
+    const d = worldToScreen(view, { x: bounds.minX, y: bounds.maxY });
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
-    ctx.moveTo(b.x, a.y);
-    ctx.lineTo(a.x, b.y);
+    ctx.moveTo(c.x, c.y);
+    ctx.lineTo(d.x, d.y);
     ctx.lineWidth = 1;
     ctx.globalAlpha = 0.6;
     ctx.stroke();
@@ -543,20 +548,38 @@ function drawGrid(ctx: CanvasRenderingContext2D, input: RenderInput): void {
   const major =
     MAJOR_STEPS.find((step) => step >= minor * 2 && step % minor === 0 && step * view.scale >= 40) ?? 50000;
 
-  const topLeft = screenToWorld(view, { x: 0, y: 0 });
-  const bottomRight = screenToWorld(view, { x: width, y: height });
+  // World rectangle that covers the whole (possibly turned) canvas
+  const screenCorners = [
+    { x: 0, y: 0 },
+    { x: width, y: 0 },
+    { x: width, y: height },
+    { x: 0, y: height },
+  ].map((p) => screenToWorld(view, p));
+  const visible = boundsOf(screenCorners) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  const turned = viewRotation(view) !== 0;
+  /** Screen line for a world line; straight views snap to whole pixels so lines stay crisp. */
+  const line = (from: Vec2, to: Vec2) => {
+    const a = worldToScreen(view, from);
+    const b = worldToScreen(view, to);
+    if (turned) {
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    } else if (a.x === b.x) {
+      ctx.moveTo(Math.round(a.x) + 0.5, a.y);
+      ctx.lineTo(Math.round(b.x) + 0.5, b.y);
+    } else {
+      ctx.moveTo(a.x, Math.round(a.y) + 0.5);
+      ctx.lineTo(b.x, Math.round(b.y) + 0.5);
+    }
+  };
 
   const drawLines = (step: number, color: string) => {
     ctx.beginPath();
-    for (let x = Math.ceil(topLeft.x / step) * step; x <= bottomRight.x; x += step) {
-      const sx = Math.round(x * view.scale + view.offsetX) + 0.5;
-      ctx.moveTo(sx, 0);
-      ctx.lineTo(sx, height);
+    for (let x = Math.ceil(visible.minX / step) * step; x <= visible.maxX; x += step) {
+      line({ x, y: visible.minY }, { x, y: visible.maxY });
     }
-    for (let y = Math.ceil(topLeft.y / step) * step; y <= bottomRight.y; y += step) {
-      const sy = Math.round(y * view.scale + view.offsetY) + 0.5;
-      ctx.moveTo(0, sy);
-      ctx.lineTo(width, sy);
+    for (let y = Math.ceil(visible.minY / step) * step; y <= visible.maxY; y += step) {
+      line({ x: visible.minX, y }, { x: visible.maxX, y });
     }
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
@@ -566,12 +589,9 @@ function drawGrid(ctx: CanvasRenderingContext2D, input: RenderInput): void {
   drawLines(major, COLORS.gridMajor);
 
   // Origin axes
-  const origin = worldToScreen(view, { x: 0, y: 0 });
   ctx.beginPath();
-  ctx.moveTo(Math.round(origin.x) + 0.5, 0);
-  ctx.lineTo(Math.round(origin.x) + 0.5, height);
-  ctx.moveTo(0, Math.round(origin.y) + 0.5);
-  ctx.lineTo(width, Math.round(origin.y) + 0.5);
+  line({ x: 0, y: visible.minY }, { x: 0, y: visible.maxY });
+  line({ x: visible.minX, y: 0 }, { x: visible.maxX, y: 0 });
   ctx.strokeStyle = COLORS.axis;
   ctx.stroke();
 }
@@ -900,14 +920,19 @@ function drawRooms(ctx: CanvasRenderingContext2D, view: ViewState, input: Render
   }
 }
 
+/** Rectangle on screen (px) around a plan polygon; the view may be turned. */
+function screenBounds(view: ViewState, polygon: readonly Vec2[]) {
+  return boundsOf(polygon.map((p) => worldToScreen(view, p)));
+}
+
 /** Room name and net area in the middle of each room (hidden when the room is too small on screen). */
 function drawRoomLabels(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
   const COLORS = input.palette;
   for (const room of input.rooms) {
-    const bounds = boundsOf(room.polygon);
+    const bounds = screenBounds(view, room.polygon);
     if (!bounds) continue;
-    const screenWidth = (bounds.maxX - bounds.minX) * view.scale;
-    const screenHeight = (bounds.maxY - bounds.minY) * view.scale;
+    const screenWidth = bounds.maxX - bounds.minX;
+    const screenHeight = bounds.maxY - bounds.minY;
     if (screenWidth < 60 || screenHeight < 34) continue;
     const p = worldToScreen(view, labelPoint(room.polygon));
     ctx.textAlign = 'center';

@@ -1,5 +1,9 @@
 import { replaceProjectCommand } from '../io/claudeExchange';
 import { findCatalogItem } from '../catalog/catalog';
+import { isPlaceholderId } from '../catalog/items/placeholder';
+import { isHexColor, objectItem } from '../catalog/objectItem';
+import { CUSTOM_STAIR_ID, customStairItem, normalizeStairConfig } from '../catalog/stairs';
+import { createId } from '../model/ids';
 import { createPlacedObject, normalizeRotation, snapObject } from '../catalog/placement';
 import {
   addObjects,
@@ -29,6 +33,7 @@ import {
   renameFloor as renameFloorCommand,
   renameProject as renameProjectCommand,
   setFloorHeight as setFloorHeightCommand,
+  rotatePlan as rotatePlanCommand,
   setRoof as setRoofCommand,
   updateSiteAreas,
 } from '../model/projectCommands';
@@ -38,12 +43,12 @@ import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
 import { wallSideRooms, type WallSide } from '../model/surfaces';
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Floor, Id, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairRailingStyle, Wall } from '../model/types';
+import type { Floor, Id, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, Wall } from '../model/types';
 import { boundsOf } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
 import { roundToStep } from '../utils/math';
 import type { EditorStore } from './editorState';
-import { fitBounds, zoomAt } from './viewport';
+import { fitBounds, rotateViewAt, screenToWorld, zoomAt } from './viewport';
 
 /** The two stores every part of the app works with. Passed around explicitly (no globals). */
 export interface EditorServices {
@@ -91,7 +96,15 @@ export function fitView(services: EditorServices): void {
   // An empty plan with a loaded plot shows the plot (the house is planned on it)
   if (points.length === 0) points.push(...(mainParcel(services.project.project.site)?.polygon ?? []));
   const bounds = boundsOf(points) ?? { minX: -100, minY: -100, maxX: 900, maxY: 700 };
-  services.editor.set({ view: fitBounds(bounds, viewportWidth, viewportHeight) });
+  const { view } = services.editor.get();
+  services.editor.set({ view: fitBounds(bounds, viewportWidth, viewportHeight, 60, view.rotation ?? 0) });
+}
+
+/** Turns the 2D view (not the plan) by `delta` degrees clockwise around the middle of the canvas; null = back to 0°. */
+export function rotateView(services: EditorServices, delta: number | null): void {
+  const { view, viewportWidth, viewportHeight } = services.editor.get();
+  const target = delta === null ? 0 : (view.rotation ?? 0) + delta;
+  services.editor.set({ view: rotateViewAt(view, { x: viewportWidth / 2, y: viewportHeight / 2 }, target) });
 }
 
 /** Zooms around the canvas center (toolbar buttons). */
@@ -399,7 +412,7 @@ export function placementCenter(services: EditorServices): Vec2 {
   if (state.viewMode === '3d' && state.view3dCenter) return state.view3dCenter;
   const { view, viewportWidth, viewportHeight } = state;
   if (viewportWidth > 0 && viewportHeight > 0) {
-    return { x: (viewportWidth / 2 - view.offsetX) / view.scale, y: (viewportHeight / 2 - view.offsetY) / view.scale };
+    return screenToWorld(view, { x: viewportWidth / 2, y: viewportHeight / 2 });
   }
   return state.view3dCenter ?? { x: 0, y: 0 };
 }
@@ -448,7 +461,7 @@ export function setLampBrightness(services: EditorServices, ids: readonly Id[], 
 /** Railing style of the selected stairs ('none' removes it, as in files without one). */
 export function setStairRailing(services: EditorServices, ids: readonly Id[], style: StairRailingStyle): void {
   const floor = activeFloor(services);
-  const stairs = floor.objects.filter((object) => ids.includes(object.id) && findCatalogItem(object.catalogId).stair);
+  const stairs = floor.objects.filter((object) => ids.includes(object.id) && objectItem(object).stair);
   const railing = style === 'none' ? undefined : style;
   const changes = new Map<Id, Partial<ObjectProps>>(stairs.filter((object) => object.railing !== railing).map((object) => [object.id, { railing }]));
   if (changes.size === 0) return;
@@ -460,7 +473,7 @@ export function setObjectProperties(services: EditorServices, ids: readonly Id[]
   const changes = new Map<Id, Partial<ObjectProps>>();
   for (const object of floor.objects) {
     if (!ids.includes(object.id)) continue;
-    const item = findCatalogItem(object.catalogId);
+    const item = objectItem(object);
     const change: { -readonly [K in keyof ObjectProps]?: ObjectProps[K] } = {};
     if (values.width !== undefined || values.depth !== undefined || values.height !== undefined) {
       change.scale = {
@@ -491,7 +504,7 @@ export function resetObjectSize(services: EditorServices, ids: readonly Id[]): v
   const floor = activeFloor(services);
   const changes = new Map<Id, Partial<ObjectProps>>(
     floor.objects.filter((object) => ids.includes(object.id)).map((object) => {
-      const item = findCatalogItem(object.catalogId);
+      const item = objectItem(object);
       // Stairs keep the floor height
       return [object.id, { scale: { x: 1, y: 1, z: item.stair ? floor.height / item.height : 1 } }];
     }),
@@ -499,20 +512,111 @@ export function resetObjectSize(services: EditorServices, ids: readonly Id[]): v
   if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Originalgröße'));
 }
 
-/** Copies the selected furniture a little offset and selects the copies. */
+/** Copies the selected furniture a little offset and selects the copies (with all their settings). */
 export function duplicateObjects(services: EditorServices, ids: readonly Id[]): void {
   const floor = activeFloor(services);
   const { snap } = services.editor.get();
   const offset = Math.max(roundToStep(30, snap.gridSize), snap.gridSize);
   const copies = floor.objects
     .filter((object) => ids.includes(object.id))
-    .map((object) => ({
-      ...createPlacedObject(findCatalogItem(object.catalogId), add(object.position, { x: offset, y: offset })),
-      rotation: object.rotation,
-      elevation: object.elevation,
-      scale: object.scale,
-    }));
+    .map((object) => ({ ...object, id: createId('object'), position: add(object.position, { x: offset, y: offset }) }));
   if (copies.length === 0) return;
   services.project.execute(addObjects(floor, copies, copies.length === 1 ? 'Duplizieren' : `${copies.length} Möbel duplizieren`));
   services.editor.set({ selectedIds: copies.map((copy) => copy.id) });
+}
+
+/** Mirrors furniture left–right (e.g. a corner sofa with the long side on the other end); again undoes it. */
+export function mirrorObjects(services: EditorServices, ids: readonly Id[]): void {
+  const floor = activeFloor(services);
+  const changes = new Map<Id, Partial<ObjectProps>>(
+    floor.objects.filter((object) => ids.includes(object.id)).map((object) => [object.id, { mirrored: object.mirrored ? undefined : true }]),
+  );
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Spiegeln'));
+}
+
+/** Label of placeholders (empty text removes it). */
+export function setObjectLabel(services: EditorServices, ids: readonly Id[], label: string): void {
+  const floor = activeFloor(services);
+  const text = label.trim().slice(0, 60);
+  const changes = new Map<Id, Partial<ObjectProps>>(
+    floor.objects
+      .filter((object) => ids.includes(object.id) && isPlaceholderId(object.catalogId) && (object.label ?? '') !== text)
+      .map((object) => [object.id, { label: text || undefined }]),
+  );
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Beschriftung ändern'));
+}
+
+/** Color of placeholders ("#rrggbb"; null = catalog color). */
+export function setObjectColor(services: EditorServices, ids: readonly Id[], color: string | null, mergeKey?: string): void {
+  const floor = activeFloor(services);
+  const value = color && isHexColor(color) ? color.toLowerCase() : undefined;
+  const changes = new Map<Id, Partial<ObjectProps>>(
+    floor.objects.filter((object) => ids.includes(object.id) && isPlaceholderId(object.catalogId)).map((object) => [object.id, { color: value }]),
+  );
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Farbe ändern'), { mergeKey });
+}
+
+/**
+ * Stair made to measure from a catalog stair: same place, turn, railing and roughly the same size, but from
+ * now on every dimension can be set (format 7).
+ */
+export function stairConfigFor(object: PlacedObject): StairConfig {
+  if (object.catalogId === CUSTOM_STAIR_ID) return normalizeStairConfig(object.stair);
+  const sx = object.scale.x;
+  const sy = object.scale.y;
+  const turn = object.catalogId === 'stair-l-right' ? 'right' : 'left';
+  const round = (value: number) => Math.round(value);
+  if (object.catalogId === 'stair-l-left' || object.catalogId === 'stair-l-right') {
+    // Catalog L-stair: 100 cm flights, 7 steps, landing, 7 steps (275 × 275 cm)
+    return normalizeStairConfig({ shape: 'l', turn, width: round(100 * Math.min(sx, sy)), risers: 15, tread: Math.round(25 * Math.max(sx, sy) * 10) / 10, landingAfter: 7 });
+  }
+  return normalizeStairConfig({ shape: 'straight', turn, width: round(100 * sx), risers: 15, tread: Math.round(25 * sy * 10) / 10, landingAfter: 0 });
+}
+
+/** Turns catalog stairs into stairs made to measure (keeps them in place). */
+export function makeStairsCustom(services: EditorServices, ids: readonly Id[]): void {
+  const floor = activeFloor(services);
+  const changes = new Map<Id, Partial<ObjectProps>>();
+  for (const object of floor.objects) {
+    if (!ids.includes(object.id) || object.catalogId === CUSTOM_STAIR_ID || !objectItem(object).stair) continue;
+    if (object.catalogId === 'stair-spiral') continue;
+    const stair = stairConfigFor(object);
+    const item = customStairItem(stair);
+    changes.set(object.id, {
+      catalogId: CUSTOM_STAIR_ID,
+      stair,
+      // Mirroring a catalog L-stair is the same as turning the other way
+      mirrored: undefined,
+      scale: { x: 1, y: 1, z: floor.height / item.height },
+    });
+  }
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Treppe nach Maß'));
+}
+
+/** Changes dimensions of stairs made to measure; `mergeKey` joins the steps of one input into one undo step. */
+export function setStairConfig(services: EditorServices, ids: readonly Id[], values: Partial<StairConfig>, mergeKey?: string): void {
+  const floor = activeFloor(services);
+  const changes = new Map<Id, Partial<ObjectProps>>();
+  for (const object of floor.objects) {
+    if (!ids.includes(object.id) || object.catalogId !== CUSTOM_STAIR_ID) continue;
+    const before = normalizeStairConfig(object.stair);
+    let next = { ...before, ...values };
+    // A new shape gets a sensible landing: in the middle for L and U, none for straight stairs
+    if (values.shape && values.shape !== before.shape && values.landingAfter === undefined) {
+      next = { ...next, landingAfter: values.shape === 'straight' ? 0 : Math.floor((next.risers - 1) / 2) };
+    }
+    // More or fewer risers: keep the landing at the same share of the stair
+    if (values.risers !== undefined && values.landingAfter === undefined && before.landingAfter > 0) {
+      next = { ...next, landingAfter: Math.round((before.landingAfter * values.risers) / before.risers) };
+    }
+    const stair = normalizeStairConfig(next);
+    changes.set(object.id, { stair, scale: { x: 1, y: 1, z: object.scale.z } });
+  }
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Treppe ändern'), { mergeKey });
+}
+
+/** Turns the whole plan (all floors, roofs, garden) clockwise by `degrees` around the middle of the house. */
+export function rotateWholePlan(services: EditorServices, degrees: number): void {
+  if (!Number.isFinite(degrees) || Math.abs(degrees % 360) < 1e-6) return;
+  services.project.execute(rotatePlanCommand(services.project.project, degrees));
 }

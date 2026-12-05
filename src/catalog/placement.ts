@@ -2,7 +2,7 @@ import { createId } from '../model/ids';
 import type { Id, PlacedObject, Wall } from '../model/types';
 import { degToRad, radToDeg, roundToStep } from '../utils/math';
 import { type Vec2, add, dot, normalize, perp, rotate, scale, sub } from '../utils/vec2';
-import { findCatalogItem } from './catalog';
+import { objectItem } from './objectItem';
 import type { CatalogItem } from './types';
 
 /**
@@ -17,7 +17,7 @@ export interface ObjectSize {
   readonly height: number;
 }
 
-export function objectSize(object: PlacedObject, item: CatalogItem = findCatalogItem(object.catalogId)): ObjectSize {
+export function objectSize(object: PlacedObject, item: CatalogItem = objectItem(object)): ObjectSize {
   return {
     width: item.width * object.scale.x,
     depth: item.depth * object.scale.y,
@@ -93,7 +93,7 @@ export function snapObject(
   position: Vec2,
   options: ObjectSnapOptions,
 ): ObjectPlacement {
-  const item = findCatalogItem(object.catalogId);
+  const item = objectItem(object);
   if (!options.enabled) return { position, rotation: object.rotation, wallId: null };
   const grid = (value: number) => roundToStep(value, options.gridSize);
 

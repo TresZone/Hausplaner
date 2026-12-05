@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { findCatalogItem } from '../../catalog/catalog';
+import { objectItem } from '../../catalog/objectItem';
 import { objectCorners } from '../../catalog/placement';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
 import type { Floor, Project } from '../../model/types';
@@ -47,7 +47,7 @@ const MARGIN = 80;
 export function floorShadeShapes(floor: Floor): ShadeShape[] {
   const shapes = wallShapes(floor, WALL_SHADE, 'floor');
   for (const object of floor.objects) {
-    const item = findCatalogItem(object.catalogId);
+    const item = objectItem(object);
     if (object.elevation > STANDING_MAX_ELEVATION || item.height * object.scale.z < FLAT_HEIGHT) continue;
     if (item.collision === 'parts') {
       // Carport, tree, parasol: only the posts and trunks stand on the ground
