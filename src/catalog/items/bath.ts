@@ -91,8 +91,8 @@ export const BATH_ITEMS: CatalogItem[] = [
   item('shower', 'Dusche', 'bath', [90, 90, 200], [
     prism(0, 0, 0, 90, 90, 4, ceramic, { radius: 1, hollow: { rim: 4, depth: 2, radius: 3, taper: 1, bottomRadius: 1 } }),
     cyl(0, 0, 2, 10, 10, 0.3, C.chrome),
-    // Glass on the two open sides with a chrome corner profile
-    box(-0.4, 44.5, 4, 87.6, 1, 196, C.glass, { opacity: 0.3 }),
+    // Glass on the two open sides with a chrome corner profile; the front pane is the door you walk through
+    box(-0.4, 44.5, 4, 87.6, 1, 196, C.glass, { opacity: 0.3, passable: true }),
     box(44.5, -0.4, 4, 1, 87.6, 196, C.glass, { opacity: 0.3 }),
     box(44.3, 44.3, 4, 1.4, 1.4, 196, C.chrome),
     // Rain shower on an arm from the back wall, riser rail with a hand shower and the mixer
@@ -102,7 +102,7 @@ export const BATH_ITEMS: CatalogItem[] = [
     cyl(-30, -43, 80, 2, 2, 100, C.chrome),
     rbox(-30, -40.5, 130, 3.5, 3.5, 22, C.chrome, 1.6, { pitch: -12 }),
     rbox(-30, -43, 95, 14, 4, 6, C.chrome, 1.8),
-  ], { againstWall: true }),
+  ], { againstWall: true, collision: 'parts' }),
   item('shower-walkin', 'Walk-in-Dusche', 'bath', [140, 90, 200], [
     prism(0, 0, 0, 140, 90, 3, C.concrete, { radius: 1, hollow: { rim: 3, depth: 1.2, radius: 2, taper: 0.5, bottomRadius: 0.5 } }),
     box(0, -38, 1.8, 70, 4, 0.4, C.chrome),
@@ -112,7 +112,7 @@ export const BATH_ITEMS: CatalogItem[] = [
     rbox(-40, -31, 193, 2.4, 28, 2.4, C.chrome, 1),
     cyl(-40, -15, 192.2, 3, 3, 0.8, C.chrome),
     rbox(-40, -43.5, 110, 25, 3, 8, C.chrome, 1.5),
-  ], { againstWall: true }),
+  ], { againstWall: true, collision: 'parts' }),
   item('washing-machine', 'Waschmaschine', 'bath', [60, 60, 85], [
     rbox(0, -1, 0, 60, 58, 85, C.white, 1.5),
     box(0, 28.6, 71, 57, 0.8, 11, C.offWhite),

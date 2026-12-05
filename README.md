@@ -35,7 +35,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - **Dach:** Ein Flachdach folgt dem echten Umriss des Hauses (auch bei L-Form), Sattel- und Pultdach lassen sich schräg stellen. Ragen untere Geschosse unter dem obersten heraus (z. B. Garage oder Anbau), bekommen sie automatisch ein Flachdach mit Attika
 - **Plan drehen:** den ganzen Grundriss (alle Geschosse, Möbel, Dach und Garten) um 90° oder einen beliebigen Winkel drehen, damit er aufs Grundstück passt. Unabhängig davon lässt sich nur die **Ansicht** drehen, ohne etwas zu verändern (Panel › Ausrichtung, wenn nichts ausgewählt ist)
 - Garten und Außenbereich: Rasen, Terrasse, Wege, Kies, Beete, Teich und Bäume
-- **Garage:** Wände wie bei einem Raum ziehen, eine Tür einsetzen und als Design **Garagentor** wählen (Sektionaltor, wird automatisch 2,50 × 2,125 m groß). Beim Begehen fährt das Tor langsam nach oben unter die Decke, in den Raum hinein; **Läuft zur anderen Seite** dreht die Richtung um. Im Grundriss zeigt eine gestrichelte Fläche, wo das offene Tor unter der Decke liegt
+- **Garage:** Wände wie bei einem Raum ziehen, eine Tür einsetzen und als Design **Garagentor** wählen (Sektionaltor, wird automatisch 2,50 × 2,125 m groß). Beim Begehen fährt das Tor langsam nach oben unter die Decke, in den Raum hinein; **Läuft zur anderen Seite** dreht die Richtung um. Würde ein Tor aus einer geladenen Datei ins Freie fahren, dreht die App es beim Öffnen selbst in die Garage. Im Grundriss zeigt eine gestrichelte Fläche, wo das offene Tor unter der Decke liegt
 
 **Offline oder online – mit deinem echten Grundstück** *(Online-Modus zurzeit nur in Hessen)*
 - Bei **Neue Zeichnung** wählst du, wie du planen möchtest:
@@ -55,7 +55,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 **In 3D erleben**
 - Zwei Darstellungen: **Planung** (schlicht und schnell) und **Realistisch** (echte Materialien, Licht und Schatten)
 - Tageszeit einstellen: Sonne und Himmel wandern mit, abends gehen die Lampen an. Wie viele Lampen gleichzeitig echtes Licht mit Schatten werfen, hängt von der Qualitätsstufe ab: Niedrig 3, Mittel 4, Hoch bis zu 20, also meist ein ganzes Geschoss (am Handy und Tablet höchstens 6). Bei „Hoch“ setzt auch die Grafikkarte eine Grenze, weil jeder Lampenschatten einen der festen Texturplätze im Shader belegt. In Chrome, Edge und Firefox unter Windows sind das 16 Plätze, also nachts 11 und tagsüber 10 Lampen. Das Licht kommt immer von den Lampen in deiner Nähe und auf deinem Geschoss und wandert mit, wenn du durchs Haus gehst
-- **Begehen:** In Ich-Perspektive durchs Haus laufen, Treppen hinauf und hinunter, Türen öffnen und schließen (eine geschlossene Tür hält das Lampenlicht im Raum)
+- **Begehen:** In Ich-Perspektive durchs Haus laufen, Treppen hinauf und hinunter, Türen öffnen und schließen (eine geschlossene Tür hält das Lampenlicht im Raum). In Duschen kann man hineingehen (durch die Glastür bzw. die offene Seite der Walk-in-Dusche)
 - **VR mit Meta Quest:** Mit der VR-Brille durch das Haus gehen (Knopf **VR** in der 3D-Ansicht, erscheint nur, wenn der Browser eine Brille findet). Linker Stick gehen, rechter Stick drehen (30°-Schritte) oder nach vorn halten zum Teleportieren, Trigger öffnet Türen und Garagentore. Im Raum herumgehen geht auch, Wände halten dich auf. Siehe [VR mit Meta Quest](#vr-mit-meta-quest)
 - Fotomodus für schöne Bilder des Entwurfs (am PC bis 2560 px, am Handy und Tablet bis 1600 px – dort mit etwas sparsameren Schatten, damit der Speicher des Geräts reicht)
 - Eine dünne blaue Linie oben im Zeichen- bzw. 3D-Bereich zeigt, wenn die App kurz arbeitet (3D-Ansicht aufbauen, Lampen, Tageszeit, Begehen, Export)
@@ -118,7 +118,7 @@ Beim Start zeigt die Brille zuerst kurz **„Haus wird vorbereitet …“** mit 
 
 | Bedienung | Wirkung |
 | --- | --- |
-| Linker Stick | gehen (in Blickrichtung), drücken: schneller |
+| Linker Stick | gehen (in Blickrichtung, 2,8 m/s), drücken: sprinten (5 m/s) |
 | Rechter Stick links / rechts | um 30° drehen |
 | Rechter Stick nach vorn halten, loslassen | Teleport-Bogen zielen und hinspringen (blau = geht, rot = geht nicht) |
 | Trigger oder A / X | Tür oder Garagentor öffnen / schließen (draufzeigen oder davorstehen) |

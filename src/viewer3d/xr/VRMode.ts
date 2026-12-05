@@ -36,6 +36,8 @@ import { TeleportVisual, createControllerModel, createHelpCard, createPointerRay
 const TRACKING_JUMP = 1.2;
 /** How far (m) a door can be pointed at with a controller. */
 const DOOR_POINT_REACH = 3;
+/** Stick walking and sprinting speed in VR (m/s). */
+export const VR_SPEEDS = { walk: PLAYER.vrWalkSpeed, run: PLAYER.vrRunSpeed } as const;
 
 /** Finds the door (garage door included) a controller ray points at; returns its id. */
 export type DoorPicker = (origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number) => string | null;
@@ -213,7 +215,7 @@ export class VRMode {
     // Walking with the stick, gravity and stairs
     const direction = moveDirection(actions.move, headHeading(this.pose, orientation));
     for (const physicsStep of physicsSteps(dt)) {
-      this.body = stepBody(this.body, { direction, run: actions.run, jump: false }, obstacles, physicsStep, this.ground);
+      this.body = stepBody(this.body, { direction, run: actions.run, jump: false, speeds: VR_SPEEDS }, obstacles, physicsStep, this.ground);
     }
 
     // Teleport with the right stick
