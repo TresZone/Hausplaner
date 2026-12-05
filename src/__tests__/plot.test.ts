@@ -5,6 +5,7 @@ import indexHtml from '../../index.html?raw';
 import { replaceProjectUndoable, type EditorServices } from '../editor2d/actions';
 import { applyPlot, setMode } from '../editor2d/plotActions';
 import { EditorStore } from '../editor2d/editorState';
+import { worldToScreen } from '../editor2d/viewport';
 import { hasContent } from '../io/autosave';
 import { addressSearchUrl, parseAddressResults } from '../io/online/addressSearch';
 import { ALKIS_WFS, parcelsByNumberUrl, parcelsInBoxUrl, plotAt, splitParcelNumber } from '../io/online/alkis';
@@ -421,6 +422,21 @@ describe('sample house, tour and welcome screen', () => {
     expect(s.editor.get().activeFloorId).toBe(sample.floors[0]!.id);
     expect(s.editor.get().selectedIds).toEqual([]);
     expect(s.project.project.mode).toBe('offline');
+  });
+
+  it('zooms the tour step out until the whole sample plot is in view (also on a phone)', () => {
+    const sample = createSampleProject();
+    const s = services(sample);
+    s.editor.set({ viewportWidth: 390, viewportHeight: 560, view: { scale: 0.8, offsetX: 0, offsetY: 0 } });
+    applyTourStep(s, TOUR_STEPS.find((entry) => entry.id === 'plot')!, true);
+    const { view } = s.editor.get();
+    for (const corner of mainParcel(sample.site)!.polygon) {
+      const point = worldToScreen(view, corner);
+      expect(point.x).toBeGreaterThanOrEqual(0);
+      expect(point.x).toBeLessThanOrEqual(390);
+      expect(point.y).toBeGreaterThanOrEqual(0);
+      expect(point.y).toBeLessThanOrEqual(560);
+    }
   });
 
   it('says that the online mode works in Hessen only', () => {
