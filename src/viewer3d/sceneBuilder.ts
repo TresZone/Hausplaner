@@ -224,7 +224,7 @@ export function buildFloor(
  */
 export function lampLights(lamp: LampPosition, shadowSize: number, index: number): THREE.Object3D[] {
   const intensity = lamp.intensity * LAMP_INTENSITY_SCALE;
-  if (lamp.beam !== undefined && lamp.beam < WIDE_SHADE_BEAM) {
+  if (isSpotLamp(lamp) && lamp.beam !== undefined) {
     const angle = THREE.MathUtils.degToRad(lamp.beam);
     // A spot light's brightness is measured on its axis; scale it so the room gets about as much light
     // as from a bare bulb (the light that would go up is redirected down by the shade)
@@ -261,6 +261,11 @@ export function lampLights(lamp: LampPosition, shadowSize: number, index: number
 
 /** Shades at least this wide (beam in degrees from straight down) light like a point light below the ceiling. */
 export const WIDE_SHADE_BEAM = 75;
+
+/** A lamp with a narrow shade becomes a spot light (the others point lights). */
+export function isSpotLamp(lamp: LampPosition): boolean {
+  return lamp.beam !== undefined && lamp.beam < WIDE_SHADE_BEAM;
+}
 /** Ceiling lamps get this much more light downwards (the light that would go up). */
 const CEILING_LAMP_GAIN = 1.3;
 

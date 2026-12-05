@@ -30,7 +30,10 @@ export interface QualityProfile {
   readonly textureSize: number;
   /** Rounded edges and cushions on furniture. */
   readonly detailedFurniture: boolean;
-  /** At most this many lamps give light (each light costs rendering time for every pixel). */
+  /**
+   * At most this many lamps give light (each light costs rendering time for every pixel). The graphics chip
+   * may allow fewer (see lampBudget in lampChoice.ts), phones and tablets get at most LOW_MEMORY_MAX_LAMPS.
+   */
   readonly maxLamps: number;
   /** Shadow map size per lamp. */
   readonly lampShadowSize: number;
@@ -57,28 +60,37 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
   high: {
     pixelRatio: 2, walkPixelRatio: 1.5, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 5,
     ambientOcclusion: true, ambientOcclusionScale: 1, ambientOcclusionSamples: 12, bloom: true,
-    textureSize: 512, detailedFurniture: true, maxLamps: 6, lampShadowSize: 512, anisotropy: 8,
+    // Enough lamps for a whole floor: on PCs with a graphics card the lamps cost far less than the effects
+    textureSize: 512, detailedFurniture: true, maxLamps: 20, lampShadowSize: 512, anisotropy: 8,
   },
 };
+
+/**
+ * Lamps with light on phones and tablets, whatever the level: every lamp's shadow cube needs graphics memory
+ * (6 × 512² texels), and their browsers reload the page when the graphics need too much.
+ */
+export const LOW_MEMORY_MAX_LAMPS = 6;
 
 /** Settings for a photo: rendered once, so it may take as long as it needs. */
 export const PHOTO_PROFILE: QualityProfile = {
   ...QUALITY_PROFILES.high,
   shadowMapSize: 4096,
   ambientOcclusionSamples: 16,
-  maxLamps: 8,
-  lampShadowSize: 1024,
+  // As many lamps as "Hoch" with finer shadows; 1024 px cubes for 20 lamps would need about 500 MB
+  maxLamps: QUALITY_PROFILES.high.maxLamps,
+  lampShadowSize: 768,
 };
 
 /**
  * Photo settings for phones and tablets. Their browsers give a page far less memory than a PC and simply
  * close and reload it when the graphics need too much (the start screen appears again). The big shadow
- * maps of the PC photo (sun 4096 px, 8 lamps with 1024 px cubes: about 250 MB on their own) are left out;
+ * maps of the PC photo (sun 4096 px, 20 lamps with 768 px cubes: about 350 MB on their own) are left out;
  * the image stays sharp and soft-shadowed like the "Hoch" level.
  */
 export const PHOTO_PROFILE_LOW_MEMORY: QualityProfile = {
   ...QUALITY_PROFILES.high,
   ambientOcclusionSamples: 16,
+  maxLamps: LOW_MEMORY_MAX_LAMPS,
 };
 
 /** Photo settings for the device: the full photo profile on PCs, the lighter one on phones and tablets. */
