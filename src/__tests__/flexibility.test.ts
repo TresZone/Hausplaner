@@ -123,20 +123,47 @@ describe('file format 7', () => {
 });
 
 describe('import warnings for files written by other tools', () => {
-  it('reports walls that are written twice', () => {
+  it('keeps a wall that is written twice only once and moves the doors and windows of the copy onto it', () => {
+    const copy = { id: 'b', start: { x: 400, y: 0 }, end: { x: 0, y: 0 }, thickness: 24, materialLeftId: 'brick-light' };
+    const openings = [
+      { id: 'tuer', wallId: 'b', kind: 'door', offset: 100, width: 88.5, height: 201 },
+      { id: 'fenster', wallId: 'b', kind: 'window', offset: 300, width: 100, height: 120, sillHeight: 90 },
+    ];
     const file = {
       version: 7,
       floors: [
         {
-          walls: [
-            { id: 'a', start: { x: 0, y: 0 }, end: { x: 100, y: 0 } },
-            { id: 'b', start: { x: 100, y: 0 }, end: { x: 0, y: 0 } },
-          ],
+          walls: [{ id: 'a', start: { x: 0, y: 0 }, end: { x: 400, y: 0 }, thickness: 12.5 }, copy, { id: 'c', start: { x: 0.4, y: 0 }, end: { x: 400, y: 0.3 } }],
+          openings,
         },
       ],
     };
-    const { warnings } = parseProjectWithReport(JSON.stringify(file));
-    expect(warnings.some((w) => w.includes('doppelt') && w.includes('„a“ = „b“'))).toBe(true);
+    const { project, warnings } = parseProjectWithReport(JSON.stringify(file));
+    const floor = project.floors[0]!;
+    expect(floor.walls.map((wall) => wall.id)).toEqual(['a']);
+    // The thicker of the two, the copy's material on the same real side (its left is the kept wall's right)
+    expect(floor.walls[0]).toMatchObject({ thickness: 24, materialRightId: 'brick-light' });
+    expect(warnings.some((w) => w.includes('zusammengefasst') && w.includes('„b“ in „a“'))).toBe(true);
+    // Door and window stay where they were, the door opens to the same side with the hinge at the same end
+    const door = floor.openings.find((opening) => opening.id === 'tuer')!;
+    const window = floor.openings.find((opening) => opening.id === 'fenster')!;
+    expect(door.wallId).toBe('a');
+    expect(door.offset).toBeCloseTo(300, 6);
+    expect(window.offset).toBeCloseTo(100, 6);
+    const alone = parseProjectWithReport(JSON.stringify({ version: 7, floors: [{ walls: [copy], openings }] })).project.floors[0]!;
+    const before = doorLayout(alone.walls[0]!, alone.openings[0]!, alone.rooms)!;
+    const after = doorLayout(floor.walls[0]!, door, floor.rooms)!;
+    expect(after.swing.y).toBeCloseTo(before.swing.y, 6);
+    expect(after.hinge.x).toBeCloseTo(before.hinge.x, 1);
+  });
+
+  it('merges the two walls written twice in the reported file', () => {
+    const walls = loop(rect(0, 0, 600, 400)).map((wall, i) => ({ ...wall, id: `w${i}` }));
+    const twice = { ...walls[0]!, id: 'eg_wall_18_1', start: walls[0]!.end, end: walls[0]!.start };
+    const { project, warnings } = parseProjectWithReport(JSON.stringify({ version: 7, floors: [{ walls: [...walls, twice] }] }));
+    expect(project.floors[0]!.walls).toHaveLength(4);
+    expect(project.floors[0]!.rooms).toHaveLength(1);
+    expect(warnings.filter((w) => w.includes('zusammengefasst'))).toHaveLength(1);
   });
 
   it('turns round a garage door that would run out of the garage, like in the reported file', () => {
