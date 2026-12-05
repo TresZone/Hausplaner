@@ -37,7 +37,25 @@ import { DoorStates } from './walk/doors';
 import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyGarageDoor } from './doors';
 import { DOOR_OPEN_ANGLE } from '../catalog/doors';
 import { VRMode } from './xr/VRMode';
-import { VR_SLOW_FRAME_MS, vrRenderPlan } from './xr/vrSupport';
+import {
+  type VRInfo,
+  VRLoadingScreen,
+  type VRPrepStage,
+  VR_COMPILE_TIMEOUT_MS,
+  VR_INFO_IDLE,
+  VR_TEXTURE_TIMEOUT_MS,
+  pendingPrograms,
+  sameVRInfo,
+  vrPrepProgress,
+} from './xr/vrLoading';
+import {
+  VR_NO_TRACKING_HINT_S,
+  VR_SLOW_FRAME_MS,
+  useProjectionLayer,
+  vrRenderPlan,
+  withClassicLayer,
+  xrBindingPrototype,
+} from './xr/vrSupport';
 import { buildVRShading, disposeVRShading } from './xr/vrShading';
 
 /** Few cores or little memory: start with the lowest quality. */
@@ -238,6 +256,19 @@ export class Viewer3D {
   /** VR only, "Realistisch": baked shade and lamp glow instead of ambient occlusion and bloom. */
   private vrShading: THREE.Group | null = null;
   private vrShadingKey = '';
+  /** Most lamps with light while VR runs (null outside VR). */
+  private vrMaxLamps: number | null = null;
+  /**
+   * Getting the house ready for the headset (see xr/vrLoading.ts): while set, the headset shows the loading
+   * screen and the house's shader programs compile in the background.
+   */
+  private vrPrep: { stage: VRPrepStage; since: number; pending: Set<THREE.Material>; total: number; texturesSince: number } | null = null;
+  /** Something changed the shader programs while in VR (lamps, quality): check them before the next frame. */
+  private vrProgramsDirty = false;
+  private vrLoading: VRLoadingScreen | null = null;
+  private vrStartTime = 0;
+  private vrError: string | null = null;
+  private vrInfo: VRInfo = VR_INFO_IDLE;
   /** How far each door is open (view state, not saved) and the turning parts of the doors in the scene. */
   private readonly doorStates = new DoorStates();
   private doorPivots: Array<{ readonly object: THREE.Object3D; readonly data: DoorPivotData }> = [];
@@ -257,6 +288,7 @@ export class Viewer3D {
     private readonly services: EditorServices,
     onWalkStatus: (status: WalkStatus) => void = () => undefined,
     private readonly onVRStatus: (active: boolean) => void = () => undefined,
+    private readonly onVRInfo: (info: VRInfo) => void = () => undefined,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     // VR (WebXR): only used once a session starts; until then rendering is unchanged
@@ -371,6 +403,7 @@ export class Viewer3D {
     void this.renderer.xr.getSession()?.end().catch(() => undefined);
     this.renderer.setAnimationLoop(null);
     this.vr.dispose();
+    this.vrLoading?.dispose();
     if (this.vrShading) disposeVRShading(this.vrShading);
     this.walk.dispose();
     for (const cleanup of this.cleanups) cleanup();
@@ -426,6 +459,7 @@ export class Viewer3D {
     this.renderer.xr.setFramebufferScaleFactor(plan.framebufferScale);
     this.qualityBeforeVR = this.qualityLevel;
     this.qualityLevel = plan.quality;
+    this.vrMaxLamps = plan.maxLamps;
     this.slowFrames = 0;
     // three.js restores the canvas size after the session ends and then reports 'sessionend'
     const onEnd = () => {
@@ -434,12 +468,16 @@ export class Viewer3D {
     };
     this.renderer.xr.addEventListener('sessionend', onEnd);
     try {
-      await this.renderer.xr.setSession(session);
+      // Chrome / Edge on a PC: the classic layer (a projection layer there never reaches the headset)
+      const start = () => this.renderer.xr.setSession(session);
+      if (useProjectionLayer(session.enabledFeatures, navigator.userAgent)) await start();
+      else await withClassicLayer(xrBindingPrototype(), start);
     } catch (error) {
       this.renderer.xr.removeEventListener('sessionend', onEnd);
       void session.end().catch(() => undefined);
       this.qualityLevel = this.qualityBeforeVR;
       this.qualityBeforeVR = null;
+      this.vrMaxLamps = null;
       throw error;
     }
     this.renderer.xr.setFoveation(plan.foveation);
@@ -448,16 +486,19 @@ export class Viewer3D {
       this.frameHandle = null;
     }
     this.controls.enabled = false;
-    this.applyQuality();
-    this.needsRebuild = true;
-    this.rebuild();
+    this.vrStartTime = performance.now();
+    this.vrError = null;
+    // The player's place first: the lamps nearest to it get the lights
     this.vr.start(this.services.project.project, activeFloor(this.services));
-    this.updateVRShading();
-    this.shadowsDirty = true;
-    this.lampShadowsDirty = true;
+    this.applyQuality();
+    // The house is built and its shaders compiled over the next frames, behind a loading screen
+    this.needsRebuild = true;
+    this.vrLoading ??= new VRLoadingScreen();
+    this.vrPrep = { stage: 'start', since: performance.now(), pending: new Set(), total: 0, texturesSince: 0 };
     this.timer.update();
     this.renderer.setAnimationLoop((_time, frame) => this.renderXRFrame(frame));
     this.onVRStatus(true);
+    this.reportVRInfo();
   }
 
   /** Leaves VR (the headset's own button or "VR beenden" on the screen). */
@@ -469,6 +510,11 @@ export class Viewer3D {
   private endVR(): void {
     this.renderer.setAnimationLoop(null);
     this.vr.stop();
+    this.vrPrep = null;
+    this.vrProgramsDirty = false;
+    this.vrMaxLamps = null;
+    this.vrLoading?.dispose();
+    this.vrLoading = null;
     this.updateVRShading();
     if (this.qualityBeforeVR) this.qualityLevel = this.qualityBeforeVR;
     this.qualityBeforeVR = null;
@@ -478,6 +524,8 @@ export class Viewer3D {
     this.onResize();
     this.invalidate();
     this.onVRStatus(false);
+    this.vrInfo = VR_INFO_IDLE;
+    this.onVRInfo(VR_INFO_IDLE);
   }
 
   /**
@@ -503,14 +551,119 @@ export class Viewer3D {
 
   /** One frame in VR: called by the headset 72–120 times per second. */
   private renderXRFrame(frame: XRFrame | undefined): void {
-    if (this.paintWait > 0) this.paintWait -= 1;
-    if (this.needsRebuild) this.rebuild();
-    const dt = Math.min(this.timer.update().getDelta(), 0.1);
-    this.stepDoors(dt);
-    this.vr.update(dt, frame);
-    this.draw();
-    this.updateBusy();
-    this.trackFrameTime();
+    try {
+      const dt = Math.min(this.timer.update().getDelta(), 0.1);
+      // The head is followed even while the house is being prepared
+      this.vr.update(dt, frame);
+      if (this.prepareVR()) {
+        this.drawVRLoading();
+      } else {
+        if (this.paintWait > 0) this.paintWait -= 1;
+        this.stepDoors(dt);
+        this.draw();
+        this.updateBusy();
+        this.trackFrameTime();
+      }
+    } catch (error) {
+      // One faulty frame must not leave the headset black: note the first error (shown on the PC) and
+      // keep going with the next frame
+      if (this.vrError === null) {
+        this.vrError = error instanceof Error ? error.message : String(error);
+        console.error('VR frame failed', error);
+      }
+      try {
+        this.drawVRLoading();
+      } catch {
+        // Nothing more can be drawn in this frame
+      }
+    }
+    this.reportVRInfo();
+  }
+
+  /**
+   * Gets the house ready for the headset without blocking the page (see xr/vrLoading.ts). Returns true
+   * while it is not ready yet: then the headset shows the loading screen instead of the house.
+   */
+  private prepareVR(): boolean {
+    if (!this.vrPrep && !this.needsRebuild && !this.vrProgramsDirty) return false;
+    const now = performance.now();
+    const prep = (this.vrPrep ??= { stage: 'scene', since: now, pending: new Set(), total: 0, texturesSince: 0 });
+    if (prep.stage === 'start') {
+      // The very first frame shows only the loading screen, so the headset has a picture at once
+      prep.stage = 'scene';
+      return true;
+    }
+    if (this.needsRebuild || prep.stage === 'scene') {
+      if (this.needsRebuild) this.rebuild();
+      this.vrProgramsDirty = false;
+      prep.stage = 'textures';
+      prep.texturesSince = now;
+    }
+    if (prep.stage === 'textures') {
+      // Generated textures arrive in the background; wait a moment for them so the house does not pop in
+      if (this.textures.busy && now - prep.texturesSince < VR_TEXTURE_TIMEOUT_MS) return true;
+      if (this.mode === 'realistic') this.updateEnvironmentInVR();
+      // Hands the shader programs to the driver: with KHR_parallel_shader_compile it compiles them in the
+      // background, the first draw would otherwise wait for every one of them
+      prep.pending = this.renderer.compile(this.scene, this.camera) as Set<THREE.Material>;
+      prep.total = prep.pending.size;
+      prep.stage = 'shaders';
+    }
+    if (this.vrProgramsDirty) {
+      // Lamps or quality changed while the programs compiled: check again
+      this.vrProgramsDirty = false;
+      prep.stage = 'scene';
+      return true;
+    }
+    const left = pendingPrograms(prep.pending, (material) => (this.renderer.properties.get(material) as { currentProgram?: { isReady(): boolean } }).currentProgram);
+    if (left > 0 && now - prep.since < VR_COMPILE_TIMEOUT_MS) {
+      this.vrLoading?.setProgress(vrPrepProgress('shaders', prep.total - left, prep.total));
+      return true;
+    }
+    // Ready: the house's shadows are drawn with the next frame
+    this.vrPrep = null;
+    this.shadowsDirty = true;
+    this.lampShadowsDirty = true;
+    this.lastShadowUpdate = Number.NEGATIVE_INFINITY;
+    return false;
+  }
+
+  /**
+   * The sky reflection is made once by rendering a small room into a cube texture. While VR runs, three.js
+   * would draw that with the headset's cameras instead: switch VR off for that moment.
+   */
+  private updateEnvironmentInVR(): void {
+    const xr = this.renderer.xr;
+    const enabled = xr.enabled;
+    xr.enabled = false;
+    try {
+      this.lighting.updateEnvironment();
+    } finally {
+      xr.enabled = enabled;
+    }
+  }
+
+  /** The loading screen in the headset (light: basic materials only). */
+  private drawVRLoading(): void {
+    const loading = (this.vrLoading ??= new VRLoadingScreen());
+    const prep = this.vrPrep;
+    if (prep && prep.stage !== 'shaders') loading.setProgress(vrPrepProgress(prep.stage));
+    loading.follow(this.camera, this.vr.floorHeight);
+    this.renderer.render(loading.scene, this.camera);
+  }
+
+  /** Tells the VR card on the PC how far the headset is (only when something changed). */
+  private reportVRInfo(): void {
+    if (!this.vr.isActive) return;
+    const prep = this.vrPrep;
+    const info: VRInfo = {
+      preparing: prep ? (this.vrLoading?.percent ?? 0) / 100 : null,
+      noTracking: !this.vr.hasTracking && performance.now() - this.vrStartTime > VR_NO_TRACKING_HINT_S * 1000,
+      error: this.vrError,
+    };
+    if (sameVRInfo(info, this.vrInfo)) return;
+    this.vrInfo = info;
+    this.onVRInfo(info);
   }
 
   /** Doors swing open or shut; their shadows follow. */
@@ -800,6 +953,7 @@ export class Viewer3D {
     if (initial || rebuildAll || programKey !== this.programKey) {
       this.programKey = programKey;
       this.markSlowUpdate();
+      if (this.vr.isActive) this.vrProgramsDirty = true;
       // The sun's shadow takes a texture slot by day, which a lamp can have at night
       this.updateLamps();
     }
@@ -1137,7 +1291,8 @@ export class Viewer3D {
 
   /** Where the viewer is (walk, VR) or looks at (orbit camera), in world meters. */
   private lampFocusPoint(): THREE.Vector3 {
-    if (this.vr.isActive) return this.renderer.xr.getCamera().getWorldPosition(new THREE.Vector3());
+    // The player's place, not the headset camera: that one only moves there with the first frame
+    if (this.vr.isActive) return this.vr.viewerPosition();
     if (this.walk.isActive) return this.camera.position.clone();
     return this.controls.target.clone();
   }
@@ -1158,7 +1313,8 @@ export class Viewer3D {
    */
   private lampBudget(): LampBudget {
     const { maxTextures, maxVaryings } = this.renderer.capabilities;
-    const wanted = this.lowMemoryDevice ? Math.min(this.profile.maxLamps, LOW_MEMORY_MAX_LAMPS) : this.profile.maxLamps;
+    let wanted = this.lowMemoryDevice ? Math.min(this.profile.maxLamps, LOW_MEMORY_MAX_LAMPS) : this.profile.maxLamps;
+    if (this.vr.isActive && this.vrMaxLamps !== null) wanted = Math.min(wanted, this.vrMaxLamps);
     return lampBudget(wanted, { maxTextures, maxVaryings, sunShadow: this.lighting.sun.visible && this.lighting.sun.castShadow });
   }
 
@@ -1178,6 +1334,7 @@ export class Viewer3D {
     this.lampKey = key;
     if (chosen.length === 0) {
       this.removeLamps();
+      if (this.vr.isActive) this.vrProgramsDirty = true;
       this.requestRender();
       return;
     }
@@ -1210,6 +1367,8 @@ export class Viewer3D {
     }
     // New lights draw their shadow maps once (they start with needsUpdate); the others keep theirs
     this.shadowsDirty = true;
+    // Other lights mean other shader programs: in VR they compile behind the loading screen first
+    if (this.vr.isActive) this.vrProgramsDirty = true;
     this.requestRender();
   }
 
@@ -1289,7 +1448,7 @@ export class Viewer3D {
     }
     if (this.renderer.xr.isPresenting) {
       // VR: the effects (ambient occlusion, bloom) work on one flat image and cannot be used for two eyes
-      if (this.mode === 'realistic') this.lighting.updateEnvironment();
+      if (this.mode === 'realistic') this.updateEnvironmentInVR();
       this.renderer.render(this.scene, this.camera);
     } else if (this.mode === 'realistic' && this.post) {
       this.lighting.updateEnvironment();

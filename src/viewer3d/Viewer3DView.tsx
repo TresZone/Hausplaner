@@ -11,6 +11,7 @@ import { Viewer3D } from './Viewer3D';
 import type { WalkStatus } from './walk/WalkMode';
 import { isVRSupported } from './xr/vrSupport';
 import { VR_HELP_LINES } from './xr/vrScenery';
+import { type VRInfo, VR_INFO_IDLE } from './xr/vrLoading';
 
 const IDLE: WalkStatus = { active: false, locked: false, touch: false };
 
@@ -23,6 +24,7 @@ export function Viewer3DView() {
   const [vrSupported, setVRSupported] = useState(false);
   const [vrActive, setVRActive] = useState(false);
   const [vrStarting, setVRStarting] = useState(false);
+  const [vrInfo, setVRInfo] = useState<VRInfo>(VR_INFO_IDLE);
   const [lightOpen, setLightOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [activeQuality, setActiveQuality] = useState<QualityLevel>('high');
@@ -41,13 +43,14 @@ export function Viewer3DView() {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const viewer = new Viewer3D(container, services, setWalk, setVRActive);
+    const viewer = new Viewer3D(container, services, setWalk, setVRActive, setVRInfo);
     viewerRef.current = viewer;
     return () => {
       viewer.dispose();
       viewerRef.current = null;
       setWalk(IDLE);
       setVRActive(false);
+      setVRInfo(VR_INFO_IDLE);
     };
   }, [services]);
 
@@ -110,6 +113,23 @@ export function Viewer3DView() {
         <div className="walk-card vr-card" role="dialog" aria-label="VR">
           <strong>VR läuft</strong>
           <p>Setz die Brille auf. Die Bedienung steht auch an deiner linken Hand.</p>
+          {vrInfo.preparing !== null && (
+            <div className="vr-status" role="status">
+              <span>Haus wird für die Brille vorbereitet … {Math.round(vrInfo.preparing * 100)} %</span>
+              <progress max={100} value={Math.round(vrInfo.preparing * 100)} aria-label="Vorbereitung für VR" />
+            </div>
+          )}
+          {vrInfo.noTracking && (
+            <p className="vr-status warning" role="status">
+              Die Brille meldet sich noch nicht. Ist sie aufgesetzt und läuft die Verbindung zum PC (z. B. Virtual Desktop oder
+              Quest Link)? Hilft das nicht: „VR beenden“ und noch einmal starten.
+            </p>
+          )}
+          {vrInfo.error && (
+            <p className="vr-status warning" role="alert">
+              Fehler in VR: {vrInfo.error}
+            </p>
+          )}
           <ul className="keys">
             {VR_HELP_LINES.map((line) => (
               <li key={line}>{line}</li>
