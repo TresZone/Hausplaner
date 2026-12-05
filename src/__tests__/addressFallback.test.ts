@@ -3,6 +3,7 @@ import { addressSearchUrl, parseAddressResults, wantedHouseNumber } from '../io/
 import { ALKIS_WFS, addressMatches, findParcelsByAddress, parcelsByStreetUrl, streetKey } from '../io/online/alkis';
 import { parseParcelsGml } from '../io/online/gml';
 import { ALLOWED_ORIGINS } from '../io/online/onlineFetch';
+import { searchPlotByAddress } from '../io/online/plotSearch';
 
 /**
  * OpenStreetMap does not know every house number (new houses, house numbers on split parcels like 7/1). Then the
@@ -100,5 +101,39 @@ describe('house number missing in OpenStreetMap', () => {
     const refusal = '<?xml version="1.0"?><ows:ExceptionReport xmlns:ows="http://www.opengis.net/ows/1.1"><ows:Exception><ows:ExceptionText>unknown property</ows:ExceptionText></ows:Exception></ows:ExceptionReport>';
     const fetcher = vi.fn(async (_input: string, _init: RequestInit) => new Response(refusal, { status: 200 }));
     await expect(findParcelsByAddress('online', { easting: E0, northing: N0 }, 'Musterweg', '7', { fetcher })).rejects.toThrow(/Gemarkung und Flurstück/);
+  });
+
+  it('searches the land registry right away when OpenStreetMap only knows the street, and offers the parcels', async () => {
+    const osm = JSON.stringify([
+      { lat: '50.5938', lon: '8.6870', display_name: 'Musterweg, Wieseck, Gießen', address: { road: 'Musterweg' } },
+      { lat: '50.60', lon: '8.70', display_name: '3, Amselweg, Gießen', address: { road: 'Amselweg', house_number: '3' } },
+    ]);
+    const e = 477836;
+    const n = 5604685;
+    const registry = collection(member('a', '7', 'Musterweg 7', e, n), member('b', '9', 'Musterweg 9', e + 20, n));
+    const urls: string[] = [];
+    const fetcher = vi.fn(async (input: string, _init: RequestInit) => {
+      urls.push(input);
+      return new Response(input.startsWith('https://nominatim.openstreetmap.org/') ? osm : registry, { status: 200 });
+    });
+    const steps: string[] = [];
+    const result = await searchPlotByAddress('online', 'Musterweg 7 35396 Gießen', { fetcher, onRegistrySearch: () => steps.push('registry') });
+    expect(result.missing).toEqual({ street: 'Musterweg', number: '7' });
+    expect(result.parcels.map((parcel) => parcel.number)).toEqual(['7']);
+    // The street alone is no longer offered: it would load the parcel under the street's point
+    expect(result.places.map((place) => place.street)).toEqual(['Amselweg']);
+    expect(steps).toEqual(['registry']);
+    expect(urls.filter((url) => url.startsWith(ALKIS_WFS))).toHaveLength(1);
+  });
+
+  it('keeps the address hits when the land registry cannot be searched', async () => {
+    const osm = JSON.stringify([{ lat: '50.5938', lon: '8.6870', display_name: 'Musterweg, Gießen', address: { road: 'Musterweg' } }]);
+    const fetcher = vi.fn(async (input: string, _init: RequestInit) =>
+      input.startsWith('https://nominatim.openstreetmap.org/') ? new Response(osm, { status: 200 }) : new Response('kaputt', { status: 500 }),
+    );
+    const result = await searchPlotByAddress('online', 'Musterweg 7, Gießen', { fetcher });
+    expect(result.registryFailed).toBe(true);
+    expect(result.parcels).toEqual([]);
+    expect(result.missing?.number).toBe('7');
   });
 });
