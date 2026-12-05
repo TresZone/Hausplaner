@@ -4,7 +4,7 @@ import { detectOutlines } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Roof } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
-import { boundsOf, labelPoint, offsetPolygon, pointInPolygon, type Bounds } from '../utils/geometry';
+import { boundsOf, offsetPolygon, polygonArea, subtractConvexAll, type Bounds } from '../utils/geometry';
 import { rotate, type Vec2 } from '../utils/vec2';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import type { SurfaceMaterials } from './surfaceMaterials';
@@ -62,48 +62,68 @@ export function buildFloorRoof(
   return floor.roof ? buildRoof(floor, floor.roof, surfaces, fascia) : null;
 }
 
-/**
- * Rooms of `floor` that the floor above does not cover (plan cm): a room counts as covered when its
- * label point lies inside the outline of the floor above.
- */
-export function uncoveredRooms(floor: Floor, above: Floor): Floor['rooms'] {
-  const outlines = detectOutlines(above.walls);
-  return floor.rooms.filter((room) => !outlines.some((outline) => pointInPolygon(labelPoint(room.polygon), outline)));
+/** A simple (possibly concave) polygon as convex pieces (triangles). */
+function convexPieces(polygon: readonly Vec2[]): Vec2[][] {
+  if (polygon.length < 3) return [];
+  const contour = polygon.map((p) => new THREE.Vector2(p.x, p.y));
+  return THREE.ShapeUtils.triangulateShape(contour, []).map(([i, j, k]) => [polygon[i!]!, polygon[j!]!, polygon[k!]!]);
 }
 
 /**
- * Flat roofs over the uncovered rooms of a floor with another floor above. The walls of such a floor
- * already reach up to the next floor (through the ceiling slab), so the roof is the top of that slab with a
- * parapet on the outer walls. The covering comes from the floor's own flat roof setting, if any.
+ * The parts of `polygon` (plan cm) that lie outside the outline of the floor above, as convex pieces.
+ * A room may stick out only partly (a hallway reaching beyond the upper floor): only that part counts.
+ */
+function outsideOf(polygon: readonly Vec2[], above: readonly (readonly Vec2[])[]): Vec2[][] {
+  // Slivers along shared edges are rounding noise
+  return convexPieces(polygon)
+    .flatMap((piece) => subtractConvexAll(piece, above))
+    .filter((piece) => polygonArea(piece) >= 1);
+}
+
+/** Convex pieces of the outlines of `above` (outer wall faces), used to cut away what it covers. */
+const coveredPieces = (above: Floor): Vec2[][] => detectOutlines(above.walls).flatMap(convexPieces);
+
+/**
+ * The areas of the rooms of `floor` that the floor above does not cover (plan cm), as convex pieces:
+ * whole rooms next to the upper floor and the parts of rooms that reach out from under it.
+ */
+export function uncoveredAreas(floor: Floor, above: Floor): Vec2[][] {
+  const covered = coveredPieces(above);
+  return floor.rooms.flatMap((room) => outsideOf(room.polygon, covered));
+}
+
+/**
+ * Flat roofs over the parts of a floor that have no floor above. The walls of such a floor already reach
+ * up to the next floor (through the ceiling slab), so the roof is the top of that slab with a parapet on
+ * the outer walls. Rooms and walls are cut along the outline of the floor above, so a room that sticks out
+ * only partly still gets a roof over that part. The covering comes from the floor's own flat roof, if any.
  */
 function buildUncoveredRoofs(floor: Floor, above: Floor, surfaces: SurfaceMaterials): THREE.Group | null {
-  const rooms = uncoveredRooms(floor, above);
-  if (rooms.length === 0) return null;
+  const covered = coveredPieces(above);
   const ceiling = roofBase(floor);
   const top = Math.max(floor.height, ceiling);
   // The covering lies a hair above the wall tops and also covers the inner walls, so the roof is one surface
   const coverHeight = top + COVER_LIFT;
   const cover = new MeshBuilder();
-  for (const room of rooms) addFlatTop(cover, room.polygon, coverHeight);
-  // Parapet on outer walls next to an uncovered room that are not below the floor above
+  for (const room of floor.rooms) {
+    for (const piece of outsideOf(room.polygon, covered)) addFlatTop(cover, piece, coverHeight);
+  }
+  // Inner walls are covered like the rooms; outer walls of a room get a parapet where nothing is above them
   const parapets = new MeshBuilder();
   const outlines = computeWallOutlines(floor.walls);
-  const aboveOutlines = detectOutlines(above.walls);
   for (const wall of floor.walls) {
     if (wall.height < ceiling - 0.5) continue;
-    const sides = wallSideRooms(wall, floor.rooms);
-    if (sides.left && sides.right) {
-      const outline = outlines.get(wall.id);
-      if (outline && rooms.includes(sides.left) && rooms.includes(sides.right)) addFlatTop(cover, outline, coverHeight);
-      continue;
-    }
-    const room = sides.left ?? sides.right;
-    if (!room || !rooms.includes(room)) continue;
-    const middle = { x: (wall.start.x + wall.end.x) / 2, y: (wall.start.y + wall.end.y) / 2 };
-    if (aboveOutlines.some((outline) => pointInPolygon(middle, outline))) continue;
     const outline = outlines.get(wall.id);
-    if (outline) parapets.addPrism(outline, top, top + PARAPET_HEIGHT);
+    if (!outline) continue;
+    const sides = wallSideRooms(wall, floor.rooms);
+    if (!sides.left && !sides.right) continue;
+    const inner = sides.left !== null && sides.right !== null;
+    for (const piece of outsideOf(outline, covered)) {
+      if (inner) addFlatTop(cover, piece, coverHeight);
+      else parapets.addPrism(piece, top, top + PARAPET_HEIGHT);
+    }
   }
+  if (cover.isEmpty && parapets.isEmpty) return null;
   const group = new THREE.Group();
   group.name = 'roof';
   const material = floor.roof?.kind === 'flat' ? floor.roof.materialId : undefined;

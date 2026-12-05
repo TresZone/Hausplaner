@@ -82,6 +82,8 @@ export interface Part {
   readonly glow?: boolean;
   /** Hidden in the top view (e.g. a hanging lamp's cable). */
   readonly hideInPlan?: boolean;
+  /** Walking (items with collision 'parts'): you pass through it, like the glass door of a shower. */
+  readonly passable?: boolean;
   /** Surface type; if missing it is derived from the color (see catalog.ts partFinish). */
   readonly finish?: Finish;
   /** Turn around the part's own vertical axis in degrees, clockwise in the plan (steps of a spiral stair). */
@@ -153,8 +155,9 @@ export interface CatalogItem {
   /** Stairs: every step is its own obstacle you can climb, and the floor above gets a hole. */
   readonly stair?: StairInfo;
   /**
-   * Walking: 'parts' collides with the single parts (a tree's trunk) instead of the whole bounding box.
-   * Parts that start above head height (crown, parasol canopy) never block.
+   * Walking: 'parts' collides with the single parts (a tree's trunk, the glass walls of a shower) instead of
+   * the whole bounding box. Parts that start above head height (crown, parasol canopy, rain shower head),
+   * parts low enough to step over (shower tray) and `passable` parts (shower door) never block.
    */
   readonly collision?: 'parts';
   readonly parts: readonly Part[];

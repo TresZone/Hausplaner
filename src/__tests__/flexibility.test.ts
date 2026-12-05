@@ -28,8 +28,9 @@ import { stairCutouts, stairHolesLocal, stairwellRailings } from '../model/stair
 import { objectHandles } from '../editor2d/furnitureRenderer';
 import { MODEL_VERSION, type Floor, type PlacedObject, type Project, type Roof, type StairConfig, type Vec2, type Wall } from '../model/types';
 import { boundsOf, offsetPolygon, pointInPolygon, polygonArea } from '../utils/geometry';
+import { rotate as rotateVec } from '../utils/vec2';
 import { createMaterials } from '../viewer3d/materials';
-import { buildFloorRoof, buildRoof, roofBounds, uncoveredRooms } from '../viewer3d/roofBuilder';
+import { buildFloorRoof, buildRoof, roofBounds, uncoveredAreas } from '../viewer3d/roofBuilder';
 import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
 import { TextureCache } from '../viewer3d/textureCache';
 
@@ -138,7 +139,7 @@ describe('import warnings for files written by other tools', () => {
     expect(warnings.some((w) => w.includes('doppelt') && w.includes('„a“ = „b“'))).toBe(true);
   });
 
-  it('warns about a garage door that runs out of the garage, like in the reported file', () => {
+  it('turns round a garage door that would run out of the garage, like in the reported file', () => {
     // Garage to the right of a wall running downwards: its left side (+90°) is outside
     const walls = [
       { id: 'w1', start: { x: 0, y: 0 }, end: { x: 0, y: 600 }, thickness: 24 },
@@ -149,6 +150,15 @@ describe('import warnings for files written by other tools', () => {
     const door = { id: 'tor', wallId: 'w1', kind: 'door', offset: 300, width: 500, height: 212.5, doorStyle: 'garage' };
     const flipped = parseProjectWithReport(JSON.stringify({ version: 7, floors: [{ walls, openings: [{ ...door, swingFlipped: true }] }] }));
     expect(flipped.warnings.some((w) => w.includes('Garagentor') && w.includes('„tor“'))).toBe(true);
+    const fixed = flipped.project.floors[0]!;
+    expect(fixed.openings[0]!.swingFlipped).toBeUndefined();
+    expect(doorLayout(fixed.walls[0]!, fixed.openings[0]!, fixed.rooms)!.swing.x).toBeGreaterThan(0.99);
+    // A garage door between two rooms (garage → workshop) keeps its setting
+    const split = [...walls, { id: 'w5', start: { x: 300, y: 0 }, end: { x: 300, y: 600 }, thickness: 24 }];
+    const inner = parseProjectWithReport(
+      JSON.stringify({ version: 7, floors: [{ walls: split, openings: [{ ...door, wallId: 'w5', swingFlipped: true }] }] }),
+    );
+    expect(inner.project.floors[0]!.openings[0]!.swingFlipped).toBe(true);
     const plain = parseProjectWithReport(JSON.stringify({ version: 7, floors: [{ walls, openings: [door] }] }));
     expect(plain.warnings).toEqual([]);
     // Without the flag the door runs into the garage (to +x), whatever the wall direction
@@ -380,6 +390,21 @@ describe('turning the whole plan', () => {
     };
   }
 
+  it('keeps a garage door running into the garage when the plan is turned by an odd angle', () => {
+    const walls = loop(rect(0, 0, 600, 600));
+    const garage = floorWith(walls, {
+      openings: [{ id: 'tor', wallId: walls[3]!.id, kind: 'door', offset: 300, width: 500, height: 212.5, sillHeight: 0, doorStyle: 'garage' }],
+    });
+    const project = { ...createEmptyProject(), floors: [garage] };
+    const swingOf = (floor: Floor) => doorLayout(floor.walls[3]!, floor.openings[0]!, floor.rooms)!.swing;
+    // Before: the left wall, the door runs into the garage (+x)
+    expect(swingOf(garage).x).toBeGreaterThan(0.99);
+    const turned = rotatePlan(project, 182.5).apply(project).floors[0]!;
+    const expected = rotateVec({ x: 1, y: 0 }, (182.5 * Math.PI) / 180);
+    expect(swingOf(turned).x).toBeCloseTo(expected.x, 3);
+    expect(swingOf(turned).y).toBeCloseTo(expected.y, 3);
+  });
+
   it('turns walls, rooms, furniture and garden around the middle of the house, the plot stays', () => {
     const project = twoFloors();
     const command = rotatePlan(project, 90);
@@ -514,14 +539,56 @@ describe('roofs that follow the house', () => {
     ];
     const ground = floorWith(groundWalls);
     const upper = floorWith(loop(rect(0, 0, 800, 600)));
-    const garage = uncoveredRooms(ground, upper);
-    expect(garage).toHaveLength(1);
-    expect(boundsOf(garage[0]!.polygon)!.minX).toBeGreaterThan(800);
+    const garage = uncoveredAreas(ground, upper);
+    expect(garage.length).toBeGreaterThan(0);
+    expect(boundsOf(garage.flat())!.minX).toBeGreaterThan(800);
+    const garageRoom = ground.rooms.find((room) => boundsOf(room.polygon)!.minX > 800)!;
+    // All of the garage except the 3 cm under the outer face of the upper floor's wall
+    expect(garage.reduce((sum, piece) => sum + polygonArea(piece), 0)).toBeGreaterThan(polygonArea(garageRoom.polygon) * 0.99);
     const group = buildFloorRoof(ground, upper, surfaces(), createMaterials().fascia)!;
     const box = new THREE.Box3().setFromObject(group);
     expect(box.min.x).toBeGreaterThan(7.9); // nothing over the two-storey part
     expect(box.max.y).toBeGreaterThan(2.8); // on top of the ceiling slab, with a parapet
     // The top floor keeps its normal roof; a floor without walls above has none
     expect(buildFloorRoof(upper, undefined, surfaces(), createMaterials().fascia)).toBeNull();
+  });
+
+  it('also roofs the part of a room that reaches out from under the upper floor (reported: slot in the roof)', () => {
+    // Like the reported house: a hallway runs from under the upper floor out to the granny flat. Its label
+    // point lies under the upper floor, so it used to count as covered and its outer part stayed open.
+    // The plan is also turned by 182.5°, so no wall runs along an axis.
+    const turnAll = (points: readonly Vec2[]) => points.map((p) => rotateVec(p, (182.5 * Math.PI) / 180));
+    const wall = (a: Vec2, b: Vec2) => createWall(turnAll([a])[0]!, turnAll([b])[0]!, { thickness: 24, height: 255 });
+    const groundWalls = [
+      ...turnAll(rect(0, 0, 1400, 600)).map((p, i, all) => createWall(p, all[(i + 1) % all.length]!, { thickness: 30, height: 255 })),
+      wall({ x: 0, y: 200 }, { x: 1400, y: 200 }), // hallway 0..1400 × 200..300 across the whole house
+      wall({ x: 0, y: 300 }, { x: 1400, y: 300 }),
+      wall({ x: 800, y: 0 }, { x: 800, y: 200 }),
+      wall({ x: 800, y: 300 }, { x: 800, y: 600 }),
+    ];
+    const ground = floorWith(groundWalls);
+    const upper = floorWith(turnAll(rect(0, 0, 800, 600)).map((p, i, all) => createWall(p, all[(i + 1) % all.length]!, { thickness: 30, height: 255 })));
+    const hallway = ground.rooms.find((room) => {
+      const b = boundsOf(turnAll(room.polygon))!;
+      return b.maxX - b.minX > 1000;
+    })!;
+    expect(hallway).toBeDefined();
+    const group = buildFloorRoof(ground, upper, surfaces(), createMaterials().fascia)!;
+    const covering = group.getObjectByName('roof-covering')!;
+    group.updateMatrixWorld(true);
+    // Every point of the flat part of the house (x 830..1370 before turning) is under the covering
+    const missed: Vec2[] = [];
+    for (let x = 830; x <= 1370; x += 20) {
+      for (let y = 20; y <= 580; y += 20) {
+        const p = turnAll([{ x, y }])[0]!;
+        const ray = new THREE.Raycaster(new THREE.Vector3(p.x / 100, 10, p.y / 100), new THREE.Vector3(0, -1, 0));
+        if (ray.intersectObject(covering).length === 0) missed.push({ x, y });
+      }
+    }
+    expect(missed).toEqual([]);
+    // Nothing on top of the two-storey part
+    const under = turnAll([{ x: 400, y: 250 }])[0]!;
+    const ray = new THREE.Raycaster(new THREE.Vector3(under.x / 100, 10, under.y / 100), new THREE.Vector3(0, -1, 0));
+    expect(ray.intersectObject(group, true).length).toBe(0);
   });
 });

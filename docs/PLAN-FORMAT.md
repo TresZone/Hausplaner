@@ -79,7 +79,7 @@ Grundgerüst:
   - `hingeFlipped: true` – Türband auf der Seite des Wandendes (`end`) statt des Wandanfangs (`start`).
   - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
   - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite`.
-- **Garagentore (`doorStyle: "garage"`): `swingFlipped` weglassen!** Ein Garagentor fährt beim Öffnen automatisch nach oben unter die Decke **in den Raum hinein** (in die Garage), egal wie die Wand läuft. Hier bedeutet `swingFlipped: true` „läuft aus dem Raum hinaus“, also fast immer falsch. Die App warnt beim Öffnen, wenn ein Garagentor nach außen fährt.
+- **Garagentore (`doorStyle: "garage"`): `swingFlipped` weglassen!** Ein Garagentor fährt beim Öffnen automatisch nach oben unter die Decke **in den Raum hinein** (in die Garage), egal wie die Wand läuft. Hier bedeutet `swingFlipped: true` „läuft aus dem Raum hinaus“, also fast immer falsch. Würde ein Garagentor nach außen fahren, dreht die App es beim Öffnen selbst um und meldet das.
 - **Schiebetüren und Hebeschiebetüren** gibt es (noch) nicht als eigene Tür: als bodentiefes Fenster eintragen (`kind: "window"`, `sillHeight: 0`, Höhe z. B. `213.5`–`230`).
 
 ## 5. Räume (`rooms`)
@@ -405,7 +405,7 @@ Beim Öffnen prüft die App die Datei und repariert, was geht:
 - Treppenmaße außerhalb der erlaubten Bereiche werden auf den nächsten gültigen Wert gesetzt,
 - eine über `scale` gestreckte Treppe nach Maß (`stair-custom`) bekommt dieselbe Grundfläche über ihre Maße (`width`, `gap`, `tread`, `landingDepth`), `scale.x` und `scale.y` werden 1.
 
-Außerdem **warnt** die App (ohne etwas zu ändern) bei doppelt eingetragenen Wänden und bei Garagentoren, die nach außen statt in die Garage fahren.
+Ein Garagentor, das nach außen statt in die Garage fahren würde (`swingFlipped` an einer Wand mit nur einer Raumseite), wird umgedreht. Außerdem **warnt** die App (ohne etwas zu ändern) bei doppelt eingetragenen Wänden.
 
 Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateien (kein JSON, keine Stockwerke, neuere Formatversion) werden mit einer verständlichen Meldung abgelehnt – der aktuelle Plan bleibt dann unverändert.
 
@@ -420,3 +420,4 @@ Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateie
 7. Treppen aus echten Plänen als **`stair-custom`** mit den Maßen aus dem Plan (Laufbreite, Steigungen, Auftritt, Podest), **ohne `scale`**. Grundfläche mit den Formeln aus Abschnitt 6 nachrechnen und mit dem Treppenhaus im Plan vergleichen. Treppe im unteren Geschoss, unterste Stufe vorne (+y bei `rotation: 0`). Das Loch im oberen Geschoss und sein Geländer entstehen von selbst, keine eigenen Geländer-Möbel dafür setzen.
 8. Mehrere Geschosse: `elevation` stapeln, Dach nur beim obersten. Eingeschossige Anbauten bekommen ihr Flachdach automatisch.
 9. Komplette Datei in **einem** JSON-Codeblock ausgeben.
+10. **Eine vorhandene Datei überarbeiten?** Nicht nur die neuen Teile ergänzen, sondern die ganze Datei noch einmal gegen diese Checkliste prüfen. Alte Fehler (z. B. `swingFlipped` am Garagentor, doppelte Wände, gestreckte Möbel) bleiben sonst einfach stehen.
