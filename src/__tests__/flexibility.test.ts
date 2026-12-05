@@ -560,7 +560,11 @@ describe('roofs that follow the house', () => {
     const turnAll = (points: readonly Vec2[]) => points.map((p) => rotateVec(p, (182.5 * Math.PI) / 180));
     const wall = (a: Vec2, b: Vec2) => createWall(turnAll([a])[0]!, turnAll([b])[0]!, { thickness: 24, height: 255 });
     const groundWalls = [
-      ...turnAll(rect(0, 0, 1400, 600)).map((p, i, all) => createWall(p, all[(i + 1) % all.length]!, { thickness: 30, height: 255 })),
+      // Outer walls split where the inner walls meet them, as in the reported file
+      ...turnAll([
+        { x: 0, y: 0 }, { x: 800, y: 0 }, { x: 1400, y: 0 }, { x: 1400, y: 200 }, { x: 1400, y: 300 }, { x: 1400, y: 600 },
+        { x: 800, y: 600 }, { x: 0, y: 600 }, { x: 0, y: 300 }, { x: 0, y: 200 },
+      ]).map((p, i, all) => createWall(p, all[(i + 1) % all.length]!, { thickness: 30, height: 255 })),
       wall({ x: 0, y: 200 }, { x: 1400, y: 200 }), // hallway 0..1400 × 200..300 across the whole house
       wall({ x: 0, y: 300 }, { x: 1400, y: 300 }),
       wall({ x: 800, y: 0 }, { x: 800, y: 200 }),
@@ -586,6 +590,22 @@ describe('roofs that follow the house', () => {
       }
     }
     expect(missed).toEqual([]);
+    // The parapet runs without notches along the outer walls, also where inner walls meet them
+    // (reported: steps and wedges in the parapet edge)
+    const parapet = group.getObjectByName('roof-gables')!;
+    const gaps: Vec2[] = [];
+    const along = [
+      ...Array.from({ length: 28 }, (_, i) => ({ x: 830 + i * 20, y: 7 })), // back wall, inner half
+      ...Array.from({ length: 28 }, (_, i) => ({ x: 830 + i * 20, y: 593 })), // front wall, inner half
+      ...Array.from({ length: 116 }, (_, i) => ({ x: 1393, y: 10 + i * 5 })), // end wall across the hallway joints
+    ];
+    for (const point of along) {
+      const p = turnAll([point])[0]!;
+      const ray = new THREE.Raycaster(new THREE.Vector3(p.x / 100, 10, p.y / 100), new THREE.Vector3(0, -1, 0));
+      const hit = ray.intersectObject(parapet)[0];
+      if (!hit || Math.abs(hit.point.y - (280 + 35) / 100) > 0.01) gaps.push(point);
+    }
+    expect(gaps).toEqual([]);
     // Nothing on top of the two-storey part
     const under = turnAll([{ x: 400, y: 250 }])[0]!;
     const ray = new THREE.Raycaster(new THREE.Vector3(under.x / 100, 10, under.y / 100), new THREE.Vector3(0, -1, 0));
