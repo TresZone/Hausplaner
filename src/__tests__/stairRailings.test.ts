@@ -10,7 +10,7 @@ import { createSampleProject } from '../model/sampleProject';
 import { floorsBottomUp, HANDRAIL_HEIGHT, stairRailings, stairSideRailings, stairwellRailings, stepTopAt } from '../model/stairs';
 import { MODEL_VERSION, STAIR_RAILING_STYLES, type Floor, type Project, type StairRailingStyle } from '../model/types';
 import { createMaterials } from '../viewer3d/materials';
-import { buildRailings, railingRuns, sloped } from '../viewer3d/railings';
+import { buildRailings, GLASS_STAIR_DROP, railingRuns, sloped } from '../viewer3d/railings';
 import { FurnitureLibrary } from '../viewer3d/furniture';
 import { buildFloor } from '../viewer3d/sceneBuilder';
 import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
@@ -124,6 +124,29 @@ describe('stair railings', () => {
       expect(box.min.y).toBeGreaterThanOrEqual(-0.001);
       expect(box.max.y * 100).toBeGreaterThan(findCatalogItem('stair-straight').height + HANDRAIL_HEIGHT - 10);
     }
+  });
+
+  it('fixes glass panels to the side of the steps instead of letting them float above the treads', () => {
+    for (const id of STAIR_IDS) {
+      const item = findCatalogItem(id);
+      const tops = [...new Set(item.parts.filter((part) => part.shape === 'box').map((part) => part.z + part.h))].sort((a, b) => a - b);
+      const riser = Math.max(...tops.map((top, i) => top - (tops[i - 1] ?? 0)));
+      expect(GLASS_STAIR_DROP, id).toBeGreaterThan(riser);
+    }
+    // The panel reaches below the line of the step edges, but never below the floor
+    const sides = stairSideRailings(freeStair('stair-straight', 'glass'));
+    const materials = createMaterials();
+    const group = buildRailings(railingRuns(sides, []), { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, glass: materials.railingGlass });
+    const glass = group.getObjectByName('stair-railing-glass') as THREE.Mesh;
+    const box = new THREE.Box3().setFromObject(glass);
+    expect(box.min.y).toBeGreaterThanOrEqual(0);
+    const topZ = Math.max(...sides.flatMap((side) => side.points.map((point) => point.z)));
+    const position = glass.geometry.getAttribute('position');
+    let lowestAtTop = Infinity;
+    for (let i = 0; i < position.count; i++) {
+      if (position.getY(i) * 100 > topZ - GLASS_STAIR_DROP - 5 && position.getY(i) * 100 < topZ) lowestAtTop = Math.min(lowestAtTop, position.getY(i) * 100);
+    }
+    expect(lowestAtTop).toBeLessThanOrEqual(topZ - GLASS_STAIR_DROP + 0.5);
   });
 
   it('shows the railings in the 3D floor and keeps the plain stairwell railing without a style', () => {

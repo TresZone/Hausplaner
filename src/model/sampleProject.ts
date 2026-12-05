@@ -3,7 +3,6 @@ import { createEmptyProject, createOpening, createWall, type OpeningSize } from 
 import { createId } from './ids';
 import { addFloorOnTop, createSiteArea, DEFAULT_ROOF } from './projectCommands';
 import { detectRooms, reconcileRooms } from './rooms';
-import { wallSideRooms } from './surfaces';
 import { pointInPolygon } from '../utils/geometry';
 import type { DoorStyle, Floor, Opening, Parcel, PlacedObject, Project, Room, SiteArea, StairRailingStyle, Vec2, Wall } from './types';
 
@@ -104,18 +103,46 @@ function furnishRooms(walls: readonly Wall[], styles: readonly RoomStyle[]): { w
   });
   const paint = (room: Room | null) => (room ? styles.find((style) => style.name === room.name)?.walls : undefined);
   const painted = walls.map((wall) => {
-    const sides = wallSideRooms(wall, rooms);
-    const left = paint(sides.left);
-    const right = paint(sides.right);
+    // A wall side gets the room's paint only if that room is all along it: an outer wall that borders the
+    // bathroom and the bedroom keeps its plain paint (a side has one material for its whole length)
+    const left = paint(roomAlong(wall, rooms, 1));
+    const right = paint(roomAlong(wall, rooms, -1));
     return { ...wall, ...(left ? { materialLeftId: left } : {}), ...(right ? { materialRightId: right } : {}) };
   });
   return { walls: painted, rooms };
 }
 
+/** The room on one side of a wall (1 = left, −1 = right) if it is the same along the whole wall, else null. */
+function roomAlong(wall: Wall, rooms: readonly Room[], side: 1 | -1): Room | null {
+  const dx = wall.end.x - wall.start.x;
+  const dy = wall.end.y - wall.start.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) return null;
+  const offset = wall.thickness / 2 + 4;
+  const nx = (-dy / length) * side * offset;
+  const ny = (dx / length) * side * offset;
+  let found: Room | null = null;
+  let hits = 0;
+  for (const t of [0.05, 0.25, 0.5, 0.75, 0.95]) {
+    const point = { x: wall.start.x + dx * t + nx, y: wall.start.y + dy * t + ny };
+    const room = rooms.find((candidate) => pointInPolygon(point, candidate.polygon));
+    // Near the ends a probe may land in a crossing wall: no room there, look at the others
+    if (!room) continue;
+    if (found && room.id !== found.id) return null;
+    found = room;
+    hits += 1;
+  }
+  return hits >= 3 ? found : null;
+}
+
 // ------------------------------------------------------------------ ground floor
 
-/** Center of the straight stair in the hallway, along the hallway's east wall (bottom step in the south). */
-export const SAMPLE_STAIR_CENTER: Vec2 = p(641.25, 707.5);
+/**
+ * Center of the straight stair in the hallway, along the hallway's east wall. It starts at the back of the
+ * hallway (bottom step in the north, with room in front of it) and arrives upstairs above the entrance,
+ * where the landing leads on to every room.
+ */
+export const SAMPLE_STAIR_CENTER: Vec2 = p(641.25, 697.5);
 
 function createSampleGroundFloor(base: Floor): Floor {
   const top = createWall(p(0, 0), p(1500, 0), OUTER);
@@ -187,10 +214,10 @@ function createGroundFurniture(): PlacedObject[] {
     place('handbasin', 440, 251.75),
     place('mirror-round', 440, 237.75),
     // Diele: stair with glass railing, coat bench, mirror, plant
-    place('stair-straight', SAMPLE_STAIR_CENTER.x, SAMPLE_STAIR_CENTER.y, 0, { railing: 'glass' }),
+    place('stair-straight', SAMPLE_STAIR_CENTER.x, SAMPLE_STAIR_CENTER.y, 180, { railing: 'glass' }),
     place('bench', 412, 530, 270),
     place('mirror', 394, 860, 270),
-    place('plant-small', 560, 955),
+    place('plant-small', 650, 950),
     place('ceiling-lamp', 490, 820),
     place('ceiling-lamp', 490, 520),
     // Küche: tall units, worktop with sink under the window, island with bar stools

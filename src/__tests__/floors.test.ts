@@ -171,14 +171,14 @@ describe('stairs', () => {
     const project = createSampleProject();
     const world = buildWorld(project);
     const ground = worldGround(world);
-    // Start in front of the bottom step (stair runs from y = 895 up to y = 520 at x = 641, the hallway's east wall)
-    let body: BodyState = { position: { x: 6.41, y: 9.5 }, feet: 0, velocityY: 0, onGround: true };
+    // Start in front of the bottom step (stair runs from y = 510 up to y = 885 at x = 641, the hallway's east wall)
+    let body: BodyState = { position: { x: 6.41, y: 4.4 }, feet: 0, velocityY: 0, onGround: true };
     for (let i = 0; i < 400; i++) {
-      body = stepBody(body, { direction: { x: 0, y: -1 }, run: false, jump: false }, world.obstacles, 1 / 60, ground);
+      body = stepBody(body, { direction: { x: 0, y: 1 }, run: false, jump: false }, world.obstacles, 1 / 60, ground);
     }
     const upper = floorsBottomUp(project)[1]!;
     expect(body.feet).toBeCloseTo(upper.elevation / 100, 2);
-    expect(body.position.y).toBeLessThan(5.2);
+    expect(body.position.y).toBeGreaterThan(8.85);
   });
 
   it('puts railings around the stairwell, open where the stair arrives and along walls', () => {
@@ -198,8 +198,8 @@ describe('stairs', () => {
     const ground = worldGround(world);
     expect(ground({ x: 2.5, y: 2.5 }, 2.75)).toBeCloseTo(2.75, 6); // upper floor
     expect(ground({ x: 6.41, y: 7.0 }, 2.75)).toBeLessThan(2.0); // above the middle of the stair: a lower step
-    expect(ground({ x: 6.41, y: 8.0 }, 2.75)).toBeLessThan(1.0); // above a low step at the start of the hole
-    expect(ground({ x: 6.41, y: 8.8 }, 2.75)).toBeCloseTo(2.75, 6); // above the bottom step the floor is closed
+    expect(ground({ x: 6.41, y: 6.0 }, 2.75)).toBeLessThan(1.0); // above a low step at the start of the hole
+    expect(ground({ x: 6.41, y: 5.2 }, 2.75)).toBeCloseTo(2.75, 6); // above the bottom step the floor is closed
   });
 });
 
