@@ -46,12 +46,14 @@ function readFeature(feature: XmlElement, defaultSrs: string | undefined): Parce
   const number = counter ? (denominator ? `${counter}/${denominator}` : counter) : inspireLabel;
   const areaText = childText(feature, 'flaeche', 'amtlflsfl', 'amtlicheFlaeche', 'areaValue');
   const area = areaText ? Number(areaText.replace(',', '.')) : NaN;
+  const address = childText(feature, 'lagebeztxt', 'lagebezeichnung');
   return {
     label: number ? `Flurstück ${number}` : 'Flurstück',
     ...(district ? { district: district.slice(0, 80) } : {}),
     ...(flur ? { flur: flur.slice(0, 20) } : {}),
     ...(number ? { number: number.slice(0, 30) } : {}),
     ...(Number.isFinite(area) && area > 0 ? { officialArea: area } : {}),
+    ...(address ? { address: address.slice(0, 200) } : {}),
     ring,
   };
 }

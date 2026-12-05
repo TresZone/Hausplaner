@@ -89,9 +89,9 @@ describe('sheet layout', () => {
     const walls = exportBounds(project, [ground], { furniture: false, dimensions: true, garden: false })!;
     const garden = exportBounds(project, [ground], { furniture: true, dimensions: true, garden: true })!;
     expect(walls.minX).toBeCloseTo(-18.25, 6);
-    expect(walls.maxY).toBeCloseTo(818.25, 6);
+    expect(walls.maxY).toBeCloseTo(1018.25, 6);
     expect(garden.maxY).toBeGreaterThan(1300); // garden path
-    expect(garden.minX).toBeLessThan(-250); // pond
+    expect(garden.minX).toBeLessThan(-250); // trees in the garden
   });
 });
 

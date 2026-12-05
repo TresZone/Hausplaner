@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from 'vitest';
+import { addressSearchUrl, parseAddressResults, wantedHouseNumber } from '../io/online/addressSearch';
+import { ALKIS_WFS, addressMatches, findParcelsByAddress, parcelsByStreetUrl, streetKey } from '../io/online/alkis';
+import { parseParcelsGml } from '../io/online/gml';
+import { ALLOWED_ORIGINS } from '../io/online/onlineFetch';
+
+/**
+ * OpenStreetMap does not know every house number (new houses, house numbers on split parcels like 7/1). Then the
+ * address search only finds the street, and the app looks the number up in the official addresses of the parcels
+ * (ALKIS "Lagebezeichnung") instead of loading whatever parcel lies under the street's point.
+ */
+
+const E0 = 477836;
+const N0 = 5604685;
+const ring = (e: number, n: number) => `${e} ${n} ${e + 20} ${n} ${e + 20} ${n + 30} ${e} ${n + 30} ${e} ${n}`;
+const member = (id: string, number: string, address: string, e: number, n: number) =>
+  `<wfs:member><ave:Flurstueck gml:id="${id}"><ave:gemarkung>Wieseck</ave:gemarkung><ave:flur>4</ave:flur>` +
+  `<ave:flstnrzae>${number}</ave:flstnrzae><ave:lagebeztxt>${address}</ave:lagebeztxt><ave:geometrie>` +
+  `<gml:Polygon srsName="urn:ogc:def:crs:EPSG::25832"><gml:exterior><gml:LinearRing><gml:posList>${ring(e, n)}</gml:posList>` +
+  `</gml:LinearRing></gml:exterior></gml:Polygon></ave:geometrie></ave:Flurstueck></wfs:member>`;
+const collection = (...members: string[]) =>
+  `<?xml version="1.0"?><wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2" ` +
+  `xmlns:ave="http://repository.gdi-de.org/schemas/adv/produkt/alkis-vereinfacht/2.0">${members.join('')}</wfs:FeatureCollection>`;
+
+describe('house number missing in OpenStreetMap', () => {
+  it('reads the house number of a typed address (not the postcode)', () => {
+    expect(wantedHouseNumber('Musterweg 7, Gießen')).toBe('7');
+    expect(wantedHouseNumber('Musterweg 7a, 35390 Gießen')).toBe('7a');
+    expect(wantedHouseNumber('Musterweg 7 A Gießen')).toBe('7a');
+    expect(wantedHouseNumber('Musterweg, 35390 Gießen')).toBeUndefined();
+  });
+
+  it('asks OpenStreetMap for the address details and marks hits that are only the street', () => {
+    expect(new URL(addressSearchUrl('Musterweg 7')).searchParams.get('addressdetails')).toBe('1');
+    const answer = JSON.stringify([
+      { lat: '50.58', lon: '8.68', display_name: 'Musterweg, Gießen, Hessen, Deutschland', address: { road: 'Musterweg' } },
+      { lat: '50.59', lon: '8.69', display_name: '7, Musterweg, Gießen', address: { road: 'Musterweg', house_number: '7' } },
+    ]);
+    const [street, house] = parseAddressResults(answer, 'Musterweg 7, Gießen');
+    expect(street).toMatchObject({ street: 'Musterweg', missingNumber: '7' });
+    expect(house).toMatchObject({ street: 'Musterweg', houseNumber: '7' });
+    expect(house!.missingNumber).toBeUndefined();
+    // Without a number in the query nothing is missing
+    expect(parseAddressResults(answer, 'Musterweg Gießen')[0]!.missingNumber).toBeUndefined();
+  });
+
+  it('compares street names written differently', () => {
+    expect(streetKey('Musterstraße')).toBe(streetKey('Musterstr.'));
+    expect(streetKey('Muster-Straße')).toBe(streetKey('Musterstrasse'));
+    expect(streetKey('Straßburger Weg')).not.toBe(streetKey('Weg'));
+  });
+
+  it('finds a house number in the official address text', () => {
+    expect(addressMatches('Musterweg 7', 'Musterweg', '7')).toBe(true);
+    expect(addressMatches('Musterweg 5, 7a', 'Musterweg', '7a')).toBe(true);
+    expect(addressMatches('Musterweg 5, 7a', 'Musterweg', '7')).toBe(false);
+    expect(addressMatches('Musterweg 17', 'Musterweg', '7')).toBe(false);
+    expect(addressMatches('Musterstr. 7', 'Musterstraße', '7')).toBe(true);
+    expect(addressMatches('Musterweg 3 - 9', 'Musterweg', '7')).toBe(true);
+    expect(addressMatches('Am Rain 7; Musterweg 2', 'Musterweg', '7')).toBe(false);
+    expect(addressMatches('Musterweg', 'Musterweg', '7')).toBe(false);
+  });
+
+  it('asks the land registry only for the street name in a map rectangle, safely escaped', () => {
+    const url = new URL(parcelsByStreetUrl({ easting: E0, northing: N0 }, 'Muster<&>straße'));
+    expect(`${url.origin}${url.pathname}`).toBe(ALKIS_WFS);
+    expect(ALLOWED_ORIGINS).toContain(url.origin);
+    const filter = url.searchParams.get('FILTER')!;
+    expect(filter).toContain('<fes:ValueReference>ave:lagebeztxt</fes:ValueReference>');
+    expect(filter).toContain('<fes:Literal>*Muster&lt;&amp;&gt;*</fes:Literal>');
+    expect(filter).toContain('<fes:BBOX>');
+    expect(filter).not.toMatch(/\b7\b/);
+  });
+
+  it('reads the official address of a parcel', () => {
+    const [parcel] = parseParcelsGml(collection(member('a', '7', 'Musterweg 7', E0, N0)));
+    expect(parcel!.address).toBe('Musterweg 7');
+  });
+
+  it('picks the parcels with that address, nearest first, from an answer with the whole street', async () => {
+    const answer = collection(
+      member('a', '5', 'Musterweg 5', E0 - 40, N0),
+      member('b', '7', 'Musterweg 7', E0 + 200, N0),
+      member('c', '9', 'Musterweg 9', E0 + 40, N0),
+      member('d', '30', 'Musterweg 7', E0 + 20, N0),
+      member('e', '31', 'Am Musterweg 7', E0, N0),
+    );
+    const fetcher = vi.fn(async (_input: string, _init: RequestInit) => new Response(answer, { status: 200 }));
+    const found = await findParcelsByAddress('online', { easting: E0, northing: N0 }, 'Musterweg', '7', { fetcher });
+    expect(found.map((parcel) => parcel.number)).toEqual(['30', '7']);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    // Offline projects never ask
+    await expect(findParcelsByAddress('offline', { easting: E0, northing: N0 }, 'Musterweg', '7', { fetcher })).rejects.toMatchObject({
+      kind: 'blocked',
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('points to the search by parcel number when the land registry cannot search by address', async () => {
+    const refusal = '<?xml version="1.0"?><ows:ExceptionReport xmlns:ows="http://www.opengis.net/ows/1.1"><ows:Exception><ows:ExceptionText>unknown property</ows:ExceptionText></ows:Exception></ows:ExceptionReport>';
+    const fetcher = vi.fn(async (_input: string, _init: RequestInit) => new Response(refusal, { status: 200 }));
+    await expect(findParcelsByAddress('online', { easting: E0, northing: N0 }, 'Musterweg', '7', { fetcher })).rejects.toThrow(/Gemarkung und Flurstück/);
+  });
+});

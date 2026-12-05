@@ -75,6 +75,100 @@ export function parcelsByNumberUrl(query: ParcelQuery): string {
   return `${ALKIS_WFS}?${params.toString()}`;
 }
 
+// ------------------------------------------------------------------ official address ("Lagebezeichnung")
+
+/** Search radius (m) around the point OpenStreetMap gives for a street: long streets reach far. */
+export const STREET_RADIUS = 600;
+
+/** "Musterstraße" / "Musterstr." / "Muster-Straße" → "musterstr": compares street names written differently. */
+export function streetKey(street: string): string {
+  return street
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/strasse\b|str\.?(?=$|\s|-)/g, 'str')
+    .replace(/[\s.\-]/g, '');
+}
+
+/** Part of the street name for the server-side filter: without "straße" and the like, at most 40 characters. */
+function streetStem(street: string): string {
+  const stem = street.replace(/(stra(ß|ss)e|str\.?)$/i, '').trim();
+  return (stem.length >= 3 ? stem : street.trim()).slice(0, 40);
+}
+
+const houseNumberKey = (value: string) => value.replace(/\s+/g, '').toLowerCase();
+
+/** True if one of the addresses in a Lagebezeichnung like "Musterweg 5, 7a; Am Rain 2" is `street` `number`. */
+export function addressMatches(lagebezeichnung: string, street: string, number: string): boolean {
+  const wantedStreet = streetKey(street);
+  const wanted = houseNumberKey(number);
+  const wantedValue = Number.parseInt(wanted, 10);
+  let currentStreet = '';
+  for (const part of lagebezeichnung.split(/[,;]/)) {
+    const match = /^(.*?)\s*(\d{1,4}\s*[a-z]?(?:\s*-\s*\d{1,4}\s*[a-z]?)?)\s*$/i.exec(part.trim());
+    if (!match) {
+      if (part.trim()) currentStreet = streetKey(part);
+      continue;
+    }
+    if (match[1]!.trim()) currentStreet = streetKey(match[1]!);
+    if (currentStreet !== wantedStreet) continue;
+    const numbers = houseNumberKey(match[2]!);
+    if (numbers === wanted) return true;
+    const range = /^(\d+)[a-z]?-(\d+)[a-z]?$/.exec(numbers);
+    if (range && /^\d+$/.test(wanted) && wantedValue >= Number(range[1]) && wantedValue <= Number(range[2])) return true;
+  }
+  return false;
+}
+
+/**
+ * Parcels near a point whose official address contains the street name (filter on "lagebeztxt", the address
+ * text of the ALKIS product). Used when OpenStreetMap knows the street but not the house number.
+ */
+export function parcelsByStreetUrl(center: Utm, street: string, radius = STREET_RADIUS): string {
+  const like = streetStem(street).replace(/[\\*?]/g, (char) => `\\${char}`);
+  const box = [center.easting - radius, center.northing - radius, center.easting + radius, center.northing + radius].map(round);
+  const filter =
+    `<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:ave="${AVE_NAMESPACE}" xmlns:gml="http://www.opengis.net/gml/3.2">` +
+    `<fes:And>` +
+    `<fes:BBOX><fes:ValueReference>ave:geometrie</fes:ValueReference><gml:Envelope srsName="${SRS}">` +
+    `<gml:lowerCorner>${box[0]} ${box[1]}</gml:lowerCorner><gml:upperCorner>${box[2]} ${box[3]}</gml:upperCorner></gml:Envelope></fes:BBOX>` +
+    `<fes:PropertyIsLike wildCard="*" singleChar="?" escapeChar="\\" matchCase="false">` +
+    `<fes:ValueReference>ave:lagebeztxt</fes:ValueReference><fes:Literal>*${escapeXml(like)}*</fes:Literal></fes:PropertyIsLike>` +
+    `</fes:And></fes:Filter>`;
+  const params = baseParams();
+  params.set('FILTER', filter);
+  return `${ALKIS_WFS}?${params.toString()}`;
+}
+
+/**
+ * Finds the parcels with the official address `street` `number` near `center` (the street as OpenStreetMap
+ * knows it). Several parcels can share an address, e.g. house and garden; nearest first.
+ */
+export async function findParcelsByAddress(
+  mode: 'offline' | 'online',
+  center: Utm,
+  street: string,
+  number: string,
+  options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
+): Promise<ParcelData[]> {
+  let parcels: ParcelData[];
+  try {
+    parcels = await fetchParcels(mode, parcelsByStreetUrl(center, street), options.signal, options.fetcher);
+  } catch (error) {
+    // E.g. a server that does not offer the address text: say what still works
+    if (error instanceof OnlineError && error.kind === 'server') {
+      throw new OnlineError(
+        `OpenStreetMap kennt die Hausnummer ${number} nicht, und das Kataster konnte nicht nach der Adresse durchsucht werden. ` +
+          'Suche bitte über Gemarkung und Flurstück.',
+        'server',
+      );
+    }
+    throw error;
+  }
+  return parcels
+    .filter((parcel) => parcel.address !== undefined && addressMatches(parcel.address, street, number))
+    .sort((a, b) => distanceSquared(ringCentroid(a.ring), center) - distanceSquared(ringCentroid(b.ring), center));
+}
+
 async function fetchParcels(mode: 'offline' | 'online', url: string, signal?: AbortSignal, fetcher?: Fetcher): Promise<ParcelData[]> {
   const text = await onlineFetchText({ mode, url, accept: 'application/gml+xml, text/xml, */*', signal }, fetcher);
   try {

@@ -21,6 +21,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 **Leicht einsteigen**
 - Ein Startbildschirm begrüßt dich bei jedem Start: beim ersten Mal mit **Tutorial starten**, später mit **Weitermachen mit „Name deines Hauses“** (mit kleinem Grundriss), dazu **Neue Zeichnung** (fragt nach dem Namen des Hauses) und **Datei laden**. Wer direkt weitermachen will, stellt das unter **Einstellungen › Beim Start** um
 - Den Namen des Hauses änderst du im Panel, wenn nichts ausgewählt ist
+- **Beispielhaus** zum Ausprobieren (Menü › Beispielhaus laden, das Tutorial öffnet es von selbst): ein eingerichtetes Familienhaus mit 15 × 10 m auf zwei Geschossen und Satteldach. Im Erdgeschoss Garage im Haus mit SUV, Sektionaltor und Wallbox, Hauswirtschaftsraum, Vorrat, Gäste-WC, Diele mit gerader Treppe und Glasgeländer und ein offener Wohn-, Ess- und Kochbereich mit Kücheninsel, Ecksofa und Kaminofen. Oben Eltern, zwei Kinderzimmer, Arbeitszimmer, Gästezimmer, großes Bad mit freistehender Wanne und ein Flur mit Glasgeländer um die Treppenöffnung. Draußen Einfahrt mit zweitem Auto, Terrasse mit Sitzgruppe, Teich, Hochbeete, Gartenhaus, Bäume und Hecke auf einem erfundenen Beispielgrundstück
 - Sanfte, kurze Animationen: Die App baut sich beim Start auf, der Startbildschirm blendet sich ein und wird nach deiner Wahl wie ein Blatt vom Block abgerissen und fliegt zur Seite weg, unter dem großen Logo entsteht der Schriftzug „Hausplaner“ wie eine Skizze aus gestrichelten Hilfslinien und wird dann nachgezeichnet, im Hintergrund der Startseite zeichnen sich feine Konstruktionslinien, eine Hausansicht und ein kleiner Grundriss, der kleine Grundriss bei „Weitermachen“ zeichnet sich selbst, Werkzeuge, Dialoge und Ansichten gleiten herein. Ist am Gerät „Bewegung reduzieren“ eingeschaltet, bleibt alles ruhig
 - Das Tutorial führt in 21 kurzen Schritten durch die ganze App – Zeichnen, Türen und Fenster, Räume, Materialien, Stockwerke, Treppen, Möbel, Garten, Grundstück (Online-Modus), 3D, Begehen, Fotos und Speichern. Es zeigt jeweils auf die richtige Stelle, ohne sie zu verdecken (der blaue Rahmen bleibt auch an Notch, Home-Leiste und Bildschirmrand ganz sichtbar), und du kannst alles gleich ausprobieren. Wiederholen: **Menü › Einstellungen › Tutorial starten**
 
@@ -36,7 +37,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 **Offline oder online – mit deinem echten Grundstück** *(Online-Modus zurzeit nur in Hessen)*
 - Bei **Neue Zeichnung** wählst du, wie du planen möchtest:
   - **Offline** (Standard): genau wie bisher. Alles bleibt auf deinem Gerät, die App baut keine einzige Verbindung ins Internet auf.
-  - **Online mit Grundstückssuche:** Du gibst die **Adresse** oder **Gemarkung, Flur und Flurstück** ein, und die App lädt die amtliche Grundstücksgrenze samt Nachbarflurstücken direkt in deinen Grundriss – mit Fläche in m², Seitenlängen, Grenzsteinen und Nordpfeil, im Plan und in 3D.
+  - **Online mit Grundstückssuche:** Du gibst die **Adresse** oder **Gemarkung, Flur und Flurstück** ein, und die App lädt die amtliche Grundstücksgrenze samt Nachbarflurstücken direkt in deinen Grundriss – mit Fläche in m², Seitenlängen, Grenzsteinen und Nordpfeil, im Plan und in 3D. Kennt OpenStreetMap nur die Straße, aber nicht die Hausnummer (das kommt vor allem bei neueren Häusern vor), sucht die App die Hausnummer in den amtlichen Adressen der Flurstücke („Lagebezeichnung“ im Kataster) und findet das Grundstück trotzdem.
 - Das Grundstück lässt sich in 50-cm-Schritten verschieben und drehen, bis das Haus richtig darauf steht. Einmal geladen, wird es mit dem Projekt gespeichert und funktioniert danach ohne Internet.
 - **Zurzeit funktioniert der Online-Modus nur für Grundstücke in Hessen**, weil die Flurstücke vom Land Hessen kommen (andere Bundesländer haben eigene Dienste). Die Adresssuche nimmt deshalb nur Treffer in Hessen an.
 - Ohne Online-Modus geht es auch: Eine **Grundstücksdatei** (GeoJSON oder GML, z. B. aus dem Geoportal Hessen) lässt sich jederzeit offline öffnen.
@@ -137,7 +138,7 @@ Am **Handy** hat die Werkzeugleiste vier große Knöpfe: **Auswählen**, **Bauen
 | W A S D + Maus | Laufen beim Begehen |
 | Strg + S / Strg + O | Speichern / Öffnen |
 
-Ein Tipp auf das **Haus-Symbol** oben links öffnet das Menü (Neu, Öffnen, Exportieren, Grundstück laden, Offline/Online-Modus, Beispielhaus, Mit Claude bearbeiten, Einstellungen). Daneben speichert das **Speichern-Symbol** direkt. Unter **Haus-Menü → Beispielhaus laden** gibt es ein fertig eingerichtetes Haus zum Ausprobieren.
+Ein Tipp auf das **Haus-Symbol** oben links öffnet das Menü (Neu, Öffnen, Exportieren, Grundstück laden, Offline/Online-Modus, Beispielhaus, Mit Claude bearbeiten, Einstellungen). Daneben speichert das **Speichern-Symbol** direkt. Unter **Haus-Menü → Beispielhaus laden** gibt es ein fertig eingerichtetes Familienhaus mit Garage, Auto und Treppe mit Glasgeländer zum Ausprobieren.
 
 ## Deine Daten bleiben bei dir
 
@@ -158,6 +159,7 @@ Der Online-Modus ist dafür da, dein echtes Grundstück in den Plan zu holen. **
 | Adresse suchen | OpenStreetMap Foundation ([Nominatim](https://nominatim.org)) | der eingegebene Adresstext |
 | Flurstück suchen | Land Hessen ([HVBG](https://hvbg.hessen.de)) | Gemarkung, Flur und Flurstücksnummer |
 | Grundstück an einer Adresse laden | Land Hessen (HVBG) | ein Kartenausschnitt von etwa 120 × 120 m als Koordinaten |
+| Hausnummer fehlt bei OpenStreetMap | Land Hessen (HVBG) | der Straßenname und ein Kartenausschnitt von etwa 1,2 × 1,2 km; die Hausnummer wird erst auf deinem Gerät verglichen |
 
 Wie bei jedem Webseitenaufruf sieht der Server dabei die IP-Adresse deines Geräts. Dein Grundriss, deine Möbel und deine Dateien verlassen das Gerät nie.
 
@@ -183,7 +185,7 @@ Der Hausplaner ist ein privates Hobbyprojekt und wird laufend weiterentwickelt. 
 <details>
 <summary><b>English summary</b></summary>
 
-**Hausplaner** is a free house planner that runs entirely in the browser (German interface). Draw floor plans with walls, doors, windows, several floors, stairs and a roof, optionally on your real plot (online mode, currently Hessen only: the official parcel boundary is loaded by address or parcel number from the state land registry; offline by default), furnish them from a catalogue of about 100 items, pick materials and colours for every surface, and explore the result in 3D – either as a simple planning view or a realistic view with daylight, lamps and soft shadows, including a first-person walk-through and a VR mode for Meta Quest (WebXR, in the headset's browser or via Quest Link on a PC). Works with mouse and touch, can be installed as an app on phones, tablets and desktops, and keeps working offline. No account, no own server, no tracking: your plans stay on your device. The opt-in online mode only contacts a fixed list of official servers (enforced by a Content Security Policy) when you press "search".
+**Hausplaner** is a free house planner that runs entirely in the browser (German interface). Draw floor plans with walls, doors, windows, several floors, stairs and a roof, optionally on your real plot (online mode, currently Hessen only: the official parcel boundary is loaded by address or parcel number from the state land registry; offline by default), furnish them from a catalogue of about 100 items, pick materials and colours for every surface, and explore the result in 3D – either as a simple planning view or a realistic view with daylight, lamps and soft shadows, including a first-person walk-through and a VR mode for Meta Quest (WebXR, in the headset's browser or via Quest Link on a PC). Works with mouse and touch, can be installed as an app on phones, tablets and desktops, and keeps working offline. A furnished sample family house (garage with car, stair with glass railing, garden) shows what is possible. No account, no own server, no tracking: your plans stay on your device. The opt-in online mode only contacts a fixed list of official servers (enforced by a Content Security Policy) when you press "search".
 
 **[Open the app](https://treszone.github.io/Hausplaner/)**
 
@@ -212,7 +214,7 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/model` | Zentrales Datenmodell (Projekt → Stockwerke → Wände, Öffnungen, Räume …), Befehle (Rückgängig/Wiederholen), Raumerkennung, Grundstück und Umrechnung Plan ↔ Karte (`parcels`) |
+| `src/model` | Zentrales Datenmodell (Projekt → Stockwerke → Wände, Öffnungen, Räume …), Befehle (Rückgängig/Wiederholen), Raumerkennung, Grundstück und Umrechnung Plan ↔ Karte (`parcels`), Beispielhaus (`sampleProject`) |
 | `src/editor2d` | 2D-Editor: Ansicht (Zoom/Verschieben), Einrasten, Wandkonturen, Zeichnen, Eingabe, Grundstücksgrenzen und Nordpfeil; Aktionen für Grundstück und Modus (`plotActions`) |
 | `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Türen und Garagentore (`doors`), Treppengeländer (`railings`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft; `xr/` VR-Modus (WebXR): Steuerung mit Controllern (`vrInput`), Gehen, Drehen und Teleport (`locomotion`), Controller-Modelle, Teleport-Bogen und Hilfe (`vrScenery`), Qualität in der Brille (`vrSupport`), Ersatz für Ambient Occlusion und Bloom nur in VR (`vrShading`) |
 | `src/catalog` | Türdesigns und Türgeometrie samt Garagentor-Schiene (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
