@@ -1325,6 +1325,8 @@ export class EditorController {
       stairwells: stairCutouts(below),
       railings: stairRailings(below, floor),
       siteAreas: siteSelected ? project.site.areas : [],
+      parcels: siteSelected ? (project.site.parcels ?? []) : [],
+      north: project.site.geo ? project.site.geo.rotation : null,
       siteDraft:
         state.tool === 'site' && (this.siteDraft.length > 0 || this.preview)
           ? { points: this.siteDraft, cursor: this.preview?.point ?? null, kind: state.siteKind }

@@ -1,5 +1,6 @@
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Opening, PlacedObject, Room, SiteArea, SiteAreaKind, Wall } from '../model/types';
+import type { Opening, Parcel, PlacedObject, Room, SiteArea, SiteAreaKind, Wall } from '../model/types';
+import { parcelArea } from '../model/parcels';
 import { boundsOf, labelPoint } from '../utils/geometry';
 import { formatMeters, formatSquareMeters } from '../utils/format';
 import { type Vec2, add, angleOf, cross, distance, normalize, perp, scale, sub } from '../utils/vec2';
@@ -37,6 +38,9 @@ export const PLAN_PALETTES = {
     openingInvalid: '#e0362f',
     glass: '#4d8fd1',
     objectStroke: '#5b564d',
+    plotLine: '#c8641e',
+    plotFill: 'rgba(200, 100, 30, 0.05)',
+    neighbourLine: '#a7a196',
   },
   dark: {
     background: '#1b1d21',
@@ -61,6 +65,9 @@ export const PLAN_PALETTES = {
     openingInvalid: '#ff6b5e',
     glass: '#6fb0ef',
     objectStroke: '#d9d4ca',
+    plotLine: '#f09a4f',
+    plotFill: 'rgba(240, 154, 79, 0.06)',
+    neighbourLine: '#5d626b',
   },
 } as const;
 
@@ -103,6 +110,10 @@ export interface RenderInput {
   readonly railings: ReadonlyArray<readonly [Vec2, Vec2]>;
   /** Garden areas (only on the ground floor). */
   readonly siteAreas: readonly SiteArea[];
+  /** Land parcels of the real plot (only on the ground floor, format 6). */
+  readonly parcels?: readonly Parcel[];
+  /** Direction of north (clockwise degrees from up) for the north arrow; null/missing: no arrow. */
+  readonly north?: number | null;
   readonly siteDraft: SiteDraft | null;
   /** Canvas size in CSS pixels. */
   readonly width: number;
@@ -149,7 +160,9 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   ctx.fillRect(0, 0, width, height);
 
   if (input.grid !== false) drawGrid(ctx, input);
+  drawParcelAreas(ctx, view, input);
   drawSite(ctx, view, input);
+  drawParcelLines(ctx, view, input);
   drawLowerFloor(ctx, view, input);
 
   const walls: Wall[] = [...input.walls];
@@ -213,6 +226,169 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   if (input.objectHandles) drawObjectHandles(ctx, view, input.objectHandles, input.hoverObjectHandle, COLORS);
   drawHandles(ctx, view, input.chainPoint ? [...input.handles, input.chainPoint] : input.handles, input.hoverHandle, COLORS);
   if (input.snap) drawSnapIndicator(ctx, view, input.snap, COLORS);
+  if (input.north !== undefined && input.north !== null) drawNorthArrow(ctx, view, input.north, input);
+}
+
+// ---------------------------------------------------------------- real plot (format 6)
+
+/** Faint fill of the own plot, under the garden areas. */
+function drawParcelAreas(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  for (const parcel of input.parcels ?? []) {
+    if (!parcel.main || parcel.polygon.length < 3) continue;
+    ctx.beginPath();
+    tracePoints(ctx, view, parcel.polygon);
+    ctx.fillStyle = input.palette.plotFill;
+    ctx.fill();
+  }
+}
+
+/**
+ * Plot boundaries over the garden: neighbours thin and dashed, the own plot strong with its corner stones,
+ * the length of each side and its name and area.
+ */
+function drawParcelLines(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  const parcels = input.parcels ?? [];
+  if (parcels.length === 0) return;
+  const COLORS = input.palette;
+  ctx.save();
+  for (const parcel of parcels) {
+    if (parcel.main || parcel.polygon.length < 3) continue;
+    ctx.beginPath();
+    tracePoints(ctx, view, parcel.polygon);
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = COLORS.neighbourLine;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    const bounds = boundsOf(parcel.polygon);
+    if (parcel.number && bounds && (bounds.maxX - bounds.minX) * view.scale > 50 && (bounds.maxY - bounds.minY) * view.scale > 20) {
+      const label = worldToScreen(view, labelPoint(parcel.polygon));
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.neighbourLine;
+      ctx.fillText(parcel.number, label.x, label.y);
+    }
+  }
+  ctx.setLineDash([]);
+  for (const parcel of parcels) {
+    if (!parcel.main || parcel.polygon.length < 3) continue;
+    ctx.beginPath();
+    tracePoints(ctx, view, parcel.polygon);
+    ctx.strokeStyle = COLORS.plotLine;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    // Boundary stones at the corners
+    ctx.fillStyle = COLORS.background;
+    for (const corner of parcel.polygon) {
+      const s = worldToScreen(view, corner);
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    if (input.showDimensions) drawParcelSides(ctx, view, parcel, COLORS);
+    drawParcelName(ctx, view, parcel, COLORS);
+  }
+  ctx.restore();
+}
+
+/** Side lengths outside the plot, only for sides long enough on screen. */
+function drawParcelSides(ctx: CanvasRenderingContext2D, view: ViewState, parcel: Parcel, COLORS: PlanPalette): void {
+  const polygon = parcel.polygon;
+  const clockwise = signedAreaOf(polygon) > 0;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    const length = distance(a, b);
+    if (length * view.scale < 70) continue;
+    const direction = normalize(sub(b, a));
+    // Outside of the plot: to the left of the side for a clockwise polygon (on screen), otherwise to the right
+    const outward = scale(perp(direction), clockwise ? -1 : 1);
+    const middle = worldToScreen(view, scale(add(a, b), 0.5));
+    const at = add(middle, scale(outward, 12));
+    let angle = angleOf(direction);
+    if (angle > Math.PI / 2) angle -= Math.PI;
+    if (angle < -Math.PI / 2) angle += Math.PI;
+    ctx.save();
+    ctx.translate(at.x, at.y);
+    ctx.rotate(angle);
+    const text = formatMeters(length);
+    const width = ctx.measureText(text).width + 6;
+    ctx.fillStyle = COLORS.labelBackground;
+    ctx.fillRect(-width / 2, -7, width, 14);
+    ctx.fillStyle = COLORS.plotLine;
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+}
+
+function signedAreaOf(polygon: readonly Vec2[]): number {
+  let sum = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return sum / 2;
+}
+
+/** Name and area just inside the top of the plot (the house usually stands in its middle). */
+function drawParcelName(ctx: CanvasRenderingContext2D, view: ViewState, parcel: Parcel, COLORS: PlanPalette): void {
+  const bounds = boundsOf(parcel.polygon);
+  if (!bounds || (bounds.maxX - bounds.minX) * view.scale < 120) return;
+  const top = worldToScreen(view, { x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY });
+  const text = `${parcel.label} · ${formatSquareMeters(parcelArea(parcel))}`;
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const width = ctx.measureText(text).width + 10;
+  const y = top.y + 18;
+  ctx.fillStyle = COLORS.labelBackground;
+  ctx.fillRect(top.x - width / 2, y - 9, width, 18);
+  ctx.fillStyle = COLORS.plotLine;
+  ctx.fillText(text, top.x, y);
+}
+
+/**
+ * Small compass beside the top right corner of the own plot (it moves with the plan, so no button covers it):
+ * the arrow points north.
+ */
+function drawNorthArrow(ctx: CanvasRenderingContext2D, view: ViewState, degrees: number, input: RenderInput): void {
+  const COLORS = input.palette;
+  const main = input.parcels?.find((parcel) => parcel.main);
+  const bounds = main && boundsOf(main.polygon);
+  if (!bounds) return;
+  const corner = worldToScreen(view, { x: bounds.maxX, y: bounds.minY });
+  const center = { x: corner.x + 30, y: corner.y + 6 };
+  ctx.save();
+  ctx.translate(center.x, center.y);
+  ctx.beginPath();
+  ctx.arc(0, 0, 17, 0, Math.PI * 2);
+  ctx.fillStyle = COLORS.labelBackground;
+  ctx.fill();
+  ctx.strokeStyle = COLORS.gridMajor;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.rotate((degrees * Math.PI) / 180);
+  ctx.beginPath();
+  ctx.moveTo(0, -12);
+  ctx.lineTo(5, 4);
+  ctx.lineTo(0, 1);
+  ctx.lineTo(-5, 4);
+  ctx.closePath();
+  ctx.fillStyle = COLORS.plotLine;
+  ctx.fill();
+  ctx.font = '600 9px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = COLORS.roomText;
+  ctx.fillText('N', 0, 10);
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------- garden, floor below, stairwells (Phase 7)

@@ -1,8 +1,9 @@
 {
   "format": "hausplaner",
-  "version": 5,
+  "version": 6,
   "id": "project_beispiel",
   "name": "Beispiel: kleines Haus",
+  "mode": "offline",
   "floors": [
     {
       "id": "floor_eg",

@@ -16,5 +16,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "vite.config.ts", "serviceWorkerPlugin.ts"]
+  "include": ["src", "vite.config.ts", "serviceWorkerPlugin.ts", "securityPolicyPlugin.ts"]
 }

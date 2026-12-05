@@ -1072,7 +1072,11 @@ export class Viewer3D {
     const siteKey = `${this.cacheVersion}|${refId(project.site)}|${selectionKey}`;
     content.add(
       this.cachedGroup('site', siteKey, used, () =>
-        buildSite(project.site, this.surfaces, this.materials.water, selected, this.materials.siteSelected),
+        buildSite(project.site, this.surfaces, this.materials.water, selected, this.materials.siteSelected, {
+          boundary: this.materials.plotBoundary,
+          stone: this.materials.boundaryStone,
+          neighbour: this.materials.neighbourBoundary,
+        }),
       ),
     );
     // Floors that are no longer shown (or were deleted) are freed

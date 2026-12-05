@@ -8,7 +8,9 @@ import {
   STAIR_RAILING_STYLES,
   type StairRailingStyle,
   type Floor,
+  type GeoReference,
   type Opening,
+  type Parcel,
   type PlacedObject,
   type Project,
   type Roof,
@@ -46,6 +48,9 @@ const migrations: Record<number, Migration> = {
   3: (data) => data,
   // Version 5 adds the garage door ("garage" door design); older doors keep their design.
   4: (data) => data,
+  // Version 6 adds offline/online projects and the real plot (site.geo, site.parcels).
+  // Older plans become offline projects, so they behave exactly as before.
+  5: (data) => ({ ...data, mode: 'offline' }),
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -110,6 +115,7 @@ export function readProjectData(data: unknown): ParsedProject {
       floors,
       materials: Array.isArray(record.materials) ? (record.materials as Project['materials']) : [],
       site: readSite(record.site, ids, warnings),
+      mode: record.mode === 'online' ? 'online' : 'offline',
     },
     warnings,
   };
@@ -280,7 +286,52 @@ function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
     return [{ id: uniqueId(area.id, 'site', ids), kind, polygon }];
   });
   if (skipped > 0) warnings.push(`Garten: ${skipped} Fläche(n) mit weniger als 3 Punkten übersprungen.`);
-  return { areas };
+  const geo = readGeo(value.geo);
+  const parcels = readParcels(value.parcels, ids, warnings);
+  return { areas, ...(geo ? { geo } : {}), ...(parcels.length > 0 ? { parcels } : {}) };
+}
+
+/** Plausible UTM 32N coordinates (m) for Germany and its neighbours. */
+const isEasting = (value: unknown): value is number => isFiniteNumber(value) && value > 0 && value < 1_000_000;
+const isNorthing = (value: unknown): value is number => isFiniteNumber(value) && value > 4_000_000 && value < 7_000_000;
+
+function readGeo(value: unknown): GeoReference | undefined {
+  if (!isObject(value) || !isEasting(value.easting) || !isNorthing(value.northing)) return undefined;
+  const rotation = num(value.rotation, 0);
+  return { crs: 'EPSG:25832', easting: value.easting, northing: value.northing, rotation: ((rotation % 360) + 360) % 360 };
+}
+
+/** Optional text of a parcel (district, flur, number), at most 80 characters. */
+const shortText = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim().length > 0 ? value.trim().slice(0, 80) : undefined;
+
+function readParcels(value: unknown, ids: Set<string>, warnings: string[]): Parcel[] {
+  let skipped = 0;
+  const parcels = list(value).flatMap((parcel): Parcel[] => {
+    const polygon = Array.isArray(parcel.polygon) ? parcel.polygon.flatMap((p) => (isPoint(p) ? [toPoint(p)] : [])) : [];
+    if (polygon.length < 3) {
+      skipped++;
+      return [];
+    }
+    const district = shortText(parcel.district);
+    const flur = shortText(parcel.flur);
+    const number = shortText(parcel.number);
+    const area = num(parcel.officialArea, 0);
+    return [
+      {
+        id: uniqueId(parcel.id, 'parcel', ids),
+        main: parcel.main === true,
+        label: shortText(parcel.label) ?? 'Flurstück',
+        ...(district ? { district } : {}),
+        ...(flur ? { flur } : {}),
+        ...(number ? { number } : {}),
+        ...(area > 0 ? { officialArea: area } : {}),
+        polygon,
+      },
+    ];
+  });
+  if (skipped > 0) warnings.push(`Grundstück: ${skipped} Flurstück(e) mit weniger als 3 Punkten übersprungen.`);
+  return parcels;
 }
 
 const isPoint = (value: unknown): boolean =>

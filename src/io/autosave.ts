@@ -49,6 +49,7 @@ export function startAutosave(store: ProjectStore): () => void {
 export function hasContent(project: Project): boolean {
   return (
     project.site.areas.length > 0 ||
+    (project.site.parcels?.length ?? 0) > 0 ||
     project.floors.some((floor) => floor.walls.length > 0 || floor.objects.length > 0 || floor.rooms.length > 0)
   );
 }

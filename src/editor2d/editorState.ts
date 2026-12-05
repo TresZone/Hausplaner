@@ -96,6 +96,8 @@ export interface EditorState {
   readonly photoPending: boolean;
   /** A finished export waiting in the "Datei ist fertig" sheet (phones and tablets, where downloads often fail). */
   readonly readyFile: ExportFile | null;
+  /** The "Grundstück" dialog (search the real plot, online mode) is open. */
+  readonly plotDialogOpen: boolean;
   /** Short feedback message (e.g. "Gespeichert"); `id` changes with every new message. */
   readonly toast: Toast | null;
 }
@@ -166,6 +168,7 @@ export class EditorStore extends Store<EditorState> {
       walking: false,
       photoPending: false,
       readyFile: null,
+      plotDialogOpen: false,
       toast: null,
     });
   }

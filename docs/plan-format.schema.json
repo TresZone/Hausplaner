@@ -2,19 +2,51 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/TresZone/Hausplaner/blob/main/docs/plan-format.schema.json",
   "title": "Hausplaner-Projektdatei",
-  "description": "Projektdatei des Hausplaners (Format-Version 3). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
+  "description": "Projektdatei des Hausplaners (Format-Version 6). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
   "type": "object",
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Formatversion; aktuell 5." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 6, "description": "Formatversion; aktuell 6." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
     "materials": { "type": "array", "description": "Reserviert, leer lassen." },
+    "mode": { "enum": ["offline", "online"], "description": "Offline (Standard) oder Online-Projekt mit Grundstückssuche (ab Format 6)." },
     "site": {
       "type": "object",
-      "properties": { "areas": { "type": "array", "items": { "$ref": "#/$defs/siteArea" } } }
+      "properties": {
+        "areas": { "type": "array", "items": { "$ref": "#/$defs/siteArea" } },
+        "geo": {
+          "type": "object",
+          "description": "Lage auf der Erde (ab Format 6): UTM-Koordinaten (EPSG:25832, Meter) des Planpunkts (0, 0) und Drehung des Plans gegen Norden (Grad, im Uhrzeigersinn).",
+          "required": ["easting", "northing"],
+          "properties": {
+            "crs": { "const": "EPSG:25832" },
+            "easting": { "type": "number" },
+            "northing": { "type": "number" },
+            "rotation": { "type": "number" }
+          }
+        },
+        "parcels": {
+          "type": "array",
+          "description": "Flurstücke des Grundstücks (ab Format 6), vom Programm geladen.",
+          "items": {
+            "type": "object",
+            "required": ["id", "polygon"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "main": { "type": "boolean", "description": "true = eigenes Grundstück, false = Nachbar." },
+              "label": { "type": "string" },
+              "district": { "type": "string", "description": "Gemarkung" },
+              "flur": { "type": "string" },
+              "number": { "type": "string", "description": "Flurstücksnummer, z. B. 123/4" },
+              "officialArea": { "type": "number", "description": "Amtliche Fläche in m²" },
+              "polygon": { "$ref": "#/$defs/polygon" }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {

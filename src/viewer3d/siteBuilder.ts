@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SPECIAL_MATERIALS } from '../catalog/materials';
-import type { Site, SiteArea, SiteAreaKind } from '../model/types';
+import type { Parcel, Site, SiteArea, SiteAreaKind, Vec2 } from '../model/types';
 import { CM } from './meshBuilder';
 import { polygonShape } from './sceneBuilder';
 import type { SurfaceMaterials } from './surfaceMaterials';
@@ -23,7 +23,14 @@ const FLAT_LEVEL = -2;
  * Garden areas as flat surfaces on the ground; terraces are low wooden decks.
  * Later areas lie a tiny bit higher than earlier ones, so overlapping areas do not flicker.
  */
-export function buildSite(site: Site, surfaces: SurfaceMaterials, water: THREE.Material, selected: ReadonlySet<string>, highlight: THREE.Material): THREE.Group {
+export function buildSite(
+  site: Site,
+  surfaces: SurfaceMaterials,
+  water: THREE.Material,
+  selected: ReadonlySet<string>,
+  highlight: THREE.Material,
+  plot?: PlotMaterials,
+): THREE.Group {
   const group = new THREE.Group();
   group.name = 'site';
   site.areas.forEach((area, index) => {
@@ -31,7 +38,95 @@ export function buildSite(site: Site, surfaces: SurfaceMaterials, water: THREE.M
     if (mesh) group.add(mesh);
     if (mesh && selected.has(area.id)) group.add(outline(area, highlight));
   });
+  if (plot && site.parcels && site.parcels.length > 0) group.add(buildPlotBoundaries(site.parcels, plot));
   return group;
+}
+
+export interface PlotMaterials {
+  readonly boundary: THREE.Material;
+  readonly stone: THREE.Material;
+  readonly neighbour: THREE.Material;
+}
+
+/** Width of the boundary band of the own plot and of the neighbours' lines (cm). */
+const PLOT_BAND = 10;
+const NEIGHBOUR_BAND = 4;
+/** Boundary stones: square, a little above the lawn (cm). */
+const STONE_SIZE = 14;
+const STONE_HEIGHT = 6;
+
+/**
+ * Plot boundaries on the ground (format 6): the own plot as a bright band with boundary stones at the corners,
+ * neighbours as thin lines. All bands of one kind are merged into one mesh (few draw calls).
+ */
+export function buildPlotBoundaries(parcels: readonly Parcel[], materials: PlotMaterials): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'plot';
+  const own = parcels.filter((parcel) => parcel.main && parcel.polygon.length >= 3);
+  const neighbours = parcels.filter((parcel) => !parcel.main && parcel.polygon.length >= 3);
+  const ownBands = bandGeometry(own.map((parcel) => parcel.polygon), PLOT_BAND, FLAT_LEVEL + 0.6);
+  if (ownBands) group.add(named(new THREE.Mesh(ownBands, materials.boundary), 'plot-boundary'));
+  const neighbourBands = bandGeometry(neighbours.map((parcel) => parcel.polygon), NEIGHBOUR_BAND, FLAT_LEVEL + 0.4);
+  if (neighbourBands) group.add(named(new THREE.Mesh(neighbourBands, materials.neighbour), 'plot-neighbours'));
+  const corners = own.flatMap((parcel) => parcel.polygon);
+  if (corners.length > 0) {
+    const stone = new THREE.BoxGeometry(STONE_SIZE * CM, (STONE_HEIGHT - FLAT_LEVEL) * CM, STONE_SIZE * CM);
+    const stones = new THREE.InstancedMesh(stone, materials.stone, corners.length);
+    const matrix = new THREE.Matrix4();
+    corners.forEach((corner, index) => {
+      matrix.makeTranslation(corner.x * CM, ((STONE_HEIGHT + FLAT_LEVEL) / 2) * CM, corner.y * CM);
+      stones.setMatrixAt(index, matrix);
+    });
+    stones.castShadow = true;
+    stones.receiveShadow = true;
+    group.add(named(stones, 'plot-stones'));
+  }
+  return group;
+}
+
+function named<T extends THREE.Object3D>(object: T, name: string): T {
+  object.name = name;
+  object.receiveShadow = true;
+  return object;
+}
+
+/** Flat bands of the given width (cm) along closed polygons, at height `level` (cm), as one geometry. */
+function bandGeometry(polygons: ReadonlyArray<readonly Vec2[]>, width: number, level: number): THREE.BufferGeometry | null {
+  const positions: number[] = [];
+  const half = width / 2;
+  for (const polygon of polygons) {
+    for (let i = 0; i < polygon.length; i++) {
+      const a = polygon[i]!;
+      const b = polygon[(i + 1) % polygon.length]!;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = Math.hypot(dx, dy);
+      if (length < 1) continue;
+      // Each side is extended by half the width at both ends, so the corners close without gaps
+      const ux = dx / length;
+      const uy = dy / length;
+      const nx = -uy * half;
+      const ny = ux * half;
+      const start = { x: a.x - ux * half, y: a.y - uy * half };
+      const end = { x: b.x + ux * half, y: b.y + uy * half };
+      const quad = [
+        [start.x + nx, start.y + ny],
+        [end.x + nx, end.y + ny],
+        [end.x - nx, end.y - ny],
+        [start.x - nx, start.y - ny],
+      ] as const;
+      // Two triangles facing up (+y in 3D; plan y becomes 3D z)
+      for (const index of [0, 1, 2, 0, 2, 3]) {
+        const [x, z] = quad[index]!;
+        positions.push(x * CM, level * CM, z * CM);
+      }
+    }
+  }
+  if (positions.length === 0) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 function areaMesh(area: SiteArea, index: number, material: THREE.Material): THREE.Mesh | null {
