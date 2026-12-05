@@ -55,16 +55,31 @@ export function stairHolesLocal(object: PlacedObject, item: CatalogItem, floor: 
       result.push(piece);
       continue;
     }
+    const neededBox = stepBounds(needed);
+    const allBox = stepBounds(inPiece);
+    // Clip only along the run of the steps: across it the piece keeps its full size (e.g. the eye of a U stair)
+    const sameX = Math.abs(neededBox.minX - allBox.minX) < 0.5 && Math.abs(neededBox.maxX - allBox.maxX) < 0.5;
+    const sameY = Math.abs(neededBox.minY - allBox.minY) < 0.5 && Math.abs(neededBox.maxY - allBox.maxY) < 0.5;
     const box = {
-      minX: Math.min(...needed.map((part) => part.x - part.w / 2)),
-      maxX: Math.max(...needed.map((part) => part.x + part.w / 2)),
-      minY: Math.min(...needed.map((part) => part.y - part.d / 2)),
-      maxY: Math.max(...needed.map((part) => part.y + part.d / 2)),
+      minX: sameX ? -Infinity : neededBox.minX,
+      maxX: sameX ? Infinity : neededBox.maxX,
+      minY: sameY ? -Infinity : neededBox.minY,
+      maxY: sameY ? Infinity : neededBox.maxY,
     };
     const clipped = clipToBox(piece, box);
     if (clipped.length >= 3) result.push(clipped);
   }
   return result;
+}
+
+/** Axis-aligned bounds of step blocks (local cm). */
+function stepBounds(steps: readonly Part[]): { minX: number; maxX: number; minY: number; maxY: number } {
+  return {
+    minX: Math.min(...steps.map((part) => part.x - part.w / 2)),
+    maxX: Math.max(...steps.map((part) => part.x + part.w / 2)),
+    minY: Math.min(...steps.map((part) => part.y - part.d / 2)),
+    maxY: Math.max(...steps.map((part) => part.y + part.d / 2)),
+  };
 }
 
 /** Convex polygon cut to an axis-aligned box (Sutherland–Hodgman). */
@@ -147,25 +162,51 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
     const topCorners = partCorners(top);
     const holes = stairHolesLocal(object, item, below);
     holes.forEach((hole, index) => {
+      const others = holes.filter((_, j) => j !== index);
       for (let i = 0; i < hole.length; i++) {
         const a = hole[i]!;
         const b = hole[(i + 1) % hole.length]!;
-        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         const length = Math.hypot(b.x - a.x, b.y - a.y);
         if (length < 1) continue;
         // Normal pointing out of the hole (holes may run either way round)
+        const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         let normal = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
-        if (pointInConvex({ x: mid.x + normal.x, y: mid.y + normal.y }, hole)) normal = { x: -normal.x, y: -normal.y };
-        const inside = { x: mid.x - normal.x * 2, y: mid.y - normal.y * 2 };
-        const outside = { x: mid.x + normal.x * 2, y: mid.y + normal.y * 2 };
-        // Edge between two pieces of the same stairwell
-        if (holes.some((other, j) => j !== index && (pointInConvex(outside, other) || pointInConvex(inside, other)))) continue;
+        if (pointInConvex({ x: center.x + normal.x, y: center.y + normal.y }, hole)) normal = { x: -normal.x, y: -normal.y };
         // Where the stair arrives
-        if (distanceToPolygon(mid, topCorners) <= 35) continue;
-        // Along a wall of the upper floor
-        const planOutside = localToPlan(object, { x: mid.x + normal.x * 6, y: mid.y + normal.y * 6 });
-        if (outlines.some((outline) => pointInPolygon(planOutside, outline))) continue;
-        segments.push({ segment: [localToPlan(object, a), localToPlan(object, b)], style });
+        if (distanceToPolygon(center, topCorners) <= 35) continue;
+        const at = (t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        // An edge may touch another piece of the same stairwell only partly (the front of a U landing borders
+        // both flights): split it where the other pieces' corners fall and judge every stretch on its own
+        const cuts = [0, 1];
+        for (const other of others) {
+          for (const corner of other) {
+            const t = ((corner.x - a.x) * (b.x - a.x) + (corner.y - a.y) * (b.y - a.y)) / (length * length);
+            if (t > 1e-3 && t < 1 - 1e-3) cuts.push(t);
+          }
+        }
+        cuts.sort((x, y) => x - y);
+        let open: number | null = null;
+        const close = (end: number) => {
+          if (open !== null && (end - open) * length >= 1) segments.push({ segment: [localToPlan(object, at(open)), localToPlan(object, at(end))], style });
+          open = null;
+        };
+        for (let k = 0; k + 1 < cuts.length; k++) {
+          const t0 = cuts[k]!;
+          const t1 = cuts[k + 1]!;
+          if ((t1 - t0) * length < 0.5) continue;
+          const mid = at((t0 + t1) / 2);
+          const inside = { x: mid.x - normal.x * 2, y: mid.y - normal.y * 2 };
+          const outside = { x: mid.x + normal.x * 2, y: mid.y + normal.y * 2 };
+          const planOutside = localToPlan(object, { x: mid.x + normal.x * 6, y: mid.y + normal.y * 6 });
+          const free =
+            // Not an edge between two pieces of the same stairwell
+            !others.some((other) => pointInConvex(outside, other) || pointInConvex(inside, other)) &&
+            // Not along a wall of the upper floor
+            !outlines.some((outline) => pointInPolygon(planOutside, outline));
+          if (free && open === null) open = t0;
+          if (!free) close(t0);
+        }
+        close(1);
       }
     });
   }

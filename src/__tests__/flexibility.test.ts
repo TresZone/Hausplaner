@@ -4,7 +4,7 @@ import { findCatalogItem } from '../catalog/catalog';
 import { PLACEHOLDER_COLOR } from '../catalog/items/placeholder';
 import { mirroredItem, objectItem } from '../catalog/objectItem';
 import { createPlacedObject, objectSize } from '../catalog/placement';
-import { CUSTOM_STAIR_ID, customStairItem, normalizeStairConfig } from '../catalog/stairs';
+import { CUSTOM_STAIR_ID, customStairItem, normalizeStairConfig, stairConfigWithScale } from '../catalog/stairs';
 import { doorLayout } from '../catalog/doors';
 import {
   duplicateObjects,
@@ -24,9 +24,10 @@ import { createEmptyProject, createWall } from '../model/factory';
 import { rotatePlan, turnRoof } from '../model/projectCommands';
 import { ProjectStore } from '../model/projectStore';
 import { detectOutlines, detectRooms, reconcileRooms, roomAreaSquareMeters } from '../model/rooms';
-import { stairCutouts } from '../model/stairs';
+import { stairCutouts, stairHolesLocal, stairwellRailings } from '../model/stairs';
+import { objectHandles } from '../editor2d/furnitureRenderer';
 import { MODEL_VERSION, type Floor, type PlacedObject, type Project, type Roof, type StairConfig, type Vec2, type Wall } from '../model/types';
-import { boundsOf, offsetPolygon, polygonArea } from '../utils/geometry';
+import { boundsOf, offsetPolygon, pointInPolygon, polygonArea } from '../utils/geometry';
 import { createMaterials } from '../viewer3d/materials';
 import { buildFloorRoof, buildRoof, roofBounds, uncoveredRooms } from '../viewer3d/roofBuilder';
 import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
@@ -223,6 +224,95 @@ describe('stairs made to measure', () => {
     services.project.undo();
     services.project.undo();
     expect(custom().catalogId).toBe('stair-l-left');
+  });
+});
+
+describe('U stair with landing (reported: railings across the stairwell)', () => {
+  // The stair from the reported file: U, turning right, 15 risers, landing after 7, 10 cm eye
+  const reported: StairConfig = { shape: 'u', turn: 'right', width: 83, risers: 15, tread: 22.7, landingAfter: 7, landingDepth: 100, gap: 10 };
+  const room = loop(rect(0, 0, 500, 500));
+  const stairAt = (config: StairConfig, rotation = 180): PlacedObject => ({
+    ...createPlacedObject(findCatalogItem(CUSTOM_STAIR_ID), { x: 250, y: 250 }),
+    rotation,
+    railing: 'rods',
+    stair: config,
+    scale: { x: 1, y: 1, z: 280 / 275 },
+  });
+
+  it('keeps the eye between the two flights inside the stairwell', () => {
+    for (const turn of ['left', 'right'] as const) {
+      const config = { ...reported, turn };
+      const object = stairAt(config, 0);
+      const item = objectItem(object);
+      const holes = stairHolesLocal(object, item, floorWith(room, { objects: [object] }));
+      // Middle of the eye, just in front of the landing and near the top of the second flight
+      for (const y of [-item.depth / 2 + 110, item.depth / 2 - 10]) {
+        expect(holes.some((hole) => pointInPolygon({ x: 0, y }, hole))).toBe(true);
+      }
+    }
+  });
+
+  it('puts railings only on real edges of the stairwell, never across it or on a strip between the flights', () => {
+    for (const turn of ['left', 'right'] as const) {
+      for (const gap of [10, 40]) {
+        const object = stairAt({ ...reported, turn, gap });
+        const below = floorWith(room, { objects: [object] });
+        const upper = floorWith(room);
+        const holes = stairCutouts(below);
+        const inHole = (p: Vec2) => holes.some((hole) => pointInPolygon(p, hole));
+        const railings = stairwellRailings(below, upper);
+        expect(railings.length).toBeGreaterThan(0);
+        for (const { segment: [a, b] } of railings) {
+          const length = Math.hypot(b.x - a.x, b.y - a.y);
+          const normal = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
+          for (const t of [0.1, 0.5, 0.9]) {
+            const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+            // Hole on one side, floor on the other
+            const sides = [inHole({ x: p.x + normal.x * 3, y: p.y + normal.y * 3 }), inHole({ x: p.x - normal.x * 3, y: p.y - normal.y * 3 })];
+            expect(sides[0]).not.toBe(sides[1]);
+          }
+        }
+      }
+    }
+  });
+
+  it('takes a stretch (scale) of a stair made to measure into its dimensions when opening a file', () => {
+    const file = JSON.parse(serializeProject(projectWithObjects([stairAt(reported)])));
+    file.floors[0].objects[0].scale = { x: 1.25, y: 1.0042487446890693, z: 1.018181818181818 };
+    const before = customStairItem(reported);
+    const { project, warnings } = parseProjectWithReport(JSON.stringify(file));
+    const object = project.floors[0]!.objects[0]!;
+    expect(object.scale).toEqual({ x: 1, y: 1, z: 1.018181818181818 });
+    expect(object.stair).toMatchObject({ width: 103.8, gap: 12.5, tread: 22.8, landingDepth: 100.4, risers: 15, landingAfter: 7 });
+    // Same footprint as the stretched stair
+    const item = objectItem(object);
+    expect(item.width).toBeCloseTo(before.width * 1.25, 0);
+    expect(item.depth).toBeCloseTo(before.depth * 1.0042, 0);
+    expect(warnings.some((warning) => warning.includes('gestreckt'))).toBe(true);
+    // Unstretched stairs stay as they are, without a warning
+    const plain = parseProjectWithReport(serializeProject(projectWithObjects([stairAt(reported)])));
+    expect(plain.project.floors[0]!.objects[0]!.stair).toEqual(normalizeStairConfig(reported));
+    expect(plain.warnings.some((warning) => warning.includes('gestreckt'))).toBe(false);
+  });
+
+  it('solves width and tread of a stretched L stair so the footprint stays', () => {
+    const l: StairConfig = { ...reported, shape: 'l', turn: 'left', width: 90, tread: 25, landingAfter: 5 };
+    const item = customStairItem(l);
+    const folded = customStairItem(stairConfigWithScale(normalizeStairConfig(l), 1.05, 0.98));
+    expect(folded.width).toBeCloseTo(item.width * 1.05, 0);
+    expect(folded.depth).toBeCloseTo(item.depth * 0.98, 0);
+    // No sensible exact answer (the flight would get too narrow): an even stretch instead
+    const even = stairConfigWithScale(normalizeStairConfig(l), 1.1, 0.95);
+    expect(even.width).toBeCloseTo(90 * Math.sqrt(1.1 * 0.95), 0);
+    expect(even.tread).toBeCloseTo(25 * Math.sqrt(1.1 * 0.95), 0);
+    expect(stairConfigWithScale(normalizeStairConfig(l), 1, 1)).toEqual(normalizeStairConfig(l));
+  });
+
+  it('has no corner handles in the plan, its size comes from the dimensions in the panel', () => {
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    expect(objectHandles(stairAt(reported), view).corners).toHaveLength(0);
+    const sofa = createPlacedObject(findCatalogItem('corner-sofa'), { x: 0, y: 0 });
+    expect(objectHandles(sofa, view).corners).toHaveLength(4);
   });
 });
 
