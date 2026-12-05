@@ -1,6 +1,7 @@
 import { objectItem } from '../catalog/objectItem';
 import { objectCorners, objectSize } from '../catalog/placement';
 import { partOutline } from '../catalog/shapes';
+import { CUSTOM_STAIR_ID } from '../catalog/stairs';
 import { mixColor, planParts } from '../catalog/symbol';
 import type { PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
@@ -103,7 +104,8 @@ function tracePolygon(ctx: CanvasRenderingContext2D, points: readonly Vec2[], sx
 const ROTATE_HANDLE_OFFSET_PX = 28;
 
 export function objectHandles(object: PlacedObject, view: ViewState): ObjectHandles {
-  const corners = objectCorners(object);
+  // A stair made to measure is sized by its dimensions in the panel, so it has no corner handles
+  const corners = object.catalogId === CUSTOM_STAIR_ID ? [] : objectCorners(object);
   const { depth } = objectSize(object);
   const angle = degToRad(object.rotation);
   const front = { x: -Math.sin(angle), y: Math.cos(angle) };

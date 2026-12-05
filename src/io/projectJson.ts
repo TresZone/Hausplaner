@@ -1,7 +1,7 @@
 import { UNKNOWN_ITEM, findCatalogItem } from '../catalog/catalog';
 import { isPlaceholderId } from '../catalog/items/placeholder';
 import { isHexColor, objectItem } from '../catalog/objectItem';
-import { CUSTOM_STAIR_ID, normalizeStairConfig } from '../catalog/stairs';
+import { CUSTOM_STAIR_ID, normalizeStairConfig, stairConfigWithScale } from '../catalog/stairs';
 import { doorSides, isDoorFinish, isDoorStyle } from '../catalog/doors';
 import { createId } from '../model/ids';
 import { createFloor } from '../model/factory';
@@ -253,9 +253,17 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
   });
 
   const unknown = new Set<string>();
-  const objects = list(value.objects).flatMap((object, i) => readObject(object, i, height, ids, unknown));
+  const stretched: string[] = [];
+  const objects = list(value.objects).flatMap((object, i) => readObject(object, i, height, ids, unknown, stretched));
   if (unknown.size > 0) {
     warnings.push(`${where}: unbekannte Möbel-IDs (${[...unknown].slice(0, 5).join(', ')}${unknown.size > 5 ? ' …' : ''}) werden als graue Kästen gezeigt.`);
+  }
+
+  if (stretched.length > 0) {
+    warnings.push(
+      `${where}: Treppe nach Maß ${stretched.map((id) => `„${id}“`).join(', ')} war über „scale“ gestreckt. ` +
+        'Die Größe steht jetzt in den Treppenmaßen („stair“), „scale“ x und y sind wieder 1.',
+    );
   }
 
   // Rooms are detected again so they always match the walls; names are kept.
@@ -396,29 +404,43 @@ const isRailingStyle = (value: unknown): value is StairRailingStyle =>
 /** Highest lamp brightness (300 %). */
 const MAX_BRIGHTNESS = 3;
 
-function readObject(value: Json, index: number, floorHeight: number, ids: Set<string>, unknown: Set<string>): PlacedObject[] {
+function readObject(
+  value: Json,
+  index: number,
+  floorHeight: number,
+  ids: Set<string>,
+  unknown: Set<string>,
+  stretched: string[],
+): PlacedObject[] {
   if (typeof value.catalogId !== 'string' || !isPoint(value.position)) return [];
   const position = point(value.position, `Möbel ${index + 1}`);
   if (findCatalogItem(value.catalogId) === UNKNOWN_ITEM) unknown.add(value.catalogId);
   const custom = value.catalogId === CUSTOM_STAIR_ID;
-  const stair = custom ? normalizeStairConfig(isObject(value.stair) ? (value.stair as Partial<StairConfig>) : undefined) : undefined;
+  const scaleValue = isObject(value.scale) ? value.scale : {};
+  const factor = (v: unknown, fallback = 1) => size(v, fallback);
+  const configured = custom ? normalizeStairConfig(isObject(value.stair) ? (value.stair as Partial<StairConfig>) : undefined) : undefined;
+  // A stair made to measure gets its size from its config: a stretch in x/y moves into the dimensions
+  const stair = configured ? stairConfigWithScale(configured, factor(scaleValue.x), factor(scaleValue.y)) : undefined;
+  const stretchedStair = configured !== undefined && stair !== configured;
   const placeholder = isPlaceholderId(value.catalogId);
   const label = placeholder && typeof value.label === 'string' && value.label.trim() ? value.label.trim().slice(0, 60) : undefined;
   const color = placeholder && isHexColor(value.color) ? value.color.toLowerCase() : undefined;
   const mirrored = value.mirrored === true;
   const item = objectItem({ catalogId: value.catalogId, mirrored, ...(stair ? { stair } : {}) });
-  const scaleValue = isObject(value.scale) ? value.scale : {};
-  const factor = (v: unknown, fallback = 1) => size(v, fallback);
   // Stairs reach the floor above: without a stored height factor they follow the floor height
   const stairZ = item.stair ? floorHeight / item.height : 1;
+  const id = uniqueId(value.id, 'object', ids);
+  if (stretchedStair) stretched.push(id);
   return [
     {
-      id: uniqueId(value.id, 'object', ids),
+      id,
       catalogId: value.catalogId,
       position,
       elevation: num(value.elevation, item.elevation ?? 0),
       rotation: num(value.rotation, 0),
-      scale: { x: factor(scaleValue.x), y: factor(scaleValue.y), z: factor(scaleValue.z, stairZ) },
+      scale: custom
+        ? { x: 1, y: 1, z: factor(scaleValue.z, stairZ) }
+        : { x: factor(scaleValue.x), y: factor(scaleValue.y), z: factor(scaleValue.z, stairZ) },
       ...(typeof value.brightness === 'number' && value.brightness >= 0
         ? { brightness: Math.min(value.brightness, MAX_BRIGHTNESS) }
         : {}),
