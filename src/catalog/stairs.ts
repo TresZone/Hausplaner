@@ -228,6 +228,43 @@ export function normalizeStairConfig(config: Partial<StairConfig> | undefined): 
   };
 }
 
+/**
+ * A stair made to measure takes its size from its config. A stretch in x/y (scale, e.g. written by another
+ * tool) is turned into the matching dimensions instead, so the steps, the panel and the comfort check show
+ * the real sizes. Straight and U stairs map exactly; an L stair is solved for width and tread (both sides
+ * depend on both) and falls back to an even stretch when that has no sensible answer.
+ */
+export function stairConfigWithScale(config: StairConfig, sx: number, sy: number): StairConfig {
+  if (Math.abs(sx - 1) < 1e-3 && Math.abs(sy - 1) < 1e-3) return config;
+  const round = (value: number) => Math.round(value * 10) / 10;
+  const within = (value: number, [min, max]: readonly [number, number]) => Number.isFinite(value) && value >= min && value <= max;
+  if (config.shape === 'l') {
+    const a = config.landingAfter;
+    const b = config.risers - a - 1;
+    const footprintX = (config.width + b * config.tread) * sx;
+    const footprintY = (config.width + a * config.tread) * sy;
+    let tread = Number.NaN;
+    let width = Number.NaN;
+    if (a !== b) {
+      tread = (footprintX - footprintY) / (b - a);
+      width = footprintX - b * tread;
+    }
+    if (!within(tread, STAIR_LIMITS.tread) || !within(width, STAIR_LIMITS.width)) {
+      const even = Math.sqrt(sx * sy);
+      tread = config.tread * even;
+      width = config.width * even;
+    }
+    return normalizeStairConfig({ ...config, width: round(width), tread: round(tread) });
+  }
+  return normalizeStairConfig({
+    ...config,
+    width: round(config.width * sx),
+    gap: config.shape === 'u' ? round(config.gap * sx) : config.gap,
+    tread: round(config.tread * sy),
+    landingDepth: round(config.landingDepth * sy),
+  });
+}
+
 /** Stable key of a config, used as the id of the generated item (furniture models are cached per id). */
 const configKey = (c: StairConfig) =>
   `${CUSTOM_STAIR_ID}:${c.shape}:${c.turn}:${c.width}:${c.risers}:${c.tread}:${c.landingAfter}:${c.landingDepth}:${c.gap}`;
@@ -356,7 +393,9 @@ function buildCustomStair(config: StairConfig, id: string): CatalogItem {
     }
     const firstFront = landingEdge + a * tread;
     const secondEnd = landingEdge + b * tread;
-    cutouts.push(box(-hw, -d, hw, landingEdge), box(rightX0, landingEdge, hw, firstFront), box(-hw, landingEdge, leftX1, secondEnd));
+    // The stairwell eye (gap) belongs to the hole of the upper flight: the floor above never stays as a
+    // narrow strip between the two flights
+    cutouts.push(box(-hw, -d, hw, landingEdge), box(rightX0, landingEdge, hw, firstFront), box(-hw, landingEdge, rightX0, secondEnd));
     railingSides.push(
       // Outside: up the first flight, around the back of the landing, along the second flight
       [

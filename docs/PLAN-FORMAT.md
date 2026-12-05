@@ -143,7 +143,8 @@ Treppen haben optional `railing`: `"bars"` (Holz-Handlauf mit Stäben), `"rods"`
 | `landingDepth` | Gerade Treppe: Länge des Podests in Laufrichtung. U-Treppe: Tiefe des Podests. L-Treppe: nicht benutzt (Podest = Laufbreite × Laufbreite) |
 | `gap` | Nur U: Abstand zwischen den beiden Läufen (Treppenauge) in cm |
 
-Die Grundfläche ergibt sich aus den Maßen (`scale.x` und `scale.y` weglassen):
+Die Grundfläche ergibt sich **nur** aus den Maßen. **Bei `stair-custom` kein `scale` angeben** (auch nicht `z`: die Höhe folgt der Geschosshöhe von selbst). Passt die Grundfläche nicht zum Treppenhaus im Plan, die Maße ändern, nicht strecken: Beispiel U-Treppe in einem 220 × 260 cm großen Treppenhaus mit 10 cm Auge → `width` = (220 − 10) ÷ 2 = 105, und `landingDepth` + Stufen × `tread` = 260. Ein trotzdem angegebenes `scale.x`/`scale.y` rechnet die App beim Öffnen in die Maße um und meldet das.
+
 - gerade ohne Podest: Breite `width`, Tiefe `risers × tread`; mit Podest: Tiefe `(risers − 1) × tread + landingDepth`,
 - L: Breite `width + (risers − landingAfter − 1) × tread`, Tiefe `width + landingAfter × tread`; der erste Lauf liegt bei `turn: "left"` an der rechten Seite,
 - U: Breite `2 × width + gap`, Tiefe `landingDepth + max(landingAfter, risers − landingAfter − 1) × tread`; der erste Lauf liegt bei `turn: "left"` rechts, das Podest hinten (−y), der zweite Lauf kommt links nach vorne zurück.
@@ -401,7 +402,8 @@ Beim Öffnen prüft die App die Datei und repariert, was geht:
 - Wände ohne Länge, Türen/Fenster ohne passende Wand und Gartenflächen mit weniger als drei Punkten werden übersprungen,
 - Öffnungen neben der Wand werden auf die Wand gesetzt,
 - fehlende Werte bekommen Standardwerte (Wanddicke 24, Wandhöhe 250, Geschosshöhe 275 …),
-- Treppenmaße außerhalb der erlaubten Bereiche werden auf den nächsten gültigen Wert gesetzt.
+- Treppenmaße außerhalb der erlaubten Bereiche werden auf den nächsten gültigen Wert gesetzt,
+- eine über `scale` gestreckte Treppe nach Maß (`stair-custom`) bekommt dieselbe Grundfläche über ihre Maße (`width`, `gap`, `tread`, `landingDepth`), `scale.x` und `scale.y` werden 1.
 
 Außerdem **warnt** die App (ohne etwas zu ändern) bei doppelt eingetragenen Wänden und bei Garagentoren, die nach außen statt in die Garage fahren.
 
@@ -415,6 +417,6 @@ Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateie
 4. Türen/Fenster: `offset` = Abstand vom `start` der Wand bis zur **Mitte** der Öffnung. Öffnungsrichtung mit `swingFlipped` nach der Regel in Abschnitt 4 bestimmen. **Garagentor: `swingFlipped` weglassen.** Schiebetüren als bodentiefes Fenster.
 5. Räume benennen (`rooms` mit grobem Polygon im Raum).
 6. Möbel nur mit Ids aus dem Katalog; Vorderseite zeigt bei `rotation: 0` nach unten. Seitenverkehrte Möbel (z. B. Ecksofa) mit `mirrored: true`. Alles andere als **Platzhalter** (`placeholder` mit `label`), nicht als verzerrtes Möbel.
-7. Treppen aus echten Plänen als **`stair-custom`** mit den Maßen aus dem Plan (Laufbreite, Steigungen, Auftritt, Podest). Treppe im unteren Geschoss, unterste Stufe vorne (+y bei `rotation: 0`).
+7. Treppen aus echten Plänen als **`stair-custom`** mit den Maßen aus dem Plan (Laufbreite, Steigungen, Auftritt, Podest), **ohne `scale`**. Grundfläche mit den Formeln aus Abschnitt 6 nachrechnen und mit dem Treppenhaus im Plan vergleichen. Treppe im unteren Geschoss, unterste Stufe vorne (+y bei `rotation: 0`). Das Loch im oberen Geschoss und sein Geländer entstehen von selbst, keine eigenen Geländer-Möbel dafür setzen.
 8. Mehrere Geschosse: `elevation` stapeln, Dach nur beim obersten. Eingeschossige Anbauten bekommen ihr Flachdach automatisch.
 9. Komplette Datei in **einem** JSON-Codeblock ausgeben.
