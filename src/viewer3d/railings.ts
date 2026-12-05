@@ -17,6 +17,11 @@ type Style = Exclude<StairRailingStyle, 'none'>;
 
 /** Largest gap between two bars of the wooden railing (cm, building codes ask for at most 12). */
 const BAR_SPACING = 11;
+/** How far glass panels reach below the line of the step edges (cm): more than one riser. */
+export const GLASS_STAIR_DROP = 22;
+/** How far glass panels around a stairwell reach below the floor (cm), over the edge of the slab. */
+export const GLASS_EDGE_DROP = 18;
+
 /** Largest distance between two posts of the steel railing (cm). */
 const POST_SPACING = 100;
 
@@ -110,9 +115,18 @@ function addRun(run: RailingRun, parts: Record<keyof RailingMaterials, THREE.Buf
       break;
     }
     case 'glass': {
-      for (let i = 0; i + 1 < points.length; i++) parts.glass.push(sloped(points[i]!, points[i + 1]!, 6, height - 6, 1.2));
-      // Small steel clamps at the foot of each panel
-      for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, 2, 10, 3));
+      // The panels are fixed to the side of the stair (or of the stairwell's edge) and reach below the line
+      // of the step edges, so they cover the steps' side instead of floating above the treads. On a stair
+      // they stop at the floor; around a stairwell they cover the edge of the floor slab.
+      const drop = run.steps ? GLASS_STAIR_DROP : GLASS_EDGE_DROP;
+      const bottom = (p: StairPlanPoint) => (run.steps ? Math.max(-drop, 1 - p.z) : -drop);
+      for (let i = 0; i + 1 < points.length; i++) {
+        const a = points[i]!;
+        const b = points[i + 1]!;
+        parts.glass.push(sloped(a, b, [bottom(a), bottom(b)], height - 6, 1.2));
+      }
+      // Steel clamps holding the panels at their lower edge
+      for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, bottom(p) + 3, bottom(p) + 11, 3));
       break;
     }
   }
@@ -150,9 +164,17 @@ function post(p: StairPlanPoint, bottom: number, top: number, size: number): THR
 
 /**
  * Bar along a (sloped) line from a to b: its cross-section stays upright, from `bottom` to `top` cm above
- * the line, `thickness` cm across. The ends reach half the thickness further, so corners close.
+ * the line, `thickness` cm across. The ends reach half the thickness further, so corners close. `bottom` may
+ * differ at the two ends ([at a, at b]), e.g. for a glass panel that stops at the floor.
  */
-export function sloped(a: StairPlanPoint, b: StairPlanPoint, bottom: number, top: number, thickness: number): THREE.BufferGeometry {
+export function sloped(
+  a: StairPlanPoint,
+  b: StairPlanPoint,
+  bottom: number | readonly [number, number],
+  top: number,
+  thickness: number,
+): THREE.BufferGeometry {
+  const [bottomA, bottomB] = typeof bottom === 'number' ? [bottom, bottom] : bottom;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = Math.hypot(dx, dy) || 1;
@@ -168,8 +190,8 @@ export function sloped(a: StairPlanPoint, b: StairPlanPoint, bottom: number, top
   const corner = (p: { x: number; y: number; z: number }, side: number, level: number) =>
     [(p.x + nx * side) * CM, (p.z + level) * CM, (p.y + ny * side) * CM] as const;
   const c = [
-    corner(start, -1, bottom), corner(start, 1, bottom), corner(start, 1, top), corner(start, -1, top),
-    corner(end, -1, bottom), corner(end, 1, bottom), corner(end, 1, top), corner(end, -1, top),
+    corner(start, -1, bottomA), corner(start, 1, bottomA), corner(start, 1, top), corner(start, -1, top),
+    corner(end, -1, bottomB), corner(end, 1, bottomB), corner(end, 1, top), corner(end, -1, top),
   ];
   // Quads (each as two triangles), counter-clockwise seen from outside, so their front faces point
   // outwards. Plan y becomes world z, which mirrors the plan: the order is the reverse of the plan view.

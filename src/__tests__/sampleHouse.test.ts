@@ -70,6 +70,27 @@ describe('sample house', () => {
     expect(around.every((railing) => railing.style === 'glass')).toBe(true);
   });
 
+  it('has room to step onto the stair below and to step off it upstairs', () => {
+    const stair = ground.objects.find((object) => findCatalogItem(object.catalogId).stair)!;
+    const depth = findCatalogItem(stair.catalogId).depth;
+    const hall = ground.rooms.find((room) => room.name === 'Diele')!;
+    const landing = upper.rooms.find((room) => room.name === 'Flur')!;
+    // The bottom step is at the stair's front (local +y), the top at its back
+    for (const x of [-40, 0, 40]) {
+      expect(pointInPolygon(localToPlan(stair, { x, y: depth / 2 + 95 }), hall.polygon)).toBe(true);
+      expect(pointInPolygon(localToPlan(stair, { x, y: -depth / 2 - 90 }), landing.polygon)).toBe(true);
+    }
+    // Nothing stands in front of the bottom step
+    const front = [-40, 0, 40].flatMap((x) => [20, 50, 80].map((y) => localToPlan(stair, { x, y: depth / 2 + y })));
+    for (const object of ground.objects.filter((candidate) => candidate !== stair && candidate.elevation < 100)) {
+      const footprint = corners(object, 0);
+      const xs = footprint.map((point) => point.x);
+      const ys = footprint.map((point) => point.y);
+      const blocked = front.some((point) => point.x > Math.min(...xs) && point.x < Math.max(...xs) && point.y > Math.min(...ys) && point.y < Math.max(...ys));
+      expect(blocked, object.catalogId).toBe(false);
+    }
+  });
+
   it('keeps every piece of furniture inside its room (nothing sticks into a wall)', () => {
     for (const floor of [ground, upper]) {
       for (const object of floor.objects.filter(insideHouse)) {
@@ -119,5 +140,33 @@ describe('sample house', () => {
 
   it('survives saving and loading unchanged', () => {
     expect(parseProject(serializeProject(sample))).toEqual(sample);
+  });
+});
+
+describe('sample house walls', () => {
+  it('paints a wall side only where one room runs all along it (no bathroom tiles in the bedroom)', () => {
+    for (const floor of [ground, upper]) {
+      for (const wall of floor.walls) {
+        const dx = wall.end.x - wall.start.x;
+        const dy = wall.end.y - wall.start.y;
+        const length = Math.hypot(dx, dy);
+        for (const [side, material] of [
+          [1, wall.materialLeftId],
+          [-1, wall.materialRightId],
+        ] as const) {
+          if (!material) continue;
+          const offset = wall.thickness / 2 + 4;
+          const names = new Set<string>();
+          for (let t = 0.05; t < 1; t += 0.1) {
+            const point = { x: wall.start.x + dx * t - (dy / length) * side * offset, y: wall.start.y + dy * t + (dx / length) * side * offset };
+            const room = floor.rooms.find((candidate) => pointInPolygon(point, candidate.polygon));
+            if (room) names.add(room.name);
+          }
+          expect([...names], `${floor.name}: ${material} on wall ${wall.start.x}/${wall.start.y}`).toHaveLength(1);
+        }
+      }
+    }
+    // The bathroom still gets its tiles where it has a wall of its own
+    expect(upper.walls.some((wall) => wall.materialLeftId === 'tiles-white' || wall.materialRightId === 'tiles-white')).toBe(true);
   });
 });
