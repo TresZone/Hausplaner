@@ -34,6 +34,8 @@ export interface ParcelData {
   readonly number?: string;
   /** Official area (m²) if the source gives one. */
   readonly officialArea?: number;
+  /** Official address(es) of the parcel ("Lagebezeichnung"), e.g. "Musterweg 7, 7a", if the source gives them. */
+  readonly address?: string;
   /** Outer ring in UTM 32N (m), without repeating the first point at the end. */
   readonly ring: readonly Utm[];
 }

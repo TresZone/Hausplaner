@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { applyPlot, setMode } from '../editor2d/plotActions';
 import { type AddressResult, searchAddress } from '../io/online/addressSearch';
-import { findParcels, loadPlotAt, loadPlotFor } from '../io/online/alkis';
+import { findParcels, findParcelsByAddress, loadPlotAt, loadPlotFor } from '../io/online/alkis';
 import { OnlineError } from '../io/online/onlineFetch';
 import { pickParcelFile } from '../io/parcelFile';
 import { type ParcelData, parcelTitle } from '../model/parcels';
@@ -41,6 +41,8 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [address, setAddress] = useState('');
   const [addressResults, setAddressResults] = useState<readonly AddressResult[] | null>(null);
+  /** Several parcels share the address that was found in the land registry (e.g. house and garden). */
+  const [addressParcels, setAddressParcels] = useState<readonly ParcelData[] | null>(null);
   const [district, setDistrict] = useState('');
   const [flur, setFlur] = useState('');
   const [number, setNumber] = useState('');
@@ -88,10 +90,30 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const submitAddress = async (event: FormEvent) => {
     event.preventDefault();
     const results = await run('Adresse wird gesucht …', (signal) => searchAddress(mode, address, { signal }));
+    setAddressParcels(null);
     if (results) setAddressResults(results.filter(isInHessen));
   };
 
   const chooseAddress = async (result: AddressResult) => {
+    setAddressParcels(null);
+    if (result.missingNumber && result.street) {
+      // OpenStreetMap only knows the street: look the house number up in the official addresses of the parcels
+      const { street, missingNumber } = result;
+      const found = await run(`Hausnummer ${missingNumber} wird im Kataster gesucht …`, (signal) =>
+        findParcelsByAddress(mode, latLonToUtm32(result), street, missingNumber, { signal }),
+      );
+      if (!found) return;
+      if (found.length === 0) {
+        setError(
+          `${street} ${missingNumber} gibt es weder bei OpenStreetMap noch im Kataster in der Nähe. ` +
+            'Prüfe die Hausnummer oder suche über Gemarkung und Flurstück.',
+        );
+        return;
+      }
+      if (found.length === 1) void chooseParcel(found[0]!);
+      else setAddressParcels(found);
+      return;
+    }
     const plot = await run('Flurstück wird geladen …', (signal) => loadPlotAt(mode, latLonToUtm32(result), { signal }));
     if (plot) finish(plot.main, plot.neighbours);
   };
@@ -209,8 +231,33 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
               {addressResults && (
                 <ResultList
                   empty="Keine Adresse in Hessen gefunden. Prüfe die Schreibweise oder suche über das Flurstück."
-                  items={addressResults.map((result) => ({ key: `${result.lat},${result.lon}`, title: result.label, onClick: () => void chooseAddress(result) }))}
+                  items={addressResults.map((result) => ({
+                    key: `${result.lat},${result.lon}`,
+                    title: result.label,
+                    ...(result.missingNumber ? { detail: `ohne Nr. ${result.missingNumber}` } : {}),
+                    onClick: () => void chooseAddress(result),
+                  }))}
                 />
+              )}
+              {addressResults?.some((result) => result.missingNumber) && !addressParcels && (
+                <p className="settings-note">
+                  „Ohne Nr.“: OpenStreetMap kennt nur die Straße, nicht die Hausnummer. Dann sucht die App die Hausnummer in den amtlichen
+                  Adressen der Flurstücke (Kataster Hessen).
+                </p>
+              )}
+              {addressParcels && (
+                <>
+                  <p className="settings-note">Mehrere Flurstücke haben diese Adresse (z. B. Haus und Garten). Welches ist dein Grundstück?</p>
+                  <ResultList
+                    empty=""
+                    items={addressParcels.map((parcel, index) => ({
+                      key: String(index),
+                      title: parcel.address ? `${parcelTitle(parcel)} · ${parcel.address}` : parcelTitle(parcel),
+                      detail: formatSquareMeters(areaOf(parcel)),
+                      onClick: () => void chooseParcel(parcel),
+                    }))}
+                  />
+                </>
               )}
             </section>
           )}

@@ -68,7 +68,10 @@ export function createOpening(
   return { id: createId(kind), wallId, kind, offset, ...size, ...flags };
 }
 
-/** Example floor plan (10 m × 8 m with interior walls, doors and windows) to try out the editor. */
+/**
+ * Small example floor (10 m × 8 m with interior walls, doors and windows), the ground floor of the first sample
+ * house. Kept as a compact, well-known plan for tests; the sample house itself is built in sampleProject.ts.
+ */
 export function createSampleFloor(base: Floor): Floor {
   const walls = createSampleWalls();
   const [top, right, bottom, left, middle, innerRight, innerLeft, innerLeftVertical] = walls;

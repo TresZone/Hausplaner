@@ -22,7 +22,7 @@ export const ONLINE_SERVERS = [
     origin: 'https://www.gds.hessen.de',
     owner: 'Land Hessen (HVBG)',
     purpose: 'Flurstücke aus dem Liegenschaftskataster',
-    sends: 'Gemarkung, Flur und Flurstücksnummer oder einen Kartenausschnitt',
+    sends: 'Gemarkung, Flur und Flurstücksnummer oder einen Kartenausschnitt (bei fehlender Hausnummer mit dem Straßennamen)',
   },
 ] as const;
 
