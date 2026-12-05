@@ -31,13 +31,13 @@ export function applyPlot(services: EditorServices, main: ParcelData, neighbours
 
 /** Zooms the plan so that the own plot (and the house) fit on screen. */
 export function showPlot(services: EditorServices): void {
-  const { viewportWidth, viewportHeight } = services.editor.get();
+  const { viewportWidth, viewportHeight, view } = services.editor.get();
   const project = services.project.project;
   const main = mainParcel(project.site);
   if (!main || viewportWidth === 0 || viewportHeight === 0) return;
   const points: Vec2[] = [...main.polygon, ...project.floors.flatMap((floor) => floor.walls.flatMap((wall) => [wall.start, wall.end]))];
   const bounds = boundsOf(points);
-  if (bounds) services.editor.set({ view: fitBounds(bounds, viewportWidth, viewportHeight) });
+  if (bounds) services.editor.set({ view: fitBounds(bounds, viewportWidth, viewportHeight, 60, view.rotation ?? 0) });
 }
 
 /** Moves (cm) and turns (degrees) the plot; `mergeKey` joins the steps of one input into one undo step. */

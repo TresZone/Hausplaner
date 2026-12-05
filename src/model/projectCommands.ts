@@ -1,4 +1,8 @@
-import { findCatalogItem } from '../catalog/catalog';
+import { objectItem } from '../catalog/objectItem';
+import { normalizeRotation } from '../catalog/placement';
+import { boundsOf } from '../utils/geometry';
+import { cleanNumber } from '../utils/math';
+import { rotate as rotateVec, sub } from '../utils/vec2';
 import type { Command } from './commands';
 import { createFloor, DEFAULT_FLOOR_HEIGHT } from './factory';
 import { createId } from './ids';
@@ -157,7 +161,7 @@ export function setFloorHeight(project: Project, floorId: Id, height: number): P
     height: value,
     objects: floor.objects.map((object) =>
       isStair(object)
-        ? { ...object, scale: { ...object.scale, z: value / findCatalogItem(object.catalogId).height } }
+        ? { ...object, scale: { ...object.scale, z: value / objectItem(object).height } }
         : object,
     ),
   }));
@@ -202,4 +206,67 @@ export function deleteSiteAreas(project: Project, ids: readonly Id[]): ProjectEd
   return editProject(project, 'Fläche löschen', {
     site: { ...project.site, areas: project.site.areas.filter((area) => !set.has(area.id)) },
   });
+}
+
+// ------------------------------------------------------------ turning the whole plan (format 7)
+
+/** Middle of the rectangle around all walls of all floors (plan cm), the point the plan turns around. */
+export function planCenter(project: Project): Vec2 {
+  const points = project.floors.flatMap((floor) => floor.walls.flatMap((wall) => [wall.start, wall.end]));
+  if (points.length === 0) {
+    const objects = project.floors.flatMap((floor) => floor.objects.map((object) => object.position));
+    points.push(...objects, ...project.site.areas.flatMap((area) => area.polygon));
+  }
+  const bounds = boundsOf(points);
+  return bounds ? { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 } : { x: 0, y: 0 };
+}
+
+/**
+ * Roof after turning the plan by `degrees` (clockwise). Whole quarter turns swap the ridge direction and,
+ * where needed, the high side of a shed roof; only the rest is kept as Roof.angle, so a plan turned by 90°
+ * keeps a plain roof.
+ */
+export function turnRoof(roof: Roof, degrees: number): Roof {
+  // The roof is built turned by its angle (see viewer3d/roofBuilder.ts); split the new total angle into
+  // quarter turns, which become ridge/flipped, and a rest below 90°
+  const total = ((((roof.angle ?? 0) + degrees) % 360) + 360) % 360;
+  const quarters = Math.floor((total + 1e-6) / 90);
+  const rest = Math.max(0, total - 90 * quarters);
+  let { ridge } = roof;
+  let flipped = roof.flipped === true;
+  for (let i = 0; i < quarters % 4; i++) {
+    // A quarter turn clockwise: small y becomes large x, small x stays small y (high side of a shed roof)
+    if (ridge === 'x' && roof.kind === 'shed') flipped = !flipped;
+    ridge = ridge === 'x' ? 'y' : 'x';
+  }
+  const { angle: _angle, flipped: _flipped, ...plain } = roof;
+  const angle = Math.round(rest * 1000) / 1000;
+  return { ...plain, ridge, ...(flipped ? { flipped: true } : {}), ...(angle > 0 && angle < 90 ? { angle } : {}) };
+}
+
+/**
+ * Turns the whole plan – every floor with its walls, rooms, doors, furniture and stairs, the roofs and the
+ * garden – by `degrees` clockwise around `center` (default: the middle of the house). The plot (parcels and
+ * geo reference) stays where it is, so this is how the house is fitted onto the real plot.
+ */
+export function rotatePlan(project: Project, degrees: number, center: Vec2 = planCenter(project)): ProjectEditCommand {
+  const radians = (degrees * Math.PI) / 180;
+  const turn = (p: Vec2): Vec2 => {
+    const r = rotateVec(sub(p, center), radians);
+    return { x: cleanNumber(center.x + r.x), y: cleanNumber(center.y + r.y) };
+  };
+  const floors = project.floors.map((floor) => ({
+    ...floor,
+    walls: floor.walls.map((wall) => ({ ...wall, start: turn(wall.start), end: turn(wall.end) })),
+    rooms: floor.rooms.map((room) => ({ ...room, polygon: room.polygon.map(turn) })),
+    objects: floor.objects.map((object) => ({
+      ...object,
+      position: turn(object.position),
+      rotation: normalizeRotation(object.rotation + degrees),
+    })),
+    ...(floor.roof ? { roof: turnRoof(floor.roof, degrees) } : {}),
+  }));
+  const site = { ...project.site, areas: project.site.areas.map((area) => ({ ...area, polygon: area.polygon.map(turn) })) };
+  const label = `Grundriss um ${Math.round(Math.abs(degrees) * 10) / 10}° ${degrees >= 0 ? 'im' : 'gegen den'} Uhrzeigersinn drehen`;
+  return editProject(project, label, { floors, site });
 }

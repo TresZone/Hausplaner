@@ -1,4 +1,4 @@
-import { findCatalogItem } from '../catalog/catalog';
+import { objectItem } from '../catalog/objectItem';
 import { localToPlan } from '../catalog/placement';
 import type { CatalogItem, Part, StairRailPoint } from '../catalog/types';
 import type { Floor, PlacedObject, Project, StairRailingStyle } from './types';
@@ -10,7 +10,7 @@ import { computeWallOutlines } from './wallOutlines';
 export const STAIR_HEADROOM = 200;
 
 /** True for stairs from the catalog (category "Treppen"). */
-export const isStair = (object: PlacedObject): boolean => findCatalogItem(object.catalogId).stair !== undefined;
+export const isStair = (object: PlacedObject): boolean => objectItem(object).stair !== undefined;
 
 /**
  * Holes that the stairs of `floor` cut into its ceiling and into the floor above (plan cm).
@@ -21,7 +21,7 @@ export function stairCutouts(floor: Floor | undefined): Vec2[][] {
   if (!floor) return [];
   const holes: Vec2[][] = [];
   for (const object of floor.objects) {
-    const item = findCatalogItem(object.catalogId);
+    const item = objectItem(object);
     if (!item.stair) continue;
     for (const hole of stairHolesLocal(object, item, floor)) holes.push(hole.map((point) => localToPlan(object, point)));
   }
@@ -139,7 +139,7 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
   const outlines = [...computeWallOutlines(upper.walls).values()];
   const segments: StairwellRailing[] = [];
   for (const object of below.objects) {
-    const item = findCatalogItem(object.catalogId);
+    const item = objectItem(object);
     if (!item.stair) continue;
     const style = object.railing ?? 'none';
     const steps = item.parts.filter((part) => part.shape === 'box');
@@ -256,7 +256,7 @@ export function stairSideRailings(floor: Floor): StairSideRailing[] {
   const result: StairSideRailing[] = [];
   for (const object of floor.objects) {
     const style = object.railing ?? 'none';
-    const item = findCatalogItem(object.catalogId);
+    const item = objectItem(object);
     if (style === 'none' || !item.stair) continue;
     const steps = item.parts.filter((part) => part.shape === 'box');
     const stepsInPlan: StairStep[] = steps.map((part) => ({

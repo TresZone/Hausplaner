@@ -1,4 +1,5 @@
 import { findCatalogItem } from '../catalog/catalog';
+import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject, normalizeRotation, objectContains, objectSize, planToObjectAxes } from '../catalog/placement';
 import { addOpening, addWalls, movePoints, updateObjects, updateOpenings, type ObjectProps } from '../model/commands';
 import { createOpening, createWall } from '../model/factory';
@@ -22,6 +23,7 @@ import {
   duplicateObjects,
   fitView,
   placeCatalogItem,
+  mirrorObjects,
   rotateObjects,
   selectAll,
   snapObjectTo,
@@ -1094,7 +1096,7 @@ export class EditorController {
   private updateObjectResize(drag: Extract<Interaction, { kind: 'resizeObject' }>, world: Vec2): void {
     const object = drag.floor.objects.find((candidate) => candidate.id === drag.id);
     if (!object) return;
-    const item = findCatalogItem(object.catalogId);
+    const item = objectItem(object);
     const { width, depth } = objectSize(object, item);
     const signX = drag.corner === 1 || drag.corner === 2 ? 1 : -1;
     const signY = drag.corner >= 2 ? 1 : -1;
@@ -1289,6 +1291,7 @@ export class EditorController {
         else if (key === 's') this.services.editor.set({ tool: 'stairs' });
         else if (key === 'g') this.services.editor.set({ tool: 'site' });
         else if (key === 'r') rotateObjects(this.services, this.state.selectedIds, event.shiftKey ? -90 : 90);
+        else if (key === 'x') mirrorObjects(this.services, this.state.selectedIds);
         else if (key === 'f') fitView(this.services);
     }
   }

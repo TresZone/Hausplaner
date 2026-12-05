@@ -239,7 +239,8 @@ export function addObjects(floor: Floor, objects: readonly PlacedObject[], label
   return editFloor(floor, label, { objects: [...floor.objects, ...objects] });
 }
 
-export type ObjectProps = Omit<PlacedObject, 'id' | 'catalogId'>;
+/** Everything of a placed object except its id (the catalog id changes e.g. when a stair is made to measure). */
+export type ObjectProps = Omit<PlacedObject, 'id'>;
 
 export function updateObjects(
   floor: Floor,

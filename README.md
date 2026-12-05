@@ -30,7 +30,10 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Türen in fünf Designs (Glatt, Kassette, Landhaus, Glas, Haustür) und fünf Oberflächen, mit Zarge und Türgriff
 - Räume werden automatisch erkannt, die Wohnfläche in m² steht gleich daneben
 - Mehrere Stockwerke, Treppen und ein Dach
+- **Treppe nach Maß:** gerade, L-förmig oder U-förmig, mit Podest, Laufbreite, Stufenzahl, Auftritt, Podesttiefe, Treppenauge und Wendung nach links oder rechts frei einstellbar. Das Panel zeigt Grundfläche, Stufenhöhe und Schrittmaß und sagt, ob die Treppe bequem ist. Jede fertige Treppe lässt sich mit **Maße einstellen** in eine Treppe nach Maß umwandeln
 - Treppen mit Geländer nach Wahl (Ohne, Holz, Edelstahl, Glas): an freien Seiten das Geländer, an Wänden ein passender Handlauf (Holz oder Edelstahl), oben um die Öffnung im selben Stil. Die Deckenöffnung ist nur so groß, wie es die Kopfhöhe (2 m) verlangt
+- **Dach:** Ein Flachdach folgt dem echten Umriss des Hauses (auch bei L-Form), Sattel- und Pultdach lassen sich schräg stellen. Ragen untere Geschosse unter dem obersten heraus (z. B. Garage oder Anbau), bekommen sie automatisch ein Flachdach mit Attika
+- **Plan drehen:** den ganzen Grundriss (alle Geschosse, Möbel, Dach und Garten) um 90° oder einen beliebigen Winkel drehen, damit er aufs Grundstück passt. Unabhängig davon lässt sich nur die **Ansicht** drehen, ohne etwas zu verändern (Panel › Ausrichtung, wenn nichts ausgewählt ist)
 - Garten und Außenbereich: Rasen, Terrasse, Wege, Kies, Beete, Teich und Bäume
 - **Garage:** Wände wie bei einem Raum ziehen, eine Tür einsetzen und als Design **Garagentor** wählen (Sektionaltor, wird automatisch 2,50 × 2,125 m groß). Beim Begehen fährt das Tor langsam nach oben unter die Decke, in den Raum hinein; **Läuft zur anderen Seite** dreht die Richtung um. Im Grundriss zeigt eine gestrichelte Fläche, wo das offene Tor unter der Decke liegt
 
@@ -45,7 +48,8 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 
 **Einrichten**
 - Rund 100 Möbel und Gegenstände in Kategorien wie Wohnen, Schlafen, Küche, Bad, Büro, Beleuchtung, Deko, Außen und **Garage & Auto** (Carport, Doppelcarport, Kleinwagen, Kombi, SUV, Wallbox, Schwerlastregal). Unter dem Carport läuft man beim Begehen hindurch, nur die Pfosten halten auf
-- Möbel platzieren, verschieben, drehen und in der Größe ändern – im Grundriss und in 3D
+- Möbel platzieren, verschieben, drehen, **spiegeln** (z. B. Ecksofa mit Ottomane links statt rechts, Taste X) und in der Größe ändern – im Grundriss und in 3D
+- **Platzhalter:** neutraler Quader oder Zylinder mit eigener Beschriftung und Farbe für alles, was es im Katalog nicht gibt (Einbauschrank, Kamin, Technik …)
 - Farben und Materialien für jede Fläche: Wände innen und außen, Böden, Decken
 
 **In 3D erleben**
@@ -133,6 +137,7 @@ Am **Handy** hat die Werkzeugleiste vier große Knöpfe: **Auswählen**, **Bauen
 | Strg + Z / Strg + Y | Rückgängig / Wiederholen |
 | Entf | Auswahl löschen |
 | R | Möbel drehen |
+| X | Möbel spiegeln |
 | F | Ganzen Grundriss zeigen |
 | V · W · T · N · M · G | Werkzeug: Auswählen · Wand · Tür · Fenster · Möbel · Garten |
 | W A S D + Maus | Laufen beim Begehen |
@@ -207,7 +212,7 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 
 **Grundsätze:** Ein zentrales Datenmodell ist die einzige Wahrheit – Grundriss und 3D-Szene werden daraus erzeugt. Jede Änderung läuft über einen Befehl (Rückgängig/Wiederholen). Gespeicherte Dateien tragen eine Versionsnummer und ältere Dateien werden beim Öffnen automatisch umgewandelt. Einheit intern: Zentimeter, Grundriss-Koordinaten: x nach rechts, y nach unten.
 
-**Stand:** Grundriss-Editor, Stockwerke, Treppen, Dach, Außengelände, Garage mit Garagentor, Carport und Autos, Möbelkatalog, Materialien, beide 3D-Darstellungen, Begehung, VR-Modus (WebXR), Export, installierbare Web-App sowie Offline/Online-Modus mit Grundstückssuche (Hessen) sind fertig. Dateiformat: Version 6. Aktuell geht es um Verbesserungen, Fehlerbehebungen und neue Funktionen.
+**Stand:** Grundriss-Editor, Stockwerke, Treppen, Dach, Außengelände, Garage mit Garagentor, Carport und Autos, Möbelkatalog, Materialien, beide 3D-Darstellungen, Begehung, VR-Modus (WebXR), Export, installierbare Web-App sowie Offline/Online-Modus mit Grundstückssuche (Hessen) sind fertig. Dateiformat: Version 7. Aktuell geht es um Verbesserungen, Fehlerbehebungen und neue Funktionen.
 
 <details>
 <summary><b>Ordnerstruktur</b></summary>
@@ -217,8 +222,8 @@ npm run build:single   # alles in einer einzelnen HTML-Datei in dist-single/
 | `src/model` | Zentrales Datenmodell (Projekt → Stockwerke → Wände, Öffnungen, Räume …), Befehle (Rückgängig/Wiederholen), Raumerkennung, Grundstück und Umrechnung Plan ↔ Karte (`parcels`), Beispielhaus (`sampleProject`) |
 | `src/editor2d` | 2D-Editor: Ansicht (Zoom/Verschieben), Einrasten, Wandkonturen, Zeichnen, Eingabe, Grundstücksgrenzen und Nordpfeil; Aktionen für Grundstück und Modus (`plotActions`) |
 | `src/viewer3d` | 3D-Ansicht: Szene aus dem Modell erzeugen, Kamera, Darstellungen und Qualitätsstufen (`renderSettings`), Licht und Tageszeit (`lighting`, `daylight`), Türen und Garagentore (`doors`), Treppengeländer (`railings`), Auswahl der leuchtenden Lampen in deiner Nähe (`lampChoice`), Texturen und Oberflächen (`textureCache`, `surfaceMaterials`), Effekte (`postProcessing`); `walk/` Ich-Perspektive mit Kollision und Schwerkraft; `xr/` VR-Modus (WebXR): Steuerung mit Controllern (`vrInput`), Gehen, Drehen und Teleport (`locomotion`), Controller-Modelle, Teleport-Bogen und Hilfe (`vrScenery`), Qualität in der Brille (`vrSupport`), Ersatz für Ambient Occlusion und Bloom nur in VR (`vrShading`) |
-| `src/catalog` | Türdesigns und Türgeometrie samt Garagentor-Schiene (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
-| `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste (am Handy gruppiert), Eigenschaften-Panel (am Handy von unten), Startbildschirm (`WelcomeDialog`, mit Wahl Offline/Online) mit skizziertem Schriftzug (`SketchWordmark`, Buchstaben als eigene Linien in `sketchLettering`, keine Schriftdatei) und Skizzen-Hintergrund (`SketchBackdrop` mit `sketchBackdrop`), Tutorial (`Tour` mit den Schritten in `tourSteps`), Grundstück laden (`PlotDialog`, `PlotSection` im Panel, Texte zum Online-Modus in `OnlineInfo`), Animations-Helfer (`motion`), Hinweise, Icons, Styles |
+| `src/catalog` | Türdesigns und Türgeometrie samt Garagentor-Schiene (`doors`); Möbelkatalog: Kategorien und Möbel aus Grundformen (daraus entstehen 3D-Modell und Draufsicht-Symbol), Platzierung, Platzhalter (`items/placeholder`), Treppen samt Treppe nach Maß (`stairs`), gespiegelte, umgefärbte und maßgefertigte Varianten pro Möbel (`objectItem`), Oberflächenmaterialien (`materials`) und im Code erzeugte Texturen (`texturePixels`) |
+| `src/ui` | React-Oberfläche: Kopfleiste, Werkzeugleiste (am Handy gruppiert), Eigenschaften-Panel (am Handy von unten) mit Treppenmaßen (`StairConfigEditor`) und Ausrichtung des Plans (`PlanOrientation`), Startbildschirm (`WelcomeDialog`, mit Wahl Offline/Online) mit skizziertem Schriftzug (`SketchWordmark`, Buchstaben als eigene Linien in `sketchLettering`, keine Schriftdatei) und Skizzen-Hintergrund (`SketchBackdrop` mit `sketchBackdrop`), Tutorial (`Tour` mit den Schritten in `tourSteps`), Grundstück laden (`PlotDialog`, `PlotSection` im Panel, Texte zum Online-Modus in `OnlineInfo`), Animations-Helfer (`motion`), Hinweise, Icons, Styles |
 | `src/io` | Speichern/Laden als JSON mit Versionsnummer (prüft und repariert auch fremde Dateien), automatische Sicherung, Export (PNG, PDF, glTF), Austausch mit Claude über die Zwischenablage (`claudeExchange`), Grundstücksdateien GeoJSON/GML (`parcelFile`); `online/` Online-Modus: die einzige Stelle mit Internetzugriff (`onlineFetch` mit Server-Liste und Sicherheitsregeln), Adresssuche (`addressSearch`), Flurstücke aus ALKIS Hessen (`alkis`, `gml`), strenger XML-Leser (`xml`) |
 | `src/pwa` | Web-App: Service Worker anmelden, Updates, dunkle Statusleiste (Uhrzeit, Akku) in der iPhone-App und im Browser, `viewportGuard` (hält die App nach dem Drehen des Handys an ihrem Platz) |
 | `src/utils` | Vektor-Mathematik, Geometrie, Formatierung, Store, `busy` (Ladeanzeige für alles, was dauert), `utm` (Umrechnung Längen-/Breitengrad ↔ UTM 32) |
