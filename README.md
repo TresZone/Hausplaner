@@ -43,7 +43,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Tageszeit einstellen: Sonne und Himmel wandern mit, abends gehen die Lampen an
 - **Begehen:** In Ich-Perspektive durchs Haus laufen, Treppen hinauf und hinunter, Türen öffnen und schließen (eine geschlossene Tür hält das Lampenlicht im Raum)
 - **VR mit Meta Quest:** Mit der VR-Brille durch das Haus gehen (Knopf **VR** in der 3D-Ansicht, erscheint nur, wenn der Browser eine Brille findet). Linker Stick gehen, rechter Stick drehen (30°-Schritte) oder nach vorn halten zum Teleportieren, Trigger öffnet Türen und Garagentore. Im Raum herumgehen geht auch, Wände halten dich auf. Siehe [VR mit Meta Quest](#vr-mit-meta-quest)
-- Fotomodus für schöne Bilder des Entwurfs
+- Fotomodus für schöne Bilder des Entwurfs (am PC bis 2560 px, am Handy und Tablet bis 1600 px – dort mit etwas sparsameren Schatten, damit der Speicher des Geräts reicht)
 - Eine dünne blaue Linie oben im Zeichen- bzw. 3D-Bereich zeigt, wenn die App kurz arbeitet (3D-Ansicht aufbauen, Lampen, Tageszeit, Begehen, Export)
 
 **Speichern und weitergeben**

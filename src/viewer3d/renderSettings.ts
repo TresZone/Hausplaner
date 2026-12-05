@@ -70,6 +70,66 @@ export const PHOTO_PROFILE: QualityProfile = {
   lampShadowSize: 1024,
 };
 
+/**
+ * Photo settings for phones and tablets. Their browsers give a page far less memory than a PC and simply
+ * close and reload it when the graphics need too much (the start screen appears again). The big shadow
+ * maps of the PC photo (sun 4096 px, 8 lamps with 1024 px cubes: about 250 MB on their own) are left out;
+ * the image stays sharp and soft-shadowed like the "Hoch" level.
+ */
+export const PHOTO_PROFILE_LOW_MEMORY: QualityProfile = {
+  ...QUALITY_PROFILES.high,
+  ambientOcclusionSamples: 16,
+};
+
+/** Photo settings for the device: the full photo profile on PCs, the lighter one on phones and tablets. */
+export function photoProfile(lowMemory: boolean): QualityProfile {
+  return lowMemory ? PHOTO_PROFILE_LOW_MEMORY : PHOTO_PROFILE;
+}
+
+/**
+ * Most pixels a photo may render at once. Every rendered pixel needs about 150–200 bytes of graphics memory
+ * (image with edge smoothing, depth, effect buffers). PCs: up to 4096 × 4096. Phones and tablets: about
+ * 1.5 times what the live 3D view already uses there, which they handle safely.
+ */
+export const PHOTO_MAX_RENDER_PIXELS = 4096 * 4096;
+export const PHOTO_MAX_RENDER_PIXELS_LOW_MEMORY = 2_000_000;
+
+export interface PhotoRenderPlan {
+  /** Size of the finished image. */
+  readonly width: number;
+  readonly height: number;
+  /** Size that is rendered and then scaled down to the image size (smoother edges). */
+  readonly renderWidth: number;
+  readonly renderHeight: number;
+}
+
+/**
+ * Sizes for a photo of `width` × `height` pixels: rendered at up to twice the size for smooth edges, but
+ * never more than the pixel budget of the device and the largest texture the graphics chip allows. When
+ * even the image itself is over the budget, the image gets smaller (same aspect ratio).
+ */
+export function photoRenderPlan(
+  width: number,
+  height: number,
+  options: { readonly maxTextureSize: number; readonly lowMemory: boolean },
+): PhotoRenderPlan {
+  const maxPixels = options.lowMemory ? PHOTO_MAX_RENDER_PIXELS_LOW_MEMORY : PHOTO_MAX_RENDER_PIXELS;
+  const maxSide = Math.max(1, Math.min(options.maxTextureSize, options.lowMemory ? 4096 : 8192));
+  const safeWidth = Math.max(1, Math.round(width));
+  const safeHeight = Math.max(1, Math.round(height));
+  const limit = (w: number, h: number) => Math.min(Math.sqrt(maxPixels / (w * h)), maxSide / Math.max(w, h));
+  const shrink = Math.min(1, limit(safeWidth, safeHeight));
+  const outWidth = Math.max(1, Math.floor(safeWidth * shrink));
+  const outHeight = Math.max(1, Math.floor(safeHeight * shrink));
+  const supersample = Math.max(1, Math.min(2, limit(outWidth, outHeight)));
+  return {
+    width: outWidth,
+    height: outHeight,
+    renderWidth: Math.max(outWidth, Math.floor(outWidth * supersample)),
+    renderHeight: Math.max(outHeight, Math.floor(outHeight * supersample)),
+  };
+}
+
 export const QUALITY_ORDER: readonly QualityLevel[] = ['high', 'medium', 'low'];
 
 /**
