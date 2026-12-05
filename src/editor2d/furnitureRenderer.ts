@@ -1,4 +1,4 @@
-import { findCatalogItem } from '../catalog/catalog';
+import { objectItem } from '../catalog/objectItem';
 import { objectCorners, objectSize } from '../catalog/placement';
 import { partOutline } from '../catalog/shapes';
 import { mixColor, planParts } from '../catalog/symbol';
@@ -6,7 +6,7 @@ import type { PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import type { Vec2 } from '../utils/vec2';
 import type { PlanPalette } from './renderer';
-import { type ViewState, worldToScreen } from './viewport';
+import { type ViewState, viewRotation, worldToScreen } from './viewport';
 
 /** Furniture colors are softened towards the background so the plan stays calm. */
 const OBJECT_FADE = 0.25;
@@ -29,14 +29,14 @@ export function drawObject(
   palette: PlanPalette,
   look: ObjectLook,
 ): void {
-  const item = findCatalogItem(object.catalogId);
+  const item = objectItem(object);
   const center = worldToScreen(view, object.position);
   const sx = view.scale * object.scale.x;
   const sy = view.scale * object.scale.y;
 
   ctx.save();
   ctx.translate(center.x, center.y);
-  ctx.rotate(degToRad(object.rotation));
+  ctx.rotate(degToRad(object.rotation) + viewRotation(view));
   if (look === 'preview') ctx.globalAlpha = 0.65;
   ctx.lineWidth = 1;
   ctx.lineJoin = 'round';
@@ -61,6 +61,7 @@ export function drawObject(
     }
   }
   ctx.restore();
+  if (object.label) drawObjectLabel(ctx, view, object, palette);
 
   if (look !== 'normal') {
     // Outline of the footprint: accent color for selection, preview and hover
@@ -74,6 +75,22 @@ export function drawObject(
     ctx.stroke();
     ctx.setLineDash([]);
   }
+}
+
+/** Label of a placeholder (e.g. "Wärmepumpe"), upright in the middle of the object and only as wide as it. */
+function drawObjectLabel(ctx: CanvasRenderingContext2D, view: ViewState, object: PlacedObject, palette: PlanPalette): void {
+  const { width, depth } = objectSize(object);
+  const center = worldToScreen(view, object.position);
+  const room = Math.max(width, depth) * view.scale - 6;
+  if (room < 24) return;
+  const size = Math.max(9, Math.min(13, Math.min(width, depth) * view.scale * 0.35));
+  ctx.save();
+  ctx.font = `600 ${size}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = palette.roomText;
+  ctx.fillText(object.label ?? '', center.x, center.y, room);
+  ctx.restore();
 }
 
 function tracePolygon(ctx: CanvasRenderingContext2D, points: readonly Vec2[], sx: number, sy: number): void {

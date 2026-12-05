@@ -564,6 +564,11 @@ details.help b { color: var(--text); }
 .roof-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 10px; }
 .roof-kinds button { min-height: var(--touch); padding: 0 4px; font-size: 13px; }
 .roof-kinds button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.stair-shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 10px; }
+.stair-shapes button { min-height: var(--touch); padding: 0 4px; font-size: 13px; }
+.stair-shapes button.active,
+.button-pair button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.color-field input[type='color'] { width: 44px; height: 36px; padding: 2px; border-radius: 8px; border: 1px solid var(--border); background: none; }
 @media (max-width: 760px) {
   .floor-bar { left: 8px; bottom: 132px; }
 }

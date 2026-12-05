@@ -1,6 +1,6 @@
 import type { Floor, PlacedObject, Project } from '../../model/types';
 import type { Part } from '../../catalog/types';
-import { findCatalogItem } from '../../catalog/catalog';
+import { objectItem } from '../../catalog/objectItem';
 import { localToPlan, objectCorners, objectSize } from '../../catalog/placement';
 import { floorBelow, HANDRAIL_HEIGHT, RAILING_HEIGHT, stairCutouts, stairRailings, stairSideRailings } from '../../model/stairs';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
@@ -193,7 +193,7 @@ export function buildObstacles(floor: Floor): Obstacle[] {
     }
   }
   for (const object of floor.objects) {
-    const item = findCatalogItem(object.catalogId);
+    const item = objectItem(object);
     if (item.stair) {
       // Every step is its own block you can step onto
       for (const part of item.parts) {

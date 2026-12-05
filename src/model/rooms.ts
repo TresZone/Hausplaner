@@ -37,6 +37,19 @@ interface Edge {
  * 4. Each face is shrunk by half the wall thickness per side, giving the net floor area.
  */
 export function detectRooms(walls: readonly Wall[]): DetectedRoom[] {
+  return traceWallFaces(walls).rooms;
+}
+
+/**
+ * Outer outlines of the house (plan cm): for every closed group of walls the polygon along the outer wall
+ * faces, so it covers the rooms and the walls around them. Walls that do not enclose anything are ignored.
+ * Used for flat roofs that follow the real shape of the house instead of the rectangle around it.
+ */
+export function detectOutlines(walls: readonly Wall[]): Vec2[][] {
+  return traceWallFaces(walls).outlines;
+}
+
+function traceWallFaces(walls: readonly Wall[]): { rooms: DetectedRoom[]; outlines: Vec2[][] } {
   const vertices: Vec2[] = [];
   const vertexIndex = (p: Vec2): number => {
     const found = vertices.findIndex((q) => nearlyEqual(p, q, JOINT_TOLERANCE));
@@ -110,6 +123,7 @@ export function detectRooms(walls: readonly Wall[]): DetectedRoom[] {
 
   const visited = new Set<HalfEdge>();
   const rooms: DetectedRoom[] = [];
+  const outlines: Vec2[][] = [];
   for (const list of outgoing.values()) {
     for (const startEdge of list) {
       if (visited.has(startEdge)) continue;
@@ -126,12 +140,17 @@ export function detectRooms(walls: readonly Wall[]): DetectedRoom[] {
       }
       if (current !== startEdge || face.length < 3) continue;
       const centerPolygon = face.map((h) => vertices[h.from]!);
-      if (signedArea(centerPolygon) <= 0) continue; // outer boundary of a group of walls
+      if (signedArea(centerPolygon) <= 0) {
+        // Outer boundary of a group of walls: moved outwards to the outer wall faces
+        const outer = insetPolygon(face.map((h) => ({ point: vertices[h.from]!, next: vertices[h.to]!, half: h.thickness / 2 })));
+        if (outer && Math.abs(signedArea(outer)) >= MIN_ROOM_AREA) outlines.push(outer.map(cleanPoint).reverse());
+        continue;
+      }
       const net = insetPolygon(face.map((h) => ({ point: vertices[h.from]!, next: vertices[h.to]!, half: h.thickness / 2 })));
       if (net && signedArea(net) >= MIN_ROOM_AREA) rooms.push({ polygon: net.map(cleanPoint) });
     }
   }
-  return rooms;
+  return { rooms, outlines };
 }
 
 const cleanPoint = (p: Vec2): Vec2 => ({ x: cleanNumber(p.x), y: cleanNumber(p.y) });

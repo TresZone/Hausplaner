@@ -1,6 +1,6 @@
 {
   "format": "hausplaner",
-  "version": 6,
+  "version": 7,
   "id": "project_beispiel",
   "name": "Beispiel: kleines Haus",
   "mode": "offline",
@@ -30,7 +30,8 @@
       "objects": [
         { "id": "object_bett", "catalogId": "double-bed", "position": { "x": 800, "y": 125 }, "elevation": 0, "rotation": 0, "scale": { "x": 1, "y": 1, "z": 1 } },
         { "id": "object_schrank", "catalogId": "wardrobe", "position": { "x": 800, "y": 700 }, "elevation": 0, "rotation": 180, "scale": { "x": 1, "y": 1, "z": 1 } },
-        { "id": "object_sofa", "catalogId": "sofa-3", "position": { "x": 300, "y": 600 }, "elevation": 0, "rotation": 180, "scale": { "x": 1, "y": 1, "z": 1 } },
+        { "id": "object_sofa", "catalogId": "corner-sofa", "position": { "x": 300, "y": 650 }, "elevation": 0, "rotation": 180, "scale": { "x": 1, "y": 1, "z": 1 }, "mirrored": true },
+        { "id": "object_regal", "catalogId": "placeholder", "label": "Einbauregal", "color": "#c9b79c", "position": { "x": 500, "y": 40 }, "elevation": 0, "rotation": 0, "scale": { "x": 1.2, "y": 0.4, "z": 2.2 } },
         { "id": "object_tisch", "catalogId": "dining-table", "position": { "x": 300, "y": 200 }, "elevation": 0, "rotation": 0, "scale": { "x": 1, "y": 1, "z": 1 } }
       ],
       "roof": { "kind": "gable", "pitch": 35, "overhang": 50, "ridge": "x" }

@@ -1,4 +1,4 @@
-import { findCatalogItem } from '../catalog/catalog';
+import { objectItem } from '../catalog/objectItem';
 import { floorArea, groundFloor } from '../editor2d/actions';
 import { PLAN_PALETTES, renderPlan, type PlanPalette } from '../editor2d/renderer';
 import type { ViewState } from '../editor2d/viewport';
@@ -51,7 +51,7 @@ export function exportBounds(project: Project, floors: readonly Floor[], content
     }
     if (content.furniture) {
       for (const object of floor.objects) {
-        const item = findCatalogItem(object.catalogId);
+        const item = objectItem(object);
         const radius = Math.hypot(item.width * object.scale.x, item.depth * object.scale.y) / 2;
         points.push(
           { x: object.position.x - radius, y: object.position.y - radius },

@@ -22,7 +22,10 @@ describe('plan format for other tools (docs/PLAN-FORMAT.md)', () => {
     const floor = project.floors[0]!;
     expect(floor.walls).toHaveLength(5);
     expect(floor.openings).toHaveLength(4);
-    expect(floor.objects.map((o) => o.catalogId)).toEqual(['double-bed', 'wardrobe', 'sofa-3', 'dining-table']);
+    expect(floor.objects.map((o) => o.catalogId)).toEqual(['double-bed', 'wardrobe', 'corner-sofa', 'placeholder', 'dining-table']);
+    // Format 7: mirrored corner sofa and a labelled placeholder
+    expect(floor.objects[2]?.mirrored).toBe(true);
+    expect(floor.objects[3]).toMatchObject({ label: 'Einbauregal', color: '#c9b79c' });
     // Rooms come from the walls, the names from the file
     expect(floor.rooms.map((room) => room.name).sort()).toEqual(['Schlafen', 'Wohnen / Essen']);
     expect(floor.roof?.kind).toBe('gable');

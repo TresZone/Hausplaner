@@ -4,34 +4,60 @@ import type { Vec2 } from '../utils/vec2';
 
 /**
  * Camera of the 2D plan: `scale` = screen pixels per centimeter,
- * `offsetX/offsetY` = screen position (CSS px) of the world origin.
+ * `offsetX/offsetY` = screen position (CSS px) of the world origin,
+ * `rotation` = how far the plan is turned on screen (degrees, clockwise; missing = 0). Turning the view
+ * changes nothing in the model, it only shows the plan from another side.
  */
 export interface ViewState {
   readonly scale: number;
   readonly offsetX: number;
   readonly offsetY: number;
+  readonly rotation?: number;
 }
+
+/** Turn of the view in radians (clockwise on screen). */
+export const viewRotation = (view: ViewState): number => ((view.rotation ?? 0) * Math.PI) / 180;
+
+const turn = (p: Vec2, radians: number): Vec2 => {
+  if (radians === 0) return p;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos };
+};
 
 export const MIN_SCALE = 0.02; // 1 m = 2 px
 export const MAX_SCALE = 20; // 1 cm = 20 px
 
 export const DEFAULT_VIEW: ViewState = { scale: 0.5, offsetX: 120, offsetY: 120 };
 
-export const worldToScreen = (view: ViewState, p: Vec2): Vec2 => ({
-  x: p.x * view.scale + view.offsetX,
-  y: p.y * view.scale + view.offsetY,
-});
+export const worldToScreen = (view: ViewState, p: Vec2): Vec2 => {
+  const r = turn(p, viewRotation(view));
+  return { x: r.x * view.scale + view.offsetX, y: r.y * view.scale + view.offsetY };
+};
 
-export const screenToWorld = (view: ViewState, p: Vec2): Vec2 => ({
-  x: (p.x - view.offsetX) / view.scale,
-  y: (p.y - view.offsetY) / view.scale,
-});
+export const screenToWorld = (view: ViewState, p: Vec2): Vec2 =>
+  turn({ x: (p.x - view.offsetX) / view.scale, y: (p.y - view.offsetY) / view.scale }, -viewRotation(view));
+
+/** View with `world` shown at the screen point `anchor` (keeps scale and rotation). */
+function placeAt(view: ViewState, world: Vec2, anchor: Vec2): ViewState {
+  const r = turn(world, viewRotation(view));
+  return { ...view, offsetX: anchor.x - r.x * view.scale, offsetY: anchor.y - r.y * view.scale };
+}
 
 /** Zooms by `factor` while keeping the world point under `anchor` (screen px) fixed. */
 export function zoomAt(view: ViewState, anchor: Vec2, factor: number): ViewState {
   const scale = clamp(view.scale * factor, MIN_SCALE, MAX_SCALE);
   const world = screenToWorld(view, anchor);
-  return { scale, offsetX: anchor.x - world.x * scale, offsetY: anchor.y - world.y * scale };
+  return placeAt({ ...view, scale }, world, anchor);
+}
+
+/** Turns the view to `degrees` (clockwise) around the screen point `anchor`, which stays where it is. */
+export function rotateViewAt(view: ViewState, anchor: Vec2, degrees: number): ViewState {
+  const world = screenToWorld(view, anchor);
+  const normalized = ((degrees % 360) + 360) % 360;
+  const rotation = Math.round(normalized * 1000) / 1000;
+  const next: ViewState = { scale: view.scale, offsetX: view.offsetX, offsetY: view.offsetY, ...(rotation > 0 && rotation < 360 ? { rotation } : {}) };
+  return placeAt(next, world, anchor);
 }
 
 export const panBy = (view: ViewState, dx: number, dy: number): ViewState => ({
@@ -40,16 +66,27 @@ export const panBy = (view: ViewState, dx: number, dy: number): ViewState => ({
   offsetY: view.offsetY + dy,
 });
 
-/** View that shows `bounds` completely inside a canvas of the given size. */
-export function fitBounds(bounds: Bounds, width: number, height: number, padding = 60): ViewState {
-  const w = Math.max(bounds.maxX - bounds.minX, 100);
-  const h = Math.max(bounds.maxY - bounds.minY, 100);
+/** View that shows `bounds` completely inside a canvas of the given size (turned by `rotation` degrees). */
+export function fitBounds(bounds: Bounds, width: number, height: number, padding = 60, rotation = 0): ViewState {
+  const radians = (rotation * Math.PI) / 180;
+  const corners = [
+    { x: bounds.minX, y: bounds.minY },
+    { x: bounds.maxX, y: bounds.minY },
+    { x: bounds.maxX, y: bounds.maxY },
+    { x: bounds.minX, y: bounds.maxY },
+  ].map((p) => turn(p, radians));
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  const turned = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  const w = Math.max(turned.maxX - turned.minX, 100);
+  const h = Math.max(turned.maxY - turned.minY, 100);
   const scale = clamp(
     Math.min((width - 2 * padding) / w, (height - 2 * padding) / h),
     MIN_SCALE,
     MAX_SCALE,
   );
-  const cx = (bounds.minX + bounds.maxX) / 2;
-  const cy = (bounds.minY + bounds.maxY) / 2;
-  return { scale, offsetX: width / 2 - cx * scale, offsetY: height / 2 - cy * scale };
+  const cx = (turned.minX + turned.maxX) / 2;
+  const cy = (turned.minY + turned.maxY) / 2;
+  const view = { scale, offsetX: width / 2 - cx * scale, offsetY: height / 2 - cy * scale };
+  return rotation ? { ...view, rotation } : view;
 }

@@ -1,11 +1,15 @@
 import { UNKNOWN_ITEM, findCatalogItem } from '../catalog/catalog';
-import { isDoorFinish, isDoorStyle } from '../catalog/doors';
+import { isPlaceholderId } from '../catalog/items/placeholder';
+import { isHexColor, objectItem } from '../catalog/objectItem';
+import { CUSTOM_STAIR_ID, normalizeStairConfig } from '../catalog/stairs';
+import { doorSides, isDoorFinish, isDoorStyle } from '../catalog/doors';
 import { createId } from '../model/ids';
 import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import {
   MODEL_VERSION,
   STAIR_RAILING_STYLES,
+  type StairConfig,
   type StairRailingStyle,
   type Floor,
   type GeoReference,
@@ -51,6 +55,9 @@ const migrations: Record<number, Migration> = {
   // Version 6 adds offline/online projects and the real plot (site.geo, site.parcels).
   // Older plans become offline projects, so they behave exactly as before.
   5: (data) => ({ ...data, mode: 'offline' }),
+  // Version 7 adds mirrored furniture, placeholders (label, color), stairs made to measure (stair) and turned
+  // roofs (roof.angle). All of them are optional, so older plans look exactly as before.
+  6: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -185,6 +192,13 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     ];
   });
   if (shortWalls > 0) warnings.push(`${where}: ${shortWalls} Wand/Wände ohne Länge übersprungen.`);
+  const duplicates = duplicateWalls(walls);
+  if (duplicates.length > 0) {
+    warnings.push(
+      `${where}: ${duplicates.length} Wand/Wände doppelt eingetragen (${duplicates.slice(0, 3).map(([a, b]) => `„${a}“ = „${b}“`).join(', ')}` +
+        `${duplicates.length > 3 ? ' …' : ''}). Eine davon kann gelöscht werden.`,
+    );
+  }
 
   const wallById = new Map(walls.map((wall) => [wall.id, wall]));
   let orphans = 0;
@@ -244,6 +258,21 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     warnings.push(`${where}: unbekannte Möbel-IDs (${[...unknown].slice(0, 5).join(', ')}${unknown.size > 5 ? ' …' : ''}) werden als graue Kästen gezeigt.`);
   }
 
+  // Rooms are detected again so they always match the walls; names are kept.
+  const rooms = reconcileRooms(storedRooms, detectRooms(walls));
+  const outwardGarageDoors = openings.filter((opening) => {
+    if (opening.doorStyle !== 'garage' || !opening.swingFlipped) return false;
+    const wall = wallById.get(opening.wallId);
+    const sides = wall ? doorSides(wall, opening, rooms) : { left: false, right: false };
+    return sides.left !== sides.right;
+  });
+  if (outwardGarageDoors.length > 0) {
+    warnings.push(
+      `${where}: Garagentor ${outwardGarageDoors.map((opening) => `„${opening.id}“`).join(', ')} fährt nach außen statt in die Garage ` +
+        '(„swingFlipped“ ist gesetzt). Im Panel mit „Läuft zur anderen Seite“ umstellen, falls das nicht gewollt ist.',
+    );
+  }
+
   return {
     id: uniqueId(value.id, 'floor', ids),
     name: str(value.name, base.name),
@@ -251,11 +280,25 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     height,
     walls,
     openings,
-    // Rooms are detected again so they always match the walls; names are kept.
-    rooms: reconcileRooms(storedRooms, detectRooms(walls)),
+    rooms,
     objects,
     ...(isObject(value.roof) ? { roof: readRoof(value.roof) } : {}),
   };
+}
+
+/** Pairs of walls with the same two end points (written twice by mistake). */
+function duplicateWalls(walls: readonly Wall[]): Array<[string, string]> {
+  const seen = new Map<string, string>();
+  const result: Array<[string, string]> = [];
+  const key = (p: Vec2) => `${Math.round(p.x * 10)},${Math.round(p.y * 10)}`;
+  for (const wall of walls) {
+    const [a, b] = [key(wall.start), key(wall.end)].sort();
+    const id = `${a}|${b}`;
+    const first = seen.get(id);
+    if (first) result.push([first, wall.id]);
+    else seen.set(id, wall.id);
+  }
+  return result;
 }
 
 const ROOF_KINDS: readonly Roof['kind'][] = ['gable', 'shed', 'flat'];
@@ -270,8 +313,15 @@ function readRoof(value: Json): Roof {
     ridge: value.ridge === 'y' ? 'y' : 'x',
     ...(value.flipped === true ? { flipped: true } : {}),
     ...(typeof value.materialId === 'string' ? { materialId: value.materialId } : {}),
+    ...(isFiniteNumber(value.angle) && normalizeAngle(value.angle) !== 0 ? { angle: normalizeAngle(value.angle) } : {}),
   };
 }
+
+/** Angle in degrees, 0 … < 360, rounded to 1/1000°. */
+const normalizeAngle = (degrees: number): number => {
+  const value = Math.round((((degrees % 360) + 360) % 360) * 1000) / 1000;
+  return value >= 360 ? 0 : value;
+};
 
 function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
   if (!isObject(value)) return { areas: [] };
@@ -349,8 +399,14 @@ const MAX_BRIGHTNESS = 3;
 function readObject(value: Json, index: number, floorHeight: number, ids: Set<string>, unknown: Set<string>): PlacedObject[] {
   if (typeof value.catalogId !== 'string' || !isPoint(value.position)) return [];
   const position = point(value.position, `Möbel ${index + 1}`);
-  const item = findCatalogItem(value.catalogId);
-  if (item === UNKNOWN_ITEM) unknown.add(value.catalogId);
+  if (findCatalogItem(value.catalogId) === UNKNOWN_ITEM) unknown.add(value.catalogId);
+  const custom = value.catalogId === CUSTOM_STAIR_ID;
+  const stair = custom ? normalizeStairConfig(isObject(value.stair) ? (value.stair as Partial<StairConfig>) : undefined) : undefined;
+  const placeholder = isPlaceholderId(value.catalogId);
+  const label = placeholder && typeof value.label === 'string' && value.label.trim() ? value.label.trim().slice(0, 60) : undefined;
+  const color = placeholder && isHexColor(value.color) ? value.color.toLowerCase() : undefined;
+  const mirrored = value.mirrored === true;
+  const item = objectItem({ catalogId: value.catalogId, mirrored, ...(stair ? { stair } : {}) });
   const scaleValue = isObject(value.scale) ? value.scale : {};
   const factor = (v: unknown, fallback = 1) => size(v, fallback);
   // Stairs reach the floor above: without a stored height factor they follow the floor height
@@ -367,6 +423,10 @@ function readObject(value: Json, index: number, floorHeight: number, ids: Set<st
         ? { brightness: Math.min(value.brightness, MAX_BRIGHTNESS) }
         : {}),
       ...(item.stair && isRailingStyle(value.railing) && value.railing !== 'none' ? { railing: value.railing } : {}),
+      ...(mirrored ? { mirrored: true } : {}),
+      ...(label ? { label } : {}),
+      ...(color ? { color } : {}),
+      ...(stair ? { stair } : {}),
     },
   ];
 }
