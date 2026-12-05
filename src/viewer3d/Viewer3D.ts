@@ -12,6 +12,7 @@ import { SceneLighting } from './lighting';
 import { CM } from './meshBuilder';
 import { PostProcessing } from './postProcessing';
 import {
+  LOW_MEMORY_MAX_LAMPS,
   QUALITY_ORDER,
   QUALITY_PROFILES,
   isIntegratedGraphics,
@@ -22,8 +23,8 @@ import {
   type QualitySetting,
   type RenderMode,
 } from './renderSettings';
-import { buildFloor, disposeGroup, lampLights } from './sceneBuilder';
-import { type FloorLamp, LAMP_CHOICE_STEP, chooseLamps, floorAtHeight, floorLamps, lampChoiceKey } from './lampChoice';
+import { buildFloor, disposeGroup, isSpotLamp, lampLights } from './sceneBuilder';
+import { type FloorLamp, type LampBudget, LAMP_CHOICE_STEP, chooseLamps, floorAtHeight, floorLamps, lampBudget, lampChoiceKey, lampKey } from './lampChoice';
 import { DoorShadowWatch } from './doorShadows';
 import { PAINT_FRAMES } from '../utils/busy';
 import { buildRoof, roofBounds, roofRise } from './roofBuilder';
@@ -40,6 +41,14 @@ import { VR_SLOW_FRAME_MS, vrRenderPlan } from './xr/vrSupport';
 import { buildVRShading, disposeVRShading } from './xr/vrShading';
 
 /** Few cores or little memory: start with the lowest quality. */
+/** Lights of one lamp: frees the shadow maps and the shade cap geometry. */
+function disposeLampHolder(holder: THREE.Object3D): void {
+  holder.traverse((object) => {
+    if (object instanceof THREE.Light) object.dispose();
+    if (object instanceof THREE.Mesh) object.geometry.dispose();
+  });
+}
+
 function isWeakDevice(): boolean {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
   const cores = navigator.hardwareConcurrency ?? 8;
@@ -179,6 +188,10 @@ export class Viewer3D {
   private lampShadowsDirty = true;
   /** Light sources of the lamps nearest to the viewer (see lampChoice.ts), kept apart from the cached floors. */
   private lampGroup: THREE.Group | null = null;
+  /** The light of each chosen lamp (by lampKey) and the layer of its shade cap; kept while the lamp stays chosen. */
+  /** Phones and tablets: little graphics memory for lamp shadows (see LOW_MEMORY_MAX_LAMPS). */
+  private readonly lowMemoryDevice = window.matchMedia('(any-pointer: coarse)').matches;
+  private lampHolders = new Map<string, { holder: THREE.Group; layer: number }>();
   private lampKey = '';
   /** Lamps that may get a light, the floors they are on, and where the viewer was at the last choice. */
   private lampCandidates: FloorLamp[] = [];
@@ -787,6 +800,8 @@ export class Viewer3D {
     if (initial || rebuildAll || programKey !== this.programKey) {
       this.programKey = programKey;
       this.markSlowUpdate();
+      // The sun's shadow takes a texture slot by day, which a lamp can have at night
+      this.updateLamps();
     }
     this.requestRender();
   }
@@ -1127,46 +1142,81 @@ export class Viewer3D {
 
   /** Chooses the lamps nearest to the viewer again once they moved far enough (only if not all are lit). */
   private followLamps(): void {
-    if (this.lampCandidates.length <= this.profile.maxLamps) return;
+    const budget = this.lampBudget();
+    const spots = this.lampCandidates.filter((entry) => isSpotLamp(entry.lamp)).length;
+    if (this.lampCandidates.length <= budget.lamps && spots <= budget.spots) return;
     const focus = this.lampFocusPoint();
     if (this.lampFocus && this.lampFocus.distanceTo(focus) < LAMP_CHOICE_STEP) return;
     this.updateLamps();
   }
 
-  /** Gives the lamps nearest to the viewer real light sources; builds them only when the choice changed. */
+  /**
+   * How many lamps may give light: the quality level's number, at most LOW_MEMORY_MAX_LAMPS on phones and
+   * tablets, and never more than the graphics chip has texture slots for.
+   */
+  private lampBudget(): LampBudget {
+    const { maxTextures, maxVaryings } = this.renderer.capabilities;
+    const wanted = this.lowMemoryDevice ? Math.min(this.profile.maxLamps, LOW_MEMORY_MAX_LAMPS) : this.profile.maxLamps;
+    return lampBudget(wanted, { maxTextures, maxVaryings, sunShadow: this.lighting.sun.visible && this.lighting.sun.castShadow });
+  }
+
+  /**
+   * Gives the lamps nearest to the viewer real light sources. Lamps that stay chosen keep their light (and
+   * its shadow map); only newly chosen lamps get a light, which draws its shadow once.
+   */
   private updateLamps(): void {
     const focus = this.lampFocusPoint();
     this.lampFocus = focus;
     const focusFloor = floorAtHeight(this.lampFloors, focus.y);
-    const chosen = chooseLamps(this.lampCandidates, focus, focusFloor?.id, this.profile.maxLamps);
+    const budget = this.lampBudget();
+    const chosen = chooseLamps(this.lampCandidates, focus, focusFloor?.id, budget.lamps, budget.spots);
     const shadowSize = this.profile.lampShadowSize;
     const key = lampChoiceKey(chosen, shadowSize);
-    if (key === this.lampKey && (this.lampGroup !== null) === chosen.length > 0) return;
+    if (key === this.lampKey) return;
     this.lampKey = key;
-    this.removeLamps();
-    if (chosen.length === 0) return;
-    const group = new THREE.Group();
+    if (chosen.length === 0) {
+      this.removeLamps();
+      this.requestRender();
+      return;
+    }
+    const keys = chosen.map((entry) => lampKey(entry, shadowSize));
+    const wanted = new Set(keys);
+    const group = this.lampGroup ?? new THREE.Group();
     group.name = 'lamp-lights';
+    for (const [holderKey, { holder }] of this.lampHolders) {
+      if (wanted.has(holderKey)) continue;
+      group.remove(holder);
+      disposeLampHolder(holder);
+      this.lampHolders.delete(holderKey);
+    }
+    const usedLayers = new Set([...this.lampHolders.values()].map(({ layer }) => layer));
     chosen.forEach(({ elevation, lamp }, index) => {
+      const holderKey = keys[index]!;
+      if (this.lampHolders.has(holderKey)) return;
+      let layer = 0;
+      while (usedLayers.has(layer)) layer += 1;
+      usedLayers.add(layer);
       const holder = new THREE.Group();
       holder.position.y = elevation;
-      holder.add(...lampLights(lamp, shadowSize, index));
+      holder.add(...lampLights(lamp, shadowSize, layer));
       group.add(holder);
+      this.lampHolders.set(holderKey, { holder, layer });
     });
-    this.lampGroup = group;
-    this.scene.add(group);
+    if (!this.lampGroup) {
+      this.lampGroup = group;
+      this.scene.add(group);
+    }
+    // New lights draw their shadow maps once (they start with needsUpdate); the others keep theirs
     this.shadowsDirty = true;
-    this.lampShadowsDirty = true;
     this.requestRender();
   }
 
   private removeLamps(): void {
+    for (const { holder } of this.lampHolders.values()) disposeLampHolder(holder);
+    this.lampHolders.clear();
+    this.lampKey = '';
     if (!this.lampGroup) return;
     this.scene.remove(this.lampGroup);
-    this.lampGroup.traverse((object) => {
-      if (object instanceof THREE.Light) object.dispose();
-      if (object instanceof THREE.Mesh) object.geometry.dispose();
-    });
     this.lampGroup = null;
   }
 
