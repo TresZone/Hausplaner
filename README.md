@@ -65,7 +65,7 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Als Datei speichern und später wieder öffnen
 - Export als Bild (PNG), als druckfertiger Plan (PDF) oder als 3D-Modell (glTF)
 - **Mit Claude bearbeiten:** Die App kopiert einen fertigen Auftrag samt Plan, du fügst ihn in deinen eigenen Claude-Chat ein und holst die Antwort über **Aus Zwischenablage laden** zurück – mit Rückgängig
-- Offenes Dateiformat: [docs/PLAN-FORMAT.md](docs/PLAN-FORMAT.md) beschreibt es so, dass Claude oder andere KI-Assistenten Grundrisse (z. B. aus einem Bild) als Hausplaner-Datei erstellen können
+- Offenes Dateiformat: [docs/PLAN-FORMAT.md](docs/PLAN-FORMAT.md) beschreibt es so, dass Claude oder andere KI-Assistenten Grundrisse (z. B. aus einem Bild) als Hausplaner-Datei erstellen können. Beim Öffnen repariert die App typische Fehler solcher Dateien selbst: doppelt eingetragene Wände werden zusammengefasst, Garagentore, die ins Freie fahren würden, umgedreht, gestreckte Treppen nach Maß in echte Maße umgerechnet
 
 ## Bilder
 

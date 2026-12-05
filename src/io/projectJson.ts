@@ -170,7 +170,7 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
   // Walls: the ids as written in the file, so openings can refer to them even if an id had to be replaced
   const wallIdsInFile = new Map<string, string>();
   let shortWalls = 0;
-  const walls: Wall[] = list(value.walls).flatMap((wall, i) => {
+  const writtenWalls: Wall[] = list(value.walls).flatMap((wall, i) => {
     const start = point(wall.start, `${where}, Wand ${i + 1}, start`);
     const end = point(wall.end, `${where}, Wand ${i + 1}, end`);
     if (Math.hypot(end.x - start.x, end.y - start.y) < 1) {
@@ -192,11 +192,39 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     ];
   });
   if (shortWalls > 0) warnings.push(`${where}: ${shortWalls} Wand/Wände ohne Länge übersprungen.`);
-  const duplicates = duplicateWalls(walls);
+  // A wall written twice (same two end points) is kept once: the copy's doors and windows move onto it
+  const duplicates = duplicateWalls(writtenWalls);
+  const redirects = new Map(duplicates.map((duplicate) => [duplicate.copy.id, duplicate]));
+  const merged = new Map(duplicates.map((duplicate) => [duplicate.kept.id, duplicate]));
+  const walls: Wall[] = writtenWalls.flatMap((wall) => {
+    if (redirects.has(wall.id)) return [];
+    const copies = duplicates.filter((duplicate) => duplicate.kept.id === wall.id);
+    if (!merged.has(wall.id)) return [wall];
+    // The thicker and higher of the two; materials of the copy fill in what the wall lacks
+    let result: Wall = wall;
+    for (const { copy, reversed } of copies) {
+      const left = reversed ? copy.materialRightId : copy.materialLeftId;
+      const right = reversed ? copy.materialLeftId : copy.materialRightId;
+      result = {
+        ...result,
+        thickness: Math.max(result.thickness, copy.thickness),
+        height: Math.max(result.height, copy.height),
+        ...(result.materialLeftId === undefined && left !== undefined ? { materialLeftId: left } : {}),
+        ...(result.materialRightId === undefined && right !== undefined ? { materialRightId: right } : {}),
+      };
+    }
+    return [result];
+  });
+  // Ids as written, so an opening on a removed copy is measured along the copy's own direction
+  const fileWallIds = new Map(wallIdsInFile);
+  for (const [fileId, id] of wallIdsInFile) {
+    const duplicate = redirects.get(id);
+    if (duplicate) wallIdsInFile.set(fileId, duplicate.kept.id);
+  }
   if (duplicates.length > 0) {
     warnings.push(
-      `${where}: ${duplicates.length} Wand/Wände doppelt eingetragen (${duplicates.slice(0, 3).map(([a, b]) => `„${a}“ = „${b}“`).join(', ')}` +
-        `${duplicates.length > 3 ? ' …' : ''}). Eine davon kann gelöscht werden.`,
+      `${where}: ${duplicates.length} doppelt eingetragene Wand/Wände zusammengefasst ` +
+        `(${duplicates.slice(0, 3).map(({ kept, copy }) => `„${copy.id}“ in „${kept.id}“`).join(', ')}${duplicates.length > 3 ? ' …' : ''}).`,
     );
   }
 
@@ -213,7 +241,14 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     const window = opening.kind === 'window';
     const width = size(opening.width, window ? 126 : 88.5);
     const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+    // On a copy that runs the other way: measured from the other end, and the door keeps its real side
+    const writtenId = typeof opening.wallId === 'string' ? fileWallIds.get(opening.wallId) : undefined;
+    const reversed = writtenId !== undefined && redirects.get(writtenId)?.reversed === true;
+    const garage = opening.doorStyle === 'garage';
+    const swingFlipped = (opening.swingFlipped === true) !== (reversed && !window && !garage);
+    const hingeFlipped = (opening.hingeFlipped === true) !== (reversed && !window);
     let offset = num(opening.offset, length / 2);
+    if (reversed && typeof opening.offset === 'number') offset = length - offset;
     // Center beyond the wall's ends: put it back onto the wall
     if (offset < 0 || offset > length) {
       offset = Math.min(Math.max(offset, Math.min(width / 2, length / 2)), Math.max(length - width / 2, length / 2));
@@ -228,8 +263,8 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
         width,
         height: size(opening.height, window ? 138.5 : 201),
         sillHeight: Math.max(0, num(opening.sillHeight, window ? 90 : 0)),
-        ...(opening.swingFlipped === true ? { swingFlipped: true } : {}),
-        ...(opening.hingeFlipped === true ? { hingeFlipped: true } : {}),
+        ...(swingFlipped ? { swingFlipped: true } : {}),
+        ...(hingeFlipped ? { hingeFlipped: true } : {}),
         ...(isDoorStyle(opening.doorStyle) ? { doorStyle: opening.doorStyle } : {}),
         ...(isDoorFinish(opening.doorFinish) ? { doorFinish: opening.doorFinish } : {}),
       },
@@ -306,18 +341,32 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
   };
 }
 
-/** Pairs of walls with the same two end points (written twice by mistake). */
-function duplicateWalls(walls: readonly Wall[]): Array<[string, string]> {
-  const seen = new Map<string, string>();
-  const result: Array<[string, string]> = [];
-  const key = (p: Vec2) => `${Math.round(p.x * 10)},${Math.round(p.y * 10)}`;
-  for (const wall of walls) {
-    const [a, b] = [key(wall.start), key(wall.end)].sort();
-    const id = `${a}|${b}`;
-    const first = seen.get(id);
-    if (first) result.push([first, wall.id]);
-    else seen.set(id, wall.id);
-  }
+/** End points closer than this (cm) count as the same point when looking for walls written twice. */
+const DUPLICATE_TOLERANCE = 1;
+
+interface DuplicateWall {
+  readonly kept: Wall;
+  readonly copy: Wall;
+  /** The copy runs from the kept wall's end to its start. */
+  readonly reversed: boolean;
+}
+
+/** Walls with the same two end points (written twice by mistake); the first one is kept. */
+function duplicateWalls(walls: readonly Wall[]): DuplicateWall[] {
+  const near = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y) <= DUPLICATE_TOLERANCE;
+  const result: DuplicateWall[] = [];
+  const copies = new Set<string>();
+  walls.forEach((kept, i) => {
+    if (copies.has(kept.id)) return;
+    for (const copy of walls.slice(i + 1)) {
+      if (copies.has(copy.id)) continue;
+      const same = near(kept.start, copy.start) && near(kept.end, copy.end);
+      const reversed = near(kept.start, copy.end) && near(kept.end, copy.start);
+      if (!same && !reversed) continue;
+      copies.add(copy.id);
+      result.push({ kept, copy, reversed: !same });
+    }
+  });
   return result;
 }
 
