@@ -405,7 +405,7 @@ Beim Öffnen prüft die App die Datei und repariert, was geht:
 - Treppenmaße außerhalb der erlaubten Bereiche werden auf den nächsten gültigen Wert gesetzt,
 - eine über `scale` gestreckte Treppe nach Maß (`stair-custom`) bekommt dieselbe Grundfläche über ihre Maße (`width`, `gap`, `tread`, `landingDepth`), `scale.x` und `scale.y` werden 1.
 
-Ein Garagentor, das nach außen statt in die Garage fahren würde (`swingFlipped` an einer Wand mit nur einer Raumseite), wird umgedreht. Außerdem **warnt** die App (ohne etwas zu ändern) bei doppelt eingetragenen Wänden.
+Ein Garagentor, das nach außen statt in die Garage fahren würde (`swingFlipped` an einer Wand mit nur einer Raumseite), wird umgedreht. Doppelt eingetragene Wände (gleiche Endpunkte, auch in umgekehrter Richtung, bis 1 cm Abweichung) werden zu einer zusammengefasst; Türen und Fenster der doppelten Wand wandern mit, an dieselbe Stelle und mit derselben Öffnungsrichtung. Decken gibt es in der Datei nicht: sie entstehen aus den erkannten Räumen und können daher nicht doppelt sein.
 
 Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateien (kein JSON, keine Stockwerke, neuere Formatversion) werden mit einer verständlichen Meldung abgelehnt – der aktuelle Plan bleibt dann unverändert.
 
