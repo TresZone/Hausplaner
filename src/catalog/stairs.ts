@@ -1,3 +1,4 @@
+import type { StairConfig } from '../model/types';
 import type { CatalogItem, Part, StairRailPoint } from './types';
 
 /**
@@ -178,5 +179,229 @@ function spiral(diameter: number): CatalogItem {
   };
 }
 
-export const STAIR_ITEMS: readonly CatalogItem[] = [straight(100), lShaped(false), lShaped(true), spiral(160)];
+// ---------------------------------------------------------------- stairs made to measure (format 7)
+
+/** Catalog id of the stair made to measure; its shape and dimensions are stored in PlacedObject.stair. */
+export const CUSTOM_STAIR_ID = 'stair-custom';
+
+/** What a new stair made to measure looks like: straight with a landing in the middle. */
+export const DEFAULT_STAIR_CONFIG: StairConfig = {
+  shape: 'straight',
+  turn: 'left',
+  width: 100,
+  risers: 16,
+  tread: 26,
+  landingAfter: 8,
+  landingDepth: 100,
+  gap: 10,
+};
+
+/** Allowed ranges of the values (cm / count). */
+export const STAIR_LIMITS = {
+  width: [50, 250],
+  risers: [3, 30],
+  tread: [15, 45],
+  landingDepth: [50, 400],
+  gap: [0, 150],
+} as const;
+
+const clampTo = (value: number, [min, max]: readonly [number, number], fallback: number) =>
+  Number.isFinite(value) ? Math.min(Math.max(value, min), max) : fallback;
+
+/** A stair config with every value inside its range and a landing that fits the number of risers. */
+export function normalizeStairConfig(config: Partial<StairConfig> | undefined): StairConfig {
+  const base = { ...DEFAULT_STAIR_CONFIG, ...config };
+  const shape = base.shape === 'l' || base.shape === 'u' ? base.shape : 'straight';
+  const risers = Math.round(clampTo(base.risers, STAIR_LIMITS.risers, DEFAULT_STAIR_CONFIG.risers));
+  // L and U need at least one step before and after the landing; straight stairs may have no landing (0)
+  const minLanding = shape === 'straight' ? 0 : 1;
+  const landingAfter = Math.round(Math.min(Math.max(Number.isFinite(base.landingAfter) ? base.landingAfter : 0, minLanding), risers - 2));
+  return {
+    shape,
+    turn: base.turn === 'right' ? 'right' : 'left',
+    width: clampTo(base.width, STAIR_LIMITS.width, DEFAULT_STAIR_CONFIG.width),
+    risers,
+    tread: clampTo(base.tread, STAIR_LIMITS.tread, DEFAULT_STAIR_CONFIG.tread),
+    landingAfter: Math.max(landingAfter, minLanding),
+    landingDepth: clampTo(base.landingDepth, STAIR_LIMITS.landingDepth, DEFAULT_STAIR_CONFIG.landingDepth),
+    gap: clampTo(base.gap, STAIR_LIMITS.gap, DEFAULT_STAIR_CONFIG.gap),
+  };
+}
+
+/** Stable key of a config, used as the id of the generated item (furniture models are cached per id). */
+const configKey = (c: StairConfig) =>
+  `${CUSTOM_STAIR_ID}:${c.shape}:${c.turn}:${c.width}:${c.risers}:${c.tread}:${c.landingAfter}:${c.landingDepth}:${c.gap}`;
+
+const customCache = new Map<string, CatalogItem>();
+
+/** The catalog item of a stair made to measure (cached, so the same config gives the same object). */
+export function customStairItem(config: Partial<StairConfig> | undefined): CatalogItem {
+  const normalized = normalizeStairConfig(config);
+  const key = configKey(normalized);
+  let item = customCache.get(key);
+  if (!item) {
+    item = buildCustomStair(normalized, key);
+    if (customCache.size > 200) customCache.clear();
+    customCache.set(key, item);
+  }
+  return item;
+}
+
+/**
+ * Builds a stair made to measure. Like the catalog stairs it is made of step blocks; it walks up from the
+ * front (+y) to the back (−y). The landing counts as one step (it is one riser higher than the step before).
+ * L and U stairs are built turning left and mirrored for a right turn.
+ */
+function buildCustomStair(config: StairConfig, id: string): CatalogItem {
+  const { shape, width: w, risers, tread, landingAfter: a } = config;
+  const riseOf = (index: number) => (STAIR_HEIGHT * (index + 1)) / risers;
+  const mirror = shape !== 'straight' && config.turn === 'right';
+  const mx = (x: number) => (mirror ? -x : x);
+  const parts: Part[] = [];
+  const cutouts: { x: number; y: number }[][] = [];
+  const railingSides: StairRailPoint[][] = [];
+  const box = (x0: number, y0: number, x1: number, y1: number) => {
+    const [l, r] = mirror ? [-x1, -x0] : [x0, x1];
+    return [{ x: l, y: y0 }, { x: r, y: y0 }, { x: r, y: y1 }, { x: l, y: y1 }];
+  };
+  /** Step block between x0..x1 and y0..y1 (unmirrored coordinates). */
+  const block = (x0: number, y0: number, x1: number, y1: number, top: number) =>
+    parts.push(step(mx((x0 + x1) / 2), (y0 + y1) / 2, x1 - x0, y1 - y0, top));
+  const r = (x: number, y: number, z: number) => rail(mx(x), y, z);
+  let width: number;
+  let depth: number;
+  const top = riseOf(risers - 1);
+
+  if (shape === 'straight') {
+    const landing = a > 0 ? config.landingDepth : 0;
+    // Without a landing every riser has a step; with one, the landing takes the place of step a
+    depth = a > 0 ? (risers - 1) * tread + landing : risers * tread;
+    width = w;
+    const d = depth / 2;
+    let y = d; // front edge of the next step
+    const nosings: { y: number; z: number }[] = [];
+    for (let i = 0; i < risers; i++) {
+      const length = a > 0 && i === a ? landing : tread;
+      const extra = i > 0 ? OVERLAP : 0;
+      nosings.push({ y, z: riseOf(i) });
+      block(-w / 2, y - length, w / 2, y + extra, riseOf(i));
+      y -= length;
+    }
+    cutouts.push(box(-w / 2, -d, w / 2, d));
+    for (const side of [-1, 1]) {
+      const x = side * (w / 2 - RAIL_INSET);
+      const points = [r(x, d, riseOf(0))];
+      if (a > 0) {
+        const landingFront = nosings[a]!.y;
+        // Level along the landing; the slope of the second flight starts one tread before its first nosing
+        points.push(r(x, landingFront, riseOf(a)), r(x, Math.min(landingFront, landingFront - landing + tread), riseOf(a)));
+      }
+      points.push(r(x, -d + tread, top), r(x, -d, top));
+      railingSides.push(points);
+    }
+  } else if (shape === 'l') {
+    const b = risers - a - 1; // steps after the landing
+    width = w + b * tread;
+    depth = w + a * tread;
+    const hw = width / 2;
+    const d = depth / 2;
+    const flightX0 = hw - w; // first flight runs along the right side
+    for (let i = 0; i < a; i++) {
+      const extra = i > 0 ? OVERLAP : 0;
+      block(flightX0, d - (i + 1) * tread, hw, d - i * tread + extra, riseOf(i));
+    }
+    block(flightX0, -d, hw, -d + w + OVERLAP, riseOf(a));
+    for (let i = 0; i < b; i++) {
+      const x1 = flightX0 - i * tread + OVERLAP; // towards the landing (+x)
+      block(flightX0 - (i + 1) * tread, -d, x1, -d + w, riseOf(a + 1 + i));
+    }
+    cutouts.push(box(flightX0, -d, hw, d), box(-hw, -d, flightX0, -d + w));
+    railingSides.push(
+      [
+        r(hw - RAIL_INSET, d, riseOf(0)),
+        r(hw - RAIL_INSET, -d + w, riseOf(a)),
+        r(hw - RAIL_INSET, -d + RAIL_INSET, riseOf(a)),
+        r(flightX0 + tread, -d + RAIL_INSET, riseOf(a)),
+        r(-hw + tread, -d + RAIL_INSET, top),
+        r(-hw, -d + RAIL_INSET, top),
+      ],
+      [
+        r(flightX0 + RAIL_INSET, d, riseOf(0)),
+        r(flightX0 + RAIL_INSET, -d + w - RAIL_INSET, riseOf(a)),
+        r(-hw + tread, -d + w - RAIL_INSET, top),
+        r(-hw, -d + w - RAIL_INSET, top),
+      ],
+    );
+  } else {
+    // U: first flight up along the right side, landing across the back, second flight back along the left
+    const b = risers - a - 1;
+    const landing = config.landingDepth;
+    width = 2 * w + config.gap;
+    depth = landing + Math.max(a, b) * tread;
+    const hw = width / 2;
+    const d = depth / 2;
+    const rightX0 = hw - w;
+    const leftX1 = -hw + w;
+    const landingEdge = -d + landing; // front edge of the landing
+    for (let i = 0; i < a; i++) {
+      const extra = i > 0 ? OVERLAP : 0;
+      // The first flight ends at the landing; with fewer steps than the second it starts further back
+      const front = landingEdge + a * tread;
+      block(rightX0, front - (i + 1) * tread, hw, front - i * tread + extra, riseOf(i));
+    }
+    block(-hw, -d, hw, landingEdge + OVERLAP, riseOf(a));
+    for (let i = 0; i < b; i++) {
+      const y0 = landingEdge + i * tread - OVERLAP; // towards the landing (−y)
+      block(-hw, y0, leftX1, landingEdge + (i + 1) * tread, riseOf(a + 1 + i));
+    }
+    const firstFront = landingEdge + a * tread;
+    const secondEnd = landingEdge + b * tread;
+    cutouts.push(box(-hw, -d, hw, landingEdge), box(rightX0, landingEdge, hw, firstFront), box(-hw, landingEdge, leftX1, secondEnd));
+    railingSides.push(
+      // Outside: up the first flight, around the back of the landing, along the second flight
+      [
+        r(hw - RAIL_INSET, firstFront, riseOf(0)),
+        r(hw - RAIL_INSET, landingEdge, riseOf(a)),
+        r(hw - RAIL_INSET, -d + RAIL_INSET, riseOf(a)),
+        r(-hw + RAIL_INSET, -d + RAIL_INSET, riseOf(a)),
+        r(-hw + RAIL_INSET, landingEdge - tread, riseOf(a)),
+        r(-hw + RAIL_INSET, secondEnd - tread, top),
+        r(-hw + RAIL_INSET, secondEnd, top),
+      ],
+      // Inside (along the gap): up the first flight, across the landing, along the second flight
+      [
+        r(rightX0 + RAIL_INSET, firstFront, riseOf(0)),
+        r(rightX0 + RAIL_INSET, landingEdge - RAIL_INSET, riseOf(a)),
+        r(leftX1 - RAIL_INSET, landingEdge - RAIL_INSET, riseOf(a)),
+        r(leftX1 - RAIL_INSET, secondEnd - tread, top),
+        r(leftX1 - RAIL_INSET, secondEnd, top),
+      ],
+    );
+  }
+
+  const names: Record<StairConfig['shape'], string> = {
+    straight: a > 0 ? 'Gerade Treppe mit Podest' : 'Gerade Treppe',
+    l: 'L-Treppe mit Podest',
+    u: 'U-Treppe mit Podest',
+  };
+  return {
+    id,
+    name: `${names[shape]} (nach Maß)`,
+    category: 'stairs',
+    width,
+    depth,
+    height: STAIR_HEIGHT,
+    againstWall: false,
+    stair: { cutouts, railingSides },
+    parts,
+  };
+}
+
+export const STAIR_ITEMS: readonly CatalogItem[] = [
+  straight(100),
+  lShaped(false),
+  lShaped(true),
+  spiral(160),
+  { ...customStairItem(DEFAULT_STAIR_CONFIG), id: CUSTOM_STAIR_ID, name: 'Treppe nach Maß (mit Podest)' },
+];
 

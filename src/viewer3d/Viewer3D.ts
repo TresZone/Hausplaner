@@ -27,7 +27,7 @@ import { buildFloor, disposeGroup, isSpotLamp, lampLights } from './sceneBuilder
 import { type FloorLamp, type LampBudget, LAMP_CHOICE_STEP, chooseLamps, floorAtHeight, floorLamps, lampBudget, lampChoiceKey, lampKey } from './lampChoice';
 import { DoorShadowWatch } from './doorShadows';
 import { PAINT_FRAMES } from '../utils/busy';
-import { buildRoof, roofBounds, roofRise } from './roofBuilder';
+import { buildFloorRoof, roofBounds, roofRise } from './roofBuilder';
 import { buildSite } from './siteBuilder';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
 import { SurfaceMaterials } from './surfaceMaterials';
@@ -983,7 +983,7 @@ export class Viewer3D {
     const floors = floorsBottomUp(this.services.project.project);
     const top = floors[floors.length - 1];
     if (!top) return 2.5;
-    const bounds = top.roof ? roofBounds(top) : null;
+    const bounds = top.roof ? roofBounds(top, top.roof) : null;
     const rise = top.roof && bounds ? roofRise(top.roof, bounds) : 0;
     const walls = top.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
     return Math.max((top.elevation + walls + rise) * CM, 2.5);
@@ -1042,7 +1042,9 @@ export class Viewer3D {
       const above = floorAbove(project, floor);
       const hasFloorAbove = above !== undefined;
       const aboveShown = above !== undefined && floors.includes(above);
-      const withRoof = showAll && floor.roof !== undefined;
+      // Top floor: its roof in the whole-house view. Lower floors: flat roofs over the parts the floor above
+      // does not cover, whenever that floor is shown too
+      const withRoof = hasFloorAbove ? aboveShown : showAll && floor.roof !== undefined;
       // Everything the floor's group depends on: the floor itself, the stairs below (holes, railings),
       // whether a floor lies above (wall height), the roof and the selection. Lamp lights are built apart
       // (updateLamps), so walking from room to room does not build the floors again
@@ -1076,8 +1078,8 @@ export class Viewer3D {
             aboveShown,
           },
         );
-        if (withRoof && floor.roof) {
-          const roof = buildRoof(floor, floor.roof, this.surfaces, this.materials.fascia);
+        if (withRoof) {
+          const roof = buildFloorRoof(floor, above, this.surfaces, this.materials.fascia);
           if (roof) built.add(roof);
         }
         return built;

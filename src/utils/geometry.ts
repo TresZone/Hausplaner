@@ -196,3 +196,31 @@ export function subtractConvexAll(polygon: readonly Vec2[], holes: readonly (rea
   for (const hole of holes) pieces = pieces.flatMap((piece) => subtractConvex(piece, hole));
   return pieces;
 }
+
+/**
+ * Moves every edge of a simple polygon outwards by `amount` (negative: inwards), with mitered corners.
+ * Works for both orientations. Very sharp corners are not clipped, which is fine for house outlines.
+ */
+export function offsetPolygon(polygon: readonly Vec2[], amount: number): Vec2[] {
+  if (polygon.length < 3 || amount === 0) return [...polygon];
+  const outwardSign = signedArea(polygon) > 0 ? -1 : 1;
+  const lines: { origin: Vec2; direction: Vec2 }[] = [];
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length < 1e-6) continue;
+    const direction = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+    const normal = { x: -direction.y * outwardSign, y: direction.x * outwardSign };
+    lines.push({ origin: { x: a.x + normal.x * amount, y: a.y + normal.y * amount }, direction });
+  }
+  const result: Vec2[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const previous = lines[(i - 1 + lines.length) % lines.length]!;
+    const current = lines[i]!;
+    const corner = lineIntersection(previous.origin, previous.direction, current.origin, current.direction);
+    // Parallel neighbours (a straight run split in two): the start of the current edge is the corner
+    result.push(corner ?? current.origin);
+  }
+  return result;
+}

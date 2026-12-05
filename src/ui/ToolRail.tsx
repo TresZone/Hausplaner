@@ -21,7 +21,7 @@ export const TOOLS: readonly ToolInfo[] = [
   { id: 'door', icon: 'door', label: 'Tür', shortcut: 'T', title: 'Tür in eine Wand setzen' },
   { id: 'window', icon: 'window', label: 'Fenster', shortcut: 'N', title: 'Fenster in eine Wand setzen' },
   { id: 'furniture', icon: 'sofa', label: 'Möbel', shortcut: 'M', title: 'Möbel aus dem Katalog einfügen' },
-  { id: 'stairs', icon: 'stairs', label: 'Treppe', shortcut: 'S', title: 'Treppe einsetzen: gerade, L-Form oder Wendeltreppe' },
+  { id: 'stairs', icon: 'stairs', label: 'Treppe', shortcut: 'S', title: 'Treppe einsetzen: gerade, L-Form, Wendeltreppe oder nach Maß mit Podest' },
   { id: 'site', icon: 'garden', label: 'Garten', shortcut: 'G', title: 'Gartenflächen zeichnen: Rasen, Terrasse, Weg, Kies, Beet, Wasser' },
 ];
 

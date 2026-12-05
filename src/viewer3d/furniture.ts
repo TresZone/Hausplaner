@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { findCatalogItem, partFinish } from '../catalog/catalog';
+import { partFinish } from '../catalog/catalog';
+import { objectItem } from '../catalog/objectItem';
 import { localToPlan, objectSize } from '../catalog/placement';
 import type { DetailPattern } from '../catalog/texturePixels';
 import { ARC_SEGMENTS, CUSHION_ROUNDNESS, hollowRings, prismCorners, rimBevel, roundedOutline, signedPow } from '../catalog/shapes';
@@ -111,16 +112,18 @@ export class FurnitureLibrary {
   build(objects: readonly PlacedObject[], selected: ReadonlySet<string>): THREE.Group {
     const group = new THREE.Group();
     group.name = 'furniture';
-    const byItem = new Map<string, PlacedObject[]>();
+    // Objects that look the same (same catalog item or the same variant) share one instanced model
+    const byItem = new Map<string, { item: CatalogItem; list: PlacedObject[] }>();
     for (const object of objects) {
-      const list = byItem.get(object.catalogId) ?? [];
-      list.push(object);
-      byItem.set(object.catalogId, list);
+      const item = objectItem(object);
+      const entry = byItem.get(item.id) ?? { item, list: [] };
+      entry.list.push(object);
+      byItem.set(item.id, entry);
     }
 
     const matrix = new THREE.Matrix4();
-    for (const [catalogId, list] of byItem) {
-      const pieces = this.template(findCatalogItem(catalogId));
+    for (const [catalogId, { item, list }] of byItem) {
+      const pieces = this.template(item);
       for (const piece of pieces) {
         const mesh = new THREE.InstancedMesh(piece.geometry, piece.material, list.length);
         mesh.name = `furniture:${catalogId}`;
@@ -286,7 +289,7 @@ function objectMatrix(object: PlacedObject, target: THREE.Matrix4): THREE.Matrix
 export function lampPositions(objects: readonly PlacedObject[]): LampPosition[] {
   const result: LampPosition[] = [];
   for (const object of objects) {
-    const light = findCatalogItem(object.catalogId).light;
+    const light = objectItem(object).light;
     if (!light) continue;
     const plan = localToPlan(object, { x: light.x, y: light.y });
     result.push({

@@ -4,7 +4,7 @@ import { floorAbove, floorBelow, floorsBottomUp, stairCutouts, stairwellRailings
 import type { Project } from '../model/types';
 import { FurnitureLibrary } from '../viewer3d/furniture';
 import { createMaterials, disposeMaterials } from '../viewer3d/materials';
-import { buildRoof } from '../viewer3d/roofBuilder';
+import { buildFloorRoof } from '../viewer3d/roofBuilder';
 import { buildFloor, disposeGroup } from '../viewer3d/sceneBuilder';
 import { buildSite } from '../viewer3d/siteBuilder';
 import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
@@ -52,8 +52,8 @@ export function buildExportScene(project: Project, options: ModelExportOptions):
       },
     );
     group.name = floor.name;
-    if (options.roof && floor.roof) {
-      const roof = buildRoof(floor, floor.roof, surfaces, materials.fascia);
+    if (options.roof) {
+      const roof = buildFloorRoof(floor, floorAbove(project, floor), surfaces, materials.fascia);
       if (roof) {
         roof.name = 'Dach';
         group.add(roof);

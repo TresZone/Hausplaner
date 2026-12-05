@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { findCatalogItem } from '../catalog/catalog';
+import { objectItem } from '../catalog/objectItem';
+import { PLACEHOLDER_COLOR, isPlaceholderId } from '../catalog/items/placeholder';
+import { CUSTOM_STAIR_ID } from '../catalog/stairs';
 import { DEFAULT_MATERIALS } from '../catalog/materials';
 import { objectSize } from '../catalog/placement';
 import {
@@ -7,6 +9,9 @@ import {
   deleteSelection,
   groundFloor,
   duplicateObjects,
+  mirrorObjects,
+  setObjectColor,
+  setObjectLabel,
   floorArea,
   openingStartDistance,
   renameRoom,
@@ -37,6 +42,8 @@ import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { DoorDesignPicker } from './DoorDesignPicker';
 import { StairRailingPicker } from './StairRailingPicker';
+import { StairConfigEditor } from './StairConfigEditor';
+import { PlanOrientation } from './PlanOrientation';
 import type { Floor, Opening, PlacedObject, Roof, RoofKind, Room, SiteArea, Wall } from '../model/types';
 import { DEFAULT_ROOF, MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
@@ -117,7 +124,7 @@ export function useSelectionTitle(): string {
   const count = selectionCount(selection);
   if (count === 0) return `${floor.name} · ${formatSquareMeters(floorArea(floor))}`;
   if (count === 1 && siteAreas[0]) return siteKindInfo(siteAreas[0].kind).name;
-  if (count === 1 && objects[0]) return findCatalogItem(objects[0].catalogId).name;
+  if (count === 1 && objects[0]) return objectItem(objects[0]).name;
   if (count === 1 && rooms[0]) return rooms[0].name;
   if (count === 1 && walls[0]) return 'Wand';
   if (count === 1 && openings[0]) return openings[0].kind === 'door' ? 'Tür' : 'Fenster';
@@ -223,13 +230,17 @@ function FloorSummary({ services }: { services: EditorServices }) {
       {isTop ? (
         <RoofSettings services={services} floor={floor} />
       ) : (
-        <p className="note">Das Dach stellst du im obersten Geschoss ein.</p>
+        <p className="note">
+          Das Dach stellst du im obersten Geschoss ein. Teile dieses Geschosses ohne Geschoss darüber (z. B. eine Garage)
+          bekommen in 3D automatisch ein Flachdach.
+        </p>
       )}
+      {project.floors.some((candidate) => candidate.walls.length > 0) && <PlanOrientation services={services} />}
       <details className="help">
         <summary>Tastenkürzel und Gesten</summary>
         <ul>
           <li><b>V</b> Auswählen · <b>W</b> Wand · <b>T</b> Tür · <b>N</b> Fenster · <b>M</b> Möbel · <b>G</b> Garten</li>
-          <li><b>R</b> Möbel um 90° drehen · <b>Strg+D</b> duplizieren</li>
+          <li><b>R</b> Möbel um 90° drehen · <b>X</b> spiegeln · <b>Strg+D</b> duplizieren</li>
           <li>Beim Zeichnen Länge in cm tippen + <b>Enter</b></li>
           <li><b>Shift</b> halten: Magnet kurz aus</li>
           <li><b>Entf</b> löschen · <b>Strg+Z</b> / <b>Strg+Y</b></li>
@@ -371,11 +382,20 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
   const sizes = objects.map((object) => objectSize(object));
   const set = (values: Parameters<typeof setObjectProperties>[2]) => setObjectProperties(services, ids, values);
   const commonSize = (pick: (size: (typeof sizes)[number]) => number) => common(sizes, pick);
+  const allStairs = objects.every((object) => objectItem(object).stair);
+  // Stairs made to measure get their width and depth from their dimensions (see StairConfigEditor)
+  const custom = objects.some((object) => object.catalogId === CUSTOM_STAIR_ID);
+  const placeholders = objects.every((object) => isPlaceholderId(object.catalogId));
   return (
     <>
-      <h2>{single ? findCatalogItem(single.catalogId).name : `${objects.length} Möbel`}</h2>
-      <NumberField label="Breite" value={commonSize((size) => round1(size.width))} unit="cm" min={1} onCommit={(width) => set({ width })} />
-      <NumberField label="Tiefe" value={commonSize((size) => round1(size.depth))} unit="cm" min={1} onCommit={(depth) => set({ depth })} />
+      <h2>{single ? (single.label ? `${single.label}` : objectItem(single).name) : `${objects.length} Möbel`}</h2>
+      {placeholders && <PlaceholderFields services={services} objects={objects} />}
+      {!custom && (
+        <>
+          <NumberField label="Breite" value={commonSize((size) => round1(size.width))} unit="cm" min={1} onCommit={(width) => set({ width })} />
+          <NumberField label="Tiefe" value={commonSize((size) => round1(size.depth))} unit="cm" min={1} onCommit={(depth) => set({ depth })} />
+        </>
+      )}
       <NumberField label="Höhe" value={commonSize((size) => round1(size.height))} unit="cm" min={1} onCommit={(height) => set({ height })} />
       <NumberField label="Drehung" value={common(objects, (object) => object.rotation)} unit="°" onCommit={(rotation) => set({ rotation })} />
       <NumberField
@@ -384,8 +404,9 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
         unit="cm"
         onCommit={(elevation) => set({ elevation })}
       />
-      {objects.every((object) => findCatalogItem(object.catalogId).stair) && (
+      {allStairs && (
         <>
+          <StairConfigEditor services={services} stairs={objects} />
           <StairRailingPicker services={services} stairs={objects} />
           <p className="note">
             Die Treppe führt ins Geschoss darüber; dort entsteht automatisch eine Deckenöffnung, so groß wie für die
@@ -394,7 +415,7 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
           </p>
         </>
       )}
-      {objects.every((object) => findCatalogItem(object.catalogId).light) && (
+      {objects.every((object) => objectItem(object).light) && (
         <LampBrightness services={services} objects={objects} />
       )}
       <div className="button-pair">
@@ -408,15 +429,70 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
         </button>
       </div>
       <div className="button-row">
+        <button
+          onClick={() => mirrorObjects(services, ids)}
+          aria-pressed={objects.every((object) => object.mirrored)}
+          title="Links und rechts tauschen, z. B. beim Ecksofa die lange Seite auf die andere Seite (Taste X)"
+        >
+          <Icon name="mirror" />
+          Spiegeln
+        </button>
         <button onClick={() => duplicateObjects(services, ids)} title="Duplizieren (Strg+D)">
           <Icon name="duplicate" />
           Duplizieren
         </button>
-        <button onClick={() => resetObjectSize(services, ids)} title="Größe aus dem Katalog wiederherstellen">
-          <Icon name="resetSize" />
-          Originalgröße
-        </button>
+        {!custom && (
+          <button onClick={() => resetObjectSize(services, ids)} title="Größe aus dem Katalog wiederherstellen">
+            <Icon name="resetSize" />
+            Originalgröße
+          </button>
+        )}
       </div>
+    </>
+  );
+}
+
+/** Label and color of placeholders: e.g. "Wärmepumpe" in light blue. */
+function PlaceholderFields({ services, objects }: { services: EditorServices; objects: readonly PlacedObject[] }) {
+  const ids = objects.map((object) => object.id);
+  const same = (pick: (object: PlacedObject) => string) => (objects.every((object) => pick(object) === pick(objects[0]!)) ? pick(objects[0]!) : null);
+  const stored = same((object) => object.label ?? '') ?? '';
+  const [label, setLabel] = useState(stored);
+  useEffect(() => setLabel(stored), [stored]);
+  const color = same((object) => object.color ?? PLACEHOLDER_COLOR) ?? PLACEHOLDER_COLOR;
+  return (
+    <>
+      <label className="field" title="Text auf dem Platzhalter im Plan, z. B. Wärmepumpe oder Einbauschrank">
+        <span>Beschriftung</span>
+        <span className="field-input">
+          <input
+            className="text"
+            value={label}
+            maxLength={60}
+            placeholder="z. B. Wärmepumpe"
+            onChange={(e) => setLabel(e.target.value)}
+            onBlur={() => setObjectLabel(services, ids, label)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              if (e.key === 'Escape') {
+                setLabel(stored);
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+            aria-label="Beschriftung des Platzhalters"
+          />
+        </span>
+      </label>
+      <label className="field color-field">
+        <span>Farbe</span>
+        <input
+          type="color"
+          value={color}
+          onChange={(e) => setObjectColor(services, ids, e.target.value, `placeholder-color-${ids.join(',')}`)}
+          aria-label="Farbe des Platzhalters"
+        />
+      </label>
+      <p className="note">Platzhalter stehen für alles, was es im Katalog nicht gibt. Größe, Farbe und Beschriftung stellst du frei ein.</p>
     </>
   );
 }

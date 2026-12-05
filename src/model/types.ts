@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 6;
+export const MODEL_VERSION = 7;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -67,6 +67,11 @@ export interface Roof {
   /** Shed roofs: the high side is at the larger coordinate instead of the smaller one. */
   readonly flipped?: boolean;
   readonly materialId?: Id;
+  /**
+   * Turn of the roof in the plan (degrees, clockwise, format 7): set when the whole plan is turned by an angle
+   * that is not a multiple of 90°, so the roof follows the house. Missing = 0.
+   */
+  readonly angle?: number;
 }
 
 export type SiteAreaKind = 'lawn' | 'terrace' | 'paving' | 'gravel' | 'bed' | 'water';
@@ -197,6 +202,44 @@ export interface PlacedObject {
   readonly brightness?: number;
   /** Stairs only (format 4): railing along the free sides of the stair. Missing = "none". */
   readonly railing?: StairRailingStyle;
+  /** Mirrored left–right (format 7), e.g. a corner sofa with the long side on the other end. Missing = false. */
+  readonly mirrored?: boolean;
+  /** Placeholders only (format 7): text shown on the box in the plan, e.g. "Wärmepumpe". */
+  readonly label?: string;
+  /** Placeholders only (format 7): color of the box as "#rrggbb". Missing = the catalog color. */
+  readonly color?: string;
+  /** Stair made to measure only (format 7, catalogId "stair-custom"): shape and dimensions. */
+  readonly stair?: StairConfig;
+}
+
+/**
+ * Shape of a stair made to measure (format 7):
+ * straight (gerade, optionally with a landing in between), L-shaped (viertelgewendelt mit Podest)
+ * or U-shaped (halbgewendelt mit Podest, the second flight comes back next to the first).
+ */
+export type StairShape = 'straight' | 'l' | 'u';
+export const STAIR_SHAPES: readonly StairShape[] = ['straight', 'l', 'u'];
+
+/**
+ * Dimensions of a stair made to measure (cm). The stair is built from these values, so the plan symbol,
+ * the 3D model, the stairwell and walking always match. Its height follows the floor height (scale.z).
+ */
+export interface StairConfig {
+  readonly shape: StairShape;
+  /** L and U: direction of the turn when walking up. */
+  readonly turn: 'left' | 'right';
+  /** Width of a flight (Laufbreite). */
+  readonly width: number;
+  /** Number of risers (Steigungen); the last step is level with the floor above. */
+  readonly risers: number;
+  /** Depth of a step (Auftritt). */
+  readonly tread: number;
+  /** Risers before the landing (Podest); straight stairs: 0 = no landing. */
+  readonly landingAfter: number;
+  /** Straight: length of the landing in walking direction. U: depth of the landing. L: not used (square). */
+  readonly landingDepth: number;
+  /** U only: gap between the two flights (Treppenauge). */
+  readonly gap: number;
 }
 
 /**
