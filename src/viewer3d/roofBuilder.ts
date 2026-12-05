@@ -3,7 +3,7 @@ import { DEFAULT_MATERIALS } from '../catalog/materials';
 import { detectOutlines } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Roof } from '../model/types';
-import { computeWallOutlines } from '../model/wallOutlines';
+import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
 import { boundsOf, offsetPolygon, polygonArea, subtractConvexAll, type Bounds } from '../utils/geometry';
 import { rotate, type Vec2 } from '../utils/vec2';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
@@ -111,6 +111,13 @@ function buildUncoveredRoofs(floor: Floor, above: Floor, surfaces: SurfaceMateri
   // Inner walls are covered like the rooms; outer walls of a room get a parapet where nothing is above them
   const parapets = new MeshBuilder();
   const outlines = computeWallOutlines(floor.walls);
+  const caps = computeJointCaps(floor.walls);
+  // Joints where three or more walls meet leave a small gap between their outlines, closed by one cap
+  // triangle per wall. A joint on an outer wall belongs to the parapet as a whole (also the triangle of the
+  // inner wall that ends there), otherwise the parapet would have a notch at every inner wall.
+  const joints = new Map<string, { triangles: Vec2[][]; parapet: boolean }>();
+  const jointKey = (p: Vec2) => `${Math.round(p.x * 10)},${Math.round(p.y * 10)}`;
+  const parapet = (piece: readonly Vec2[]) => parapets.addSlab(piece, top, top + PARAPET_HEIGHT, 0, 0, null);
   for (const wall of floor.walls) {
     if (wall.height < ceiling - 0.5) continue;
     const outline = outlines.get(wall.id);
@@ -118,9 +125,30 @@ function buildUncoveredRoofs(floor: Floor, above: Floor, surfaces: SurfaceMateri
     const sides = wallSideRooms(wall, floor.rooms);
     if (!sides.left && !sides.right) continue;
     const inner = sides.left !== null && sides.right !== null;
-    for (const piece of outsideOf(outline, covered)) {
-      if (inner) addFlatTop(cover, piece, coverHeight);
-      else parapets.addPrism(piece, top, top + PARAPET_HEIGHT);
+    for (const cap of caps.get(wall.id) ?? []) {
+      const key = jointKey(cap[2]);
+      const joint = joints.get(key) ?? { triangles: [], parapet: false };
+      joint.triangles.push([...cap]);
+      if (!inner) joint.parapet = true;
+      joints.set(key, joint);
+    }
+    const pieces = outsideOf(outline, covered);
+    if (inner) {
+      for (const piece of pieces) addFlatTop(cover, piece, coverHeight);
+      continue;
+    }
+    // Parapet: the whole wall outline where nothing is above it (one closed block that meets its neighbours
+    // in the same mitred joints as the walls below), otherwise the pieces outside the upper floor
+    const area = pieces.reduce((sum, piece) => sum + polygonArea(piece), 0);
+    const whole = Math.abs(area - polygonArea(outline)) < 1;
+    for (const piece of whole ? [outline] : pieces) parapet(piece);
+  }
+  for (const joint of joints.values()) {
+    for (const triangle of joint.triangles) {
+      for (const piece of outsideOf(triangle, covered)) {
+        if (joint.parapet) parapet(piece);
+        else addFlatTop(cover, piece, coverHeight);
+      }
     }
   }
   if (cover.isEmpty && parapets.isEmpty) return null;
