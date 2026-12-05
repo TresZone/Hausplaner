@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { type EditorServices, loadProject, loadSample, newProject } from '../editor2d/actions';
+import { openPlotDialog, setMode } from '../editor2d/plotActions';
 import type { ViewMode } from '../editor2d/editorState';
 import { pickProjectFile, projectFile } from '../io/projectFile';
 import { useStore } from '../utils/store';
@@ -57,6 +58,7 @@ export function TopBar({
   const canUndo = useStore(project, (s) => s.canUndo);
   const canRedo = useStore(project, (s) => s.canRedo);
   const undoLabel = useStore(project, (s) => s.undoLabel);
+  const online = useStore(project, (s) => s.project.mode === 'online');
   const redoLabel = useStore(project, (s) => s.redoLabel);
   const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -108,6 +110,10 @@ export function TopBar({
         onOpen={open}
         onSave={save}
         onExport={() => setExportOpen(true)}
+        onPlot={() => openPlotDialog(services)}
+        online={online}
+        // Switching off is always safe; switching on is explained first (in the plot dialog)
+        onToggleMode={() => (online ? setMode(services, 'offline') : openPlotDialog(services))}
         onClaude={() => setClaudeMode('edit')}
         onPaste={() => setClaudeMode('paste')}
         onSettings={() => setSettingsOpen(true)}
@@ -134,6 +140,19 @@ export function TopBar({
         <Icon name="save" />
         <span className="label">Speichern</span>
       </button>
+
+      {online && (
+        <button
+          className="online-badge"
+          data-tour="online"
+          onClick={() => openPlotDialog(services)}
+          title="Online-Modus: Grundstück suchen. Verbindungen nur auf Knopfdruck zu amtlichen Servern."
+          aria-label="Online-Modus – Grundstück suchen"
+        >
+          <Icon name="globe" size={18} />
+          <span className="label">Online</span>
+        </button>
+      )}
 
       <div className="segmented" role="tablist" aria-label="Ansicht" data-tour="views">
         {VIEW_OPTIONS.map((option) => (
@@ -195,6 +214,9 @@ export function AppMenu({
   onOpen,
   onSave,
   onExport,
+  onPlot,
+  online,
+  onToggleMode,
   onSample,
   onClaude,
   onPaste,
@@ -208,6 +230,11 @@ export function AppMenu({
   onOpen: () => void;
   onSave: () => void;
   onExport: () => void;
+  /** Opens the plot dialog ("Grundstück laden"). */
+  onPlot: () => void;
+  /** The open project is in online mode. */
+  online: boolean;
+  onToggleMode: () => void;
   onSample: () => void;
   onClaude: () => void;
   onPaste: () => void;
@@ -273,6 +300,9 @@ export function AppMenu({
           {item('open', 'Öffnen …', 'Strg+O', onOpen)}
           {item('save', 'Speichern', 'Strg+S', onSave)}
           {item('export', 'Exportieren …', 'PNG · PDF · 3D', onExport)}
+          <hr />
+          {item('plot', 'Grundstück laden …', online ? 'Online' : 'Datei', onPlot)}
+          {item(online ? 'shield' : 'globe', online ? 'Offline-Modus einschalten' : 'Online-Modus einschalten …', '', onToggleMode)}
           <hr />
           {item('sample', 'Beispielhaus laden', '', onSample)}
           <hr />

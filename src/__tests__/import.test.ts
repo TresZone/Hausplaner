@@ -137,12 +137,13 @@ describe('editing with Claude via the clipboard', () => {
     const services: EditorServices = { project: new ProjectStore(before), editor: new EditorStore(before.floors[0]!.id) };
     const next = parsePastedProject(example).project;
     replaceProjectUndoable(services, next);
-    expect(services.project.project).toBe(next);
+    expect(services.project.project).toEqual(next);
+    const replaced = services.project.project;
     expect(services.editor.get().activeFloorId).toBe(next.floors[0]!.id);
     expect(services.project.get().undoLabel).toBe('Plan aus Zwischenablage');
     services.project.undo();
     expect(services.project.project).toBe(before);
     services.project.redo();
-    expect(services.project.project).toBe(next);
+    expect(services.project.project).toBe(replaced);
   });
 });

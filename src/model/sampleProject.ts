@@ -3,7 +3,7 @@ import { createId } from './ids';
 import { addFloorOnTop, createSiteArea, DEFAULT_ROOF } from './projectCommands';
 import { detectRooms, reconcileRooms } from './rooms';
 import { pointInPolygon } from '../utils/geometry';
-import type { Floor, PlacedObject, Project, Vec2 } from './types';
+import type { Floor, Parcel, PlacedObject, Project, Vec2 } from './types';
 
 /**
  * Example house: ground floor (see createSampleFloor), an upper floor reached by a straight stair,
@@ -20,8 +20,31 @@ export function createSampleProject(): Project {
   return {
     ...stacked,
     floors: floors.map((floor, i) => (i === floors.length - 1 ? { ...floor, roof: { ...DEFAULT_ROOF } } : floor)),
-    site: { areas: createSampleGarden() },
+    site: { areas: createSampleGarden(), parcels: createSampleParcels() },
   };
+}
+
+/**
+ * A made-up plot around the house and garden with three neighbours (no real place, no map link), so the
+ * sample and the tour show what a loaded plot looks like without contacting any server.
+ */
+function createSampleParcels(): Parcel[] {
+  const p = (x: number, y: number): Vec2 => ({ x, y });
+  const parcel = (main: boolean, number: string, polygon: Vec2[]): Parcel => ({
+    id: createId('parcel'),
+    main,
+    label: `Flurstück ${number}`,
+    district: 'Musterhausen',
+    flur: '1',
+    number,
+    polygon,
+  });
+  return [
+    parcel(true, '123/4', [p(-620, -480), p(1320, -520), p(1360, 1520), p(-600, 1480)]),
+    parcel(false, '123/3', [p(-2100, -450), p(-620, -480), p(-600, 1480), p(-2080, 1450)]),
+    parcel(false, '124', [p(1320, -520), p(2850, -550), p(2880, 1550), p(1360, 1520)]),
+    parcel(false, '131/2', [p(-2080, 1450), p(2880, 1550), p(2900, 2900), p(-2060, 2850)]),
+  ];
 }
 
 /** Upper floor: open gallery around the stairwell, bathroom, two bedrooms. */

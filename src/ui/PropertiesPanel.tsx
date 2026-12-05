@@ -5,6 +5,7 @@ import { objectSize } from '../catalog/placement';
 import {
   activeFloor,
   deleteSelection,
+  groundFloor,
   duplicateObjects,
   floorArea,
   openingStartDistance,
@@ -48,6 +49,7 @@ import { useServices } from './AppContext';
 import { Icon } from './icons';
 import { MaterialPicker } from './MaterialPicker';
 import { NumberField } from './NumberField';
+import { PlotSection } from './PlotSection';
 
 /** Same value for all items -> that value, otherwise null ("mixed"). */
 /** The shared material id of several surfaces, or "mixed" when they differ. */
@@ -174,6 +176,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
     <>
       <h2>{floor.name}</h2>
       <HouseName services={services} />
+      {groundFloor(project)?.id === floor.id && <PlotSection services={services} />}
       <FloorSettings services={services} floor={floor} />
       <dl className="facts">
         <dt>Wände</dt>

@@ -18,6 +18,7 @@ import {
   type WallProps,
 } from '../model/commands';
 import { createEmptyProject } from '../model/factory';
+import { mainParcel } from '../model/parcels';
 import { createSampleProject } from '../model/sampleProject';
 import {
   addFloorOnTop,
@@ -37,7 +38,7 @@ import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
 import { wallSideRooms, type WallSide } from '../model/surfaces';
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Floor, Id, Opening, PlacedObject, Project, Roof, Room, Site, SiteArea, SiteAreaKind, StairRailingStyle, Wall } from '../model/types';
+import type { Floor, Id, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairRailingStyle, Wall } from '../model/types';
 import { boundsOf } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
 import { roundToStep } from '../utils/math';
@@ -87,6 +88,8 @@ export function fitView(services: EditorServices): void {
   const { viewportWidth, viewportHeight } = services.editor.get();
   if (viewportWidth === 0 || viewportHeight === 0) return;
   const points: Vec2[] = activeFloor(services).walls.flatMap((wall) => [wall.start, wall.end]);
+  // An empty plan with a loaded plot shows the plot (the house is planned on it)
+  if (points.length === 0) points.push(...(mainParcel(services.project.project.site)?.polygon ?? []));
   const bounds = boundsOf(points) ?? { minX: -100, minY: -100, maxX: 900, maxY: 700 };
   services.editor.set({ view: fitBounds(bounds, viewportWidth, viewportHeight) });
 }
@@ -256,8 +259,19 @@ export function loadProject(services: EditorServices, project: Project): void {
  * Replaces the plan with one pasted from Claude's answer, as one undoable step: Strg+Z brings the
  * previous plan back.
  */
-export function replaceProjectUndoable(services: EditorServices, project: Project): void {
-  services.project.execute(replaceProjectCommand(services.project.project, project));
+export function replaceProjectUndoable(services: EditorServices, pasted: Project): void {
+  const current = services.project.project;
+  // The pasted plan never switches the mode (going online needs the user's own choice), and a plot loaded before
+  // stays when the answer leaves it out (chats usually drop the long boundary lists)
+  const project: Project = {
+    ...pasted,
+    mode: current.mode,
+    site:
+      pasted.site.parcels || !current.site.parcels
+        ? pasted.site
+        : { ...pasted.site, parcels: current.site.parcels, ...(current.site.geo ? { geo: current.site.geo } : {}) },
+  };
+  services.project.execute(replaceProjectCommand(current, project));
   const activeFloorId = services.editor.get().activeFloorId;
   services.editor.set({
     activeFloorId: project.floors.some((floor) => floor.id === activeFloorId) ? activeFloorId : (project.floors[0]?.id ?? ''),
@@ -316,9 +330,9 @@ export function renameProject(services: EditorServices, name: string): void {
   }
 }
 
-/** Starts an empty plan with a name chosen by the user (welcome screen, "Neue Zeichnung"). */
-export function newNamedProject(services: EditorServices, name: string): void {
-  loadProject(services, createEmptyProject(name.trim() || DEFAULT_HOUSE_NAME));
+/** Starts an empty plan with a name and mode chosen by the user (welcome screen, "Neue Zeichnung"). */
+export function newNamedProject(services: EditorServices, name: string, mode: ProjectMode = 'offline'): void {
+  loadProject(services, createEmptyProject(name.trim() || DEFAULT_HOUSE_NAME, mode));
 }
 
 /** Name of a new house when the user does not type one. */

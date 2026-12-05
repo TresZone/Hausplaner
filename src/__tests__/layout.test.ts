@@ -109,11 +109,11 @@ describe('top bar: house opens the menu, next to it saving', () => {
     const noop = () => undefined;
     const html = renderToStaticMarkup(
       createElement(AppMenu, {
-        onNew: noop, onOpen: noop, onSave: noop, onExport: noop, onSample: noop, onClaude: noop, onPaste: noop, onSettings: noop,
-        settingsLabel: 'Einstellungen', updateReady: false, extra: [], defaultOpen: true,
+        onNew: noop, onOpen: noop, onSave: noop, onExport: noop, onPlot: noop, online: false, onToggleMode: noop, onSample: noop,
+        onClaude: noop, onPaste: noop, onSettings: noop, settingsLabel: 'Einstellungen', updateReady: false, extra: [], defaultOpen: true,
       }),
     );
-    for (const label of ['Neues Projekt', 'Öffnen …', 'Speichern', 'Exportieren …', 'Beispielhaus laden', 'Mit Claude bearbeiten …', 'Aus Zwischenablage laden …', 'Einstellungen']) {
+    for (const label of ['Neues Projekt', 'Öffnen …', 'Speichern', 'Exportieren …', 'Grundstück laden …', 'Online-Modus einschalten …', 'Beispielhaus laden', 'Mit Claude bearbeiten …', 'Aus Zwischenablage laden …', 'Einstellungen']) {
       expect(html, label).toContain(label);
     }
   });

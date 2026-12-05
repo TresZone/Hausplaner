@@ -3,11 +3,12 @@ import { DEFAULT_HOUSE_NAME } from '../editor2d/actions';
 import { hasContent } from '../io/autosave';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { floorsBottomUp } from '../model/stairs';
-import type { Floor, Project } from '../model/types';
+import type { Floor, Project, ProjectMode } from '../model/types';
 import { formatSquareMeters } from '../utils/format';
 import { Icon, type IconName } from './icons';
 import { SketchBackdrop } from './SketchBackdrop';
 import { SketchWordmark } from './SketchWordmark';
+import { MODE_TEXTS } from './OnlineInfo';
 
 /** Short description of a plan for the welcome screen, e.g. "2 Geschosse · 5 Räume · 71,09 m²". */
 export function planSummary(project: Project): string {
@@ -43,8 +44,8 @@ export function WelcomeDialog({
   leaving?: boolean;
   onContinue: () => void;
   onTutorial: () => void;
-  /** Starts an empty plan with this name. */
-  onNew: (name: string) => void;
+  /** Starts an empty plan with this name, offline (as always) or online (with the plot search). */
+  onNew: (name: string, mode: ProjectMode) => void;
   /** Opens the file dialog; resolves true once a plan was loaded (false: cancelled or failed). */
   onOpen: () => Promise<boolean>;
   /** Esc on the first start: just close (the plan stays empty). */
@@ -55,6 +56,7 @@ export function WelcomeDialog({
   const resume = hasContent(project);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
+  const [mode, setMode] = useState<ProjectMode>('offline');
   const [opening, setOpening] = useState(false);
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export function WelcomeDialog({
 
   const submitName = (event: FormEvent) => {
     event.preventDefault();
-    onNew(name.trim() || DEFAULT_HOUSE_NAME);
+    onNew(name.trim() || DEFAULT_HOUSE_NAME, mode);
   };
 
   return (
@@ -125,6 +127,27 @@ export function WelcomeDialog({
               enterKeyHint="go"
             />
             <p>Den Namen kannst du später im Panel ändern, wenn nichts ausgewählt ist.</p>
+            <fieldset className="welcome-mode">
+              <legend>Wie möchtest du planen?</legend>
+              {(['offline', 'online'] as const).map((option) => (
+                <label key={option} className={`welcome-mode-option${mode === option ? ' active' : ''}`}>
+                  <input type="radio" name="welcome-mode" value={option} checked={mode === option} onChange={() => setMode(option)} />
+                  <span className="welcome-mode-icon" aria-hidden="true">
+                    <Icon name={option === 'online' ? 'globe' : 'shield'} size={22} />
+                  </span>
+                  <span className="welcome-mode-text">
+                    <strong>{MODE_TEXTS[option].title}</strong>
+                    <span>{MODE_TEXTS[option].text}</span>
+                  </span>
+                </label>
+              ))}
+              {mode === 'online' && (
+                <p className="welcome-mode-note">
+                  Gesendet wird nur, wonach du suchst: die Adresse an die Adresssuche von OpenStreetMap, Flurstücksangaben an das Land
+                  Hessen. Umstellen kannst du das später im Menü.
+                </p>
+              )}
+            </fieldset>
             <div className="welcome-name-actions">
               <button type="button" onClick={() => setNaming(false)}>
                 <Icon name="chevronLeft" size={18} />
@@ -162,8 +185,8 @@ export function WelcomeDialog({
               title="Neue Zeichnung"
               text={
                 resume
-                  ? 'Ein neues Haus mit leerem Plan. Der bisherige bleibt in den Einstellungen wiederherstellbar.'
-                  : 'Gleich loslegen mit einem leeren Plan.'
+                  ? 'Ein neues Haus mit leerem Plan – offline oder online mit Grundstückssuche. Der bisherige bleibt wiederherstellbar.'
+                  : 'Leerer Plan – offline wie gewohnt oder online mit deinem echten Grundstück (Hessen).'
               }
               onClick={() => setNaming(true)}
             />

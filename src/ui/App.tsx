@@ -38,6 +38,8 @@ import { Tour, type TourResult } from './Tour';
 import { beginTour, endTour, TOUR_STEPS, type TourSession } from './tourSteps';
 import { UpdateBanner } from './UpdateBanner';
 import { WelcomeDialog } from './WelcomeDialog';
+import { PlotDialog } from './PlotDialog';
+import type { ProjectMode } from '../model/types';
 
 interface Startup {
   readonly services: EditorServices;
@@ -80,6 +82,8 @@ export function App({ updates }: { updates: UpdateService }) {
   const [tour, setTour] = useState<TourSession | null>(null);
   const theme = useStore(services.editor, (s) => s.theme);
   const walking = useStore(services.editor, (s) => s.walking);
+  const plotDialogOpen = useStore(services.editor, (s) => s.plotDialogOpen);
+  const closePlotDialog = useCallback(() => services.editor.set({ plotDialogOpen: false }), [services]);
   const entering = useEntrance();
   const welcome = useExitTransition(welcomeOpen, WELCOME_EXIT_MS);
 
@@ -115,14 +119,19 @@ export function App({ updates }: { updates: UpdateService }) {
     setTour(beginTour(services));
   }, [closeWelcome, services]);
   const startDrawing = useCallback(
-    (name: string) => {
+    (name: string, mode: ProjectMode) => {
       // The last plan stays restorable ("Einstellungen › Vorherigen Grundriss wiederherstellen")
       if (hasContent(services.project.project)) backupAutosave();
-      newNamedProject(services, name);
+      newNamedProject(services, name, mode);
       closeWelcome();
       // The wall tool explains itself with its tip the first time
       services.editor.set({ tool: 'wall' });
-      services.editor.notify(`„${services.project.project.name}“ angelegt – zeichne die erste Wand`);
+      if (mode === 'online') {
+        // Online projects start with the plot search (the dialog is the feedback); drawing walls comes after
+        services.editor.set({ plotDialogOpen: true });
+      } else {
+        services.editor.notify(`„${services.project.project.name}“ angelegt – zeichne die erste Wand`);
+      }
     },
     [closeWelcome, services],
   );
@@ -172,6 +181,7 @@ export function App({ updates }: { updates: UpdateService }) {
             onDismiss={closeWelcome}
           />
         )}
+        {plotDialogOpen && !tour && <PlotDialog onClose={closePlotDialog} />}
         {tour && <Tour session={tour} onClose={finishTour} />}
       </div>
     </AppContext.Provider>
