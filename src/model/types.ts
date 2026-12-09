@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 10;
+export const MODEL_VERSION = 11;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -123,7 +123,16 @@ export interface SiteArea {
    * surroundings are loaded again. Areas drawn by hand never are.
    */
   readonly cadastre?: boolean;
+  /** Neighbouring house from the land registry (format 11): storeys above ground, when the registry knows them. */
+  readonly storeys?: number;
+  /**
+   * Neighbouring house (format 11): how the app estimated `height` – from the storeys in the registry, or a
+   * plain guess because the registry has no storeys. Missing: the height was entered by hand (or is older).
+   */
+  readonly heightFrom?: NeighbourHeightSource;
 }
+
+export type NeighbourHeightSource = 'storeys' | 'guess';
 
 /** Height of a neighbouring house without a known height (cm): two storeys. */
 export const NEIGHBOUR_HEIGHT = 650;

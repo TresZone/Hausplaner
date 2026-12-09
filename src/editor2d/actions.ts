@@ -459,7 +459,10 @@ export function setSiteAreaKind(services: EditorServices, ids: readonly Id[], ki
 
 /** Height of neighbouring houses (cm). */
 export function setNeighbourHeight(services: EditorServices, ids: readonly Id[], height: number): void {
-  const changes = new Map(ids.map((id) => [id, { height: Math.round(Math.min(Math.max(height, 100), 10000)) }] as const));
+  // A height entered by hand is no longer an estimate
+  const changes = new Map(
+    ids.map((id) => [id, { height: Math.round(Math.min(Math.max(height, 100), 10000)), heightFrom: undefined }] as const),
+  );
   services.project.execute(updateSiteAreas(services.project.project, changes, 'Höhe ändern'));
 }
 

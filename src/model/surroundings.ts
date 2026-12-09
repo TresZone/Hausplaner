@@ -1,4 +1,5 @@
 import { clipToHalfPlane, lineIntersection, pointInPolygon, polygonCentroid, polygonPerimeter, projectOnSegment, signedArea } from '../utils/geometry';
+import { formatMeters, formatMetersRough } from '../utils/format';
 import type { Utm } from '../utils/utm';
 import { type Vec2, distance, length, normalize, perp, scale, add, sub } from '../utils/vec2';
 import { createId } from './ids';
@@ -49,6 +50,19 @@ export function buildingHeight(building: Pick<BuildingData, 'function' | 'storey
   return NEIGHBOUR_HEIGHT;
 }
 
+/**
+ * How tall a neighbouring house is, for the plan: "2 Geschosse · ca. 6,5 m" when estimated from the registry's
+ * storeys, "Höhe geschätzt · ca. 6,5 m" when the registry has no storeys, "Höhe 8,00 m" when entered by hand.
+ */
+export function neighbourHeightText(area: Pick<SiteArea, 'height' | 'storeys' | 'heightFrom'>): string {
+  const height = area.height ?? NEIGHBOUR_HEIGHT;
+  if (area.heightFrom === 'storeys' && area.storeys) {
+    return `${area.storeys} ${area.storeys === 1 ? 'Geschoss' : 'Geschosse'} · ca. ${formatMetersRough(height)}`;
+  }
+  if (area.heightFrom === 'guess') return `Höhe geschätzt · ca. ${formatMetersRough(height)}`;
+  return `Höhe ${formatMeters(height)}`;
+}
+
 /** Street land in the registry: drawn as asphalt with sidewalks. Paths and squares become paving. */
 const STREET_USE = /straßenverkehr|strassenverkehr/i;
 const PAVED_USE = /^(weg|platz)$/i;
@@ -86,6 +100,8 @@ export function surroundingAreas(project: Project, data: SurroundingsData, cente
       height: buildingHeight(building),
       ...(label ? { label } : {}),
       cadastre: true,
+      ...(building.storeys ? { storeys: building.storeys } : {}),
+      heightFrom: building.storeys ? 'storeys' : 'guess',
     });
   }
 

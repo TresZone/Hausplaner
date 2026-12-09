@@ -1,7 +1,9 @@
 import { canvasMeasure, drawTextBlock, fitText } from './textLayout';
 import { roomAreaSquareMeters } from '../model/rooms';
-import { NEIGHBOUR_HEIGHT, type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type Wall } from '../model/types';
+import { type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type Wall } from '../model/types';
 import { parcelArea } from '../model/parcels';
+import { type BoundaryRun, arcLabel, boundaryRuns } from '../model/boundaryRuns';
+import { neighbourHeightText } from '../model/surroundings';
 import { boundsOf, labelPoint } from '../utils/geometry';
 import { formatMeters, formatSquareMeters } from '../utils/format';
 import { type Vec2, add, angleOf, cross, distance, normalize, perp, scale, sub } from '../utils/vec2';
@@ -374,9 +376,10 @@ function drawParcelLines(ctx: CanvasRenderingContext2D, view: ViewState, input: 
     ctx.lineWidth = 2.5;
     ctx.lineJoin = 'round';
     ctx.stroke();
-    // Boundary stones at the corners
+    // Boundary stones at the corners; the many short pieces of a curve get none in between
+    const runs = boundaryRuns(parcel.polygon);
     ctx.fillStyle = COLORS.background;
-    for (const corner of parcel.polygon) {
+    for (const corner of runs.map((run) => run.points[0]!)) {
       const s = worldToScreen(view, corner);
       ctx.beginPath();
       ctx.arc(s.x, s.y, 3.5, 0, Math.PI * 2);
@@ -384,31 +387,35 @@ function drawParcelLines(ctx: CanvasRenderingContext2D, view: ViewState, input: 
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
-    if (input.showDimensions) drawParcelSides(ctx, view, parcel, COLORS);
+    if (input.showDimensions) drawParcelSides(ctx, view, runs, signedAreaOf(parcel.polygon) > 0, COLORS);
     drawParcelName(ctx, view, parcel, COLORS);
   }
   ctx.restore();
 }
 
-/** Side lengths outside the plot, only for sides long enough on screen. */
-function drawParcelSides(ctx: CanvasRenderingContext2D, view: ViewState, parcel: Parcel, COLORS: PlanPalette): void {
-  const polygon = parcel.polygon;
-  const clockwise = signedAreaOf(polygon) > 0;
+/**
+ * Side lengths outside the plot, only for sides long enough on screen. A curve (many short pieces in the
+ * registry) gets one label with its length along the curve and its radius.
+ */
+function drawParcelSides(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  runs: readonly BoundaryRun[],
+  clockwise: boolean,
+  COLORS: PlanPalette,
+): void {
   ctx.font = '11px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (let i = 0; i < polygon.length; i++) {
-    const a = polygon[i]!;
-    const b = polygon[(i + 1) % polygon.length]!;
-    const length = distance(a, b);
-    if (length * view.scale < 70) continue;
+  for (const run of runs) {
+    if (run.length * view.scale < 70) continue;
     // Directions on screen (the view may be turned); turning keeps the polygon's orientation
-    const sa = worldToScreen(view, a);
-    const sb = worldToScreen(view, b);
+    const sa = worldToScreen(view, run.points[0]!);
+    const sb = worldToScreen(view, run.points[run.points.length - 1]!);
     const direction = normalize(sub(sb, sa));
     // Outside of the plot: to the left of the side for a clockwise polygon (on screen), otherwise to the right
     const outward = scale(perp(direction), clockwise ? -1 : 1);
-    const middle = scale(add(sa, sb), 0.5);
+    const middle = worldToScreen(view, pointAlong(run.points, run.length / 2));
     const at = add(middle, scale(outward, 12));
     let angle = angleOf(direction);
     if (angle > Math.PI / 2) angle -= Math.PI;
@@ -416,7 +423,7 @@ function drawParcelSides(ctx: CanvasRenderingContext2D, view: ViewState, parcel:
     ctx.save();
     ctx.translate(at.x, at.y);
     ctx.rotate(angle);
-    const text = formatMeters(length);
+    const text = run.kind === 'arc' ? arcLabel(run) : formatMeters(run.length);
     const width = ctx.measureText(text).width + 6;
     ctx.fillStyle = COLORS.labelBackground;
     ctx.fillRect(-width / 2, -7, width, 14);
@@ -424,6 +431,19 @@ function drawParcelSides(ctx: CanvasRenderingContext2D, view: ViewState, parcel:
     ctx.fillText(text, 0, 0);
     ctx.restore();
   }
+}
+
+/** Point at `at` (cm) along a polyline. */
+function pointAlong(points: readonly Vec2[], at: number): Vec2 {
+  let left = at;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const length = distance(a, b);
+    if (left <= length && length > 0) return add(a, scale(sub(b, a), left / length));
+    left -= length;
+  }
+  return points[points.length - 1]!;
 }
 
 function signedAreaOf(polygon: readonly Vec2[]): number {
@@ -520,16 +540,21 @@ function drawSite(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderI
     ctx.lineWidth = selected ? 2 : 1;
     ctx.stroke();
     if (neighbour) hatch(ctx, view, area.polygon, dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.16)');
-    // Name in the middle when there is room for it
+    // Name in the middle when there is room for it; neighbouring houses also say how tall they are
     const bounds = screenBounds(view, area.polygon);
     if (bounds && bounds.maxX - bounds.minX > 60 && bounds.maxY - bounds.minY > 24) {
       const label = worldToScreen(view, labelPoint(area.polygon));
-      ctx.font = '12px system-ui, sans-serif';
+      const twoLines = neighbour && bounds.maxX - bounds.minX > 100 && bounds.maxY - bounds.minY > 40;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = COLORS.roomText;
       ctx.globalAlpha = 0.75;
-      ctx.fillText(neighbour ? `${info.name} · ${formatMeters(area.height ?? NEIGHBOUR_HEIGHT)}` : info.name, label.x, label.y);
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText(info.name, label.x, twoLines ? label.y - 7 : label.y);
+      if (twoLines) {
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.fillText(neighbourHeightText(area), label.x, label.y + 8);
+      }
       ctx.globalAlpha = 1;
     }
   }

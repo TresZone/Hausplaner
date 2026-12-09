@@ -68,6 +68,9 @@ const migrations: Record<number, Migration> = {
   8: (data) => data,
   // Version 10 adds solar modules on roofs (roof.solar). Optional: older plans have none.
   9: (data) => data,
+  // Version 11 adds to neighbouring houses from the land registry their storeys and how their height was
+  // estimated (storeys, heightFrom). Optional: older plans show the height as before.
+  10: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -442,6 +445,10 @@ function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
       ? Math.round(Math.min(Math.max(area.height, NEIGHBOUR_HEIGHT_RANGE[0]), NEIGHBOUR_HEIGHT_RANGE[1]))
       : undefined;
     const label = typeof area.label === 'string' && area.label.trim() ? area.label.trim().slice(0, 120) : undefined;
+    const storeys = kind === 'neighbour' && Number.isInteger(area.storeys) && (area.storeys as number) > 0 && (area.storeys as number) < 60
+      ? (area.storeys as number)
+      : undefined;
+    const heightFrom = kind === 'neighbour' && (area.heightFrom === 'storeys' || area.heightFrom === 'guess') ? area.heightFrom : undefined;
     return [
       {
         id: uniqueId(area.id, 'site', ids),
@@ -450,6 +457,8 @@ function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
         ...(height !== undefined ? { height } : {}),
         ...(label ? { label } : {}),
         ...(area.cadastre === true ? { cadastre: true } : {}),
+        ...(storeys !== undefined ? { storeys } : {}),
+        ...(heightFrom ? { heightFrom } : {}),
       },
     ];
   });
