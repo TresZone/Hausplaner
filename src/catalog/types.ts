@@ -8,7 +8,19 @@
  * The item's center is at x = 0, y = 0.
  */
 
-export type CategoryId = 'living' | 'sleeping' | 'kitchen' | 'bath' | 'office' | 'lighting' | 'decor' | 'outdoor' | 'garage' | 'stairs' | 'placeholder';
+export type CategoryId =
+  | 'living'
+  | 'sleeping'
+  | 'kitchen'
+  | 'bath'
+  | 'office'
+  | 'lighting'
+  | 'decor'
+  | 'utility'
+  | 'outdoor'
+  | 'garage'
+  | 'stairs'
+  | 'placeholder';
 
 export interface Category {
   readonly id: CategoryId;
@@ -138,6 +150,24 @@ export interface LampLight {
   readonly beam?: number;
 }
 
+/** Real size of a placed object (cm), handed to CatalogItem.fit. */
+export interface FitSize {
+  readonly width: number;
+  readonly depth: number;
+  readonly height: number;
+}
+
+/**
+ * A place to sit while walking (local item coordinates in cm, like parts). `z` is the height of the seat
+ * surface, `facing` turns the view away from the item's front (+y) in degrees, clockwise in the plan.
+ */
+export interface Seat {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly facing?: number;
+}
+
 export interface CatalogItem {
   readonly id: string;
   readonly name: string;
@@ -160,5 +190,12 @@ export interface CatalogItem {
    * parts low enough to step over (shower tray) and `passable` parts (shower door) never block.
    */
   readonly collision?: 'parts';
+  /** Walking: places to sit down (chairs, sofas, benches). */
+  readonly seats?: readonly Seat[];
+  /**
+   * Items that adapt to their size instead of being stretched (a hedge gets more bushes, a shelf more
+   * boards): builds the parts for the real size in cm. `parts` must be `fit` at the default size.
+   */
+  readonly fit?: (size: FitSize) => Part[];
   readonly parts: readonly Part[];
 }

@@ -1,4 +1,4 @@
-import type { CatalogItem, CategoryId, Corner, Finish, Hollow, LampLight, Part } from './types';
+import type { CatalogItem, CategoryId, Corner, Finish, FitSize, Hollow, LampLight, Part, Seat } from './types';
 
 /**
  * Building blocks for catalog items: colors with their surface type, part helpers and recurring
@@ -127,6 +127,16 @@ export const lathe = (
 export const disc = (x: number, y: number, zCenter: number, diameter: number, thickness: number, color: string, extra: Extra = {}): Part =>
   cyl(x, y, zCenter - thickness / 2, diameter, diameter, thickness, color, { pitch: 90, ...extra });
 
+/**
+ * Straight bar or board in the y–z plane from (y0, z0) to (y1, z1): ladder rails, mower handles.
+ * `w` is its size along x, `d` its thickness.
+ */
+export function beam(x: number, y0: number, z0: number, y1: number, z1: number, w: number, d: number, color: string, extra: Extra = {}): Part {
+  const length = Math.hypot(y1 - y0, z1 - z0);
+  const pitch = (Math.atan2(y0 - y1, z1 - z0) * 180) / Math.PI;
+  return box(x, (y0 + y1) / 2, (z0 + z1) / 2 - length / 2, w, d, length, color, { ...extra, ...(pitch ? { pitch } : {}) });
+}
+
 /** Moves parts (e.g. a cabinet that hangs on the wall instead of standing on the floor). */
 export const shift = (parts: readonly Part[], dx: number, dy: number, dz: number): Part[] =>
   parts.map((part) => ({ ...part, x: part.x + dx, y: part.y + dy, z: part.z + dz }));
@@ -138,6 +148,7 @@ export interface ItemOptions {
   readonly againstWall?: boolean;
   readonly light?: LampLight;
   readonly collision?: 'parts';
+  readonly seats?: readonly Seat[];
 }
 
 export const item = (
@@ -148,6 +159,19 @@ export const item = (
   parts: Part[],
   options: ItemOptions = {},
 ): CatalogItem => ({ id, name, category, width: size[0], depth: size[1], height: size[2], parts, ...options });
+
+/** Item that is rebuilt for its real size instead of being stretched (see CatalogItem.fit). */
+export const fittedItem = (
+  id: string,
+  name: string,
+  category: CategoryId,
+  size: [number, number, number],
+  fit: (size: FitSize) => Part[],
+  options: ItemOptions = {},
+): CatalogItem => ({ ...item(id, name, category, size, fit({ width: size[0], depth: size[1], height: size[2] }), options), fit });
+
+/** Seat at (x, y) with the seat surface at height z (cm). */
+export const seat = (x: number, y: number, z: number, facing?: number): Seat => ({ x, y, z, ...(facing ? { facing } : {}) });
 
 export const lamp = (x: number, y: number, z: number, intensity: number, beam?: number): LampLight => ({
   x, y, z, intensity, ...(beam !== undefined ? { beam } : {}),

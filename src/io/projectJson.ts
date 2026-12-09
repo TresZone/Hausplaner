@@ -2,7 +2,7 @@ import { UNKNOWN_ITEM, findCatalogItem } from '../catalog/catalog';
 import { isPlaceholderId } from '../catalog/items/placeholder';
 import { isHexColor, objectItem } from '../catalog/objectItem';
 import { CUSTOM_STAIR_ID, normalizeStairConfig, stairConfigWithScale } from '../catalog/stairs';
-import { doorSides, isDoorFinish, isDoorStyle } from '../catalog/doors';
+import { doorSides, isDoorFinish, isDoorStyle, isFrameColor } from '../catalog/doors';
 import { createId } from '../model/ids';
 import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
@@ -58,6 +58,9 @@ const migrations: Record<number, Migration> = {
   // Version 7 adds mirrored furniture, placeholders (label, color), stairs made to measure (stair) and turned
   // roofs (roof.angle). All of them are optional, so older plans look exactly as before.
   6: (data) => data,
+  // Version 8 adds terrace, sliding and lift-and-slide doors and frame colors inside and outside (frameInside,
+  // frameOutside). Both are optional: older plans keep white frames and their door designs.
+  7: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -267,6 +270,8 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
         ...(hingeFlipped ? { hingeFlipped: true } : {}),
         ...(isDoorStyle(opening.doorStyle) ? { doorStyle: opening.doorStyle } : {}),
         ...(isDoorFinish(opening.doorFinish) ? { doorFinish: opening.doorFinish } : {}),
+        ...(isFrameColor(opening.frameInside) ? { frameInside: opening.frameInside } : {}),
+        ...(isFrameColor(opening.frameOutside) ? { frameOutside: opening.frameOutside } : {}),
       },
     ];
   });

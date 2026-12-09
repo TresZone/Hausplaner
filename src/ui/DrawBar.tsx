@@ -14,21 +14,23 @@ export function DrawBar() {
   const active = useStore(editor, (s) => s.chainActive && s.tool === 'wall');
   const draft = useStore(editor, (s) => s.draft);
   const siteCorners = useStore(editor, (s) => (s.tool === 'site' ? s.siteDraftPoints : 0));
+  const hedge = useStore(editor, (s) => s.siteKind === 'hedge');
   const [text, setText] = useState('');
   if (siteCorners > 0) {
+    const what = hedge ? 'Hecke' : 'Fläche';
     return (
-      <div className="drawbar" role="group" aria-label="Fläche zeichnen">
+      <div className="drawbar" role="group" aria-label={`${what} zeichnen`}>
         <span className="drawbar-length">
-          {siteCorners} {siteCorners === 1 ? 'Ecke' : 'Ecken'}
+          {siteCorners} {hedge ? (siteCorners === 1 ? 'Punkt' : 'Punkte') : siteCorners === 1 ? 'Ecke' : 'Ecken'}
         </span>
-        <button onClick={() => editor.request({ type: 'cancelSiteArea' })} title="Fläche verwerfen (Esc)">
+        <button onClick={() => editor.request({ type: 'cancelSiteArea' })} title={`${what} verwerfen (Esc)`}>
           Abbrechen
         </button>
         <button
           className="primary"
-          disabled={siteCorners < 3}
+          disabled={siteCorners < (hedge ? 2 : 3)}
           onClick={() => editor.request({ type: 'finishSiteArea' })}
-          title="Fläche schließen (Enter, Doppelklick oder lange drücken)"
+          title={hedge ? 'Hecke fertig ziehen (Enter, Doppelklick oder lange drücken)' : 'Fläche schließen (Enter, Doppelklick oder lange drücken)'}
         >
           Fertig
         </button>

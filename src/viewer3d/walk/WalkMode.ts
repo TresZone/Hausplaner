@@ -3,7 +3,7 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import type { Floor, Project } from '../../model/types';
 import { labelPoint, pointInPolygon, polygonArea } from '../../utils/geometry';
 import type { Vec2 } from '../../utils/vec2';
-import { DoorStates, nearbyDoorObstacles, targetDoor } from './doors';
+import { DoorStates, ensureDoorStart, nearbyDoorObstacles, targetDoor } from './doors';
 import {
   type BodyState,
   type GroundHeight,
@@ -17,6 +17,7 @@ import {
   stepBody,
   worldGround,
 } from './physics';
+import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, targetSeat } from './seats';
 
 /** What the UI needs to know to show the right overlay. */
 export interface WalkStatus {
@@ -27,6 +28,8 @@ export interface WalkStatus {
   readonly touch: boolean;
   /** A door is within reach in front of the player: is it open (so the action closes it) or closed? */
   readonly door?: 'open' | 'closed' | null;
+  /** A seat within reach ('free': the action sits down) or the player sits ('sitting': the action gets up). */
+  readonly seat?: 'free' | 'sitting' | null;
 }
 
 const LOOK_SPEED_TOUCH = 0.005; // radians per pixel
@@ -74,6 +77,12 @@ export class WalkMode {
   /** Door within reach in front of the player (shown in the UI, opened with F, a click or the button). */
   private targetedDoor: WalkDoor | null = null;
   private doorStatus: WalkStatus['door'] = null;
+  private seats: readonly WalkSeat[] = [];
+  /** Seat within reach in front of the player (when no door is). */
+  private targetedSeat: WalkSeat | null = null;
+  /** Sitting: the seat and where the player stood before (they get up there again). */
+  private sitting: { readonly seat: WalkSeat; readonly standing: BodyState } | null = null;
+  private seatStatus: WalkStatus['seat'] = null;
   private ground: GroundHeight = flatGround;
   private active = false;
   private touch = false;
@@ -123,8 +132,8 @@ export class WalkMode {
         event.preventDefault();
       }
       if (event.code === 'Escape') this.stop();
-      // F opens and closes doors (E already turns right, see walkInput)
-      if (event.code === 'KeyF' && !event.repeat) this.toggleDoor();
+      // F opens and closes doors, sits down and gets up (E already turns right, see walkInput)
+      if (event.code === 'KeyF' && !event.repeat) this.interact();
     };
     const onKeyUp = (event: KeyboardEvent) => this.keys.delete(event.code);
     // Window or tab lost the focus (Alt+Tab, notification …): no keyup arrives, so forget all keys
@@ -164,7 +173,7 @@ export class WalkMode {
     const onClick = () => {
       if (!this.active || this.touch) return;
       if (!this.lockControls.isLocked) this.lockControls.lock();
-      else this.toggleDoor();
+      else this.interact();
     };
     element.addEventListener('pointerdown', onPointerDown);
     element.addEventListener('pointermove', onPointerMove);
@@ -219,6 +228,9 @@ export class WalkMode {
     this.lookPointer = null;
     this.targetedDoor = null;
     this.doorStatus = null;
+    this.targetedSeat = null;
+    this.sitting = null;
+    this.seatStatus = null;
     if (this.lockControls.isLocked) this.lockControls.unlock();
     if (this.savedCamera) {
       this.camera.position.copy(this.savedCamera.position);
@@ -247,7 +259,10 @@ export class WalkMode {
     this.obstacles = world.obstacles;
     this.doors = world.doors;
     // Garage doors start closed and move slowly
-    for (const door of this.doors) if (door.layout.style === 'garage') this.doorStates.ensure(door.layout.openingId, false, true);
+    for (const door of this.doors) ensureDoorStart(this.doorStates, door.layout);
+    this.seats = buildSeats(project);
+    // The seat was moved or removed while sitting: get up
+    if (this.sitting && !this.seats.some((seat) => sameSeat(seat, this.sitting!.seat))) this.standUp();
     this.ground = worldGround(world);
     if (this.active) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
   }
@@ -260,10 +275,51 @@ export class WalkMode {
 
   /** Opens or closes the door in front of the player (key F, a click, or the door button on touch screens). */
   toggleDoor(): boolean {
-    if (!this.active || !this.targetedDoor) return false;
+    if (!this.active || !this.targetedDoor || this.sitting) return false;
     this.doorStates.toggle(this.targetedDoor.layout.openingId);
     this.updateDoorStatus();
     return true;
+  }
+
+  /** Sits down on the seat in front of the player, or gets up again (seat button on touch screens). */
+  toggleSeat(): boolean {
+    if (!this.active) return false;
+    if (this.sitting) {
+      this.standUp();
+      return true;
+    }
+    if (!this.targetedSeat) return false;
+    this.sitDown(this.targetedSeat);
+    return true;
+  }
+
+  /** Key F or a click: get up, else open or close the door in front, else sit down on the seat in front. */
+  interact(): boolean {
+    if (this.sitting || !this.targetedDoor) return this.toggleSeat();
+    return this.toggleDoor();
+  }
+
+  get isSitting(): boolean {
+    return this.sitting !== null;
+  }
+
+  private sitDown(seat: WalkSeat): void {
+    this.sitting = { seat, standing: { ...this.body, velocityY: 0, onGround: true } };
+    this.targetedDoor = null;
+    this.doorStatus = null;
+    this.euler.set(-0.08, seat.yaw, 0);
+    this.camera.quaternion.setFromEuler(this.euler);
+    this.placeCamera();
+    this.updateDoorStatus();
+  }
+
+  private standUp(): void {
+    if (!this.sitting) return;
+    this.body = this.sitting.standing;
+    this.sitting = null;
+    this.jumpBuffer = 0;
+    this.placeCamera();
+    this.updateDoorStatus();
   }
 
   /** Obstacles of the door leaves near the player, at their current angle. */
@@ -271,12 +327,16 @@ export class WalkMode {
     return nearbyDoorObstacles(this.doors, this.doorStates, this.body.position);
   }
 
+  /** What the action (F, click, buttons) would do now: door in front, seat in front, or getting up. */
   private updateDoorStatus(): void {
     const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
-    this.targetedDoor = targetDoor(this.doors, this.doorStates, this.body.position, this.body.feet, yaw);
+    this.targetedDoor = this.sitting ? null : targetDoor(this.doors, this.doorStates, this.body.position, this.body.feet, yaw);
+    this.targetedSeat = this.sitting || this.targetedDoor ? null : targetSeat(this.seats, this.body.position, this.body.feet, yaw);
     const status = this.targetedDoor ? (this.doorStates.isOpen(this.targetedDoor.layout.openingId) ? 'open' : 'closed') : null;
-    if (status !== this.doorStatus) {
+    const seat = this.sitting ? 'sitting' : this.targetedSeat ? 'free' : null;
+    if (status !== this.doorStatus || seat !== this.seatStatus) {
       this.doorStatus = status;
+      this.seatStatus = seat;
       this.emit();
     }
   }
@@ -297,6 +357,15 @@ export class WalkMode {
     const input = walkInput(this.keys, this.stick);
     // Turning with the keyboard (arrow keys left/right, Q/E)
     if (input.turn !== 0) this.look(input.turn * KEY_TURN_SPEED * Math.min(dt, MAX_FRAME_TIME), 0);
+    if (this.sitting) {
+      // Sitting: look around freely; walking or jumping gets up again
+      const moving = Math.abs(input.forward) > 0.2 || Math.abs(input.right) > 0.2 || this.jumpBuffer > 0 || this.jumpHeld || this.keys.has('Space');
+      if (!moving) {
+        this.placeCamera();
+        return;
+      }
+      this.standUp();
+    }
     // Camera heading on the ground plane (plan x = world x, plan y = world z)
     const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
     const forward = { x: -Math.sin(yaw), y: -Math.cos(yaw) };
@@ -331,6 +400,11 @@ export class WalkMode {
   }
 
   private placeCamera(): void {
+    if (this.sitting) {
+      const { position, height } = this.sitting.seat;
+      this.camera.position.set(position.x, height + SEATED_EYE_HEIGHT, position.y);
+      return;
+    }
     const { position, feet } = this.body;
     this.camera.position.set(position.x, feet + PLAYER.eyeHeight, position.y);
   }
@@ -341,9 +415,18 @@ export class WalkMode {
   }
 
   private emit(locked = this.lockControls.isLocked): void {
-    this.onStatus({ active: this.active, locked: locked && this.active, touch: this.touch, door: this.active ? this.doorStatus : null });
+    this.onStatus({
+      active: this.active,
+      locked: locked && this.active,
+      touch: this.touch,
+      door: this.active ? this.doorStatus : null,
+      seat: this.active ? this.seatStatus : null,
+    });
   }
 }
+
+const sameSeat = (a: WalkSeat, b: WalkSeat): boolean =>
+  a.objectId === b.objectId && Math.abs(a.position.x - b.position.x) < 1e-6 && Math.abs(a.position.y - b.position.y) < 1e-6 && Math.abs(a.height - b.height) < 1e-6;
 
 /**
  * Start in the largest room: from its middle, look in the direction with the longest free view and

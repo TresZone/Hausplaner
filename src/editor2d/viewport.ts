@@ -60,6 +60,22 @@ export function rotateViewAt(view: ViewState, anchor: Vec2, degrees: number): Vi
   return placeAt(next, world, anchor);
 }
 
+/** Within this many degrees of a right angle, turning the view by hand snaps to it (a straight plan is easy to hit). */
+export const VIEW_SNAP_DEGREES = 4;
+
+/** Turn of the view after turning by hand: snaps to 0°, 90°, 180° and 270° when close, 0 … < 360 otherwise. */
+export function snapViewRotation(degrees: number, tolerance = VIEW_SNAP_DEGREES): number {
+  const normalized = ((degrees % 360) + 360) % 360;
+  const nearest = Math.round(normalized / 90) * 90;
+  const value = Math.abs(normalized - nearest) <= tolerance ? nearest % 360 : normalized;
+  return Math.round(value * 10) / 10;
+}
+
+/** Smallest difference between two angles in degrees (−180 … 180). */
+export function angleDelta(from: number, to: number): number {
+  return ((((to - from) % 360) + 540) % 360) - 180;
+}
+
 export const panBy = (view: ViewState, dx: number, dy: number): ViewState => ({
   ...view,
   offsetX: view.offsetX + dx,

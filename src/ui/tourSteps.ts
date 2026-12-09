@@ -177,7 +177,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'site',
     view: 'plan',
     text: (c) =>
-      `Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Bäume gibt es bei den Möbeln unter „Außen“.`,
+      `Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Hecken ziehst du mit „Hecke ziehen“, Bäume und Gartenmöbel findest du über „Pflanzen & Gartenmöbel“.`,
   },
   {
     id: 'plot',

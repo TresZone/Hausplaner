@@ -1,5 +1,5 @@
-import { C, PLANTER_PROFILE, ball, box, cone, cyl, disc, item, lamp, lathe, leafCrown, prism, rbox } from '../parts';
-import type { CatalogItem, Part } from '../types';
+import { C, PLANTER_PROFILE, ball, beam, box, cone, cyl, disc, fittedItem, item, lamp, lathe, leafCrown, prism, rbox, seat } from '../parts';
+import type { CatalogItem, FitSize, Part } from '../types';
 
 /** Garden and terrace. Trees and parasols only collide with their trunk or pole (see physics). */
 
@@ -10,6 +10,30 @@ function slats(w: number, d: number, z: number, h: number, count: number, color:
   const board = (d - (count - 1)) / count;
   return Array.from({ length: count }, (_, i) => rbox(0, y0 - d / 2 + board / 2 + i * (board + 1), z, w, board, h, color, 0.5));
 }
+
+/**
+ * Hedge that adapts to its length: a trimmed body with a bush on top about every 45 cm, so a long hedge
+ * (drawn with the garden tool) gets more bushes instead of stretched ones.
+ */
+export function hedgeParts({ width: w, depth: d, height: h }: FitSize): Part[] {
+  const bodyH = h * 0.92;
+  const count = Math.max(1, Math.round(w / 45));
+  const step = w / count;
+  const bushW = Math.min(step * 1.45, w);
+  const bushH = Math.min(h * 0.2, 32);
+  const parts: Part[] = [rbox(0, 0, 0, w, d, bodyH, C.leafDark, Math.min(12, d / 4, w / 4))];
+  for (let i = 0; i < count; i++) {
+    // The bushes overlap; the outer ones stay within the hedge's length
+    const x = Math.max(-w / 2 + bushW / 2, Math.min(w / 2 - bushW / 2, -w / 2 + step * (i + 0.5)));
+    const wobble = i % 2 ? 1 : -1;
+    parts.push(ball(x, wobble * d * 0.06, h - bushH, bushW, d * 0.84, bushH, i % 3 === 1 ? C.leaf : C.leafDark));
+  }
+  return parts;
+}
+
+/** Wheel standing upright, turning along the depth axis (lawn mower, wheelbarrow). */
+const wheel = (x: number, y: number, diameter: number, width: number, color: string = C.black): Part =>
+  disc(x, y, diameter / 2, diameter, width, color, { rotation: 90 });
 
 export const OUTDOOR_ITEMS: CatalogItem[] = [
   item('garden-table', 'Gartentisch', 'outdoor', [150, 90, 74], [
@@ -27,7 +51,7 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     box(24, -23, 42, 4, 4, 40, C.darkGrey, { pitch: 10 }),
     // Back slats follow the tilted posts
     ...[56, 66, 76].map((z) => rbox(0, -23 - (z + 3.5 - 62) * 0.176 + 2.6, z, 48, 2.5, 7, TEAK, 0.5, { pitch: 10 })),
-  ]),
+  ], { seats: [seat(0, 2, 45)] }),
   item('garden-bench', 'Gartenbank', 'outdoor', [150, 62, 85], [
     ...[-70, 70].flatMap((x) => [
       box(x, -22, 0, 5, 5, 85, C.blackMetal),
@@ -37,7 +61,7 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     ]),
     ...slats(136, 48, 44, 3, 5, TEAK, 2),
     ...[54, 64, 74].map((z) => rbox(0, -18.25, z, 136, 2.5, 7, TEAK, 0.5)),
-  ]),
+  ], { seats: [seat(-42, 4, 47), seat(0, 4, 47), seat(42, 4, 47)] }),
   item('lounger', 'Sonnenliege', 'outdoor', [70, 195, 75], [
     box(-32, 0, 22, 4, 190, 4, C.metal),
     box(32, 0, 22, 4, 190, 4, C.metal),
@@ -47,7 +71,7 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     // Backrest raised by 45°
     rbox(0, -68, 28, 66, 7, 50, '#d9cfbf', 3, { pitch: 45 }),
     rbox(0, -69.8, 57.4, 50, 8, 16, C.pillow, 4, { pitch: 45 }),
-  ]),
+  ], { seats: [seat(0, 30, 33)] }),
   item('parasol', 'Sonnenschirm', 'outdoor', [250, 250, 245], [
     cyl(0, 0, 0, 50, 50, 8, C.concrete),
     cyl(0, 0, 8, 5, 5, 230, C.white),
@@ -61,10 +85,8 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     ...leafCrown(0, 0, 200, 320, 320, 320),
   ], { collision: 'parts' }),
   item('shrub', 'Strauch', 'outdoor', [120, 120, 100], leafCrown(0, 0, 0, 120, 120, 100, [C.leafDark, C.leaf, C.leafDark])),
-  item('hedge', 'Hecke', 'outdoor', [200, 60, 150], [
-    rbox(0, 0, 0, 200, 60, 138, C.leafDark, 12),
-    ...[-66, -22, 22, 66].map((x, i) => ball(x, i % 2 ? 4 : -4, 120, 64, 50, 30, i % 2 ? C.leaf : C.leafDark)),
-  ]),
+  fittedItem('hedge', 'Hecke', 'outdoor', [200, 60, 150], hedgeParts),
+  fittedItem('hedge-low', 'Hecke, niedrig (Buchs)', 'outdoor', [150, 40, 60], hedgeParts),
   item('grill', 'Grill', 'outdoor', [60, 55, 100], [
     ...[0, 120, 240].map((angle) => {
       const rad = (angle * Math.PI) / 180;
@@ -127,5 +149,82 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     // Gable roof, 20° on both sides of the ridge
     box(0, -50, 206.4, 250, 115, 4, C.darkGrey, { pitch: 20 }),
     box(0, 50, 206.4, 250, 115, 4, C.darkGrey, { pitch: -20 }),
+  ]),
+  fittedItem('privacy-screen', 'Sichtschutz, Holz', 'outdoor', [180, 9, 180], ({ width: w, height: h }) => {
+    const fields = Math.max(1, Math.round(w / 180));
+    const field = w / fields;
+    const parts: Part[] = [];
+    for (let i = 0; i <= fields; i++) parts.push(box(-w / 2 + 4.5 + (field - 9 / fields) * i, 0, 0, 9, 9, h, C.darkWood));
+    const boards = Math.max(2, Math.round(h / 15));
+    const step = h / boards;
+    for (let i = 0; i < boards; i++) parts.push(box(0, 0, i * step + 1, w - 2, 2.5, step - 2, TEAK));
+    return parts;
+  }),
+  item('lawn-mower', 'Rasenmäher', 'outdoor', [55, 150, 100], [
+    // Deck at the front, handle rising to the back
+    rbox(0, 40, 6, 50, 60, 22, '#3d7d46', 6, { finish: 'plastic' }),
+    rbox(0, 40, 28, 30, 30, 14, C.darkGrey, 5),
+    rbox(0, -8, 14, 36, 34, 30, C.darkGrey, 6, { finish: 'fabric' }),
+    ...[-1, 1].flatMap((side) => [
+      wheel(side * 25.4, 62, 18, 4),
+      wheel(side * 25.4, 18, 22, 4),
+      beam(side * 21, 14, 26, -70, 98, 2.5, 2.5, C.blackMetal),
+    ]),
+    rbox(0, -70, 96, 46, 3, 3, C.black, 1.4),
+  ]),
+  item('robot-mower', 'Mähroboter mit Ladestation', 'outdoor', [62, 100, 32], [
+    // Charging plate at the back, the mower parked on it
+    rbox(0, -12, 0, 62, 76, 2, C.darkGrey, 4),
+    rbox(0, -44, 2, 34, 10, 26, C.darkGrey, 3),
+    rbox(0, -43, 24, 40, 14, 4, C.darkGrey, 2),
+    ...[-1, 1].map((side) => wheel(side * 24, 5, 22, 6)),
+    prism(0, 8, 4, 56, 66, 20, '#3d7d46', { radius: 22, finish: 'plastic' }),
+    rbox(0, 14, 22, 30, 28, 5, C.darkGrey, 6),
+    cyl(0, 2, 26.5, 7, 7, 2, '#c43b30'),
+  ]),
+  item('wheelbarrow', 'Schubkarre', 'outdoor', [65, 145, 70], [
+    wheel(0, 52, 38, 9),
+    ...[-1, 1].flatMap((side) => [
+      beam(side * 22, 52, 19, -70, 62, 3, 3, C.blackMetal),
+      box(side * 22, -38, 0, 3, 3, 44, C.blackMetal),
+    ]),
+    lathe(0, 0, 38, 62, 90, 28, '#3f6e9a', [[0, 0], [0.34, 0], [0.5, 1], [0, 1]], { finish: 'lacquer' }),
+    lathe(0, 0, 61, 54, 82, 5, C.soil, [[0, 0], [0.5, 0], [0.5, 1], [0, 1]]),
+  ]),
+  item('garden-tools', 'Gartengeräte am Wandhalter', 'outdoor', [110, 22, 175], [
+    box(0, -9, 120, 110, 4, 8, C.oak),
+    ...[-36, -15, 12, 38].map((x) => box(x, -5, 118, 3, 6, 4, C.blackMetal)),
+    // Rake, spade, broom and hoe hanging from the rail
+    cyl(-36, -3, 20, 3, 3, 135, C.wood),
+    box(-36, -3, 12, 34, 4, 8, C.darkGrey),
+    cyl(-15, -3, 40, 3, 3, 115, C.wood),
+    rbox(-15, -3, 8, 18, 2, 32, C.metal, 2),
+    cyl(12, -3, 32, 3, 3, 120, C.wood),
+    rbox(12, -3, 6, 40, 7, 26, '#3a3530', 2, { finish: 'fabric' }),
+    cyl(38, -3, 26, 3, 3, 128, C.wood),
+    box(38, 1, 14, 14, 8, 12, C.metal),
+  ], { againstWall: true, collision: 'parts' }),
+  item('tool-shed', 'Geräteschuppen, Metall', 'outdoor', [210, 130, 200], [
+    box(0, 0, 0, 210, 130, 4, C.concrete),
+    // Ribbed walls, two sliding doors at the front, low gable roof
+    box(0, 0, 4, 200, 120, 176, '#6f7c72', { finish: 'steel' }),
+    ...Array.from({ length: 11 }, (_, i) => box(-90 + i * 18, 60.4, 4, 3, 1.2, 176, '#66726a', { finish: 'steel' })),
+    box(-26, 61.5, 6, 50, 1.5, 170, '#77857a', { finish: 'steel' }),
+    box(26, 62.5, 6, 50, 1.5, 170, '#77857a', { finish: 'steel' }),
+    box(0, 62, 176, 210, 3, 4, '#5d6860'),
+    rbox(-5, 63.5, 90, 2, 2.5, 14, C.chrome, 0.8),
+    box(0, -32, 180, 210, 65, 3, '#5d6860', { pitch: 10, finish: 'steel' }),
+    box(0, 32, 180, 210, 65, 3, '#5d6860', { pitch: -10, finish: 'steel' }),
+  ]),
+  item('garden-house-modern', 'Gartenhaus, modern (Flachdach)', 'outdoor', [400, 300, 250], [
+    box(0, 0, 0, 400, 300, 12, C.concrete),
+    // Wooden box with a roof overhang over the terrace at the front
+    box(0, -30, 12, 380, 220, 225, '#5b4a3b', { finish: 'wood' }),
+    ...Array.from({ length: 19 }, (_, i) => box(-180 + i * 20, 80.6, 12, 4, 1.4, 225, '#4f4033', { finish: 'wood' })),
+    box(0, 0, 237, 400, 300, 13, C.darkGrey),
+    box(-60, 81.2, 14, 140, 1.2, 205, C.darkGlass),
+    box(-60, 81.8, 14, 4, 1, 205, C.blackMetal),
+    box(110, 81.2, 120, 90, 1.2, 80, C.darkGlass),
+    ...[-195, 195].map((x) => box(x, 145, 12, 10, 10, 225, '#4f4033')),
   ]),
 ];

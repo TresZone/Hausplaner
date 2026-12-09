@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 7;
+export const MODEL_VERSION = 8;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -141,10 +141,18 @@ export type OpeningKind = 'door' | 'window';
 
 /**
  * Look of a door leaf (see catalog/doors.ts): plain, raised panels, country-style boards,
- * glass inset, a front door or (format 5) a sectional garage door that runs up under the ceiling.
+ * glass inset, a front door, (format 5) a sectional garage door that runs up under the ceiling, and
+ * (format 8) a glazed terrace door, a sliding door running in front of the wall and a lift-and-slide door
+ * (two large glass panes, one of them slides in front of the other).
  * Missing = automatic: front door in outer walls, plain inside.
  */
-export type DoorStyle = 'flat' | 'panels' | 'country' | 'glass' | 'entrance' | 'garage';
+export type DoorStyle = 'flat' | 'panels' | 'country' | 'glass' | 'entrance' | 'garage' | 'terrace' | 'sliding' | 'lift-slide';
+
+/**
+ * Color of window frames and of the frames of glass doors (format 8), chosen separately for the inside
+ * and the outside of the house. Missing = white.
+ */
+export type FrameColor = 'white' | 'grey' | 'anthracite' | 'black' | 'oak';
 
 /** Surface of door leaf and frame (see catalog/doors.ts). Missing = default of the style. */
 export type DoorFinish = 'white' | 'grey' | 'oak' | 'walnut' | 'anthracite';
@@ -171,6 +179,13 @@ export interface Opening {
   readonly doorStyle?: DoorStyle;
   /** Doors: color or wood of leaf and frame (format version 3). Missing = default of the style. */
   readonly doorFinish?: DoorFinish;
+  /**
+   * Windows, terrace doors and lift-and-slide doors: frame color on the side of the rooms (format 8).
+   * Inside and outside follow the rooms, not the wall's sides. Missing = white.
+   */
+  readonly frameInside?: FrameColor;
+  /** Frame color on the outside of the house (format 8). Missing = white. */
+  readonly frameOutside?: FrameColor;
 }
 
 /**
@@ -240,7 +255,14 @@ export interface StairConfig {
   readonly landingDepth: number;
   /** U only: gap between the two flights (Treppenauge). */
   readonly gap: number;
+  /**
+   * How the stair is built (format 8): solid steps down to the floor (default), floating treads on stepped
+   * steel stringers, hollow underneath ('open'), or solid with a storage cupboard door in its side ('storage').
+   */
+  readonly construction?: StairConstruction;
 }
+
+export type StairConstruction = 'solid' | 'open' | 'storage';
 
 /**
  * Railing of a stair (format 4): none, wooden handrail with vertical bars, stainless steel with horizontal

@@ -29,7 +29,7 @@ const HINTS: Record<ToolId, { icon: IconName; title: string; text: string }> = {
   site: {
     icon: 'garden',
     title: 'Garten gestalten',
-    text: 'Wähle oben die Art der Fläche (Rasen, Terrasse, Weg, Kies, Beet, Wasser) und tippe die Ecken nacheinander. Ein Tipp auf den ersten Punkt oder „Fertig“ schließt die Fläche. Gartenflächen gehören zum Erdgeschoss.',
+    text: 'Wähle oben die Art der Fläche (Rasen, Terrasse, Weg, Kies, Beet, Wasser) und tippe die Ecken nacheinander. Ein Tipp auf den ersten Punkt oder „Fertig“ schließt die Fläche. Mit „Hecke ziehen“ setzt du Punkte entlang der Hecke, sie wächst passend mit. Bäume, Sträucher und Gartenmöbel gibt es über „Pflanzen & Gartenmöbel“. Der Garten gehört zum Erdgeschoss.',
   },
   stairs: {
     icon: 'stairs',

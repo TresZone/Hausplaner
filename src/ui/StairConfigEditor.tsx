@@ -1,7 +1,7 @@
 import { type EditorServices, makeStairsCustom, setStairConfig } from '../editor2d/actions';
 import { objectSize } from '../catalog/placement';
 import { CUSTOM_STAIR_ID, STAIR_LIMITS, normalizeStairConfig } from '../catalog/stairs';
-import type { PlacedObject, StairConfig, StairShape } from '../model/types';
+import type { PlacedObject, StairConfig, StairConstruction, StairShape } from '../model/types';
 import { Icon } from './icons';
 import { NumberField } from './NumberField';
 
@@ -9,6 +9,12 @@ const SHAPES: ReadonlyArray<{ value: StairShape; label: string; title: string }>
   { value: 'straight', label: 'Gerade', title: 'Gerade Treppe, auf Wunsch mit Zwischenpodest' },
   { value: 'l', label: 'L-Form', title: 'Viertelgewendelt: zwei Läufe im rechten Winkel mit Podest in der Ecke' },
   { value: 'u', label: 'U-Form', title: 'Halbgewendelt: zwei Läufe nebeneinander mit Podest dazwischen' },
+];
+
+const CONSTRUCTIONS: ReadonlyArray<{ value: StairConstruction; label: string; title: string }> = [
+  { value: 'solid', label: 'Massiv', title: 'Massive Stufen bis zum Boden' },
+  { value: 'open', label: 'Offen, Stahl', title: 'Schwebende Stufen auf einer Stahlwange, darunter bleibt Platz' },
+  { value: 'storage', label: 'Abstellraum', title: 'Massiv, mit einer Tür zum Abstellraum unter der Treppe' },
 ];
 
 const clampTo = (value: number, [min, max]: readonly [number, number]) => Math.min(Math.max(value, min), max);
@@ -78,6 +84,24 @@ export function StairConfigEditor({ services, stairs }: { services: EditorServic
           </button>
         </div>
       )}
+      <h3>Bauart</h3>
+      <div className="segmented-grid stair-shapes" role="radiogroup" aria-label="Bauart der Treppe">
+        {CONSTRUCTIONS.map((option) => {
+          const active = (config.construction ?? 'solid') === option.value;
+          return (
+            <button
+              key={option.value}
+              role="radio"
+              aria-checked={active}
+              className={active ? 'active' : undefined}
+              onClick={() => set({ construction: option.value })}
+              title={option.title}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
       <NumberField label="Laufbreite" value={config.width} unit="cm" onCommit={(width) => set({ width: clampTo(width, STAIR_LIMITS.width) })} />
       <NumberField label="Stufen (Steigungen)" value={config.risers} unit="" onCommit={(risers) => set({ risers: Math.round(clampTo(risers, STAIR_LIMITS.risers)) })} />
       <NumberField label="Auftritt" value={config.tread} unit="cm" onCommit={(tread) => set({ tread: clampTo(tread, STAIR_LIMITS.tread) })} />
@@ -113,6 +137,8 @@ export function StairConfigEditor({ services, stairs }: { services: EditorServic
           ? 'Bequem begehbar: Stufenhöhe 15–20 cm und Schrittmaß 59–65 cm.'
           : 'Tipp: Bequem sind Stufenhöhen von 15–20 cm und ein Schrittmaß von 59–65 cm. Ändere dafür die Zahl der Stufen oder den Auftritt.'}{' '}
         Das Podest zählt als eine Stufe. Die Höhe folgt der Geschosshöhe.
+        {config.construction === 'open' && ' Unter der offenen Treppe ist Platz für Regale oder einen Abstellbereich; beim Begehen kannst du darunter gehen, wo es hoch genug ist.'}
+        {config.construction === 'storage' && ' Die Tür zum Abstellraum sitzt seitlich am ersten Lauf, wo die Stufen hoch genug sind. Spiegeln setzt sie auf die andere Seite.'}
       </p>
     </>
   );

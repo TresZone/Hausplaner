@@ -1,6 +1,6 @@
 {
   "format": "hausplaner",
-  "version": 7,
+  "version": 8,
   "id": "project_beispiel",
   "name": "Beispiel: kleines Haus",
   "mode": "offline",
@@ -20,7 +20,7 @@
       "openings": [
         { "id": "door_haustuer", "wallId": "wall_unten", "kind": "door", "offset": 700, "width": 101, "height": 213.5, "sillHeight": 0, "doorStyle": "entrance" },
         { "id": "door_schlafen", "wallId": "wall_innen", "kind": "door", "offset": 650, "width": 88.5, "height": 201, "sillHeight": 0 },
-        { "id": "window_wohnen", "wallId": "wall_oben", "kind": "window", "offset": 300, "width": 201, "height": 138.5, "sillHeight": 90 },
+        { "id": "window_wohnen", "wallId": "wall_oben", "kind": "window", "offset": 300, "width": 201, "height": 138.5, "sillHeight": 90, "frameInside": "white", "frameOutside": "anthracite" },
         { "id": "window_schlafen", "wallId": "wall_rechts", "kind": "window", "offset": 400, "width": 126, "height": 138.5, "sillHeight": 90 }
       ],
       "rooms": [

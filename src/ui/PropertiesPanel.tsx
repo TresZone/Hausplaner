@@ -17,6 +17,7 @@ import {
   renameRoom,
   resetObjectSize,
   removeFloor,
+  shiftFloor,
   renameFloor,
   renameProject,
   resolveSelection,
@@ -41,6 +42,7 @@ import { wallLength } from '../model/queries';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { DoorDesignPicker } from './DoorDesignPicker';
+import { FrameColorPicker } from './FrameColorPicker';
 import { StairRailingPicker } from './StairRailingPicker';
 import { StairConfigEditor } from './StairConfigEditor';
 import { PlanOrientation } from './PlanOrientation';
@@ -299,6 +301,14 @@ function WallProperties({ services, walls }: { services: EditorServices; walls: 
   );
 }
 
+/** Panel title of a single door by its design (missing: „Tür“). */
+const DOOR_TITLES: Readonly<Record<string, string>> = {
+  garage: 'Garagentor',
+  terrace: 'Terrassentür',
+  sliding: 'Schiebetür',
+  'lift-slide': 'Hebeschiebetür',
+};
+
 function OpeningProperties({
   services,
   openings,
@@ -314,9 +324,7 @@ function OpeningProperties({
   const allWindows = openings.every((opening) => opening.kind === 'window');
   const title = single
     ? single.kind === 'door'
-      ? single.doorStyle === 'garage'
-        ? 'Garagentor'
-        : 'Tür'
+      ? DOOR_TITLES[single.doorStyle ?? ''] ?? 'Tür'
       : 'Fenster'
     : allDoors
       ? `${openings.length} Türen`
@@ -359,19 +367,26 @@ function OpeningProperties({
       )}
       {single?.kind === 'door' && (
         <div className="button-row">
-          <button onClick={() => setOpeningProperties(services, ids, { swingFlipped: !single.swingFlipped })}>
-            <Icon name="swapSide" />
-            {single.doorStyle === 'garage' ? 'Läuft zur anderen Seite' : 'Öffnet zur anderen Seite'}
-          </button>
+          {single.doorStyle !== 'lift-slide' && (
+            <button onClick={() => setOpeningProperties(services, ids, { swingFlipped: !single.swingFlipped })}>
+              <Icon name="swapSide" />
+              {single.doorStyle === 'garage'
+                ? 'Läuft zur anderen Seite'
+                : single.doorStyle === 'sliding'
+                  ? 'Andere Wandseite'
+                  : 'Öffnet zur anderen Seite'}
+            </button>
+          )}
           {single.doorStyle !== 'garage' && (
             <button onClick={() => setOpeningProperties(services, ids, { hingeFlipped: !single.hingeFlipped })}>
               <Icon name="hinge" />
-              Scharnier wechseln
+              {single.doorStyle === 'sliding' || single.doorStyle === 'lift-slide' ? 'Schiebt zur anderen Seite' : 'Scharnier wechseln'}
             </button>
           )}
         </div>
       )}
       {allDoors && <DoorDesignPicker services={services} doors={openings} />}
+      {allWindows && <FrameColorPicker services={services} openings={openings} />}
     </>
   );
 }
@@ -668,6 +683,11 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
     if (name.trim() && name.trim() !== floor.name) renameFloor(services, floor.id, name);
     else setName(floor.name);
   };
+  const level = floors.findIndex((candidate) => candidate.id === floor.id);
+  const move = (direction: 'up' | 'down') => {
+    const name = shiftFloor(services, floor.id, direction);
+    if (name) services.editor.notify(`Geschoss getauscht: jetzt ${name}`);
+  };
   const remove = () => {
     const filled = floor.walls.length + floor.objects.length > 0;
     if (!filled || window.confirm(`${floor.name} mit allen Wänden und Möbeln löschen?`)) {
@@ -708,6 +728,24 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
       </p>
       {floors.length > 1 && (
         <div className="floor-actions">
+          <div className="floor-move">
+            <button
+              onClick={() => move('down')}
+              disabled={level === 0}
+              title="Dieses Geschoss mit allem darauf eine Ebene nach unten schieben (tauscht mit dem Geschoss darunter)"
+            >
+              <Icon name="chevronDown" />
+              Nach unten
+            </button>
+            <button
+              onClick={() => move('up')}
+              disabled={level === floors.length - 1}
+              title="Dieses Geschoss mit allem darauf eine Ebene nach oben schieben (tauscht mit dem Geschoss darüber)"
+            >
+              <Icon name="chevronUp" />
+              Nach oben
+            </button>
+          </div>
           <button className="danger" onClick={remove} title="Dieses Geschoss löschen">
             <Icon name="trash" />
             Geschoss löschen

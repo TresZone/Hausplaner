@@ -6,7 +6,8 @@ import { boundsOf, labelPoint } from '../utils/geometry';
 import { formatMeters, formatSquareMeters } from '../utils/format';
 import { type Vec2, add, angleOf, cross, distance, normalize, perp, scale, sub } from '../utils/vec2';
 import { doorLeaf, type OpeningFrame, openingFrame } from './openingGeometry';
-import { doorLayout } from '../catalog/doors';
+import { LIFT_SLIDE_FRAME, doorLayout, slideTravel } from '../catalog/doors';
+import type { SiteToolKind } from './editorState';
 import type { SnapResult } from './snapping';
 import { type ViewState, screenToWorld, viewRotation, worldToScreen } from './viewport';
 import { computeJointCaps, computeWallOutlines, type JointCap, type WallOutline } from '../model/wallOutlines';
@@ -93,11 +94,20 @@ export const SITE_KINDS: ReadonlyArray<{ readonly id: SiteAreaKind; readonly nam
 
 export const siteKindInfo = (kind: SiteAreaKind) => SITE_KINDS.find((entry) => entry.id === kind) ?? SITE_KINDS[0]!;
 
+/** Everything the garden tool can draw: the areas and hedges along a line. */
+export const SITE_TOOL_KINDS: ReadonlyArray<{ readonly id: SiteToolKind; readonly name: string; readonly color: string }> = [
+  ...SITE_KINDS,
+  { id: 'hedge', name: 'Hecke ziehen', color: '#4a7440' },
+];
+
+/** Width of a hedge line while drawing it (cm): the depth of the hedge. */
+const HEDGE_DRAFT_WIDTH = 60;
+
 /** Garden area being drawn: placed corners and the corner that follows the cursor. */
 export interface SiteDraft {
   readonly points: readonly Vec2[];
   readonly cursor: Vec2 | null;
-  readonly kind: SiteAreaKind;
+  readonly kind: SiteToolKind;
 }
 
 export interface RenderInput {
@@ -442,6 +452,10 @@ function drawSiteDraft(ctx: CanvasRenderingContext2D, view: ViewState, input: Re
   if (!draft) return;
   const points = draft.cursor ? [...draft.points, draft.cursor] : [...draft.points];
   if (points.length === 0) return;
+  if (draft.kind === 'hedge') {
+    drawHedgeDraft(ctx, view, input, points);
+    return;
+  }
   const info = siteKindInfo(draft.kind);
   ctx.beginPath();
   points.forEach((p, index) => {
@@ -462,6 +476,39 @@ function drawSiteDraft(ctx: CanvasRenderingContext2D, view: ViewState, input: Re
   ctx.stroke();
   ctx.setLineDash([]);
   // Corners; the first one is larger: click it to close the area
+  draft.points.forEach((p, index) => {
+    const s = worldToScreen(view, p);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, index === 0 ? 7 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = index === 0 ? input.palette.wallSelected : input.palette.handle;
+    ctx.fill();
+    ctx.strokeStyle = input.palette.wallSelected;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+}
+
+/** Hedge being drawn: a green band as wide as the hedge along the line, and its points. */
+function drawHedgeDraft(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput, points: readonly Vec2[]): void {
+  const draft = input.siteDraft!;
+  ctx.beginPath();
+  points.forEach((p, index) => {
+    const s = worldToScreen(view, p);
+    if (index === 0) ctx.moveTo(s.x, s.y);
+    else ctx.lineTo(s.x, s.y);
+  });
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.55;
+  ctx.strokeStyle = '#4a7440';
+  ctx.lineWidth = Math.max(4, HEDGE_DRAFT_WIDTH * view.scale);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = input.palette.wallSelected;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.setLineDash([]);
   draft.points.forEach((p, index) => {
     const s = worldToScreen(view, p);
     ctx.beginPath();
@@ -835,6 +882,10 @@ function drawOpeningSymbol(
     drawGarageDoorSymbol(ctx, view, wall, opening, rooms);
     return;
   }
+  if (opening.doorStyle === 'sliding' || opening.doorStyle === 'lift-slide') {
+    drawSlidingDoorSymbol(ctx, view, wall, opening, rooms, color === COLORS.opening ? COLORS.glass : color);
+    return;
+  }
 
   // Door: leaf opened by 90° and the swing arc
   const leaf = doorLeaf(frame, opening);
@@ -887,6 +938,91 @@ function drawGarageDoorSymbol(ctx: CanvasRenderingContext2D, view: ViewState, wa
   ctx.lineTo(a.x, a.y);
   ctx.stroke();
   ctx.setLineDash([]);
+}
+
+/**
+ * Sliding door: the closed leaf as a bold line in front of the wall and its way as a dashed line with an
+ * arrow head. Lift-and-slide door: the frame like a window, the two panes on their tracks and an arrow for
+ * the sliding pane. Stroke color is set by the caller; `glass` colors the glass panes.
+ */
+function drawSlidingDoorSymbol(
+  ctx: CanvasRenderingContext2D,
+  view: ViewState,
+  wall: Wall,
+  opening: Opening,
+  rooms: readonly Room[],
+  glass: string,
+): void {
+  const layout = doorLayout(wall, opening, rooms);
+  if (!layout) return;
+  const s = (p: Vec2) => worldToScreen(view, p);
+  const line = (a: Vec2, b: Vec2) => {
+    const p = s(a);
+    const q = s(b);
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+  };
+  const stroke = ctx.strokeStyle;
+  const travel = slideTravel(layout);
+  if (layout.style === 'lift-slide') {
+    const half = layout.openingWidth / 2 - LIFT_SLIDE_FRAME;
+    const t = layout.wallThickness / 2;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const offset of [t, -t]) {
+      const across = scale(layout.swing, offset);
+      line(add(add(layout.center, scale(layout.direction, -layout.openingWidth / 2)), across), add(add(layout.center, scale(layout.direction, layout.openingWidth / 2)), across));
+    }
+    ctx.stroke();
+    // Fixed pane on the outer track, sliding pane on the inner track
+    const inside = scale(layout.swing, layout.thickness / 2 + 0.5);
+    const fixedFrom = add(layout.center, scale(layout.closed, half - layout.width));
+    const fixedTo = add(layout.center, scale(layout.closed, half));
+    const movingFrom = add(layout.center, scale(layout.closed, -half));
+    const movingTo = add(movingFrom, scale(layout.closed, layout.width));
+    ctx.strokeStyle = glass;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    line(sub(fixedFrom, inside), sub(fixedTo, inside));
+    line(add(movingFrom, inside), add(movingTo, inside));
+    ctx.stroke();
+    ctx.strokeStyle = stroke;
+    drawArrow(ctx, s(add(add(movingFrom, scale(inside, 3)), scale(layout.closed, layout.width * 0.2))), s(add(add(movingFrom, scale(inside, 3)), scale(layout.closed, layout.width * 0.2 + travel * 0.6))));
+    return;
+  }
+  // Leaf in front of the wall, then its way along the wall
+  const half = scale(layout.closed, layout.width / 2);
+  const face = add(layout.hinge, scale(layout.swing, layout.thickness / 2));
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  line(sub(face, half), add(face, half));
+  ctx.stroke();
+  const ahead = scale(layout.swing, layout.thickness + 4);
+  ctx.lineWidth = 1;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  line(add(face, half), add(add(face, half), scale(layout.closed, travel)));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  drawArrow(ctx, s(add(sub(face, scale(half, 0.6)), ahead)), s(add(add(face, scale(half, 0.6)), ahead)));
+}
+
+/** Line from `from` to `to` (screen px) with an arrow head at `to`. */
+function drawArrow(ctx: CanvasRenderingContext2D, from: Vec2, to: Vec2): void {
+  const length = distance(from, to);
+  if (length < 6) return;
+  const unit = scale(sub(to, from), 1 / length);
+  const head = Math.min(7, length / 3);
+  const left = add(to, add(scale(unit, -head), scale(perp(unit), head * 0.6)));
+  const right = add(to, add(scale(unit, -head), scale(perp(unit), -head * 0.6)));
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(from.x, from.y);
+  ctx.lineTo(to.x, to.y);
+  ctx.moveTo(left.x, left.y);
+  ctx.lineTo(to.x, to.y);
+  ctx.lineTo(right.x, right.y);
+  ctx.stroke();
 }
 
 // ---------------------------------------------------------------- rooms

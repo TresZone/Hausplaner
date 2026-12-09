@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 7` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 8` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 7,
+  "version": 8,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -77,10 +77,11 @@ Grundgerüst:
 - Nur Türen, optional:
   - `swingFlipped: true` – Türblatt öffnet zur anderen Wandseite. Ohne: zur „linken“ Seite der Wand (siehe Wände: bei einer Wand von links nach rechts ist das **unten**, bei einer Wand von oben nach unten **links**). So rechnest du es aus: Liegt der Raum, in den die Tür aufgehen soll, auf der linken Seite der Wandrichtung, `swingFlipped` weglassen, sonst `true`.
   - `hingeFlipped: true` – Türband auf der Seite des Wandendes (`end`) statt des Wandanfangs (`start`).
-  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
-  - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite`.
+  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`), ab Format 8 außerdem `terrace` (Terrassentür: Glastür mit Fensterrahmen, übliche Größe `101 × 215`), `sliding` (Schiebetür, läuft vor der Wand zur Seite; `swingFlipped` wählt die Wandseite, `hingeFlipped` die Richtung) und `lift-slide` (Hebeschiebetür zur Terrasse, übliche Größe `240 × 215`; `hingeFlipped` wählt, welcher Flügel schiebt). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
+  - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite` (nicht bei `terrace` und `lift-slide`: die haben Rahmenfarben).
+- Fenster, Terrassentüren und Hebeschiebetüren, optional (ab Format 8): `frameInside` und `frameOutside` – Rahmenfarbe innen und außen: `white`, `grey` (Silbergrau), `anthracite`, `black`, `oak`. Ohne Angabe: weiß. Innen und außen richten sich nach den Räumen, nicht nach der Wandrichtung.
 - **Garagentore (`doorStyle: "garage"`): `swingFlipped` weglassen!** Ein Garagentor fährt beim Öffnen automatisch nach oben unter die Decke **in den Raum hinein** (in die Garage), egal wie die Wand läuft. Hier bedeutet `swingFlipped: true` „läuft aus dem Raum hinaus“, also fast immer falsch. Würde ein Garagentor nach außen fahren, dreht die App es beim Öffnen selbst um und meldet das.
-- **Schiebetüren und Hebeschiebetüren** gibt es (noch) nicht als eigene Tür: als bodentiefes Fenster eintragen (`kind: "window"`, `sillHeight: 0`, Höhe z. B. `213.5`–`230`).
+- **Schiebetüren und Hebeschiebetüren** als Tür mit `doorStyle: "sliding"` bzw. `"lift-slide"` eintragen (ab Format 8), nicht mehr als Fenster.
 
 ## 5. Räume (`rooms`)
 
@@ -142,6 +143,7 @@ Treppen haben optional `railing`: `"bars"` (Holz-Handlauf mit Stäben), `"rods"`
 | `landingAfter` | Steigungen vor dem Podest. Gerade Treppe: `0` = ohne Podest. L/U: mindestens 1. Das Podest zählt selbst als eine Steigung |
 | `landingDepth` | Gerade Treppe: Länge des Podests in Laufrichtung. U-Treppe: Tiefe des Podests. L-Treppe: nicht benutzt (Podest = Laufbreite × Laufbreite) |
 | `gap` | Nur U: Abstand zwischen den beiden Läufen (Treppenauge) in cm |
+| `construction` | Optional, ab Format 8: `solid` (massiv, Standard), `open` (schwebende Stufen auf Stahlwange, darunter frei), `storage` (massiv mit Tür zum Abstellraum seitlich am ersten Lauf) |
 
 Die Grundfläche ergibt sich **nur** aus den Maßen. **Bei `stair-custom` kein `scale` angeben** (auch nicht `z`: die Höhe folgt der Geschosshöhe von selbst). Passt die Grundfläche nicht zum Treppenhaus im Plan, die Maße ändern, nicht strecken: Beispiel U-Treppe in einem 220 × 260 cm großen Treppenhaus mit 10 cm Auge → `width` = (220 − 10) ÷ 2 = 105, und `landingDepth` + Stufen × `tread` = 260. Ein trotzdem angegebenes `scale.x`/`scale.y` rechnet die App beim Öffnen in die Maße um und meldet das.
 
@@ -171,7 +173,7 @@ So baut die App das Dach:
 { "id": "site_terrasse", "kind": "terrace", "polygon": [ {"x": 620, "y": 818}, {"x": 980, "y": 818}, {"x": 980, "y": 1100}, {"x": 620, "y": 1100} ] }
 ```
 
-`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich). Bäume und Gartenmöbel sind Objekte (Kategorie „Außen“) im Erdgeschoss.
+`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich). Bäume, Hecken und Gartenmöbel sind Objekte (Kategorie „Garten & Außen“) im Erdgeschoss. Hecken (`hedge`, `hedge-low`), offene Regale (`shelf-open`), Sichtschutz (`privacy-screen`) und die Kücheninsel ohne Überstand (`kitchen-island-flush`) wachsen beim Strecken mit (mehr Büsche, Böden, Schubladen) statt sich zu verziehen: eine 6 m lange Hecke ist einfach `hedge` mit `scale.x` = 3.
 
 **Grundstück (ab Format 6, optional):** `mode` ist `"offline"` (Standard) oder `"online"`. Ein geladenes Grundstück steht in
 `site.parcels` (Flurstücke mit `polygon` in cm, `main: true` für das eigene Grundstück, dazu `label`, `district` = Gemarkung,
@@ -247,6 +249,8 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `rug-round` | Teppich, rund | 160 × 160 × 1 |
 | `fireplace-stove` | Kaminofen | 55 × 45 × 110 |
 | `piano` | Klavier | 150 × 60 × 125 |
+| `shelf-open` | Regal ohne Bücher | 80 × 35 × 180 |
+| `shelf-open-oak` | Regal ohne Bücher, Eiche | 120 × 35 × 180 |
 
 ### Schlafen (`sleeping`)
 
@@ -280,6 +284,14 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `kitchen-corner` | Eckunterschrank | 110 × 110 × 90 |
 | `kitchen-row` | Küchenzeile, komplett | 300 × 65 × 220 |
 | `bar-stool` | Barhocker | 40 × 40 × 75 |
+| `fridge-side-by-side` | Side-by-Side-Kühlschrank | 91 × 72 × 178 |
+| `cooktop-induction` | Induktionskochfeld mit Schubladen | 80 × 60 × 91 |
+| `cooktop-downdraft` | Kochfeld mit Muldenlüfter | 80 × 60 × 91 |
+| `tall-fridge-cabinet` | Hochschrank mit Einbaukühlschrank | 60 × 60 × 220 |
+| `tall-cabinet-double` | Hochschrank, doppelt | 120 × 60 × 220 |
+| `wall-cabinet-glass` | Oberschrank mit Glastür | 60 × 35 × 70 (Höhe über Boden 145) |
+| `wall-shelf-kitchen` | Wandboard mit Gläsern | 80 × 25 × 28 (Höhe über Boden 144) |
+| `kitchen-island-flush` | Kücheninsel ohne Überstand | 180 × 90 × 92 |
 
 ### Bad (`bath`)
 
@@ -342,7 +354,21 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `wall-clock` | Wanduhr | 35 × 4 × 35 (Höhe über Boden 180) |
 | `curtain` | Vorhang | 150 × 12 × 250 |
 
-### Außen (`outdoor`)
+### Technik & Haushalt (`utility`)
+
+| catalogId | Name | B × T × H (cm) |
+|---|---|---|
+| `inverter` | Wechselrichter (PV) | 52 × 20 × 68 (Höhe über Boden 114) |
+| `home-battery` | Batteriespeicher | 62 × 26 × 125 |
+| `meter-cabinet` | Zählerschrank / Verteilerkasten | 80 × 22 × 110 (Höhe über Boden 50) |
+| `distribution-box` | Unterverteilung (klein) | 40 × 12 × 50 (Höhe über Boden 140) |
+| `heat-pump` | Wärmepumpe, Außengerät | 110 × 45 × 95 |
+| `robot-vacuum` | Saugroboter mit Station | 38 × 50 × 42 |
+| `drying-rack` | Wäscheständer | 180 × 58 × 100 |
+| `dryer` | Wäschetrockner | 60 × 62 × 85 |
+| `attic-ladder` | Bodentreppe (ausgeklappt) | 70 × 150 × 250 |
+
+### Garten & Außen (`outdoor`)
 
 | catalogId | Name | B × T × H (cm) |
 |---|---|---|
@@ -361,6 +387,14 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `pool-round` | Aufstellpool, rund | 366 × 366 × 107 |
 | `bins` | Mülltonnen | 130 × 75 × 107 |
 | `garden-shed` | Gartenhaus | 250 × 210 × 232 |
+| `hedge-low` | Hecke, niedrig (Buchs) | 150 × 40 × 60 |
+| `privacy-screen` | Sichtschutz, Holz | 180 × 9 × 180 |
+| `lawn-mower` | Rasenmäher | 55 × 150 × 100 |
+| `robot-mower` | Mähroboter mit Ladestation | 62 × 100 × 32 |
+| `wheelbarrow` | Schubkarre | 65 × 145 × 70 |
+| `garden-tools` | Gartengeräte am Wandhalter | 110 × 22 × 175 |
+| `tool-shed` | Geräteschuppen, Metall | 210 × 130 × 200 |
+| `garden-house-modern` | Gartenhaus, modern (Flachdach) | 400 × 300 × 250 |
 
 ### Garage & Auto (`garage`)
 
