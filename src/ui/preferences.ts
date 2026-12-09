@@ -54,6 +54,11 @@ export function markHintSeen(tool: ToolId): void {
   write(HINTS_KEY, [...seen].join(','));
 }
 
+const VR_MIRROR_KEY = 'hausplaner.vrMirror';
+/** VR on a PC: show what the headset sees on the monitor too (off unless switched on). */
+export const loadVRMirror = (): boolean => read(VR_MIRROR_KEY) === '1';
+export const saveVRMirror = (on: boolean): void => write(VR_MIRROR_KEY, on ? '1' : '0');
+
 /** Whether the welcome screen was ever shown on this device. */
 export const welcomeSeen = (): boolean => read(WELCOME_KEY) === '1';
 export const markWelcomeSeen = (): void => write(WELCOME_KEY, '1');

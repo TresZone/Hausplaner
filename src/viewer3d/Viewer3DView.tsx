@@ -9,7 +9,8 @@ import type { QualityLevel } from './renderSettings';
 import { Joystick } from './Joystick';
 import { Viewer3D } from './Viewer3D';
 import type { WalkStatus } from './walk/WalkMode';
-import { isVRSupported } from './xr/vrSupport';
+import { isStandaloneHeadset, isVRSupported } from './xr/vrSupport';
+import { loadVRMirror, saveVRMirror } from '../ui/preferences';
 import { VR_HELP_LINES } from './xr/vrScenery';
 import { type VRInfo, VR_INFO_IDLE } from './xr/vrLoading';
 
@@ -25,6 +26,7 @@ export function Viewer3DView() {
   const [vrActive, setVRActive] = useState(false);
   const [vrStarting, setVRStarting] = useState(false);
   const [vrInfo, setVRInfo] = useState<VRInfo>(VR_INFO_IDLE);
+  const [vrMirror, setVRMirror] = useState(loadVRMirror);
   const [lightOpen, setLightOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [activeQuality, setActiveQuality] = useState<QualityLevel>('high');
@@ -44,6 +46,7 @@ export function Viewer3DView() {
     const container = containerRef.current;
     if (!container) return;
     const viewer = new Viewer3D(container, services, setWalk, setVRActive, setVRInfo);
+    viewer.setVRMirror(loadVRMirror());
     viewerRef.current = viewer;
     return () => {
       viewer.dispose();
@@ -76,6 +79,23 @@ export function Viewer3DView() {
       .startVR()
       .catch(() => services.editor.notify('VR konnte nicht starten. Ist die Brille verbunden und Quest Link aktiv?', 'error'))
       .finally(() => setVRStarting(false));
+  };
+
+  /** The headset woke up with a black picture: a new session (the click allows starting one). */
+  const restartVR = () => {
+    const viewer = viewerRef.current;
+    if (!viewer || vrStarting) return;
+    setVRStarting(true);
+    viewer
+      .restartVR()
+      .catch(() => services.editor.notify('VR konnte nicht neu starten. Ist die Brille wach und verbunden?', 'error'))
+      .finally(() => setVRStarting(false));
+  };
+
+  const toggleVRMirror = (on: boolean) => {
+    setVRMirror(on);
+    saveVRMirror(on);
+    viewerRef.current?.setVRMirror(on);
   };
 
   // Keep the "Auto (gerade: …)" label current while the card is open
@@ -130,12 +150,30 @@ export function Viewer3DView() {
               Fehler in VR: {vrInfo.error}
             </p>
           )}
+          {vrInfo.paused && (
+            <p className="vr-status warning" role="status">
+              Die Brille schläft oder zeigt kein Bild mehr. Setz sie wieder auf. Bleibt das Bild schwarz: „VR neu starten“.
+              Nach 30 Sekunden ohne Bild beendet die App VR von selbst.
+            </p>
+          )}
           <ul className="keys">
             {VR_HELP_LINES.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
+          {!isStandaloneHeadset(navigator.userAgent) && (
+            <label className="claude-check">
+              <input type="checkbox" checked={vrMirror} onChange={(event) => toggleVRMirror(event.target.checked)} />
+              <span>Bild der Brille hier am Monitor zeigen (etwas mehr Grafiklast)</span>
+            </label>
+          )}
           <div className="walk-card-actions">
+            {vrInfo.paused && (
+              <button onClick={restartVR} disabled={vrStarting}>
+                <Icon name="vr" />
+                VR neu starten
+              </button>
+            )}
             <button className="primary" onClick={() => viewerRef.current?.stopVR()}>
               <Icon name="exit" />
               VR beenden
