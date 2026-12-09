@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadSurroundings, parseBuildings, parseLandUse, surroundingsUrl, BUILDING_TYPE } from '../io/online/surroundings';
 import { parseProject, serializeProject } from '../io/projectJson';
 import { createEmptyProject } from '../model/factory';
-import { buildingHeight, neighbourHeightText, removeSurroundings, setSurroundings, splitSidewalks, surroundingAreas } from '../model/surroundings';
+import { bridgeEdges, bridgeHoles, buildingHeight, neighbourHeightText, removeSurroundings, setSurroundings, splitSidewalks, surroundingAreas } from '../model/surroundings';
 import { MODEL_VERSION, NEIGHBOUR_HEIGHT, type Project, type SiteArea, type Vec2 } from '../model/types';
 import { updateSiteAreas } from '../model/projectCommands';
-import { polygonArea } from '../utils/geometry';
+import { pointInPolygon, polygonArea, signedArea } from '../utils/geometry';
 import { convexPieces, moveWithCollisions, siteObstacles, worldGround, buildWorld } from '../viewer3d/walk/physics';
 
 const E0 = 477000;
@@ -266,5 +266,57 @@ describe('height of neighbouring houses (format 11)', () => {
     expect(read.site.areas[1]!.heightFrom).toBeUndefined();
     expect(read.site.areas[2]!.storeys).toBeUndefined();
     expect(read.site.areas[2]!.heightFrom).toBeUndefined();
+  });
+});
+
+/** A land use area with one hole: rectangles in local meters around E0/N0. */
+function featureWithHole(x0: number, y0: number, x1: number, y1: number, hole: [number, number, number, number], fields: Record<string, string>): string {
+  const ring = (a: number, b: number, c: number, d: number) =>
+    `<gml:LinearRing><gml:posList srsDimension="2">${[[a, b], [c, b], [c, d], [a, d], [a, b]].map(([x, y]) => `${E0 + x!} ${N0 + y!}`).join(' ')}</gml:posList></gml:LinearRing>`;
+  const attributes = Object.entries(fields).map(([key, value]) => `<ave:${key}>${value}</ave:${key}>`).join('');
+  return `<wfs:member><ave:Nutzung gml:id="n-${x0}">${attributes}<ave:geometrie><gml:MultiSurface srsName="urn:ogc:def:crs:EPSG::25832"><gml:surfaceMember><gml:Polygon>
+    <gml:exterior>${ring(x0, y0, x1, y1)}</gml:exterior><gml:interior>${ring(...hole)}</gml:interior>
+    </gml:Polygon></gml:surfaceMember></gml:MultiSurface></ave:geometrie></ave:Nutzung></wfs:member>`;
+}
+
+describe('streets around a block (areas with holes)', () => {
+  it('joins a hole to the outline by a cut there and back', () => {
+    const outer: Vec2[] = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+    const hole: Vec2[] = [{ x: 3, y: 3 }, { x: 7, y: 3 }, { x: 7, y: 7 }, { x: 3, y: 7 }];
+    const ring = bridgeHoles(outer, [hole]);
+    expect(ring).toHaveLength(10);
+    // Filling the outline leaves the hole empty
+    expect(signedArea(ring)).toBeCloseTo(100 - 16, 6);
+    expect(pointInPolygon({ x: 5, y: 5 }, ring)).toBe(false);
+    expect(pointInPolygon({ x: 1, y: 5 }, ring)).toBe(true);
+    expect(bridgeEdges(ring).filter(Boolean)).toHaveLength(2);
+    // Two holes: both cut out, the second cut does not cross the first hole
+    const second: Vec2[] = [{ x: 8, y: 1 }, { x: 9, y: 1 }, { x: 9, y: 2 }, { x: 8, y: 2 }];
+    expect(signedArea(bridgeHoles(outer, [hole, second]))).toBeCloseTo(100 - 16 - 1, 6);
+  });
+
+  it('keeps the block inside a ring of streets free and puts sidewalks along both sides', () => {
+    // Street land 7 m wide around a block that reaches beyond the loaded square (like a new housing area)
+    const landUse = parseLandUse(collection([featureWithHole(25, -10, 80, 45, [32, -3, 73, 38], { nutzart: 'Straßenverkehr' })]));
+    expect(landUse[0]!.holes).toHaveLength(1);
+    const areas = surroundingAreas(projectWithPlot(), { buildings: [], landUse }, CENTER, 60);
+    const plan = (x: number, y: number): Vec2 => ({ x: x * 100, y: -y * 100 });
+    const road = areas.find((area) => area.kind === 'road')!;
+    const sidewalks = areas.filter((area) => area.kind === 'sidewalk');
+    const street = [road, ...sidewalks];
+    const covered = (x: number, y: number) => street.some((area) => pointInPolygon(plan(x, y), area.polygon));
+    // The middle of the block is no street any more (it used to be filled in completely)
+    expect(covered(50, 20)).toBe(false);
+    expect(covered(45, 0)).toBe(false);
+    // The street itself is there on all sides of the block
+    expect(pointInPolygon(plan(28.5, 20), road.polygon)).toBe(true);
+    expect(pointInPolygon(plan(50, -6.5), road.polygon)).toBe(true);
+    expect(pointInPolygon(plan(50, 41.5), road.polygon)).toBe(true);
+    // Sidewalks along the outer edge and along the block
+    expect(sidewalks.some((area) => pointInPolygon(plan(25.5, 20), area.polygon))).toBe(true);
+    expect(sidewalks.some((area) => pointInPolygon(plan(31.5, 20), area.polygon))).toBe(true);
+    // Street and sidewalks together cover the street land in the square: 45 × 55 m minus the block 38 × 41 m
+    const total = street.reduce((sum, area) => sum + polygonArea(area.polygon), 0) / 10000;
+    expect(total).toBeCloseTo(45 * 55 - 38 * 41, -1);
   });
 });

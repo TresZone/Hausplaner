@@ -56,11 +56,11 @@ export function parseBuildings(text: string): BuildingData[] {
 }
 
 export function parseLandUse(text: string): LandUseData[] {
-  return parseGmlFeatures(text, ['Nutzung']).flatMap(({ element, ring }) => {
+  return parseGmlFeatures(text, ['Nutzung']).flatMap(({ element, ring, holes }) => {
     const use = childText(element, 'nutzart', 'bez');
     if (!use) return [];
     const name = childText(element, 'name');
-    return [{ ring, use: use.slice(0, 60), ...(name ? { name: name.slice(0, 80) } : {}) }];
+    return [{ ring, ...(holes.length > 0 ? { holes } : {}), use: use.slice(0, 60), ...(name ? { name: name.slice(0, 80) } : {}) }];
   });
 }
 

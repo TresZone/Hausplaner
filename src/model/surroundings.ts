@@ -1,4 +1,4 @@
-import { clipToHalfPlane, lineIntersection, pointInPolygon, polygonCentroid, polygonPerimeter, projectOnSegment, signedArea } from '../utils/geometry';
+import { clipToHalfPlane, lineIntersection, pointInPolygon, polygonCentroid, projectOnSegment, signedArea } from '../utils/geometry';
 import { formatMeters, formatMetersRough } from '../utils/format';
 import type { Utm } from '../utils/utm';
 import { type Vec2, distance, length, normalize, perp, scale, add, sub } from '../utils/vec2';
@@ -27,6 +27,11 @@ export interface BuildingData {
 /** A piece of land use from the land registry, e.g. "Straßenverkehr" with the street's name. */
 export interface LandUseData {
   readonly ring: readonly Utm[];
+  /**
+   * Holes in the area: a street network often is one area around the building blocks, which are cut out of
+   * it as holes. Left out, the whole block would be street.
+   */
+  readonly holes?: readonly (readonly Utm[])[];
   /** Kind of use ("nutzart"), e.g. "Straßenverkehr", "Weg", "Platz", "Wohnbaufläche". */
   readonly use: string;
   readonly name?: string;
@@ -105,9 +110,14 @@ export function surroundingAreas(project: Project, data: SurroundingsData, cente
     });
   }
 
+  // Holes become part of the outline (see bridgeHoles), before cutting to the square around the plot
+  const outline = (use: LandUseData) => {
+    const holes = (use.holes ?? []).map((hole) => hole.map(local)).filter((hole) => touchesBox(hole, radius));
+    return cleanRing(clipToBox(bridgeHoles(use.ring.map(local), holes), radius));
+  };
   const streets = data.landUse
     .filter((use) => STREET_USE.test(use.use))
-    .map((use) => ({ name: use.name, ring: cleanRing(clipToBox(use.ring.map(local), radius)) }))
+    .map((use) => ({ name: use.name, ring: outline(use) }))
     .filter((street) => street.ring.length >= 3 && Math.abs(signedArea(street.ring)) > 1);
   const push = (kind: SiteAreaKind, ring: readonly Vec2[], label?: string) =>
     areas.push({ id: createId('site'), kind, polygon: ring.map(toPlan), ...(label ? { label } : {}), cadastre: true });
@@ -119,12 +129,65 @@ export function surroundingAreas(project: Project, data: SurroundingsData, cente
   }
   for (const use of data.landUse) {
     if (!PAVED_USE.test(use.use)) continue;
-    const ring = cleanRing(clipToBox(use.ring.map(local), radius));
+    const ring = outline(use);
     if (ring.length >= 3 && Math.abs(signedArea(ring)) > 1) push('paving', ring, use.name ?? use.use);
   }
   // Streets first: areas drawn later lie on top (paths and drives reach onto the street)
   const order: Partial<Record<SiteAreaKind, number>> = { road: 0, sidewalk: 1, paving: 2, neighbour: 3 };
   return areas.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+}
+
+/** Whether a ring reaches into the square ± radius (m) around the origin (by its bounding box). */
+function touchesBox(ring: readonly Vec2[], radius: number): boolean {
+  const xs = ring.map((p) => p.x);
+  const ys = ring.map((p) => p.y);
+  return Math.min(...xs) < radius && Math.max(...xs) > -radius && Math.min(...ys) < radius && Math.max(...ys) > -radius;
+}
+
+/**
+ * Turns an area with holes into one outline: each hole is joined to the outline by a narrow cut (a bridge
+ * there and back along the same line), the shortest one that crosses no other edge. The result runs
+ * counter-clockwise (x east, y north) around the area and clockwise around each hole, so filling it leaves the
+ * holes empty. Holes that cannot be joined are left out (the area then covers them, as before).
+ */
+export function bridgeHoles(outer: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2[] {
+  let ring = signedArea(outer) < 0 ? [...outer].reverse() : [...outer];
+  const pending = holes.filter((hole) => hole.length >= 3).map((hole) => (signedArea(hole) > 0 ? [...hole].reverse() : [...hole]));
+  while (pending.length > 0) {
+    // All pairs of a hole corner and an outline corner, shortest first; the first that crosses nothing wins
+    const pairs: Array<{ hole: number; at: number; to: number; length: number }> = [];
+    pending.forEach((hole, h) =>
+      hole.forEach((p, i) => ring.forEach((q, j) => pairs.push({ hole: h, at: i, to: j, length: distance(p, q) }))),
+    );
+    pairs.sort((a, b) => a.length - b.length);
+    const edges = [ring, ...pending];
+    const bridge = pairs.find((pair) => !crossesAnyEdge(pending[pair.hole]![pair.at]!, ring[pair.to]!, edges));
+    if (!bridge) break;
+    const hole = pending.splice(bridge.hole, 1)[0]!;
+    const loop = [...hole.slice(bridge.at), ...hole.slice(0, bridge.at), hole[bridge.at]!];
+    ring = [...ring.slice(0, bridge.to + 1), ...loop, ring[bridge.to]!, ...ring.slice(bridge.to + 1)];
+  }
+  return ring;
+}
+
+/** The segment a–b crosses an edge of one of the rings (touching at a corner does not count). */
+function crossesAnyEdge(a: Vec2, b: Vec2, rings: readonly (readonly Vec2[])[]): boolean {
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i]!;
+      const q = ring[(i + 1) % ring.length]!;
+      if (orientation(p, q, a) * orientation(p, q, b) < 0 && orientation(a, b, p) * orientation(a, b, q) < 0) return true;
+    }
+  }
+  return false;
+}
+
+/** Edges that a cut to a hole runs along twice, there and back (see bridgeHoles). */
+export function bridgeEdges(ring: readonly Vec2[]): boolean[] {
+  const key = (p: Vec2) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`;
+  const n = ring.length;
+  const edges = new Set(ring.map((a, i) => `${key(a)}>${key(ring[(i + 1) % n]!)}`));
+  return ring.map((a, i) => edges.has(`${key(ring[(i + 1) % n]!)}>${key(a)}`));
 }
 
 /** Centimeters are plenty for the surroundings and keep the saved file small. */
@@ -190,13 +253,18 @@ export function splitSidewalks(
   const ring = signedArea(street) < 0 ? [...street].reverse() : [...street];
   const n = ring.length;
   const area = Math.abs(signedArea(ring));
-  const width = streetWidth(area, polygonPerimeter(ring));
+  // Cuts to holes (bridgeHoles) are no real edges: no sidewalk there. Neither they nor the edges where the
+  // street goes on (cut at the loaded square) count for the width: the street's sides alone give it.
+  const bridge = bridgeEdges(ring);
+  const ends = ring.map((a, i) => continues(a, ring[(i + 1) % n]!));
+  const perimeter = ring.reduce((sum, a, i) => sum + (bridge[i] || ends[i] ? 0 : distance(a, ring[(i + 1) % n]!)), 0);
+  const width = streetWidth(area, perimeter);
   if (n < 3 || width < MIN_STREET_WIDTH) return whole;
   const sidewalkWidth = Math.min(Math.max(width * 0.2, SIDEWALK_RANGE[0]), SIDEWALK_RANGE[1]);
 
   const outer = ring.map((a, i) => {
     const b = ring[(i + 1) % n]!;
-    return !continues(a, b) && !others.some((other) => sharesEdge(a, b, other));
+    return !bridge[i] && !ends[i] && !others.some((other) => sharesEdge(a, b, other));
   });
   if (!outer.some(Boolean)) return whole;
 
@@ -308,7 +376,14 @@ function selfIntersects(ring: readonly Vec2[]): boolean {
   return false;
 }
 
-const orientation = (a: Vec2, b: Vec2, c: Vec2) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+/**
+ * Side of c against the line a–b: 1 left, -1 right, 0 on it. Points within rounding noise of the line count as
+ * on it: the cut to a hole runs there and back along one line, and its offset corners lie on that line.
+ */
+const orientation = (a: Vec2, b: Vec2, c: Vec2) => {
+  const twice = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  return Math.abs(twice) < 1e-6 ? 0 : Math.sign(twice);
+};
 
 // ------------------------------------------------------------------ commands
 
@@ -325,3 +400,4 @@ export function removeSurroundings(project: Project): ProjectEditCommand {
   const site = { ...project.site, areas: project.site.areas.filter((area) => !area.cadastre) };
   return new ProjectEditCommand('Umgebung entfernen', { floors: project.floors, site: project.site }, { floors: project.floors, site });
 }
+
