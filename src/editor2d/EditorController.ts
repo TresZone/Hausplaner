@@ -10,7 +10,12 @@ import { floorBelow, stairCutouts, stairRailings } from '../model/stairs';
 import { pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { degToRad, roundToStep } from '../utils/math';
 import { cleanNumber, radToDeg } from '../utils/math';
-import { parseNumber } from '../utils/format';
+import { formatDegrees, formatMeters, parseNumber } from '../utils/format';
+import { axisTurn, houseFit, housePoints, mainAxis, placeHouse, polygonEdges } from '../model/housePlacement';
+import { mainParcel } from '../model/parcels';
+import { planCenter } from '../model/projectCommands';
+import type { Project } from '../model/types';
+import { boundsOf } from '../utils/geometry';
 import { type Vec2, add, angleOf, distance, dot, normalize, perp, rotate, scale, sub } from '../utils/vec2';
 import {
   type EditorServices,
@@ -33,9 +38,10 @@ import {
 import { isCatalogTool } from './editorState';
 import { type ObjectHandleId, objectHandles } from './furnitureRenderer';
 import { hitsOpening, openingFrame } from './openingGeometry';
-import { type OpeningPreview, PLAN_PALETTES, renderPlan } from './renderer';
+import { HOUSE_HANDLE_RADIUS, type HouseFrame, type OpeningPreview, PLAN_PALETTES, renderPlan } from './renderer';
+import { setHouseEdit } from './plotActions';
 import { type SnapResult, snapPoint } from './snapping';
-import { angleDelta, panBy, rotateViewAt, screenToWorld, snapViewRotation, viewRotation, zoomAt } from './viewport';
+import { angleDelta, panBy, rotateViewAt, screenToWorld, snapViewRotation, viewRotation, worldToScreen, zoomAt } from './viewport';
 
 const ARROW_DIRECTIONS: Readonly<Record<string, Vec2>> = {
   ArrowLeft: { x: -1, y: 0 },
@@ -73,6 +79,18 @@ type Interaction =
    * does not turn by accident). Ends when all fingers are lifted.
    */
   | { readonly kind: 'gesture'; distance: number; mid: Vec2; angle: number; twist: number; readonly baseRotation: number }
+  /** "Haus platzieren": dragging moves the house on the plot (computed from the house as it was at the start). */
+  | { readonly kind: 'moveHouse'; readonly start: Vec2; readonly original: Project; readonly center: Vec2; readonly mergeKey: string }
+  /** "Haus platzieren": the round handle turns the house around its middle. */
+  | {
+      readonly kind: 'turnHouse';
+      readonly center: Vec2;
+      readonly startAngle: number;
+      readonly original: Project;
+      readonly mergeKey: string;
+      /** Turn (degrees) that makes the walls parallel to the boundary, if there is a plot. */
+      readonly alignTurn: number | null;
+    }
   /** Shift + right (or middle) mouse button: turn the view around the middle of the plan like a knob. */
   | { readonly kind: 'rotateView'; readonly center: Vec2; readonly startAngle: number; readonly baseRotation: number }
   | { readonly kind: 'gestureEnd' }
@@ -169,6 +187,9 @@ export class EditorController {
   private lastDirection: Vec2 = { x: 1, y: 0 };
   /** Corners of the garden area being drawn with the garden tool. */
   private siteDraft: Vec2[] = [];
+  /** "Haus platzieren": text next to the turning handle (angle or distance to the boundary) while dragging. */
+  private houseLabel: string | null = null;
+  private houseDrags = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -301,6 +322,7 @@ export class EditorController {
   }
 
   private onToolChanged(): void {
+    if (this.state.houseEdit && this.state.tool !== 'select') this.services.editor.set({ houseEdit: false });
     this.resetChain();
     this.resetSiteDraft();
     // The garden is drawn on the ground floor
@@ -359,7 +381,15 @@ export class EditorController {
       walls: activeFloor(this.services).walls,
       anchor: extra.anchor,
       excludePoints: extra.excludePoints,
+      guides: this.boundaryGuides(),
     });
+  }
+
+  /** Lines of the plot boundary to snap to (on the ground floor, where the garden is drawn). */
+  private boundaryGuides(): [Vec2, Vec2][] {
+    if (!this.siteVisible) return [];
+    const parcel = mainParcel(this.services.project.project.site);
+    return parcel ? polygonEdges(parcel.polygon) : [];
   }
 
   private wallAt(world: Vec2, extraTolerance = this.pickTolerance * 0.5): Wall | null {
@@ -581,6 +611,10 @@ export class EditorController {
     if (event.button !== 0) return;
 
     const world = this.toWorld(screen);
+    if (this.state.houseEdit) {
+      this.startHouseEdit(screen, world);
+      return;
+    }
     const tool = this.state.tool;
     if (this.isTouch) this.startLongPress();
 
@@ -630,6 +664,31 @@ export class EditorController {
         return;
       case 'gestureEnd':
         return;
+      case 'moveHouse': {
+        let delta = sub(this.toWorld(screen), interaction.start);
+        const { snap } = this.state;
+        if (snap.enabled && !event.shiftKey) delta = { x: roundToStep(delta.x, snap.gridSize), y: roundToStep(delta.y, snap.gridSize) };
+        const command = placeHouse(interaction.original, delta, 0, interaction.center);
+        this.services.project.execute(command, { mergeKey: interaction.mergeKey });
+        const fit = houseFit(this.services.project.project);
+        this.houseLabel = fit ? (fit.inside ? `Abstand ${formatMeters(fit.clearance)}` : 'über der Grenze') : null;
+        return;
+      }
+      case 'turnHouse': {
+        const world = this.toWorld(screen);
+        if (distance(world, interaction.center) * this.state.view.scale < 12) return;
+        let degrees = angleDelta(interaction.startAngle, radToDeg(Math.atan2(world.y - interaction.center.y, world.x - interaction.center.x)));
+        if (this.state.snap.enabled && !event.shiftKey) {
+          // Parallel to the boundary when close, otherwise whole degrees
+          const align = interaction.alignTurn;
+          const parallel = align === null ? null : [-360, -270, -180, -90, 0, 90, 180, 270, 360].map((k) => align + k).find((turn) => Math.abs(turn - degrees) <= HOUSE_ALIGN_SNAP);
+          degrees = parallel ?? Math.round(degrees);
+        } else degrees = Math.round(degrees * 10) / 10;
+        this.services.project.execute(placeHouse(interaction.original, { x: 0, y: 0 }, degrees, interaction.center), { mergeKey: interaction.mergeKey });
+        const parallel = interaction.alignTurn !== null && Math.abs(((degrees - interaction.alignTurn) % 90 + 90) % 90) < 1e-6;
+        this.houseLabel = `${formatDegrees(degrees)}${parallel ? ' · parallel zur Grenze' : ''}`;
+        return;
+      }
       case 'rotateView': {
         if (distance(screen, interaction.center) < 12) return; // too close to the middle: the angle jumps
         const turned = angleDelta(interaction.startAngle, screenAngle(interaction.center, screen));
@@ -703,7 +762,11 @@ export class EditorController {
     }
     this.interaction = { kind: 'idle' };
 
-    if (interaction.kind === 'pan') {
+    if (interaction.kind === 'moveHouse' || interaction.kind === 'turnHouse') {
+      // The distance or angle only shows while dragging
+      this.houseLabel = null;
+      this.requestRender();
+    } else if (interaction.kind === 'pan') {
       // A right click without dragging ends the current wall chain.
       if (!interaction.moved && interaction.button === 2) this.finishChain();
     } else if (interaction.kind === 'press') {
@@ -768,6 +831,7 @@ export class EditorController {
     const interaction = this.interaction;
     if ('mergeKey' in interaction) this.services.project.cancelMerge(interaction.mergeKey);
     this.clearLongPress();
+    this.houseLabel = null;
     this.interaction = { kind: 'idle' };
   }
 
@@ -1062,6 +1126,50 @@ export class EditorController {
     moveSiteAreaPoint(this.services, drag.area, drag.index, snapped.point, drag.mergeKey);
   }
 
+  /** "Haus platzieren": frame around all walls with the turning handle above it (plan cm). */
+  private houseFrame(): HouseFrame | null {
+    if (!this.state.houseEdit) return null;
+    const bounds = boundsOf(housePoints(this.services.project.project));
+    if (!bounds) return null;
+    const corners = [
+      { x: bounds.minX, y: bounds.minY },
+      { x: bounds.maxX, y: bounds.minY },
+      { x: bounds.maxX, y: bounds.maxY },
+      { x: bounds.minX, y: bounds.maxY },
+    ];
+    const center = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+    const handle = { x: center.x, y: bounds.minY - HOUSE_HANDLE_OFFSET / this.state.view.scale };
+    return { corners, center, handle, label: this.houseLabel };
+  }
+
+  /** Press while placing the house: on the handle turns it, on the house moves it, elsewhere moves the view. */
+  private startHouseEdit(screen: Vec2, world: Vec2): void {
+    const frame = this.houseFrame();
+    const project = this.services.project.project;
+    const mergeKey = `house-${++this.houseDrags}`;
+    if (frame && distance(screen, worldToScreen(this.state.view, frame.handle)) <= HOUSE_HANDLE_RADIUS + 8) {
+      const center = planCenter(project);
+      const parcel = mainParcel(project.site);
+      const walls = project.floors.flatMap((floor) => floor.walls.map((wall) => [wall.start, wall.end] as [Vec2, Vec2]));
+      const houseAxis = mainAxis(walls);
+      const plotAxis = parcel ? mainAxis(polygonEdges(parcel.polygon)) : null;
+      this.interaction = {
+        kind: 'turnHouse',
+        center,
+        startAngle: radToDeg(Math.atan2(world.y - center.y, world.x - center.x)),
+        original: project,
+        mergeKey,
+        alignTurn: houseAxis !== null && plotAxis !== null ? axisTurn(houseAxis, plotAxis) : null,
+      };
+    } else if (frame && pointInPolygon(world, frame.corners)) {
+      this.interaction = { kind: 'moveHouse', start: world, original: project, center: planCenter(project), mergeKey };
+    } else {
+      this.interaction = { kind: 'pan', button: 0, last: screen, start: screen, moved: false };
+    }
+    this.houseLabel = null;
+    this.updateCursorStyle();
+  }
+
   /** Garden tool: hedges are drawn as a line (2 points are enough), areas need 3 corners. */
   private get siteMinPoints(): number {
     return this.state.siteKind === 'hedge' ? 2 : 3;
@@ -1321,6 +1429,10 @@ export class EditorController {
       return;
     }
 
+    if (this.state.houseEdit && (event.key === 'Enter' || event.key === 'Escape')) {
+      setHouseEdit(this.services, false);
+      return;
+    }
     switch (event.key) {
       case 'Enter':
         if (this.typedLength) this.applyTypedLength();
@@ -1438,9 +1550,15 @@ export class EditorController {
         return selected ? objectHandles(selected, state.view) : null;
       })(),
       hoverObjectHandle: this.hoverObjectHandle,
+      houseFrame: this.houseFrame(),
     });
   }
 }
+
+/** "Haus platzieren": the turning handle sits this far (screen px) above the house. */
+const HOUSE_HANDLE_OFFSET = 44;
+/** Turning the house snaps parallel to the boundary within this many degrees. */
+const HOUSE_ALIGN_SNAP = 3;
 
 /** Direction from `a` to `b` on screen in degrees (clockwise from the x axis, as the plan view turns). */
 function screenAngle(a: Vec2, b: Vec2): number {

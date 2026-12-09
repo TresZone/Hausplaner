@@ -74,6 +74,8 @@ export interface ObjectSnapOptions {
   /** Distance (cm) within which an object jumps against a wall. */
   readonly wallTolerance: number;
   readonly walls: readonly Wall[];
+  /** Lines of the plot boundary: hedges and screens (CatalogItem.againstBoundary) line up along them. */
+  readonly boundary?: readonly (readonly [Vec2, Vec2])[];
 }
 
 export interface ObjectPlacement {
@@ -86,7 +88,8 @@ export interface ObjectPlacement {
 /**
  * Where an object ends up when it is moved to `position`:
  * items that belong against a wall (sofa, bed, cabinets …) turn their back to a nearby wall and sit flush
- * against its surface; everything else snaps its center to the grid.
+ * against its surface; hedges and privacy screens do the same along the plot boundary, on the side where
+ * they are; everything else snaps its center to the grid.
  */
 export function snapObject(
   object: PlacedObject,
@@ -97,10 +100,14 @@ export function snapObject(
   if (!options.enabled) return { position, rotation: object.rotation, wallId: null };
   const grid = (value: number) => roundToStep(value, options.gridSize);
 
-  if (item.againstWall) {
+  const lines: Pick<Wall, 'id' | 'start' | 'end' | 'thickness'>[] = [
+    ...(item.againstWall ? options.walls : []),
+    ...(item.againstBoundary ? (options.boundary ?? []).map(([start, end], i) => ({ id: `boundary-${i}`, start, end, thickness: 0 })) : []),
+  ];
+  if (lines.length > 0) {
     const { width, depth } = objectSize(object, item);
-    let best: { wall: Wall; gap: number; along: number; side: 1 | -1 } | null = null;
-    for (const wall of options.walls) {
+    let best: { wall: (typeof lines)[number]; gap: number; along: number; side: 1 | -1 } | null = null;
+    for (const wall of lines) {
       const delta = sub(wall.end, wall.start);
       const length = Math.hypot(delta.x, delta.y);
       if (length < 1) continue;
@@ -126,7 +133,7 @@ export function snapObject(
         add(wall.start, scale(direction, snappedAlong)),
         scale(front, wall.thickness / 2 + depth / 2),
       );
-      return { position: center, rotation, wallId: wall.id };
+      return { position: center, rotation, wallId: wall.thickness > 0 ? wall.id : null };
     }
   }
   return { position: { x: grid(position.x), y: grid(position.y) }, rotation: object.rotation, wallId: null };

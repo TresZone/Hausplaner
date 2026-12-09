@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { formatMeters } from '../utils/format';
 import { parseNumber } from '../utils/format';
 import { useStore } from '../utils/store';
+import { autoPlaceTheHouse, setHouseEdit } from '../editor2d/plotActions';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
 
@@ -10,12 +11,27 @@ import { Icon } from './icons';
  * (handy on phones without keyboard shortcuts) and a "Fertig" button.
  */
 export function DrawBar() {
-  const { editor } = useServices();
+  const services = useServices();
+  const { editor } = services;
   const active = useStore(editor, (s) => s.chainActive && s.tool === 'wall');
   const draft = useStore(editor, (s) => s.draft);
   const siteCorners = useStore(editor, (s) => (s.tool === 'site' ? s.siteDraftPoints : 0));
   const hedge = useStore(editor, (s) => s.siteKind === 'hedge');
+  const houseEdit = useStore(editor, (s) => s.houseEdit);
   const [text, setText] = useState('');
+  if (houseEdit) {
+    return (
+      <div className="drawbar" role="group" aria-label="Haus platzieren">
+        <span className="drawbar-length">Haus ziehen · Griff dreht</span>
+        <button onClick={() => autoPlaceTheHouse(services)} title="Haus parallel zur Grundstücksgrenze drehen und in die Mitte setzen">
+          Automatisch
+        </button>
+        <button className="primary" onClick={() => setHouseEdit(services, false)} title="Haus platzieren beenden (Enter oder Esc)">
+          Fertig
+        </button>
+      </div>
+    );
+  }
   if (siteCorners > 0) {
     const what = hedge ? 'Hecke' : 'Fläche';
     return (
