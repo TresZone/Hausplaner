@@ -8,6 +8,7 @@ import { OFFICE_ITEMS } from './items/office';
 import { OUTDOOR_ITEMS } from './items/outdoor';
 import { PLACEHOLDER_ITEMS } from './items/placeholder';
 import { SLEEPING_ITEMS } from './items/sleeping';
+import { UTILITY_ITEMS } from './items/utility';
 import { C, box } from './parts';
 import { STAIR_ITEMS } from './stairs';
 import type { CatalogItem, Category, CategoryId } from './types';
@@ -22,7 +23,8 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'office', name: 'Büro' },
   { id: 'lighting', name: 'Beleuchtung' },
   { id: 'decor', name: 'Pflanzen & Deko' },
-  { id: 'outdoor', name: 'Außen' },
+  { id: 'utility', name: 'Technik & Haushalt' },
+  { id: 'outdoor', name: 'Garten & Außen' },
   { id: 'garage', name: 'Garage & Auto' },
   { id: 'stairs', name: 'Treppen' },
   { id: 'placeholder', name: 'Platzhalter' },
@@ -40,6 +42,7 @@ export const CATALOG: readonly CatalogItem[] = [
   ...OFFICE_ITEMS,
   ...LIGHTING_ITEMS,
   ...DECOR_ITEMS,
+  ...UTILITY_ITEMS,
   ...OUTDOOR_ITEMS,
   ...GARAGE_ITEMS,
   ...STAIR_ITEMS,

@@ -15,6 +15,7 @@ import { type Vec2, add, angleOf, distance, dot, normalize, perp, rotate, scale,
 import {
   type EditorServices,
   activeFloor,
+  addHedgeLine,
   addSiteArea,
   deleteSelection,
   groundFloor,
@@ -746,7 +747,7 @@ export class EditorController {
         this.preview = null;
         this.finishChain();
         if (navigator.vibrate) navigator.vibrate(15);
-      } else if (this.state.tool === 'site' && this.siteDraft.length >= 3 && this.interaction.kind === 'touchPlace' && !this.interaction.moved) {
+      } else if (this.state.tool === 'site' && this.siteDraft.length >= this.siteMinPoints && this.interaction.kind === 'touchPlace' && !this.interaction.moved) {
         this.interaction = { kind: 'gestureEnd' };
         this.preview = null;
         this.finishSiteArea();
@@ -1027,11 +1028,16 @@ export class EditorController {
     moveSiteAreaPoint(this.services, drag.area, drag.index, snapped.point, drag.mergeKey);
   }
 
-  /** Garden tool: adds a corner; clicking the first corner again closes the area. */
+  /** Garden tool: hedges are drawn as a line (2 points are enough), areas need 3 corners. */
+  private get siteMinPoints(): number {
+    return this.state.siteKind === 'hedge' ? 2 : 3;
+  }
+
+  /** Garden tool: adds a corner; clicking the first corner again closes the area (or the hedge ring). */
   private addSitePoint(point: Vec2): void {
     const first = this.siteDraft[0];
     if (first && this.siteDraft.length >= 3 && distance(point, first) <= Math.max(this.pickTolerance, 1)) {
-      this.finishSiteArea();
+      this.finishSiteArea(true);
       return;
     }
     const last = this.siteDraft[this.siteDraft.length - 1];
@@ -1040,8 +1046,13 @@ export class EditorController {
     this.services.editor.set({ siteDraftPoints: this.siteDraft.length });
   }
 
-  private finishSiteArea(): void {
-    if (this.siteDraft.length >= 3) {
+  private finishSiteArea(closed = false): void {
+    if (this.state.siteKind === 'hedge' && this.siteDraft.length >= 2) {
+      const hedges = addHedgeLine(this.services, this.siteDraft, closed);
+      this.siteDraft = [];
+      this.services.editor.set({ siteDraftPoints: 0, selectedIds: hedges.map((hedge) => hedge.id) });
+      if (hedges.length > 0) this.services.editor.notify(hedges.length === 1 ? 'Hecke gezogen' : `${hedges.length} Heckenstücke gezogen`);
+    } else if (this.state.siteKind !== 'hedge' && this.siteDraft.length >= 3) {
       const area = addSiteArea(this.services, this.state.siteKind, this.siteDraft);
       this.services.editor.notify('Fläche angelegt');
       this.siteDraft = [];

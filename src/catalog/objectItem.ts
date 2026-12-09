@@ -4,16 +4,20 @@ import { isPlaceholderId } from './items/placeholder';
 import { CUSTOM_STAIR_ID, customStairItem } from './stairs';
 import type { CatalogItem, Part, StairRailPoint } from './types';
 
+type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair'> & { readonly scale?: PlacedObject['scale'] };
+
 /**
  * The catalog item a placed object is drawn and built from (format 7). Mostly this is simply the catalog
  * entry, but some objects carry their own variant:
  * - a stair made to measure is generated from its dimensions (PlacedObject.stair),
  * - a placeholder takes its own color,
+ * - an item that adapts to its size (hedge, open shelf, flush kitchen island) is rebuilt for the real size,
  * - a mirrored object (e.g. a corner sofa) gets every part mirrored left–right.
  * Variants get their own id, so 3D models are still built once and shared by all objects that look the same.
  */
-export function objectItem(object: Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair'>): CatalogItem {
+export function objectItem(object: ItemSource): CatalogItem {
   let item = object.catalogId === CUSTOM_STAIR_ID ? customStairItem(object.stair) : findCatalogItem(object.catalogId);
+  if (item.fit && object.scale) item = fittedVariant(item, object.scale);
   if (object.color && isPlaceholderId(object.catalogId)) item = recolored(item, object.color);
   if (object.mirrored) item = mirroredItem(item);
   return item;
@@ -35,6 +39,48 @@ function recolored(item: CatalogItem, color: string): CatalogItem {
   return result;
 }
 
+const fittedCache = new Map<string, CatalogItem>();
+const FITTED_CACHE_LIMIT = 400;
+
+/**
+ * The item rebuilt for the object's real size. Its parts are built in real cm and then divided by the
+ * object's scale, so every user of the item (3D model, plan symbol, walking) scales them back to exactly
+ * the built size. The item keeps its catalog width, depth and height for the same reason.
+ */
+export function fittedVariant(item: CatalogItem, scale: PlacedObject['scale']): CatalogItem {
+  const fit = item.fit;
+  if (!fit) return item;
+  const width = Math.max(1, Math.round(item.width * scale.x));
+  const depth = Math.max(1, Math.round(item.depth * scale.y));
+  const height = Math.max(1, Math.round(item.height * scale.z));
+  if (width === item.width && depth === item.depth && height === item.height) return item;
+  const id = `${item.id}@${width}x${depth}x${height}`;
+  let result = fittedCache.get(id);
+  if (!result) {
+    const sx = width / item.width;
+    const sy = depth / item.depth;
+    const sz = height / item.height;
+    const largest = Math.max(sx, sy, sz);
+    const parts = fit({ width, depth, height }).map(
+      (part): Part => ({
+        ...part,
+        x: part.x / sx,
+        y: part.y / sy,
+        z: part.z / sz,
+        w: part.w / sx,
+        d: part.d / sy,
+        h: part.h / sz,
+        // Rounded edges are scaled with the part: keep them at most as round as built
+        ...(part.radius !== undefined ? { radius: part.radius / largest } : {}),
+      }),
+    );
+    result = { ...item, id, parts };
+    if (fittedCache.size >= FITTED_CACHE_LIMIT) fittedCache.clear();
+    fittedCache.set(id, result);
+  }
+  return result;
+}
+
 const mirrorCache = new WeakMap<CatalogItem, CatalogItem>();
 
 /** The item mirrored left–right (x → −x): parts, lamp, stairwell and railings. */
@@ -47,6 +93,7 @@ export function mirroredItem(item: CatalogItem): CatalogItem {
       id: `${item.id}|mirrored`,
       parts: item.parts.map(mirrorPart),
       ...(item.light ? { light: { ...item.light, x: -item.light.x } } : {}),
+      ...(item.seats ? { seats: item.seats.map((place) => ({ ...place, x: -place.x, ...(place.facing ? { facing: -place.facing } : {}) })) } : {}),
       ...(item.stair
         ? {
             stair: {

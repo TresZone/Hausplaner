@@ -1,4 +1,4 @@
-import { C, ball, box, cabinet, cyl, item, rbox, shift } from '../parts';
+import { C, ball, box, cabinet, cyl, item, rbox, seat, shift } from '../parts';
 import type { CatalogItem, Part } from '../types';
 
 /** Office: desks with metal frames, a real office chair, shelves with folders, screen and laptop. */
@@ -62,7 +62,7 @@ export const OFFICE_ITEMS: CatalogItem[] = [
       box(side * 24, -2, 46, 3, 4, 18, C.black),
       rbox(side * 24, 1, 64, 6, 24, 3, C.black, 1.2),
     ]),
-  ]),
+  ], { seats: [seat(0, 4, 49)] }),
   item('office-shelf', 'Regal', 'office', [80, 40, 180], [
     box(-38.5, 0, 0, 3, 40, 180, C.lightWood),
     box(38.5, 0, 0, 3, 40, 180, C.lightWood),

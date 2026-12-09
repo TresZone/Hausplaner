@@ -173,7 +173,7 @@ So baut die App das Dach:
 { "id": "site_terrasse", "kind": "terrace", "polygon": [ {"x": 620, "y": 818}, {"x": 980, "y": 818}, {"x": 980, "y": 1100}, {"x": 620, "y": 1100} ] }
 ```
 
-`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich). Bäume und Gartenmöbel sind Objekte (Kategorie „Außen“) im Erdgeschoss.
+`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich). Bäume, Hecken und Gartenmöbel sind Objekte (Kategorie „Garten & Außen“) im Erdgeschoss. Hecken (`hedge`, `hedge-low`), offene Regale (`shelf-open`), Sichtschutz (`privacy-screen`) und die Kücheninsel ohne Überstand (`kitchen-island-flush`) wachsen beim Strecken mit (mehr Büsche, Böden, Schubladen) statt sich zu verziehen: eine 6 m lange Hecke ist einfach `hedge` mit `scale.x` = 3.
 
 **Grundstück (ab Format 6, optional):** `mode` ist `"offline"` (Standard) oder `"online"`. Ein geladenes Grundstück steht in
 `site.parcels` (Flurstücke mit `polygon` in cm, `main: true` für das eigene Grundstück, dazu `label`, `district` = Gemarkung,
@@ -249,6 +249,8 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `rug-round` | Teppich, rund | 160 × 160 × 1 |
 | `fireplace-stove` | Kaminofen | 55 × 45 × 110 |
 | `piano` | Klavier | 150 × 60 × 125 |
+| `shelf-open` | Regal ohne Bücher | 80 × 35 × 180 |
+| `shelf-open-oak` | Regal ohne Bücher, Eiche | 120 × 35 × 180 |
 
 ### Schlafen (`sleeping`)
 
@@ -282,6 +284,14 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `kitchen-corner` | Eckunterschrank | 110 × 110 × 90 |
 | `kitchen-row` | Küchenzeile, komplett | 300 × 65 × 220 |
 | `bar-stool` | Barhocker | 40 × 40 × 75 |
+| `fridge-side-by-side` | Side-by-Side-Kühlschrank | 91 × 72 × 178 |
+| `cooktop-induction` | Induktionskochfeld mit Schubladen | 80 × 60 × 91 |
+| `cooktop-downdraft` | Kochfeld mit Muldenlüfter | 80 × 60 × 91 |
+| `tall-fridge-cabinet` | Hochschrank mit Einbaukühlschrank | 60 × 60 × 220 |
+| `tall-cabinet-double` | Hochschrank, doppelt | 120 × 60 × 220 |
+| `wall-cabinet-glass` | Oberschrank mit Glastür | 60 × 35 × 70 (Höhe über Boden 145) |
+| `wall-shelf-kitchen` | Wandboard mit Gläsern | 80 × 25 × 28 (Höhe über Boden 144) |
+| `kitchen-island-flush` | Kücheninsel ohne Überstand | 180 × 90 × 92 |
 
 ### Bad (`bath`)
 
@@ -344,7 +354,21 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `wall-clock` | Wanduhr | 35 × 4 × 35 (Höhe über Boden 180) |
 | `curtain` | Vorhang | 150 × 12 × 250 |
 
-### Außen (`outdoor`)
+### Technik & Haushalt (`utility`)
+
+| catalogId | Name | B × T × H (cm) |
+|---|---|---|
+| `inverter` | Wechselrichter (PV) | 52 × 20 × 68 (Höhe über Boden 114) |
+| `home-battery` | Batteriespeicher | 62 × 26 × 125 |
+| `meter-cabinet` | Zählerschrank / Verteilerkasten | 80 × 22 × 110 (Höhe über Boden 50) |
+| `distribution-box` | Unterverteilung (klein) | 40 × 12 × 50 (Höhe über Boden 140) |
+| `heat-pump` | Wärmepumpe, Außengerät | 110 × 45 × 95 |
+| `robot-vacuum` | Saugroboter mit Station | 38 × 50 × 42 |
+| `drying-rack` | Wäscheständer | 180 × 58 × 100 |
+| `dryer` | Wäschetrockner | 60 × 62 × 85 |
+| `attic-ladder` | Bodentreppe (ausgeklappt) | 70 × 150 × 250 |
+
+### Garten & Außen (`outdoor`)
 
 | catalogId | Name | B × T × H (cm) |
 |---|---|---|
@@ -363,6 +387,14 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `pool-round` | Aufstellpool, rund | 366 × 366 × 107 |
 | `bins` | Mülltonnen | 130 × 75 × 107 |
 | `garden-shed` | Gartenhaus | 250 × 210 × 232 |
+| `hedge-low` | Hecke, niedrig (Buchs) | 150 × 40 × 60 |
+| `privacy-screen` | Sichtschutz, Holz | 180 × 9 × 180 |
+| `lawn-mower` | Rasenmäher | 55 × 150 × 100 |
+| `robot-mower` | Mähroboter mit Ladestation | 62 × 100 × 32 |
+| `wheelbarrow` | Schubkarre | 65 × 145 × 70 |
+| `garden-tools` | Gartengeräte am Wandhalter | 110 × 22 × 175 |
+| `tool-shed` | Geräteschuppen, Metall | 210 × 130 × 200 |
+| `garden-house-modern` | Gartenhaus, modern (Flachdach) | 400 × 300 × 250 |
 
 ### Garage & Auto (`garage`)
 
