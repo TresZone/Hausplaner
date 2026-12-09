@@ -26,10 +26,14 @@ export function parseParcelsGml(text: string): ParcelData[] {
   return parcels;
 }
 
-/** A feature of a GML document with the outer ring of its (largest) polygon in UTM 32N. */
+/**
+ * A feature of a GML document with the outer ring of its (largest) polygon in UTM 32N, and the holes of that
+ * polygon (e.g. the building blocks inside a ring of streets).
+ */
 export interface GmlFeature {
   readonly element: XmlElement;
   readonly ring: Utm[];
+  readonly holes: Utm[][];
 }
 
 /**
@@ -41,8 +45,8 @@ export function parseGmlFeatures(text: string, names: readonly string[]): GmlFea
   const defaultSrs = root.attributes.srsName;
   return names.flatMap((name) =>
     findAll(root, name).flatMap((element) => {
-      const ring = outerRing(element, defaultSrs);
-      return ring && ring.length >= 3 ? [{ element, ring }] : [];
+      const polygon = largestPolygon(element, defaultSrs);
+      return polygon ? [{ element, ring: polygon.ring, holes: polygon.holes }] : [];
     }),
   );
 }
@@ -92,8 +96,13 @@ function stripZeros(value: string | undefined): string | undefined {
 
 /** Outer ring of the parcel's (largest) polygon, converted to UTM 32N, without the closing point. */
 function outerRing(feature: XmlElement, defaultSrs: string | undefined): Utm[] | null {
+  return largestPolygon(feature, defaultSrs)?.ring ?? null;
+}
+
+/** The largest polygon of a feature: its outer ring and its holes (interior rings) of at least three points. */
+function largestPolygon(feature: XmlElement, defaultSrs: string | undefined): { ring: Utm[]; holes: Utm[][] } | null {
   const polygons = findAll(feature, 'Polygon').concat(findAll(feature, 'PolygonPatch'));
-  let best: Utm[] | null = null;
+  let best: { ring: Utm[]; holes: Utm[][] } | null = null;
   let bestArea = 0;
   for (const polygon of polygons) {
     const exterior = findFirst(polygon, 'exterior', 'outerBoundaryIs');
@@ -102,7 +111,11 @@ function outerRing(feature: XmlElement, defaultSrs: string | undefined): Utm[] |
     const ring = ringPoints(exterior, srs);
     const area = Math.abs(ringArea(ring));
     if (ring.length >= 3 && area > bestArea) {
-      best = ring;
+      const holes = polygon.children
+        .filter((child) => child.local === 'interior' || child.local === 'innerBoundaryIs')
+        .map((interior) => ringPoints(interior, srs))
+        .filter((hole) => hole.length >= 3);
+      best = { ring, holes };
       bestArea = area;
     }
   }
