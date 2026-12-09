@@ -60,6 +60,7 @@ import { Icon } from './icons';
 import { MaterialPicker } from './MaterialPicker';
 import { NumberField } from './NumberField';
 import { PlotSection } from './PlotSection';
+import { SolarSettings } from './SolarSettings';
 
 /** Same value for all items -> that value, otherwise null ("mixed"). */
 /** The shared material id of several surfaces, or "mixed" when they differ. */
@@ -839,6 +840,7 @@ function RoofSettings({ services, floor }: { services: EditorServices; floor: Fl
             }}
           />
           <p className="note">Das Dach sieht man in der 3D-Ansicht mit „Ganzes Haus“ und beim Begehen.</p>
+          <SolarSettings services={services} floor={floor} roof={roof} />
         </>
       )}
     </>

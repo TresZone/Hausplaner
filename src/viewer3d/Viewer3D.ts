@@ -1388,7 +1388,10 @@ export class Viewer3D {
           },
         );
         if (withRoof) {
-          const roof = buildFloorRoof(floor, above, this.surfaces, this.materials.fascia);
+          const roof = buildFloorRoof(floor, above, this.surfaces, this.materials.fascia, {
+            glass: this.materials.solarGlass,
+            frame: this.materials.solarFrame,
+          });
           if (roof) built.add(roof);
         }
         return built;

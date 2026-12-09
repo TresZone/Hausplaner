@@ -574,6 +574,9 @@ details.help b { color: var(--text); }
 .stair-shapes button { min-height: var(--touch); padding: 0 4px; font-size: 13px; }
 .stair-shapes button.active,
 .button-pair button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.solar-faces { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 4px; }
+.solar-faces button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.field select { min-height: 40px; max-width: 62%; }
 .color-field input[type='color'] { width: 44px; height: 36px; padding: 2px; border-radius: 8px; border: 1px solid var(--border); background: none; }
 @media (max-width: 760px) {
   .floor-bar { left: 8px; bottom: 132px; }

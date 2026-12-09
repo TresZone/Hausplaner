@@ -53,6 +53,9 @@ export function createMaterials() {
       opacity: 0.92,
       envMapIntensity: 1.6,
     }),
+    /** Solar modules: dark blue glass with a faint sheen, and their aluminium frames. */
+    solarGlass: new THREE.MeshPhysicalMaterial({ color: '#1b2536', roughness: 0.18, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 }),
+    solarFrame: new THREE.MeshStandardMaterial({ color: '#b9bec4', roughness: 0.35, metalness: 0.8 }),
     /** Edges and underside of the roof (painted wood). */
     fascia: new THREE.MeshStandardMaterial({ color: '#ebe7df', roughness: 0.8 }),
     /** Stair railings (dark steel). */
