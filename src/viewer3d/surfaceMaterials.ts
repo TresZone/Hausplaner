@@ -9,7 +9,8 @@ export interface FinishLook {
 }
 import { findSurfaceMaterial, type SurfaceMaterial } from '../catalog/materials';
 import type { RenderMode } from './renderSettings';
-import type { TextureCache } from './textureCache';
+import type { PhotoSize } from '../catalog/photoTextures';
+import { applySurfaceTextures, type TextureCache } from './textureCache';
 
 export type SurfaceUsage = 'wall' | 'floor' | 'ceiling';
 
@@ -22,16 +23,18 @@ export class SurfaceMaterials {
   private readonly cache = new Map<string, THREE.MeshStandardMaterial>();
   private mode: RenderMode = 'planning';
   private textureSize = 512;
+  private photoSize: PhotoSize = 512;
   /** Brightness of the ceiling's self-illumination (it only gets light from below). */
   private ceilingGlow = 0.55;
 
   constructor(private readonly textures: TextureCache) {}
 
-  configure(mode: RenderMode, textureSize: number): void {
-    if (mode === this.mode && textureSize === this.textureSize) return;
+  configure(mode: RenderMode, textureSize: number, photoSize: PhotoSize = 512): void {
+    if (mode === this.mode && textureSize === this.textureSize && photoSize === this.photoSize) return;
     this.clear();
     this.mode = mode;
     this.textureSize = textureSize;
+    this.photoSize = photoSize;
   }
 
   /** Ceilings glow a little in daylight so rooms do not look gloomy; at night the lamps take over. */
@@ -125,14 +128,10 @@ export class SurfaceMaterials {
       material.emissive.set('#8c8a84');
       material.emissiveIntensity = this.ceilingEmissive();
     }
-    const repeat = 1 / surface.repeat;
-    this.textures.use(surface, this.textureSize, material, (set) => {
-      material.map = set.map;
-      material.normalMap = set.normalMap;
-      material.roughnessMap = set.roughnessMap;
-      // The placeholder textures exist from the start, so swapping them needs no shader rebuild
-      for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(repeat, repeat);
-    });
+    // Photo of the material's family where there is one, else generated textures (see TextureCache.useSurface)
+    this.textures.useSurface(surface, this.textureSize, this.photoSize, material, (set, look) =>
+      applySurfaceTextures(material, set, look),
+    );
     return material;
   }
 }
