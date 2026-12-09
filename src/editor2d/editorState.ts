@@ -2,6 +2,9 @@ import type { ExportFile } from '../io/download';
 import type { CategoryId } from '../catalog/types';
 import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
 import type { Id, SiteAreaKind } from '../model/types';
+
+/** What the garden tool draws: an area of the given kind or a hedge along a line. */
+export type SiteToolKind = SiteAreaKind | 'hedge';
 import { DEFAULT_DOOR, DEFAULT_WALL_HEIGHT, DEFAULT_WALL_THICKNESS, DEFAULT_WINDOW, type OpeningSize } from '../model/factory';
 import { BusyTracker } from '../utils/busy';
 import { Store } from '../utils/store';
@@ -98,8 +101,8 @@ export interface EditorState {
   readonly lampMode: LampMode;
   /** 3D view shows the whole house with roof instead of cutting it above the active floor. */
   readonly wholeHouse: boolean;
-  /** Kind of garden area drawn with the garden tool. */
-  readonly siteKind: SiteAreaKind;
+  /** Kind of garden area drawn with the garden tool, or 'hedge': a line along which hedges grow. */
+  readonly siteKind: SiteToolKind;
   /** Number of corners of the garden area being drawn (shows the "Fertig" bar). */
   readonly siteDraftPoints: number;
   /** First-person walk in the 3D view is active: the plan ignores keyboard shortcuts (WASD …). */

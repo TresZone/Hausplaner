@@ -1,5 +1,5 @@
-import { C, barHandle, barHandleV, box, cabinet, cyl, disc, item, lamp, lathe, prism, rbox, shift } from '../parts';
-import type { CatalogItem, Part } from '../types';
+import { C, barHandle, barHandleV, box, cabinet, cyl, disc, fittedItem, item, lamp, lathe, prism, rbox, seat, shift } from '../parts';
+import type { CatalogItem, FitSize, Part } from '../types';
 
 /**
  * Kitchen. Every base unit follows the usual measures: 60 cm deep, worktop at 90 cm (4 cm stone on
@@ -89,6 +89,44 @@ function hood(x: number, y: number, z: number, top: number): Part[] {
   ];
 }
 
+/** Base unit with three drawers and a flush black induction hob with touch controls. */
+function inductionUnit(x: number, w = 80): Part[] {
+  return [
+    ...baseUnit(x, w, [25, 25, 26]),
+    box(x, 0, 90, w - 4, 52, 0.4, C.hob),
+    box(x, 22, 90.4, w * 0.5, 3, 0.05, '#3a3e44'),
+    ...[[-0.22, -10], [0.22, -10], [-0.22, 10], [0.22, 10]].map(([fx, fy]) => cyl(x + fx! * w, fy!, 90.4, 19, 19, 0.05, '#2a2d31')),
+  ];
+}
+
+/** Hob with a downdraft extractor in the middle (no hood needed) on a base unit. */
+function downdraftUnit(x: number, w = 80): Part[] {
+  return [
+    ...baseUnit(x, w, [25, 25, 26]),
+    box(x, 0, 90, w - 4, 52, 0.4, C.hob),
+    box(x, -2, 90.2, 12, 46, 0.3, '#3a3e44'),
+    ...[-1, 1].flatMap((side) => [cyl(x + side * w * 0.27, -11, 90.4, 18, 18, 0.05, '#2a2d31'), cyl(x + side * w * 0.27, 11, 90.4, 18, 18, 0.05, '#2a2d31')]),
+    box(x, 22, 90.4, 10, 3, 0.05, '#3a3e44'),
+  ];
+}
+
+/**
+ * Kitchen island without an overhang: cabinets with drawers on the front, a closed back and a worktop
+ * flush with the body. It adapts to its size: one column of drawers about every 60 cm.
+ */
+function flushIsland({ width: w, depth: d, height: h }: FitSize): Part[] {
+  const columns = Math.max(1, Math.round(w / 60));
+  const body = h - TOP;
+  const drawers = body - PLINTH;
+  const rows = [drawers * 0.3, drawers * 0.33, drawers * 0.37];
+  return [
+    ...shift(cabinet(w, d, body, C.white, C.offWhite, { rows, columns, plinth: PLINTH, handle: 'none' }), 0, 0, 0),
+    // Closed back and sides (the plinth is recessed all around)
+    box(0, -d / 2 + 1, PLINTH, w, 2, drawers, C.white),
+    box(0, 0, body, w, d, TOP, C.stone),
+  ];
+}
+
 export const KITCHEN_ITEMS: CatalogItem[] = [
   item('kitchen-base', 'Unterschrank', 'kitchen', [60, 60, 90], baseUnit(0, 60, [60, 16]), { againstWall: true }),
   item('kitchen-drawers', 'Schubladenschrank', 'kitchen', [60, 60, 90], baseUnit(0, 60, [25, 25, 26]), { againstWall: true }),
@@ -155,5 +193,41 @@ export const KITCHEN_ITEMS: CatalogItem[] = [
     cyl(0, 0, 1.5, 5, 5, 63, C.chrome),
     prism(0, 0, 25, 34, 34, 2, C.chrome, { radius: 17, hollow: { rim: 2.5, depth: 0, through: true, radius: 14 } }),
     lathe(0, 0, 64, 38, 38, 11, C.leather, [[0, 0], [0.3, 0], [0.47, 0.5], [0.5, 0.9], [0.45, 1], [0, 1]]),
-  ]),
+  ], { seats: [seat(0, 0, 75)] }),
+  item('fridge-side-by-side', 'Side-by-Side-Kühlschrank', 'kitchen', [91, 72, 178], [
+    rbox(0, -3, 0, 91, 66, 178, C.metal, 1.5),
+    // Freezer on the left (with water and ice dispenser), fridge on the right
+    box(-22.6, 31, 2, 45, 2, 174, C.fridgeDoor),
+    box(22.6, 31, 2, 45, 2, 174, C.fridgeDoor),
+    barHandleV(-2.5, 32, 120, 60),
+    barHandleV(2.5, 32, 120, 60),
+    box(-23, 32.1, 100, 20, 0.6, 32, C.darkGlass),
+    box(-23, 32.2, 126, 12, 0.5, 4, C.screen),
+  ], { againstWall: true }),
+  item('cooktop-induction', 'Induktionskochfeld mit Schubladen', 'kitchen', [80, 60, 91], inductionUnit(0), { againstWall: true }),
+  item('cooktop-downdraft', 'Kochfeld mit Muldenlüfter', 'kitchen', [80, 60, 91], downdraftUnit(0), { againstWall: true }),
+  item('tall-fridge-cabinet', 'Hochschrank mit Einbaukühlschrank', 'kitchen', [60, 60, 220], [
+    ...cabinet(60, 60, 220, C.white, C.offWhite, { rows: [122, 40, 48], plinth: PLINTH }),
+  ], { againstWall: true }),
+  item('tall-cabinet-double', 'Hochschrank, doppelt', 'kitchen', [120, 60, 220], cabinet(120, 60, 220, C.white, C.offWhite, { rows: [100, 110], columns: 2, plinth: PLINTH }), {
+    againstWall: true,
+  }),
+  item('wall-cabinet-glass', 'Oberschrank mit Glastür', 'kitchen', [60, 35, 70], [
+    box(0, -2.5, 0, 60, 30, 70, C.white),
+    // Door frame around the glass, a glass shelf inside
+    box(0, 13.5, 0.6, 59, 2, 2.6, C.offWhite),
+    box(0, 13.5, 66.8, 59, 2, 2.6, C.offWhite),
+    box(-28.2, 13.5, 3.2, 2.6, 2, 63.6, C.offWhite),
+    box(28.2, 13.5, 3.2, 2.6, 2, 63.6, C.offWhite),
+    box(0, 13.5, 3.2, 53.8, 1, 63.6, C.glass, { opacity: 0.35 }),
+    box(0, -2.5, 34, 56, 28, 1.5, C.white),
+    barHandle(0, 14.5, 6, 16),
+  ], { againstWall: true, elevation: 145 }),
+  item('wall-shelf-kitchen', 'Wandboard mit Gläsern', 'kitchen', [80, 25, 28], [
+    ...[-30, 30].map((x) => box(x, -10, 0, 3, 5, 6, C.blackMetal)),
+    box(0, 0, 6, 80, 25, 3, C.oak),
+    ...[-28, -18, -8].map((x) => lathe(x, 0, 9, 8, 8, 16, C.glass, [[0, 0], [0.45, 0], [0.5, 0.9], [0.4, 1], [0, 1]], { opacity: 0.5 })),
+    ...[10, 22, 32].map((x, i) => lathe(x, 0, 9, 10, 10, 12 + i * 2, i % 2 ? C.ceramic : '#d8d2c6', [[0, 0], [0.5, 0], [0.5, 1], [0, 1]])),
+  ], { againstWall: true, elevation: 144 }),
+  fittedItem('kitchen-island-flush', 'Kücheninsel ohne Überstand', 'kitchen', [180, 90, 92], flushIsland),
 ];

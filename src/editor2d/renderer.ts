@@ -7,6 +7,7 @@ import { formatMeters, formatSquareMeters } from '../utils/format';
 import { type Vec2, add, angleOf, cross, distance, normalize, perp, scale, sub } from '../utils/vec2';
 import { doorLeaf, type OpeningFrame, openingFrame } from './openingGeometry';
 import { LIFT_SLIDE_FRAME, doorLayout, slideTravel } from '../catalog/doors';
+import type { SiteToolKind } from './editorState';
 import type { SnapResult } from './snapping';
 import { type ViewState, screenToWorld, viewRotation, worldToScreen } from './viewport';
 import { computeJointCaps, computeWallOutlines, type JointCap, type WallOutline } from '../model/wallOutlines';
@@ -93,11 +94,20 @@ export const SITE_KINDS: ReadonlyArray<{ readonly id: SiteAreaKind; readonly nam
 
 export const siteKindInfo = (kind: SiteAreaKind) => SITE_KINDS.find((entry) => entry.id === kind) ?? SITE_KINDS[0]!;
 
+/** Everything the garden tool can draw: the areas and hedges along a line. */
+export const SITE_TOOL_KINDS: ReadonlyArray<{ readonly id: SiteToolKind; readonly name: string; readonly color: string }> = [
+  ...SITE_KINDS,
+  { id: 'hedge', name: 'Hecke ziehen', color: '#4a7440' },
+];
+
+/** Width of a hedge line while drawing it (cm): the depth of the hedge. */
+const HEDGE_DRAFT_WIDTH = 60;
+
 /** Garden area being drawn: placed corners and the corner that follows the cursor. */
 export interface SiteDraft {
   readonly points: readonly Vec2[];
   readonly cursor: Vec2 | null;
-  readonly kind: SiteAreaKind;
+  readonly kind: SiteToolKind;
 }
 
 export interface RenderInput {
@@ -442,6 +452,10 @@ function drawSiteDraft(ctx: CanvasRenderingContext2D, view: ViewState, input: Re
   if (!draft) return;
   const points = draft.cursor ? [...draft.points, draft.cursor] : [...draft.points];
   if (points.length === 0) return;
+  if (draft.kind === 'hedge') {
+    drawHedgeDraft(ctx, view, input, points);
+    return;
+  }
   const info = siteKindInfo(draft.kind);
   ctx.beginPath();
   points.forEach((p, index) => {
@@ -462,6 +476,39 @@ function drawSiteDraft(ctx: CanvasRenderingContext2D, view: ViewState, input: Re
   ctx.stroke();
   ctx.setLineDash([]);
   // Corners; the first one is larger: click it to close the area
+  draft.points.forEach((p, index) => {
+    const s = worldToScreen(view, p);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, index === 0 ? 7 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = index === 0 ? input.palette.wallSelected : input.palette.handle;
+    ctx.fill();
+    ctx.strokeStyle = input.palette.wallSelected;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+}
+
+/** Hedge being drawn: a green band as wide as the hedge along the line, and its points. */
+function drawHedgeDraft(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput, points: readonly Vec2[]): void {
+  const draft = input.siteDraft!;
+  ctx.beginPath();
+  points.forEach((p, index) => {
+    const s = worldToScreen(view, p);
+    if (index === 0) ctx.moveTo(s.x, s.y);
+    else ctx.lineTo(s.x, s.y);
+  });
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.55;
+  ctx.strokeStyle = '#4a7440';
+  ctx.lineWidth = Math.max(4, HEDGE_DRAFT_WIDTH * view.scale);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = input.palette.wallSelected;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.setLineDash([]);
   draft.points.forEach((p, index) => {
     const s = worldToScreen(view, p);
     ctx.beginPath();

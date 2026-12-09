@@ -3,7 +3,7 @@ import type { OpeningSize } from '../model/factory';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
-import { SITE_KINDS } from '../editor2d/renderer';
+import { SITE_TOOL_KINDS } from '../editor2d/renderer';
 
 const THICKNESS_PRESETS = [11.5, 17.5, 24, 30, 36.5];
 const WALL_HEIGHTS = [220, 250, 265, 275, 300];
@@ -86,21 +86,31 @@ export function ToolOptions() {
     );
   } else if (tool === 'site') {
     toolSettings = (
-      <div className="site-kinds" role="radiogroup" aria-label="Art der Fläche">
-        {SITE_KINDS.map((kind) => (
+      <>
+      <div className="site-kinds" role="radiogroup" aria-label="Was zeichnen">
+        {SITE_TOOL_KINDS.map((kind) => (
           <button
             key={kind.id}
             role="radio"
             aria-checked={siteKind === kind.id}
             className={`site-kind${siteKind === kind.id ? ' on' : ''}`}
             onClick={() => editor.set({ siteKind: kind.id })}
-            title={`${kind.name} zeichnen`}
+            title={kind.id === 'hedge' ? 'Hecke entlang einer Linie ziehen: Punkte nacheinander setzen' : `${kind.name} zeichnen`}
           >
             <span className="swatch" style={{ background: kind.color }} aria-hidden="true" />
             {kind.name}
           </button>
         ))}
       </div>
+      <button
+        className="site-kind"
+        onClick={() => editor.set({ tool: 'furniture', catalogCategory: 'outdoor', placingItemId: null })}
+        title="Bäume, Sträucher, Gartenmöbel und Gartengeräte aus dem Katalog einfügen"
+      >
+        <Icon name="garden" />
+        Pflanzen & Gartenmöbel
+      </button>
+      </>
     );
   } else if (tool === 'window') {
     toolSettings = (

@@ -845,6 +845,11 @@ export class Viewer3D {
     if (this.walk.toggleDoor()) this.requestRender();
   }
 
+  /** Seat button while walking: sits down on the seat in front of the player or gets up. */
+  toggleSeat(): void {
+    if (this.walk.toggleSeat()) this.requestRender();
+  }
+
   /** Turns every door leaf in the scene to its current angle. */
   private applyDoorAngles(): void {
     for (const { object, data } of this.doorPivots) object.rotation.y = data.sign * this.doorStates.angle(data.id);
