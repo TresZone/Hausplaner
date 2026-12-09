@@ -12,6 +12,7 @@ import {
   showPlot,
   turnPlanToNorth,
 } from '../editor2d/plotActions';
+import { setShowAerial } from '../editor2d/aerialLoader';
 import { mainParcel, parcelArea } from '../model/parcels';
 import { formatMeters, formatSquareMeters } from '../utils/format';
 import { polygonPerimeter } from '../utils/geometry';
@@ -40,6 +41,8 @@ export function PlotSection({ services }: { services: EditorServices }) {
   const site = useStore(services.project, (s) => s.project.site);
   const online = useStore(services.project, (s) => s.project.mode === 'online');
   const houseEdit = useStore(services.editor, (s) => s.houseEdit);
+  const showAerial = useStore(services.editor, (s) => s.showAerial);
+  const aerialStatus = useStore(services.editor, (s) => s.aerialStatus);
   const floors = useStore(services.project, (s) => s.project.floors);
   const main = mainParcel(site);
 
@@ -167,6 +170,27 @@ export function PlotSection({ services }: { services: EditorServices }) {
               Umgebung entfernen
             </button>
           )}
+        </div>
+      )}
+      <h4>Luftbild</h4>
+      <p className="note">
+        {online && site.geo
+          ? 'Das echte Luftbild des Landes Hessen liegt unter dem Plan und auf dem Boden der 3D-Ansicht. Es ist meist ein bis zwei Jahre alt.'
+          : 'Im Online-Modus zeigt die App das echte Luftbild unter dem Plan und in 3D.'}
+        {online && site.geo && showAerial && aerialStatus === 'loading' && ' Wird geladen …'}
+        {online && site.geo && showAerial && aerialStatus === 'failed' && ' Es konnte nicht geladen werden – aus- und wieder einschalten versucht es erneut.'}
+      </p>
+      {online && site.geo && (
+        <div className="plot-actions">
+          <button
+            className={showAerial ? 'primary' : undefined}
+            aria-pressed={showAerial}
+            onClick={() => setShowAerial(services, !showAerial)}
+            title={showAerial ? 'Luftbild ausblenden' : 'Luftbild unter dem Plan und in 3D zeigen'}
+          >
+            <Icon name="image" />
+            {showAerial ? 'Luftbild an' : 'Luftbild aus'}
+          </button>
         </div>
       )}
       <div className="plot-actions">

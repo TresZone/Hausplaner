@@ -146,7 +146,7 @@ export function TopBar({
           className="online-badge"
           data-tour="online"
           onClick={() => openPlotDialog(services)}
-          title="Online-Modus: Grundstück suchen. Verbindungen nur auf Knopfdruck zu amtlichen Servern."
+          title="Online-Modus: Grundstück suchen. Verbindungen nur zu amtlichen Servern (Suche, Karte, Umgebung, Luftbild)."
           aria-label="Online-Modus – Grundstück suchen"
         >
           <Icon name="globe" size={18} />

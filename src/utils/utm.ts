@@ -20,6 +20,14 @@ export interface Utm {
   readonly northing: number;
 }
 
+/** A north-up rectangle in UTM 32N (m). */
+export interface UtmBox {
+  readonly west: number;
+  readonly south: number;
+  readonly east: number;
+  readonly north: number;
+}
+
 const A = 6378137; // GRS80 semi-major axis (m)
 const F = 1 / 298.257222101; // GRS80 flattening
 const K0 = 0.9996;

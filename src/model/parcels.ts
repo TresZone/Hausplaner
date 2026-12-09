@@ -1,5 +1,5 @@
 import { boundsOf, polygonArea, polygonCentroid, pointInPolygon } from '../utils/geometry';
-import type { Utm } from '../utils/utm';
+import type { Utm, UtmBox } from '../utils/utm';
 import { add, rotate, sub } from '../utils/vec2';
 import type { Command } from './commands';
 import { createId } from './ids';
@@ -24,6 +24,16 @@ export function utmToPlan(geo: GeoReference, point: Utm): Vec2 {
 export function planToUtm(geo: GeoReference, point: Vec2): Utm {
   const local = rotate(point, -toRad(geo.rotation));
   return { easting: geo.easting + local.x / 100, northing: geo.northing - local.y / 100 };
+}
+
+/** Corners of a north-up map rectangle in the plan (cm): where an aerial photo of it lies under the plan. */
+export function boxCorners(geo: GeoReference, box: UtmBox): { readonly nw: Vec2; readonly ne: Vec2; readonly se: Vec2; readonly sw: Vec2 } {
+  return {
+    nw: utmToPlan(geo, { easting: box.west, northing: box.north }),
+    ne: utmToPlan(geo, { easting: box.east, northing: box.north }),
+    se: utmToPlan(geo, { easting: box.east, northing: box.south }),
+    sw: utmToPlan(geo, { easting: box.west, northing: box.south }),
+  };
 }
 
 /** A parcel as it comes from the land registry or a file: outline in UTM 32N meters. */

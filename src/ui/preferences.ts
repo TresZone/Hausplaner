@@ -85,6 +85,8 @@ export interface ViewPreferences {
   readonly renderQuality: QualitySetting;
   readonly timeOfDay: number;
   readonly lampMode: LampMode;
+  /** Aerial photo under the plan and on the 3D ground (online projects with a real plot). */
+  readonly showAerial: boolean;
 }
 
 const VIEW_KEY = 'hausplaner.view3d';
@@ -99,6 +101,7 @@ export function loadViewPreferences(): Partial<ViewPreferences> {
     }
     if (typeof data.timeOfDay === 'number' && data.timeOfDay >= 0 && data.timeOfDay <= 24) result.timeOfDay = data.timeOfDay;
     if (data.lampMode === 'auto' || data.lampMode === 'on' || data.lampMode === 'off') result.lampMode = data.lampMode;
+    if (typeof data.showAerial === 'boolean') result.showAerial = data.showAerial;
     return result;
   } catch {
     return {};

@@ -17,7 +17,8 @@ export function OnlineInfo() {
   return (
     <div className="online-info">
       <p>
-        Der Online-Modus fragt nur dann einen Server, wenn du auf <b>Suchen</b> tippst. Erlaubt sind ausschließlich diese
+        Der Online-Modus fragt nur dann einen Server, wenn du suchst, die Karte bewegst, die Umgebung lädst oder das Luftbild
+        eingeschaltet ist. Erlaubt sind ausschließlich diese
         amtlichen bzw. gemeinnützigen Server, immer verschlüsselt (HTTPS), ohne Anmeldung, Cookies oder Tracking:
       </p>
       <ul>
@@ -39,7 +40,7 @@ export function OnlineInfo() {
 export function PlotSources() {
   return (
     <p className="note plot-sources">
-      Flurstücke, Gebäude und Straßen: Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Datenlizenz Deutschland – Zero – 2.0.
+      Flurstücke, Gebäude, Straßen, Luftbilder und Karten: Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Datenlizenz Deutschland – Zero – 2.0.
       Adresssuche: © OpenStreetMap-Mitwirkende (ODbL).
     </p>
   );

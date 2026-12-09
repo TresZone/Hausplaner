@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { activeFloor } from '../editor2d/actions';
+import { aerialPlanImage } from '../editor2d/aerialLoader';
 import { exportModelGlb } from '../io/modelExport';
 import { exportPlanPdf, exportPlanPng, pdfFloors, pdfLayout, type PlanContent } from '../io/planExport';
 import { type PaperSize, type ScaleChoice, SELECTABLE_SCALES } from '../io/sheetLayout';
@@ -56,7 +57,15 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const toggle = (key: keyof PlanContent) => setContent((current) => ({ ...current, [key]: !current[key] }));
+  const toggle = (key: 'furniture' | 'dimensions' | 'garden') => setContent((current) => ({ ...current, [key]: !current[key] }));
+  // The aerial photo goes on the sheet when it is shown in the plan and chosen here
+  const aerial = useStore(editor, (s) => s.aerial);
+  const [withAerial, setWithAerial] = useState(true);
+  const aerialImage = useMemo(() => aerialPlanImage(project, aerial), [project, aerial]);
+  const planContent: PlanContent = useMemo(
+    () => ({ ...content, aerial: withAerial ? aerialImage : null }),
+    [content, withAerial, aerialImage],
+  );
 
   const pdfSummary = pdf
     ? `Maßstab 1:${pdf.layout.scale} · ${paper} ${pdf.layout.portrait ? 'hoch' : 'quer'} · ${floors.length} ${floors.length === 1 ? 'Seite' : 'Seiten'}`
@@ -88,6 +97,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               <Check label="Möbel" checked={content.furniture} onChange={() => toggle('furniture')} />
               <Check label="Maße" checked={content.dimensions} onChange={() => toggle('dimensions')} />
               <Check label="Garten" checked={content.garden} onChange={() => toggle('garden')} />
+              {aerialImage && <Check label="Luftbild" checked={withAerial} onChange={() => setWithAerial(!withAerial)} />}
             </div>
 
             <ExportCard
@@ -99,7 +109,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               disabled={empty || busy !== null}
               onRun={() =>
                 run('png', async () => {
-                  const downloaded = deliverFile(services, await exportPlanPng(project, floor, content));
+                  const downloaded = deliverFile(services, await exportPlanPng(project, floor, planContent));
                   return downloaded ? 'Grundriss als Bild gespeichert' : null;
                 })
               }
@@ -114,7 +124,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               disabled={empty || !pdf || busy !== null}
               onRun={() =>
                 run('pdf', async () => {
-                  const downloaded = deliverFile(services, await exportPlanPdf(project, { paper, scale, floors, content }));
+                  const downloaded = deliverFile(services, await exportPlanPdf(project, { paper, scale, floors, content: planContent }));
                   if (!downloaded) return null;
                   return floors.length === 1 ? 'PDF gespeichert' : `PDF mit ${floors.length} Seiten gespeichert`;
                 })
