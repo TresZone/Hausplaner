@@ -1,6 +1,6 @@
 {
   "format": "hausplaner",
-  "version": 10,
+  "version": 11,
   "id": "project_beispiel",
   "name": "Beispiel: kleines Haus",
   "mode": "offline",

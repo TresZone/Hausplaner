@@ -4,6 +4,9 @@ const plainFormat = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 })
 /** 425 -> "4,25 m" */
 export const formatMeters = (cm: number): string => `${meterFormat.format(cm / 100)} m`;
 
+/** 425 -> "4,3 m", 400 -> "4 m": for rough values such as estimates and radii */
+export const formatMetersRough = (cm: number): string => `${plainFormat.format(cm / 100)} m`;
+
 /** 24 -> "24 cm", 11.5 -> "11,5 cm" */
 export const formatCm = (cm: number): string => `${plainFormat.format(cm)} cm`;
 
