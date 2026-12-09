@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 9;
+export const MODEL_VERSION = 10;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -72,6 +72,29 @@ export interface Roof {
    * that is not a multiple of 90°, so the roof follows the house. Missing = 0.
    */
   readonly angle?: number;
+  /** Solar modules on the roof (format 10). Missing: none. */
+  readonly solar?: RoofSolar;
+}
+
+/** One face of a roof: the first (or only) one, or the second face of a gable roof. */
+export type RoofFaceId = 'a' | 'b';
+
+/** A solar module type: size (cm) and peak power (watts). */
+export interface SolarModule {
+  readonly length: number;
+  readonly width: number;
+  readonly watts: number;
+}
+
+/** Solar modules on a roof (format 10): as many as fit on the chosen faces, in a regular grid. */
+export interface RoofSolar {
+  /** Faces covered with modules. */
+  readonly faces: readonly RoofFaceId[];
+  readonly module: SolarModule;
+  /** Upright modules (long side up the slope); otherwise lying. */
+  readonly portrait: boolean;
+  /** Distance of the modules from the roof edges, ridge included (cm). */
+  readonly margin: number;
 }
 
 export type SiteAreaKind =

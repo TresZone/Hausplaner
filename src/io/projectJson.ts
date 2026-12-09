@@ -6,6 +6,7 @@ import { doorSides, isDoorFinish, isDoorStyle, isFrameColor } from '../catalog/d
 import { createId } from '../model/ids';
 import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
+import { DEFAULT_SOLAR } from '../model/solar';
 import {
   MODEL_VERSION,
   STAIR_RAILING_STYLES,
@@ -18,6 +19,7 @@ import {
   type PlacedObject,
   type Project,
   type Roof,
+  type RoofSolar,
   type Room,
   type Site,
   type SiteArea,
@@ -64,6 +66,8 @@ const migrations: Record<number, Migration> = {
   // Version 9 adds the surroundings: streets, sidewalks and neighbouring houses as kinds of site areas, with an
   // optional height, label and cadastre mark. Older plans have none of them and look exactly as before.
   8: (data) => data,
+  // Version 10 adds solar modules on roofs (roof.solar). Optional: older plans have none.
+  9: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -393,6 +397,28 @@ function readRoof(value: Json): Roof {
     ...(value.flipped === true ? { flipped: true } : {}),
     ...(typeof value.materialId === 'string' ? { materialId: value.materialId } : {}),
     ...(isFiniteNumber(value.angle) && normalizeAngle(value.angle) !== 0 ? { angle: normalizeAngle(value.angle) } : {}),
+    ...readSolar(value.solar),
+  };
+}
+
+/** Solar modules on a roof (format 10); missing or unusable: none. */
+function readSolar(value: unknown): { solar?: RoofSolar } {
+  if (!isObject(value)) return {};
+  const faces = Array.isArray(value.faces) ? (['a', 'b'] as const).filter((face) => (value.faces as unknown[]).includes(face)) : [];
+  if (faces.length === 0) return {};
+  const module = isObject(value.module) ? value.module : {};
+  const clamp = (raw: unknown, fallback: number, min: number, max: number) => Math.min(Math.max(num(raw, fallback), min), max);
+  return {
+    solar: {
+      faces,
+      module: {
+        length: clamp(module.length, DEFAULT_SOLAR.module.length, 50, 300),
+        width: clamp(module.width, DEFAULT_SOLAR.module.width, 50, 200),
+        watts: clamp(module.watts, DEFAULT_SOLAR.module.watts, 10, 1000),
+      },
+      portrait: value.portrait !== false,
+      margin: clamp(value.margin, DEFAULT_SOLAR.margin, 0, 200),
+    },
   };
 }
 

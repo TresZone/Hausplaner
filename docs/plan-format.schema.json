@@ -7,7 +7,7 @@
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 9, "description": "Formatversion; aktuell 9." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Formatversion; aktuell 10." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -170,7 +170,25 @@
         "ridge": { "enum": ["x", "y"] },
         "flipped": { "type": "boolean" },
         "materialId": { "$ref": "#/$defs/materialId" },
-        "angle": { "type": "number", "minimum": 0, "maximum": 360, "description": "Ab Format 7: Drehung des Dachs (Grad, im Uhrzeigersinn), setzt die App beim schrägen Drehen des Grundrisses." }
+        "angle": { "type": "number", "minimum": 0, "maximum": 360, "description": "Ab Format 7: Drehung des Dachs (Grad, im Uhrzeigersinn), setzt die App beim schrägen Drehen des Grundrisses." },
+        "solar": {
+          "type": "object",
+          "description": "Ab Format 10: Solarmodule auf dem Dach, so viele wie auf die gewählten Dachflächen passen.",
+          "required": ["faces"],
+          "properties": {
+            "faces": { "type": "array", "items": { "enum": ["a", "b"] }, "minItems": 1, "description": "a = erste (bzw. einzige) Dachfläche, b = zweite Fläche eines Satteldachs." },
+            "module": {
+              "type": "object",
+              "properties": {
+                "length": { "type": "number", "minimum": 50, "maximum": 300, "default": 172 },
+                "width": { "type": "number", "minimum": 50, "maximum": 200, "default": 113 },
+                "watts": { "type": "number", "minimum": 10, "maximum": 1000, "default": 430 }
+              }
+            },
+            "portrait": { "type": "boolean", "default": true, "description": "Hochkant (lange Seite die Dachschräge hinauf)." },
+            "margin": { "type": "number", "minimum": 0, "maximum": 200, "default": 30, "description": "Abstand zu den Dachrändern in cm." }
+          }
+        }
       }
     },
     "siteArea": {
