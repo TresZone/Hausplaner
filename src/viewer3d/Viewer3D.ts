@@ -373,7 +373,10 @@ export class Viewer3D {
         this.controls.update();
         this.requestRender();
       }
-      services.editor.set({ walking: status.active });
+      // Remember where the walk ended: the next walk on the same floor continues there
+      const spot = status.active ? null : this.walk?.lastSpot;
+      if (spot && spot !== services.editor.get().walkSpot) services.editor.set({ walking: false, walkSpot: spot });
+      else services.editor.set({ walking: status.active });
       onWalkStatus(status);
     }, this.doorStates);
 
@@ -464,7 +467,7 @@ export class Viewer3D {
   /** Starts the first-person walk (touch = joystick and swipe instead of mouse and keyboard). */
   startWalk(touch: boolean): void {
     if (this.needsRebuild) this.rebuild();
-    this.walk.start(this.services.project.project, activeFloor(this.services), touch);
+    this.walk.start(this.services.project.project, activeFloor(this.services), touch, this.services.editor.get().walkSpot);
     this.timer.update();
     // Walking shows the whole house (all floors and the roof)
     this.markSlowUpdate();

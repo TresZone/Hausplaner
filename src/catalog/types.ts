@@ -180,6 +180,8 @@ export interface CatalogItem {
   readonly elevation?: number;
   /** Placed with its back against a wall when moved close to one (sofa, bed, wardrobe …). */
   readonly againstWall?: boolean;
+  /** Lines up along the plot boundary when moved close to it, on the inner side (hedges, privacy screens). */
+  readonly againstBoundary?: boolean;
   /** Lamps: where the light comes from. */
   readonly light?: LampLight;
   /** Stairs: every step is its own obstacle you can climb, and the floor above gets a hole. */

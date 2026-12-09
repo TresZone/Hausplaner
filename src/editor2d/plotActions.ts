@@ -1,4 +1,6 @@
-import { mainParcel, movePlot, type ParcelData, placeParcels, removePlot, setPlot, setProjectMode } from '../model/parcels';
+import { autoPlaceHouse, houseFit, placeHouse, turnPlanAndPlot } from '../model/housePlacement';
+import { mainParcel, type ParcelData, placeParcels, removePlot, setPlot, setProjectMode } from '../model/parcels';
+import { formatMeters } from '../utils/format';
 import type { ProjectMode, Vec2 } from '../model/types';
 import { boundsOf } from '../utils/geometry';
 import { type EditorServices, groundFloor } from './actions';
@@ -40,10 +42,40 @@ export function showPlot(services: EditorServices): void {
   if (bounds) services.editor.set({ view: fitBounds(bounds, viewportWidth, viewportHeight, 60, view.rotation ?? 0) });
 }
 
-/** Moves (cm) and turns (degrees) the plot; `mergeKey` joins the steps of one input into one undo step. */
-export function moveThePlot(services: EditorServices, offset: Vec2, degrees: number, mergeKey?: string): void {
-  if (!services.project.project.site.parcels) return;
-  services.project.execute(movePlot(services.project.project, offset, degrees), { mergeKey });
+/** Moves (cm) and turns (degrees) the house on the fixed plot; the garden stays. */
+export function moveTheHouse(services: EditorServices, offset: Vec2, degrees: number, mergeKey?: string): void {
+  services.project.execute(placeHouse(services.project.project, offset, degrees), { mergeKey });
+}
+
+/** Short text on how the house sits on the plot, e.g. "Abstand zur Grenze mind. 3,20 m". */
+export function houseFitText(services: EditorServices): string | null {
+  const fit = houseFit(services.project.project);
+  if (!fit) return null;
+  return fit.inside ? `Das Haus steht auf dem Grundstück, mindestens ${formatMeters(fit.clearance)} von der Grenze.` : 'Das Haus ragt über die Grundstücksgrenze.';
+}
+
+/** Turns the house parallel to the boundary and moves it to the middle of the plot. */
+export function autoPlaceTheHouse(services: EditorServices): void {
+  const command = autoPlaceHouse(services.project.project);
+  if (!command) return;
+  services.project.execute(command);
+  showPlot(services);
+  services.editor.notify(houseFitText(services) ?? 'Haus ausgerichtet');
+}
+
+/** Turns plot and house together against north (the house keeps its place on the plot). */
+export function turnPlanToNorth(services: EditorServices, degrees: number): void {
+  const command = turnPlanAndPlot(services.project.project, degrees);
+  if (command) services.project.execute(command);
+}
+
+/** Starts or ends placing the house with the mouse or a finger. */
+export function setHouseEdit(services: EditorServices, on: boolean): void {
+  services.editor.set({ houseEdit: on, ...(on ? { selectedIds: [], tool: 'select' } : {}) });
+  if (!on) {
+    const text = houseFitText(services);
+    if (text) services.editor.notify(text);
+  }
 }
 
 export function removeThePlot(services: EditorServices): void {

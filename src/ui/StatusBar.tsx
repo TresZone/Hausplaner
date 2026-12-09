@@ -9,6 +9,7 @@ const SNAP_LABELS: Record<SnapKind, string> = {
   endpoint: 'Wandende',
   wall: 'Auf Wand',
   angle: 'Winkel',
+  boundary: 'Grundstücksgrenze',
 };
 
 export function StatusBar() {
