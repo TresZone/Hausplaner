@@ -146,6 +146,7 @@ export const shift = (parts: readonly Part[], dx: number, dy: number, dz: number
 export interface ItemOptions {
   readonly elevation?: number;
   readonly againstWall?: boolean;
+  readonly againstBoundary?: boolean;
   readonly light?: LampLight;
   readonly collision?: 'parts';
   readonly seats?: readonly Seat[];

@@ -67,6 +67,35 @@ const JUMP_BUFFER = 0.15;
  * First-person walking: WASD + mouse (pointer lock) on desktop, joystick + swipe on touch screens.
  * Moves the camera; the physics lives in physics.ts.
  */
+/** Where a walk ended: the next walk on the same floor of the same project continues there. */
+export interface WalkSpot {
+  readonly projectId: string;
+  /** The floor the walk was started on (the player may have walked up the stairs since). */
+  readonly floorId: string;
+  /** Player position in walk coordinates (m). */
+  readonly position: Vec2;
+  /** Height of the feet (m). */
+  readonly feet: number;
+  readonly yaw: number;
+  readonly pitch: number;
+}
+
+/**
+ * True if the walk may continue at `spot`: same project and floor, and the spot is still free and on the
+ * ground (a wall or a cupboard may have been put there in the plan meanwhile).
+ */
+export function canResumeAt(
+  spot: WalkSpot,
+  projectId: string,
+  floorId: string,
+  obstacles: readonly Obstacle[],
+  ground: GroundHeight,
+): boolean {
+  if (spot.projectId !== projectId || spot.floorId !== floorId) return false;
+  if (!isFree(spot.position, obstacles, spot.feet)) return false;
+  return Math.abs(ground(spot.position, spot.feet) - spot.feet) < 0.05;
+}
+
 export class WalkMode {
   private readonly lockControls: PointerLockControls;
   private readonly keys = new Set<string>();
@@ -96,6 +125,9 @@ export class WalkMode {
   private lookSensitivity = 1;
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private savedCamera: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number } | null = null;
+  /** Project and floor of the current walk (stored with the spot where it ends). */
+  private started: { projectId: string; floorId: string } | null = null;
+  private endSpot: WalkSpot | null = null;
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
@@ -198,19 +230,30 @@ export class WalkMode {
     return this.active;
   }
 
-  /** Starts walking on the given floor of the project. `touch` selects joystick/swipe instead of mouse/keyboard. */
-  start(project: Project, floor: Floor, touch: boolean): void {
+  /**
+   * Starts walking on the given floor of the project. `touch` selects joystick/swipe instead of mouse/keyboard.
+   * With `resume` (where the last walk ended) the walk continues there if that spot is on the same floor and
+   * still free; otherwise it starts in the largest room.
+   */
+  start(project: Project, floor: Floor, touch: boolean, resume: WalkSpot | null = null): void {
     this.touch = touch;
     this.savedCamera = {
       position: this.camera.position.clone(),
       quaternion: this.camera.quaternion.clone(),
       fov: this.camera.fov,
     };
+    this.started = { projectId: project.id, floorId: floor.id };
+    this.endSpot = null;
     this.updateWorld(project);
-    const feet = floor.elevation / 100;
-    const start = walkStartPoint(floor, feet, this.obstacles, this.ground);
-    this.body = { position: start.position, feet: start.outside ? 0 : feet, velocityY: 0, onGround: true };
-    this.euler.set(-0.05, start.yaw, 0);
+    if (resume && canResumeAt(resume, project.id, floor.id, this.obstacles, this.ground)) {
+      this.body = { position: { ...resume.position }, feet: resume.feet, velocityY: 0, onGround: true };
+      this.euler.set(resume.pitch, resume.yaw, 0);
+    } else {
+      const feet = floor.elevation / 100;
+      const start = walkStartPoint(floor, feet, this.obstacles, this.ground);
+      this.body = { position: start.position, feet: start.outside ? 0 : feet, velocityY: 0, onGround: true };
+      this.euler.set(-0.05, start.yaw, 0);
+    }
     this.camera.quaternion.setFromEuler(this.euler);
     this.active = true;
     this.fitFov();
@@ -220,8 +263,25 @@ export class WalkMode {
     this.emit();
   }
 
+  /** Where the last walk ended (null before the first walk ended). */
+  get lastSpot(): WalkSpot | null {
+    return this.endSpot;
+  }
+
   stop(): void {
     if (!this.active) return;
+    // Remember the spot before anything is reset; someone sitting gets up there
+    const body = this.sitting ? this.sitting.standing : this.body;
+    const look = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
+    if (this.started) {
+      this.endSpot = {
+        ...this.started,
+        position: { ...body.position },
+        feet: body.feet,
+        yaw: look.y,
+        pitch: this.sitting ? -0.05 : look.x,
+      };
+    }
     this.active = false;
     this.stick = { x: 0, y: 0 };
     this.jumpHeld = false;
