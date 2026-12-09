@@ -24,7 +24,19 @@ import {
   type RenderMode,
 } from './renderSettings';
 import { buildFloor, disposeGroup, isSpotLamp, lampLights } from './sceneBuilder';
-import { type FloorLamp, type LampBudget, LAMP_CHOICE_STEP, chooseLamps, floorAtHeight, floorLamps, lampBudget, lampChoiceKey, lampKey } from './lampChoice';
+import {
+  type FloorLamp,
+  type LampBudget,
+  LAMP_CHOICE_STEP,
+  chooseLampSlots,
+  floorAtHeight,
+  floorLamps,
+  lampBudget,
+  lampChoiceKey,
+  lampKey,
+  lampSlots,
+  lampSlotsKey,
+} from './lampChoice';
 import { DoorShadowWatch } from './doorShadows';
 import { PAINT_FRAMES } from '../utils/busy';
 import { buildFloorRoof, roofBounds, roofRise } from './roofBuilder';
@@ -48,9 +60,15 @@ import {
   sameVRInfo,
   vrPrepProgress,
 } from './xr/vrLoading';
+import { XRFrameClock } from './xr/frameClock';
 import {
+  VR_END_TIMEOUT_MS,
+  VR_MIRROR_SCALE,
   VR_NO_TRACKING_HINT_S,
   VR_SLOW_FRAME_MS,
+  VR_WATCHDOG_INTERVAL_MS,
+  isStandaloneHeadset,
+  vrStall,
   useProjectionLayer,
   vrRenderPlan,
   withClassicLayer,
@@ -206,11 +224,15 @@ export class Viewer3D {
   private lampShadowsDirty = true;
   /** Light sources of the lamps nearest to the viewer (see lampChoice.ts), kept apart from the cached floors. */
   private lampGroup: THREE.Group | null = null;
-  /** The light of each chosen lamp (by lampKey) and the layer of its shade cap; kept while the lamp stays chosen. */
   /** Phones and tablets: little graphics memory for lamp shadows (see LOW_MEMORY_MAX_LAMPS). */
   private readonly lowMemoryDevice = window.matchMedia('(any-pointer: coarse)').matches;
+  /** The light of each chosen lamp (by lampKey) and the layer of its shade cap; kept while the lamp stays chosen. */
   private lampHolders = new Map<string, { holder: THREE.Group; layer: number }>();
   private lampKey = '';
+  /** How many point and spot lights the shader programs were built for (see lampSlots). */
+  private lampSlotsKey = '';
+  /** VR: lamps that just got a light and still have to draw their shadow, one per frame (by lampKey). */
+  private pendingLampShadows: string[] = [];
   /** Lamps that may get a light, the floors they are on, and where the viewer was at the last choice. */
   private lampCandidates: FloorLamp[] = [];
   private lampFloors: Floor[] = [];
@@ -269,6 +291,18 @@ export class Viewer3D {
   private vrStartTime = 0;
   private vrError: string | null = null;
   private vrInfo: VRInfo = VR_INFO_IDLE;
+  /** The running VR session (null outside VR): its end is handled only once. */
+  private vrSession: XRSession | null = null;
+  /** Time steps that match the headset's display (see xr/frameClock.ts). */
+  private readonly xrClock = new XRFrameClock();
+  /** When (performance.now) the headset last asked for a frame. */
+  private lastXRFrame = 0;
+  /** Checks on the PC whether the headset still asks for frames (it stops when it falls asleep). */
+  private vrWatchdog: ReturnType<typeof setInterval> | null = null;
+  /** Show what the headset sees on the monitor, too (costs one more, smaller picture every other frame). */
+  private vrMirror = false;
+  private mirrorCamera: THREE.PerspectiveCamera | null = null;
+  private mirrorFrame = 0;
   /** How far each door is open (view state, not saved) and the turning parts of the doors in the scene. */
   private readonly doorStates = new DoorStates();
   private doorPivots: Array<{ readonly object: THREE.Object3D; readonly data: DoorPivotData }> = [];
@@ -401,6 +435,9 @@ export class Viewer3D {
     this.busyEnd?.();
     this.textureBusyEnd?.();
     void this.renderer.xr.getSession()?.end().catch(() => undefined);
+    if (this.vrWatchdog !== null) clearInterval(this.vrWatchdog);
+    this.vrWatchdog = null;
+    this.vrSession = null;
     this.renderer.setAnimationLoop(null);
     this.vr.dispose();
     this.vrLoading?.dispose();
@@ -464,7 +501,7 @@ export class Viewer3D {
     // three.js restores the canvas size after the session ends and then reports 'sessionend'
     const onEnd = () => {
       this.renderer.xr.removeEventListener('sessionend', onEnd);
-      this.endVR();
+      this.endVR(session);
     };
     this.renderer.xr.addEventListener('sessionend', onEnd);
     try {
@@ -486,8 +523,13 @@ export class Viewer3D {
       this.frameHandle = null;
     }
     this.controls.enabled = false;
+    this.vrSession = session;
     this.vrStartTime = performance.now();
+    this.lastXRFrame = this.vrStartTime;
+    this.xrClock.reset();
+    this.pendingLampShadows = [];
     this.vrError = null;
+    this.vrWatchdog = setInterval(() => this.checkVRFrames(), VR_WATCHDOG_INTERVAL_MS);
     // The player's place first: the lamps nearest to it get the lights
     this.vr.start(this.services.project.project, activeFloor(this.services));
     this.applyQuality();
@@ -496,18 +538,79 @@ export class Viewer3D {
     this.vrLoading ??= new VRLoadingScreen();
     this.vrPrep = { stage: 'start', since: performance.now(), pending: new Set(), total: 0, texturesSince: 0 };
     this.timer.update();
-    this.renderer.setAnimationLoop((_time, frame) => this.renderXRFrame(frame));
+    // Only the headset's own frames: three.js also starts the page's frame loop here, and on a PC that one
+    // keeps running while VR is on. Drawing the whole house a second time per frame (into nothing) cost
+    // half the computer's time and made the headset drop frames – the stutter while walking.
+    this.renderer.setAnimationLoop((time, frame) => {
+      if (frame) this.renderXRFrame(time, frame);
+    });
     this.onVRStatus(true);
     this.reportVRInfo();
   }
 
   /** Leaves VR (the headset's own button or "VR beenden" on the screen). */
   stopVR(): void {
-    void this.renderer.xr.getSession()?.end().catch(() => undefined);
+    void this.endVRSession();
+  }
+
+  /**
+   * Ends VR and starts it again (must be called from a click). For a headset that woke up from standby
+   * with a black picture: the old session is stuck, a new one gets a fresh connection to the headset.
+   */
+  async restartVR(): Promise<void> {
+    await this.endVRSession();
+    await this.startVR();
+  }
+
+  /**
+   * Asks the browser to end the session. A headset that fell asleep may never answer: then three.js and
+   * this view are told the session ended anyway, so the page is usable again and VR can start anew.
+   */
+  private async endVRSession(): Promise<void> {
+    const session = this.vrSession;
+    if (!session) return;
+    const ended = new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => resolve(false), VR_END_TIMEOUT_MS);
+      const onEnd = () => {
+        clearTimeout(timeout);
+        resolve(true);
+      };
+      session.addEventListener('end', onEnd, { once: true });
+    });
+    void session.end().catch(() => undefined);
+    if (await ended) return;
+    // three.js cleans up on the session's 'end' event (it does not look at the event itself)
+    if (this.vrSession === session) session.dispatchEvent(new Event('end'));
+  }
+
+  /**
+   * Runs on the PC once a second while VR is on. A headset that is taken off falls asleep and stops asking
+   * for frames; with Virtual Desktop or Quest Link the session often does not come back from that and the
+   * headset stays black. So the PC card says what is going on and offers "VR neu starten"; on a PC, a
+   * session that stays silent for long is ended, so the next "VR" click starts cleanly.
+   */
+  private checkVRFrames(): void {
+    if (!this.vrSession) return;
+    const stall = vrStall(performance.now() - this.lastXRFrame, isStandaloneHeadset(navigator.userAgent));
+    if (stall.end) {
+      void this.endVRSession();
+      return;
+    }
+    this.reportVRInfo(stall.paused);
+  }
+
+  /** Shows what the headset sees on the monitor as well (PC only; off by default). */
+  setVRMirror(on: boolean): void {
+    this.vrMirror = on;
   }
 
   /** The VR session ended: back to the normal view. */
-  private endVR(): void {
+  private endVR(session: XRSession): void {
+    if (this.vrSession !== session) return;
+    this.vrSession = null;
+    if (this.vrWatchdog !== null) clearInterval(this.vrWatchdog);
+    this.vrWatchdog = null;
+    this.pendingLampShadows = [];
     this.renderer.setAnimationLoop(null);
     this.vr.stop();
     this.vrPrep = null;
@@ -549,10 +652,13 @@ export class Viewer3D {
     this.scene.add(this.vrShading);
   }
 
-  /** One frame in VR: called by the headset 72–120 times per second. */
-  private renderXRFrame(frame: XRFrame | undefined): void {
+  /** One frame in VR: called by the headset 72–120 times per second; `time` is the headset's frame time (ms). */
+  private renderXRFrame(time: number, frame: XRFrame): void {
     try {
-      const dt = Math.min(this.timer.update().getDelta(), 0.1);
+      this.lastXRFrame = performance.now();
+      this.timer.update();
+      // Steps in the headset's own rhythm: walking with the stick stays smooth (see xr/frameClock.ts)
+      const dt = this.xrClock.step(time);
       // The head is followed even while the house is being prepared
       this.vr.update(dt, frame);
       if (this.prepareVR()) {
@@ -560,7 +666,10 @@ export class Viewer3D {
       } else {
         if (this.paintWait > 0) this.paintWait -= 1;
         this.stepDoors(dt);
+        // The lights follow the player through the house (moved, not added: no new shader programs)
+        this.followLamps();
         this.draw();
+        if (this.vrMirror) this.drawVRMirror();
         this.updateBusy();
         this.trackFrameTime();
       }
@@ -652,11 +761,48 @@ export class Viewer3D {
     this.renderer.render(loading.scene, this.camera);
   }
 
+  /**
+   * Draws what the headset sees into the page as well, every other frame and at monitor size (the canvas
+   * is not used by the headset itself, which draws into its own picture).
+   */
+  private drawVRMirror(): void {
+    this.mirrorFrame = (this.mirrorFrame + 1) % 2;
+    if (this.mirrorFrame !== 0) return;
+    const renderer = this.renderer;
+    const canvas = renderer.domElement;
+    const width = Math.max(1, Math.round(canvas.clientWidth * VR_MIRROR_SCALE));
+    const height = Math.max(1, Math.round(canvas.clientHeight * VR_MIRROR_SCALE));
+    // three.js made the canvas as large as the headset's picture; the mirror needs far fewer pixels
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const head = renderer.xr.getCamera();
+    const mirror = (this.mirrorCamera ??= new THREE.PerspectiveCamera(80, 1, 0.05, 500));
+    mirror.aspect = width / height;
+    mirror.near = this.camera.near;
+    mirror.far = this.camera.far;
+    mirror.updateProjectionMatrix();
+    head.matrixWorld.decompose(mirror.position, mirror.quaternion, mirror.scale);
+    const target = renderer.getRenderTarget();
+    const xr = renderer.xr;
+    xr.enabled = false;
+    try {
+      renderer.setRenderTarget(null);
+      renderer.setViewport(0, 0, width, height);
+      renderer.render(this.scene, mirror);
+    } finally {
+      xr.enabled = true;
+      renderer.setRenderTarget(target);
+    }
+  }
+
   /** Tells the VR card on the PC how far the headset is (only when something changed). */
-  private reportVRInfo(): void {
+  private reportVRInfo(paused = false): void {
     if (!this.vr.isActive) return;
     const prep = this.vrPrep;
     const info: VRInfo = {
+      paused,
       preparing: prep ? (this.vrLoading?.percent ?? 0) / 100 : null,
       noTracking: !this.vr.hasTracking && performance.now() - this.vrStartTime > VR_NO_TRACKING_HINT_S * 1000,
       error: this.vrError,
@@ -1326,12 +1472,16 @@ export class Viewer3D {
     const focus = this.lampFocusPoint();
     this.lampFocus = focus;
     const focusFloor = floorAtHeight(this.lampFloors, focus.y);
-    const budget = this.lampBudget();
-    const chosen = chooseLamps(this.lampCandidates, focus, focusFloor?.id, budget.lamps, budget.spots);
+    const slots = lampSlots(this.lampCandidates, this.lampBudget());
+    const chosen = chooseLampSlots(this.lampCandidates, focus, focusFloor?.id, slots);
     const shadowSize = this.profile.lampShadowSize;
     const key = lampChoiceKey(chosen, shadowSize);
     if (key === this.lampKey) return;
     this.lampKey = key;
+    // Same number of point and spot lights as before: the shader programs stay as they are
+    const slotsKey = lampSlotsKey(slots, shadowSize);
+    const programsChange = slotsKey !== this.lampSlotsKey;
+    this.lampSlotsKey = slotsKey;
     if (chosen.length === 0) {
       this.removeLamps();
       if (this.vr.isActive) this.vrProgramsDirty = true;
@@ -1349,6 +1499,8 @@ export class Viewer3D {
       this.lampHolders.delete(holderKey);
     }
     const usedLayers = new Set([...this.lampHolders.values()].map(({ layer }) => layer));
+    // While walking in VR (not while the house is being prepared, then all shadows are drawn at once)
+    const staggered = this.renderer.xr.isPresenting && !this.vrPrep && !programsChange;
     chosen.forEach(({ elevation, lamp }, index) => {
       const holderKey = keys[index]!;
       if (this.lampHolders.has(holderKey)) return;
@@ -1360,22 +1512,44 @@ export class Viewer3D {
       holder.add(...lampLights(lamp, shadowSize, layer));
       group.add(holder);
       this.lampHolders.set(holderKey, { holder, layer });
+      if (staggered) {
+        // VR: each lamp draws the house six times for its shadow; one lamp per frame keeps the headset smooth
+        holder.traverse((object) => {
+          if (object instanceof THREE.PointLight || object instanceof THREE.SpotLight) object.shadow.needsUpdate = false;
+        });
+        this.pendingLampShadows.push(holderKey);
+      }
     });
     if (!this.lampGroup) {
       this.lampGroup = group;
       this.scene.add(group);
     }
     // New lights draw their shadow maps once (they start with needsUpdate); the others keep theirs
-    this.shadowsDirty = true;
-    // Other lights mean other shader programs: in VR they compile behind the loading screen first
-    if (this.vr.isActive) this.vrProgramsDirty = true;
+    if (!staggered) this.shadowsDirty = true;
+    // Other kinds of lights mean other shader programs: in VR they compile behind the loading screen first
+    if (this.vr.isActive && programsChange) this.vrProgramsDirty = true;
     this.requestRender();
+  }
+
+  /** VR: the next lamp that just got a light draws its shadow (one per frame, see updateLamps). */
+  private drawNextLampShadow(): void {
+    while (this.pendingLampShadows.length > 0) {
+      const entry = this.lampHolders.get(this.pendingLampShadows.shift()!);
+      if (!entry) continue; // chosen again away before its turn
+      entry.holder.traverse((object) => {
+        if ((object instanceof THREE.PointLight || object instanceof THREE.SpotLight) && object.castShadow) object.shadow.needsUpdate = true;
+      });
+      this.renderer.shadowMap.needsUpdate = true;
+      return;
+    }
   }
 
   private removeLamps(): void {
     for (const { holder } of this.lampHolders.values()) disposeLampHolder(holder);
     this.lampHolders.clear();
     this.lampKey = '';
+    this.lampSlotsKey = '';
+    this.pendingLampShadows = [];
     if (!this.lampGroup) return;
     this.scene.remove(this.lampGroup);
     this.lampGroup = null;
@@ -1447,6 +1621,7 @@ export class Viewer3D {
       }
     }
     if (this.renderer.xr.isPresenting) {
+      if (!this.shadowsDirty) this.drawNextLampShadow();
       // VR: the effects (ambient occlusion, bloom) work on one flat image and cannot be used for two eyes
       if (this.mode === 'realistic') this.updateEnvironmentInVR();
       this.renderer.render(this.scene, this.camera);

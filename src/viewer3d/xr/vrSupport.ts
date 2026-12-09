@@ -35,10 +35,11 @@ export interface VRRenderPlan {
 /**
  * Lamps with light in VR on a PC. "Hoch" on the screen allows up to 20 (as many as the graphics chip has
  * texture slots for, often 11), but in VR every lamp shadow is computed for two large images 90 times a
- * second, and every lamp makes the shader programs bigger, which made entering VR take very long. The
- * nearest lamps light the room; the others still glow.
+ * second, and every lamp makes the shader programs bigger. The shaders compile behind the loading screen,
+ * and the lights follow the player through the house, so the nearest lamps light the room; the others
+ * still glow.
  */
-export const VR_MAX_LAMPS_PC = 6;
+export const VR_MAX_LAMPS_PC = 8;
 /** Lamps with light in VR on the headset itself (phone-class graphics). */
 export const VR_MAX_LAMPS_STANDALONE = 3;
 
@@ -109,3 +110,25 @@ export function xrBindingPrototype(): ProjectionLayerHost | undefined {
 
 /** Seconds without a head position before the PC shows hints (the headset may be off or the runtime stuck). */
 export const VR_NO_TRACKING_HINT_S = 15;
+
+/** How often (ms) the PC checks whether the headset still asks for frames. */
+export const VR_WATCHDOG_INTERVAL_MS = 1000;
+/** No frame for this long (ms): the headset is asleep or lost its picture; the PC card says so. */
+export const VR_PAUSE_HINT_MS = 3000;
+/**
+ * No frame for this long (ms) on a PC: the session is ended, so VR can be started again cleanly. With
+ * Virtual Desktop or Quest Link a session rarely comes back once the headset slept, and its picture stays black.
+ */
+export const VR_STUCK_END_MS = 30000;
+/** How long (ms) to wait for the browser to confirm the end of a session before cleaning up anyway. */
+export const VR_END_TIMEOUT_MS = 2000;
+/** Size of the picture on the monitor relative to the page (the headset's own picture stays as it is). */
+export const VR_MIRROR_SCALE = 0.75;
+
+/**
+ * What to do when the headset has not asked for a frame for `silentMs`. In a headset's own browser the
+ * session wakes up again by itself, so it is never ended there.
+ */
+export function vrStall(silentMs: number, standalone: boolean): { paused: boolean; end: boolean } {
+  return { paused: silentMs >= VR_PAUSE_HINT_MS, end: !standalone && silentMs >= VR_STUCK_END_MS };
+}
