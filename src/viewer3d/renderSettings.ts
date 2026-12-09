@@ -38,6 +38,8 @@ export interface QualityProfile {
   /** Shadow map size per lamp. */
   readonly lampShadowSize: number;
   readonly anisotropy: number;
+  /** Pixel size of the photo textures (package 8): 1024 only at the highest level, never on phones. */
+  readonly photoSize: 512 | 1024;
 }
 
 /**
@@ -49,19 +51,19 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
   low: {
     pixelRatio: 1.25, walkPixelRatio: 1, antialiasSamples: 2, shadowMapSize: 1024, shadowRadius: 2,
     ambientOcclusion: false, ambientOcclusionScale: 0.5, ambientOcclusionSamples: 8, bloom: false,
-    textureSize: 256, detailedFurniture: false, maxLamps: 3, lampShadowSize: 256, anisotropy: 2,
+    textureSize: 256, detailedFurniture: false, maxLamps: 3, lampShadowSize: 256, anisotropy: 2, photoSize: 512,
   },
   medium: {
     pixelRatio: 1.5, walkPixelRatio: 1.25, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 4,
     // AO at 3/4 resolution: at half resolution thin creases (toilet seat on the bowl) became dotted lines
     ambientOcclusion: true, ambientOcclusionScale: 0.75, ambientOcclusionSamples: 8, bloom: true,
-    textureSize: 512, detailedFurniture: true, maxLamps: 4, lampShadowSize: 512, anisotropy: 4,
+    textureSize: 512, detailedFurniture: true, maxLamps: 4, lampShadowSize: 512, anisotropy: 4, photoSize: 512,
   },
   high: {
     pixelRatio: 2, walkPixelRatio: 1.5, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 5,
     ambientOcclusion: true, ambientOcclusionScale: 1, ambientOcclusionSamples: 12, bloom: true,
     // Enough lamps for a whole floor: on PCs with a graphics card the lamps cost far less than the effects
-    textureSize: 512, detailedFurniture: true, maxLamps: 20, lampShadowSize: 512, anisotropy: 8,
+    textureSize: 512, detailedFurniture: true, maxLamps: 20, lampShadowSize: 512, anisotropy: 8, photoSize: 1024,
   },
 };
 

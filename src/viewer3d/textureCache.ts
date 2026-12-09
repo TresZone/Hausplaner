@@ -1,11 +1,41 @@
 import * as THREE from 'three';
+import type { SurfaceMaterial } from '../catalog/materials';
+import { type PhotoFamily, type PhotoSize, PHOTO_TEXTURES, photoFamilyOf, photoRoughness, photoTint, photoUrl } from '../catalog/photoTextures';
 import { generateTexturePixels, type TextureSpec } from '../catalog/texturePixels';
 
 /** Color, normal and roughness texture of one material. */
 export interface TextureSet {
-  readonly map: THREE.DataTexture;
-  readonly normalMap: THREE.DataTexture;
-  readonly roughnessMap: THREE.DataTexture;
+  readonly map: THREE.Texture;
+  readonly normalMap: THREE.Texture;
+  readonly roughnessMap: THREE.Texture;
+}
+
+/**
+ * How a material shows its textures: `tint` is the material color (linear RGB) for a photo, which carries
+ * the photo's own colors (null: white, the generated color map carries the color); the roughness map is
+ * multiplied by `roughness`; one repeat of the texture covers `size` meters.
+ */
+export interface SurfaceLook {
+  readonly tint: readonly [number, number, number] | null;
+  readonly roughness: number;
+  readonly size: number;
+}
+
+/** Called with the textures of a surface and how to show them: first a placeholder, then the real ones. */
+export type SurfaceListener = (set: TextureSet, look: SurfaceLook) => void;
+
+interface PhotoEntry {
+  state: 'loading' | 'ready' | 'failed';
+  set: TextureSet | null;
+  readonly waiting: Array<{ readonly owner: object; readonly surface: SurfaceMaterial; readonly size: number; readonly apply: SurfaceListener }>;
+}
+
+/** Look of the generated textures (the color map carries the color). */
+export const generatedLook = (surface: SurfaceMaterial): SurfaceLook => ({ tint: null, roughness: 1, size: surface.repeat });
+
+/** Look of a material with the photo of its family. */
+export function photoLook(surface: SurfaceMaterial, family: PhotoFamily): SurfaceLook {
+  return { tint: photoTint(family, surface.color), roughness: photoRoughness(family, surface.roughness), size: PHOTO_TEXTURES[family].size };
 }
 
 /** Called with the placeholder textures right away and again with the finished ones. */
@@ -46,6 +76,14 @@ function placeholderSet(spec: TextureSpec): TextureSet {
   };
 }
 
+/** Loads one image file as a texture; rejects when the file cannot be loaded (offline, single HTML file). */
+export type ImageTextureLoader = (url: string) => Promise<THREE.Texture>;
+
+const loadImageTexture: ImageTextureLoader = (url) => new THREE.TextureLoader().loadAsync(url);
+
+/** Photos need a browser with images; tests in Node and the single HTML file keep the generated textures. */
+const photosPossible = () => typeof Image !== 'undefined' && typeof location !== 'undefined' && location.protocol !== 'file:';
+
 const disposeSet = (set: TextureSet) => {
   set.map.dispose();
   set.normalMap.dispose();
@@ -61,10 +99,92 @@ export class TextureCache {
   private readonly entries = new Map<string, Entry>();
   private readonly queue: Array<() => void> = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly photos = new Map<string, PhotoEntry>();
+  private readonly placeholders = new Map<string, TextureSet>();
+  private loadingPhotos = 0;
   private disposed = false;
   anisotropy = 4;
+  /** Use the photo textures where a material has one (see catalog/photoTextures.ts). */
+  photosEnabled = photosPossible();
 
-  constructor(private readonly onReady: () => void = () => undefined) {}
+  constructor(
+    private readonly onReady: () => void = () => undefined,
+    private readonly loadImage: ImageTextureLoader = loadImageTexture,
+  ) {}
+
+  /**
+   * Textures of a surface material: the photo of its family when it has one (loaded once, in the background;
+   * a plain placeholder in its color meanwhile), otherwise – and when the photo cannot be loaded – the
+   * generated ones of `size` pixels.
+   */
+  useSurface(surface: SurfaceMaterial, size: number, photoSize: PhotoSize, owner: object, apply: SurfaceListener): void {
+    const family = this.photosEnabled ? photoFamilyOf(surface.id) : undefined;
+    if (!family) {
+      this.use(surface, size, owner, (set) => apply(set, generatedLook(surface)));
+      return;
+    }
+    const key = `${family}|${photoSize}`;
+    let entry = this.photos.get(key);
+    if (!entry) {
+      const created: PhotoEntry = { state: 'loading', set: null, waiting: [] };
+      entry = created;
+      this.photos.set(key, created);
+      void this.loadPhoto(created, family, photoSize);
+    }
+    if (entry.state === 'ready' && entry.set) {
+      apply(entry.set, photoLook(surface, family));
+    } else if (entry.state === 'failed') {
+      this.use(surface, size, owner, (set) => apply(set, generatedLook(surface)));
+    } else {
+      entry.waiting.push({ owner, surface, size, apply });
+      apply(this.placeholder(surface), generatedLook(surface));
+    }
+  }
+
+  private placeholder(surface: SurfaceMaterial): TextureSet {
+    const key = `${surface.color}|${surface.roughness}`;
+    let set = this.placeholders.get(key);
+    if (!set) {
+      set = placeholderSet({ pattern: 'plaster', color: surface.color, roughness: surface.roughness });
+      this.placeholders.set(key, set);
+    }
+    return set;
+  }
+
+  private async loadPhoto(entry: PhotoEntry, family: PhotoFamily, size: PhotoSize): Promise<void> {
+    this.loadingPhotos++;
+    try {
+      const [map, normalMap, roughnessMap] = await Promise.all(
+        (['color', 'normal', 'rough'] as const).map((kind) => this.loadImage(photoUrl(family, kind, size))),
+      );
+      if (this.disposed) {
+        for (const texture of [map, normalMap, roughnessMap]) texture?.dispose();
+        return;
+      }
+      for (const texture of [map!, normalMap!, roughnessMap!]) {
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.anisotropy = this.anisotropy;
+        texture.colorSpace = texture === map ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        texture.needsUpdate = true;
+      }
+      entry.set = { map: map!, normalMap: normalMap!, roughnessMap: roughnessMap! };
+      entry.state = 'ready';
+      for (const listener of entry.waiting) listener.apply(entry.set, photoLook(listener.surface, family));
+    } catch {
+      // Not reachable (offline before the first use, single HTML file): the generated textures instead
+      entry.state = 'failed';
+      if (!this.disposed) {
+        for (const listener of entry.waiting) {
+          this.use(listener.surface, listener.size, listener.owner, (set) => listener.apply(set, generatedLook(listener.surface)));
+        }
+      }
+    } finally {
+      entry.waiting.length = 0;
+      this.loadingPhotos--;
+      if (!this.disposed) this.onReady();
+    }
+  }
 
   /** Registers a material (owner) for a texture; `apply` puts the textures into the material. */
   use(spec: TextureSpec, size: number, owner: object, apply: TextureListener): void {
@@ -83,6 +203,11 @@ export class TextureCache {
 
   /** Forgets the listeners of a disposed material. */
   release(owner: object): void {
+    for (const entry of this.photos.values()) {
+      for (let i = entry.waiting.length - 1; i >= 0; i--) {
+        if (entry.waiting[i]!.owner === owner) entry.waiting.splice(i, 1);
+      }
+    }
     for (const entry of this.entries.values()) {
       for (let i = entry.listeners.length - 1; i >= 0; i--) {
         if (entry.listeners[i]!.owner === owner) entry.listeners.splice(i, 1);
@@ -92,7 +217,7 @@ export class TextureCache {
 
   /** True while textures are still being generated. */
   get busy(): boolean {
-    return this.queue.length > 0;
+    return this.queue.length > 0 || this.loadingPhotos > 0;
   }
 
   /** Generates all pending textures right away (before taking a photo). */
@@ -105,6 +230,10 @@ export class TextureCache {
     if (this.timer !== null) clearTimeout(this.timer);
     for (const entry of this.entries.values()) disposeSet(entry.set);
     this.entries.clear();
+    for (const entry of this.photos.values()) if (entry.set) disposeSet(entry.set);
+    this.photos.clear();
+    for (const set of this.placeholders.values()) disposeSet(set);
+    this.placeholders.clear();
     this.queue.length = 0;
   }
 
@@ -131,4 +260,20 @@ export class TextureCache {
     for (const listener of entry.listeners) listener.apply(entry.set);
     disposeSet(previous);
   }
+}
+
+/**
+ * Puts the textures of a surface into a material. The placeholder textures exist from the start, so swapping
+ * them needs no shader rebuild. Photos are tinted by the material color; generated color maps carry the color.
+ */
+export function applySurfaceTextures(material: THREE.MeshStandardMaterial, set: TextureSet, look: SurfaceLook): void {
+  material.map = set.map;
+  material.normalMap = set.normalMap;
+  material.roughnessMap = set.roughnessMap;
+  if (look.tint) material.color.setRGB(look.tint[0], look.tint[1], look.tint[2], THREE.LinearSRGBColorSpace);
+  else material.color.set('#ffffff');
+  // Generated maps already hold the material's roughness; photos have their own, scaled to it
+  material.roughness = look.tint ? look.roughness : 1;
+  const repeat = 1 / look.size;
+  for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(repeat, repeat);
 }
