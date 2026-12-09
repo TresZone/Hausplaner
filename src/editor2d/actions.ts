@@ -7,6 +7,7 @@ import { createId } from '../model/ids';
 import { createPlacedObject, normalizeRotation, snapObject } from '../catalog/placement';
 import {
   addObjects,
+  type Command,
   type MaterialChange,
   type RoomMaterialChange,
   setSurfaceMaterials,
@@ -619,4 +620,40 @@ export function setStairConfig(services: EditorServices, ids: readonly Id[], val
 export function rotateWholePlan(services: EditorServices, degrees: number): void {
   if (!Number.isFinite(degrees) || Math.abs(degrees % 360) < 1e-6) return;
   services.project.execute(rotatePlanCommand(services.project.project, degrees));
+}
+
+/**
+ * Moves the selection by a few centimeters (arrow keys): furniture, walls (connected walls follow, as when
+ * dragging) and garden areas. Repeated presses merge into one undo step.
+ */
+export function nudgeSelection(services: EditorServices, delta: Vec2): boolean {
+  const floor = activeFloor(services);
+  const selection = resolveSelection(floor, services.editor.get().selectedIds, services.project.project.site);
+  const steps: Command[] = [];
+  let current = floor;
+  if (selection.walls.length > 0) {
+    const points = new Map<string, Vec2>();
+    for (const wall of selection.walls) {
+      for (const p of [wall.start, wall.end]) points.set(`${p.x},${p.y}`, p);
+    }
+    const command = movePoints(current, [...points.values()].map((p) => ({ from: p, to: add(p, delta) })), 'Verschieben');
+    steps.push(command);
+    current = { ...current, ...command.result };
+  }
+  if (selection.objects.length > 0) {
+    const changes = new Map<Id, Partial<ObjectProps>>(selection.objects.map((object) => [object.id, { position: add(object.position, delta) }]));
+    steps.push(updateObjects(current, changes, 'Verschieben'));
+  }
+  if (selection.siteAreas.length > 0) {
+    const changes = new Map(selection.siteAreas.map((area) => [area.id, { polygon: area.polygon.map((p) => add(p, delta)) }] as const));
+    steps.push(updateSiteAreas(services.project.project, changes, 'Verschieben'));
+  }
+  if (steps.length === 0) return false;
+  const command: Command = {
+    label: 'Verschieben',
+    apply: (project) => steps.reduce((p, step) => step.apply(p), project),
+    revert: (project) => steps.reduceRight((p, step) => step.revert(p), project),
+  };
+  services.project.execute(command, { mergeKey: `nudge:${services.editor.get().selectedIds.join(',')}` });
+  return true;
 }

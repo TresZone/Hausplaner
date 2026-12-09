@@ -24,6 +24,7 @@ import {
   fitView,
   placeCatalogItem,
   mirrorObjects,
+  nudgeSelection,
   rotateObjects,
   selectAll,
   snapObjectTo,
@@ -33,7 +34,14 @@ import { type ObjectHandleId, objectHandles } from './furnitureRenderer';
 import { hitsOpening, openingFrame } from './openingGeometry';
 import { type OpeningPreview, PLAN_PALETTES, renderPlan } from './renderer';
 import { type SnapResult, snapPoint } from './snapping';
-import { panBy, screenToWorld, zoomAt } from './viewport';
+import { panBy, screenToWorld, viewRotation, zoomAt } from './viewport';
+
+const ARROW_DIRECTIONS: Readonly<Record<string, Vec2>> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
 
 /** Catch radius for snapping and picking, in screen pixels (fingers are less precise than a mouse). */
 const PICK_RADIUS_PX = 10;
@@ -1080,7 +1088,8 @@ export class EditorController {
     // The handle sits in front of the object; the front direction is the rotation + 90°
     let rotation = (angleOf(toCursor) * 180) / Math.PI - 90;
     const { snap } = this.state;
-    if (snap.enabled && !this.shiftPressed) rotation = roundToStep(rotation, snap.angleStep || 15);
+    if (snap.enabled && !this.shiftPressed && snap.angleStep > 0) rotation = roundToStep(rotation, snap.angleStep);
+    else rotation = Math.round(rotation); // free: whole degrees
     rotation = normalizeRotation(rotation);
     this.services.editor.set({ cursor: world });
     if (rotation === object.rotation) {
@@ -1254,6 +1263,19 @@ export class EditorController {
       return;
     }
 
+    // Arrow keys: move the selection by 1 cm (Shift: 10 cm) in screen directions, also when the view is turned
+    const arrow = ARROW_DIRECTIONS[event.key];
+    if (arrow && this.state.selectedIds.length > 0 && !this.chain) {
+      const step = event.shiftKey ? 10 : 1;
+      const angle = -viewRotation(this.state.view);
+      const delta = {
+        x: (arrow.x * Math.cos(angle) - arrow.y * Math.sin(angle)) * step,
+        y: (arrow.x * Math.sin(angle) + arrow.y * Math.cos(angle)) * step,
+      };
+      if (nudgeSelection(this.services, delta)) event.preventDefault();
+      return;
+    }
+
     switch (event.key) {
       case 'Enter':
         if (this.typedLength) this.applyTypedLength();
@@ -1284,13 +1306,17 @@ export class EditorController {
         break;
       default:
         if (key === 'v') this.services.editor.set({ tool: 'select' });
-        else if (key === 'w') this.services.editor.set({ tool: 'wall' });
-        else if (key === 't') this.services.editor.set({ tool: 'door' });
-        else if (key === 'n') this.services.editor.set({ tool: 'window' });
+        else if (key === 'w') this.services.editor.chooseTool('wall');
+        else if (key === 't') this.services.editor.chooseTool('door');
+        else if (key === 'n') this.services.editor.chooseTool('window');
         else if (key === 'm') this.services.editor.set({ tool: 'furniture' });
         else if (key === 's') this.services.editor.set({ tool: 'stairs' });
-        else if (key === 'g') this.services.editor.set({ tool: 'site' });
+        else if (key === 'g') this.services.editor.chooseTool('site');
         else if (key === 'r') rotateObjects(this.services, this.state.selectedIds, event.shiftKey ? -90 : 90);
+        // Q / E: turn furniture in fine steps (15°, with Shift 1°)
+        else if (key === 'q' || key === 'e') {
+          rotateObjects(this.services, this.state.selectedIds, (key === 'q' ? -1 : 1) * (event.shiftKey ? 1 : 15));
+        }
         else if (key === 'x') mirrorObjects(this.services, this.state.selectedIds);
         else if (key === 'f') fitView(this.services);
     }

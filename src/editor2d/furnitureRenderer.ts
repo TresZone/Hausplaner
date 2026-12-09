@@ -1,3 +1,4 @@
+import { canvasMeasure, drawTextBlock, fitText } from './textLayout';
 import { objectItem } from '../catalog/objectItem';
 import { objectCorners, objectSize } from '../catalog/placement';
 import { partOutline } from '../catalog/shapes';
@@ -78,19 +79,24 @@ export function drawObject(
   }
 }
 
-/** Label of a placeholder (e.g. "Wärmepumpe"), upright in the middle of the object and only as wide as it. */
+/**
+ * Label of a placeholder (e.g. "Wärmepumpe"), upright in the middle of the object. Long labels wrap onto
+ * several lines and get smaller as a whole when needed, instead of being squeezed sideways.
+ */
 function drawObjectLabel(ctx: CanvasRenderingContext2D, view: ViewState, object: PlacedObject, palette: PlanPalette): void {
   const { width, depth } = objectSize(object);
   const center = worldToScreen(view, object.position);
-  const room = Math.max(width, depth) * view.scale - 6;
-  if (room < 24) return;
+  // Upright box on screen: width and depth swap when the object (or the view) is turned by about 90°
+  const turn = (((object.rotation + (view.rotation ?? 0)) % 180) + 180) % 180;
+  const sideways = turn > 45 && turn < 135;
+  const boxWidth = (sideways ? depth : width) * view.scale - 6;
+  const boxHeight = (sideways ? width : depth) * view.scale - 4;
   const size = Math.max(9, Math.min(13, Math.min(width, depth) * view.scale * 0.35));
+  const block = fitText(object.label ?? '', boxWidth, boxHeight, canvasMeasure(ctx, '600'), { size, minSize: 8 });
+  if (!block) return;
   ctx.save();
-  ctx.font = `600 ${size}px system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
   ctx.fillStyle = palette.roomText;
-  ctx.fillText(object.label ?? '', center.x, center.y, room);
+  drawTextBlock(ctx, block, center.x, center.y, '600');
   ctx.restore();
 }
 
