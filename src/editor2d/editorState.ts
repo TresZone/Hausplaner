@@ -23,6 +23,18 @@ export const DEFAULT_TOOL: ToolId = 'select';
 /** Which views are visible: only the plan, plan and 3D side by side, or only 3D. */
 export type ViewMode = '2d' | 'split' | '3d';
 
+/** Tools that only work in the plan: drawing walls, doors, windows and garden areas. */
+export const isPlanTool = (tool: ToolId): boolean => tool === 'wall' || tool === 'door' || tool === 'window' || tool === 'site';
+
+/**
+ * State change for choosing a tool. A drawing tool chosen while only the 3D view is visible would seem to do
+ * nothing (you cannot draw in 3D), so the plan is shown as well: alone on phones, next to 3D on large screens.
+ */
+export function toolChoice(viewMode: ViewMode, tool: ToolId, compact: boolean): { tool: ToolId; viewMode?: ViewMode } {
+  if (viewMode === '3d' && isPlanTool(tool)) return { tool, viewMode: compact ? '2d' : 'split' };
+  return { tool };
+}
+
 export interface SnapSettings {
   /** Master switch. Holding Shift disables snapping temporarily. */
   readonly enabled: boolean;
@@ -181,6 +193,11 @@ export class EditorStore extends Store<EditorState> {
   onRequest(handler: (request: EditorRequest) => void): () => void {
     this.requestHandlers.add(handler);
     return () => this.requestHandlers.delete(handler);
+  }
+
+  /** Chooses a tool; drawing tools bring the plan into view (see toolChoice). */
+  chooseTool(tool: ToolId, compact = false): void {
+    this.set({ ...toolChoice(this.get().viewMode, tool, compact), placingItemId: null });
   }
 
   /** Shows a short message at the bottom of the screen. */

@@ -168,6 +168,12 @@ export function buildFloor(
     if (opening.kind === 'window') {
       (isSelected ? selectedFrames : frames).push(...windowFrame(wall, opening));
       group.add(windowGlass(wall, opening, realistic ? materials.glassRealistic : materials.glass));
+      // Floor-to-ceiling windows have no sill block: without a floor strip the ground (lawn) shows through
+      // the wall's thickness below the frame
+      if (opening.sillHeight <= FLOOR_LEVEL_SILL) {
+        const room = openingFloorRoom(wall, floor.rooms);
+        if (room) group.add(doorThreshold(wall, opening, surfaces.get(room.floorMaterialId, DEFAULT_MATERIALS.floor, 'floor')));
+      }
     } else {
       const layout = doorLayout(wall, opening, floor.rooms);
       if (layout) {
@@ -182,8 +188,7 @@ export function buildFloor(
         group.add(layout.style === 'garage' ? buildGarageDoor(layout, doorMaterials) : buildDoorLeaf(layout, doorMaterials));
       }
       // Floor through the doorway (room floors end at the wall surface): use the floor of a neighboring room
-      const rooms = wallSideRooms(wall, floor.rooms);
-      const room = rooms.left ?? rooms.right;
+      const room = openingFloorRoom(wall, floor.rooms);
       if (room) {
         const material = surfaces.get(room.floorMaterialId, DEFAULT_MATERIALS.floor, 'floor');
         group.add(doorThreshold(wall, opening, material));
@@ -564,7 +569,16 @@ function roomFloor(room: Room, polygon: readonly Vec2[], material: THREE.Materia
   return mesh;
 }
 
-/** Floor strip under a door opening, across the full wall thickness. */
+/** Windows whose lower edge is at most this high (cm) count as floor-to-ceiling and get a floor strip. */
+export const FLOOR_LEVEL_SILL = 2;
+
+/** Room whose floor continues through an opening (either side of the wall). */
+function openingFloorRoom(wall: Wall, rooms: readonly Room[]): Room | null {
+  const sides = wallSideRooms(wall, rooms);
+  return sides.left ?? sides.right;
+}
+
+/** Floor strip under a door opening (or a floor-to-ceiling window), across the full wall thickness. */
 function doorThreshold(wall: Wall, opening: Opening, material: THREE.Material): THREE.Mesh {
   const dx = wall.end.x - wall.start.x;
   const dy = wall.end.y - wall.start.y;
