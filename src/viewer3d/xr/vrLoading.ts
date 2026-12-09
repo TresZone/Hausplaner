@@ -183,11 +183,13 @@ export interface VRInfo {
   readonly noTracking: boolean;
   /** First error while drawing in VR (shown so it can be reported), or null. */
   readonly error: string | null;
+  /** The headset stopped asking for frames (taken off and asleep, or its picture got lost). */
+  readonly paused: boolean;
 }
 
-export const VR_INFO_IDLE: VRInfo = { preparing: null, noTracking: false, error: null };
+export const VR_INFO_IDLE: VRInfo = { preparing: null, noTracking: false, error: null, paused: false };
 
 export function sameVRInfo(a: VRInfo, b: VRInfo): boolean {
   const percent = (value: number | null) => (value === null ? -1 : Math.round(value * 100));
-  return percent(a.preparing) === percent(b.preparing) && a.noTracking === b.noTracking && a.error === b.error;
+  return percent(a.preparing) === percent(b.preparing) && a.noTracking === b.noTracking && a.error === b.error && a.paused === b.paused;
 }

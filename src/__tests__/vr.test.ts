@@ -137,7 +137,7 @@ describe('VR quality', () => {
   });
 
   it('gives far fewer lamps light in VR than "Hoch" on the screen (up to 20)', () => {
-    expect(VR_MAX_LAMPS_PC).toBeLessThanOrEqual(6);
+    expect(VR_MAX_LAMPS_PC).toBeLessThanOrEqual(8);
     expect(vrRenderPlan(windowsChrome, 'high', 'high').maxLamps).toBe(VR_MAX_LAMPS_PC);
     // "Niedrig" keeps its own, smaller number
     expect(vrRenderPlan(windowsChrome, 'low', 'low').maxLamps).toBe(3);

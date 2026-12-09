@@ -125,3 +125,65 @@ export function lampKey({ floorId, elevation, lamp }: FloorLamp, shadowSize: num
 export function lampChoiceKey(chosen: readonly FloorLamp[], shadowSize: number): string {
   return chosen.map((entry) => lampKey(entry, shadowSize)).join(';');
 }
+
+/**
+ * How many of the chosen lamps are point lights and how many spots. three.js builds its shader programs for
+ * a fixed number of each kind: when the mix changes, every lit surface is compiled again, which shows as a
+ * stutter (in VR as a loading screen). So the mix is fixed for the whole house – split like the house's own
+ * lamps – and following the viewer only moves lights, never changes how many of each there are.
+ */
+export interface LampSlots {
+  readonly points: number;
+  readonly spots: number;
+}
+
+export function lampSlots(lamps: readonly FloorLamp[], budget: LampBudget): LampSlots {
+  const spotTotal = lamps.filter((entry) => isSpotLamp(entry.lamp)).length;
+  const pointTotal = lamps.length - spotTotal;
+  const total = Math.min(budget.lamps, lamps.length);
+  if (total === 0) return { points: 0, spots: 0 };
+  const spotLimit = Math.min(budget.spots, spotTotal, total);
+  let spots = Math.min(spotLimit, Math.round((total * spotTotal) / lamps.length));
+  // A house with spots gets at least one, so a kitchen with only spots is never dark
+  if (spots === 0 && spotLimit > 0) spots = 1;
+  const points = Math.min(pointTotal, total - spots);
+  // Too few point lamps to fill their share: the rest go to spots (as far as allowed)
+  spots = Math.min(spotLimit, total - points);
+  return { points, spots };
+}
+
+/**
+ * The `slots.points` point lamps and `slots.spots` spot lamps nearest to `focus` (world m), lamps on the
+ * focus floor first. Returned in plan order. Always the same number of each kind (as far as the house has them).
+ */
+export function chooseLampSlots(
+  lamps: readonly FloorLamp[],
+  focus: THREE.Vector3,
+  focusFloorId: string | undefined,
+  slots: LampSlots,
+): FloorLamp[] {
+  const score = (entry: FloorLamp) => {
+    const horizontal = Math.hypot(entry.lamp.position.x - focus.x, entry.lamp.position.z - focus.z);
+    return horizontal + (focusFloorId !== undefined && entry.floorId !== focusFloorId ? OTHER_FLOOR_PENALTY : 0);
+  };
+  const ranked = lamps.map((entry, index) => ({ entry, index, score: score(entry) })).sort((a, b) => a.score - b.score || a.index - b.index);
+  const chosen: Array<{ entry: FloorLamp; index: number }> = [];
+  let points = 0;
+  let spots = 0;
+  for (const candidate of ranked) {
+    if (isSpotLamp(candidate.entry.lamp)) {
+      if (spots >= slots.spots) continue;
+      spots += 1;
+    } else {
+      if (points >= slots.points) continue;
+      points += 1;
+    }
+    chosen.push(candidate);
+  }
+  return chosen.sort((a, b) => a.index - b.index).map(({ entry }) => entry);
+}
+
+/** Identifies the kinds of lights (and their shadow size) the shader programs were built for. */
+export function lampSlotsKey(slots: LampSlots, shadowSize: number): string {
+  return `${slots.points}:${slots.spots}:${shadowSize}`;
+}
