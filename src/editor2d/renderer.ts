@@ -1,3 +1,4 @@
+import { canvasMeasure, drawTextBlock, fitText } from './textLayout';
 import { roomAreaSquareMeters } from '../model/rooms';
 import type { Opening, Parcel, PlacedObject, Room, SiteArea, SiteAreaKind, Wall } from '../model/types';
 import { parcelArea } from '../model/parcels';
@@ -935,11 +936,13 @@ function drawRoomLabels(ctx: CanvasRenderingContext2D, view: ViewState, input: R
     const screenHeight = bounds.maxY - bounds.minY;
     if (screenWidth < 60 || screenHeight < 34) continue;
     const p = worldToScreen(view, labelPoint(room.polygon));
+    // Long names wrap (and get a little smaller if needed) instead of being squeezed sideways
+    const name = fitText(room.name, screenWidth - 8, Math.min(screenHeight - 26, 52), canvasMeasure(ctx, '600'), { size: 13, minSize: 10 });
+    ctx.fillStyle = input.selectedIds.has(room.id) ? COLORS.wallSelected : COLORS.roomText;
+    // The name's last line sits where a one-line name always sat; more lines grow upwards
+    if (name) drawTextBlock(ctx, name, p.x, p.y - 8 - ((name.lines.length - 1) * name.lineHeight) / 2, '600');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = input.selectedIds.has(room.id) ? COLORS.wallSelected : COLORS.roomText;
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText(room.name, p.x, p.y - 8, screenWidth - 8);
     ctx.font = '12px system-ui, sans-serif';
     ctx.fillText(formatSquareMeters(roomAreaSquareMeters(room)), p.x, p.y + 9);
   }

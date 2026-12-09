@@ -1,6 +1,7 @@
 import type { Floor, PlacedObject, Project } from '../../model/types';
 import type { Part } from '../../catalog/types';
 import { objectItem } from '../../catalog/objectItem';
+import { type FootprintRect, solidFootprint } from '../../catalog/collisionShape';
 import { localToPlan, objectCorners, objectSize } from '../../catalog/placement';
 import { floorBelow, HANDRAIL_HEIGHT, RAILING_HEIGHT, stairCutouts, stairRailings, stairSideRailings } from '../../model/stairs';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
@@ -228,6 +229,21 @@ export function buildObstacles(floor: Floor): Obstacle[] {
       continue;
     }
     const { height } = objectSize(object, item);
+    const solid = solidFootprint(item);
+    if (solid) {
+      // L-shaped and other non-rectangular furniture: only where it really stands (e.g. not the free corner of a corner sofa)
+      for (const rect of solid) {
+        obstacles.push({
+          polygon: rectCorners(rect).map((corner) => {
+            const plan = localToPlan(object, corner);
+            return { x: plan.x / 100, y: plan.y / 100 };
+          }),
+          bottom: base + object.elevation / 100,
+          top: base + (object.elevation + height) / 100,
+        });
+      }
+      continue;
+    }
     obstacles.push({
       polygon: objectCorners(object).map((p) => ({ x: p.x / 100, y: p.y / 100 })),
       bottom: base + object.elevation / 100,
@@ -236,6 +252,13 @@ export function buildObstacles(floor: Floor): Obstacle[] {
   }
   return obstacles;
 }
+
+const rectCorners = (rect: FootprintRect): Vec2[] => [
+  { x: rect.x - rect.w / 2, y: rect.y - rect.d / 2 },
+  { x: rect.x + rect.w / 2, y: rect.y - rect.d / 2 },
+  { x: rect.x + rect.w / 2, y: rect.y + rect.d / 2 },
+  { x: rect.x - rect.w / 2, y: rect.y + rect.d / 2 },
+];
 
 /** Parts starting this high (m) are overhead (tree crown, parasol canopy): you walk and jump below them. */
 const OVERHEAD = 1.9;

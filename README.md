@@ -47,8 +47,8 @@ Kostenlos · keine Anmeldung · keine Installation nötig · funktioniert auch o
 - Den Modus eines Projekts änderst du im Menü. Das Tutorial stellt den Online-Modus an einem erfundenen Beispielgrundstück vor, ohne etwas aus dem Internet zu laden. Mehr dazu unter [Online-Modus: was passiert, und warum er sicher ist](#online-modus-was-passiert-und-warum-er-sicher-ist)
 
 **Einrichten**
-- Rund 100 Möbel und Gegenstände in Kategorien wie Wohnen, Schlafen, Küche, Bad, Büro, Beleuchtung, Deko, Außen und **Garage & Auto** (Carport, Doppelcarport, Kleinwagen, Kombi, SUV, Wallbox, Schwerlastregal). Unter dem Carport läuft man beim Begehen hindurch, nur die Pfosten halten auf
-- Möbel platzieren, verschieben, drehen, **spiegeln** (z. B. Ecksofa mit Ottomane links statt rechts, Taste X) und in der Größe ändern – im Grundriss und in 3D
+- Rund 100 Möbel und Gegenstände in Kategorien wie Wohnen, Schlafen, Küche, Bad, Büro, Beleuchtung, Deko, Außen und **Garage & Auto** (Carport, Doppelcarport, Kleinwagen, Kombi, SUV, Wallbox, Schwerlastregal). Unter dem Carport läuft man beim Begehen hindurch, nur die Pfosten halten auf. Bei L-förmigen Möbeln wie dem Ecksofa hält beim Begehen nur auf, was wirklich dort steht, vor dem freien Stück kann man entlanggehen
+- Möbel platzieren, verschieben, drehen (mit dem Drehgriff ohne Magnet oder mit Winkel „frei“ gradgenau), **spiegeln** (z. B. Ecksofa mit Ottomane links statt rechts, Taste X) und in der Größe ändern – im Grundriss und in 3D
 - **Platzhalter:** neutraler Quader oder Zylinder mit eigener Beschriftung und Farbe für alles, was es im Katalog nicht gibt (Einbauschrank, Kamin, Technik …)
 - Farben und Materialien für jede Fläche: Wände innen und außen, Böden, Decken
 
@@ -137,14 +137,16 @@ Grenzen: VR braucht eine sichere Adresse (https, wie bei GitHub Pages) und klapp
 
 Am **PC** mit Maus oder Trackpad, am **Handy und Tablet** mit den Fingern: Zwei Finger zoomen und verschieben, langes Drücken ersetzt den Rechtsklick. Beim Begehen steuert man am Handy mit einem Joystick und wischt zum Umschauen.
 
-Am **Handy** hat die Werkzeugleiste vier große Knöpfe: **Auswählen**, **Bauen**, **Möbel** und **Garten**. Unter **Bauen** stecken Wand, Tür, Fenster und Treppe – ein Tipp darauf öffnet die Auswahl, der Knopf zeigt danach das gewählte Werkzeug an.
+Am **Handy** hat die Werkzeugleiste vier große Knöpfe: **Auswählen**, **Bauen**, **Möbel** und **Garten**. Unter **Bauen** stecken Wand, Tür, Fenster und Treppe – ein Tipp darauf öffnet die Auswahl, der Knopf zeigt danach das gewählte Werkzeug an. Ein zweiter Tipp auf **Möbel** schließt den Katalog wieder. Wählst du in der reinen 3D-Ansicht ein Zeichenwerkzeug (Wand, Tür, Fenster, Garten), wechselt die App von selbst zum Plan. Lange Namen von Räumen und Platzhaltern brechen im Plan in mehrere Zeilen um, statt gestaucht zu werden.
 
 | Taste | Wirkung |
 | --- | --- |
 | Mausrad | Zoomen |
 | Strg + Z / Strg + Y | Rückgängig / Wiederholen |
 | Entf | Auswahl löschen |
-| R | Möbel drehen |
+| R | Möbel um 90° drehen |
+| Q / E | Möbel um 15° drehen, mit Shift um 1° |
+| Pfeiltasten | Auswahl um 1 cm verschieben, mit Shift um 10 cm |
 | X | Möbel spiegeln |
 | F | Ganzen Grundriss zeigen |
 | V · W · T · N · M · G | Werkzeug: Auswählen · Wand · Tür · Fenster · Möbel · Garten |
