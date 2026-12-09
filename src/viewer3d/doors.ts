@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { DOOR_LINING, DOOR_OPEN_ANGLE, type DoorLayout, garageSectionCount, garageSectionPoses } from '../catalog/doors';
+import {
+  DOOR_LINING,
+  DOOR_OPEN_ANGLE,
+  type DoorLayout,
+  LIFT_SLIDE_FRAME,
+  garageSectionCount,
+  garageSectionPoses,
+  slideTravel,
+} from '../catalog/doors';
 import { perp } from '../utils/vec2';
 import { CM } from './meshBuilder';
 
@@ -16,7 +24,10 @@ import { CM } from './meshBuilder';
 /** userData key of a leaf's pivot: `{ id, sign }`, turned by `sign * angle` around its y axis. */
 export const DOOR_PIVOT = 'doorPivot';
 
-/** userData key of a garage door's holder: `{ id, layout }`; its sections follow the track (see applyGarageDoor). */
+/**
+ * userData key of the holder of a door that moves without a hinge: `{ id, layout }`. Garage doors (their
+ * sections follow the track), sliding doors and lift-and-slide doors (their leaf slides); see applyMovingDoor.
+ */
 export const GARAGE_DOOR = 'garageDoor';
 
 export interface GarageDoorData {
@@ -31,9 +42,12 @@ export interface DoorPivotData {
 }
 
 export interface DoorMaterials {
+  /** Leaf (and for glass doors with frame colors: the frame on the inside). */
   readonly leaf: THREE.Material;
   readonly glass: THREE.Material;
   readonly handle: THREE.Material;
+  /** Glass doors with frame colors: the frame on the outside of the house (default: `leaf`). */
+  readonly outer?: THREE.Material;
 }
 
 /** Width of the casings (architraves) on the wall faces and how far they stand out (cm). */
@@ -47,7 +61,11 @@ export interface Parts {
   leaf: THREE.BufferGeometry[];
   glass: THREE.BufferGeometry[];
   metal: THREE.BufferGeometry[];
+  /** Frame parts on the outside of the house (glass doors with frame colors), in the outside color. */
+  outer: THREE.BufferGeometry[];
 }
+
+const emptyParts = (): Parts => ({ leaf: [], glass: [], metal: [], outer: [] });
 
 /** Box between two corners (cm), with texture coordinates in meters and the wood grain running up. */
 function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): THREE.BufferGeometry {
@@ -66,7 +84,7 @@ function cylinder(radius: number, length: number, axis: 'x' | 'y' | 'z', x: numb
 }
 
 /** World-size texture coordinates (meters) with the grain along the height on the large faces. */
-function doorUVs(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+export function doorUVs(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const position = geometry.getAttribute('position');
   const normal = geometry.getAttribute('normal');
   const uv = new Float32Array(position.count * 2);
@@ -206,6 +224,39 @@ function entranceLeaf(parts: Parts, w: number, b: number, h: number, t: number):
   }
 }
 
+/**
+ * Glass door with a window-like frame (terrace door, panes of a lift-and-slide door): profiles around a
+ * large glass pane. Each profile is split in two halves across the leaf, so the side facing the outside of
+ * the house gets its own color: `outerFace` is the z of that face (0 or −t), or null for one color only.
+ */
+function glazedLeaf(parts: Parts, x0: number, x1: number, b: number, h: number, z0: number, z1: number, outerFace: number | null): void {
+  const side = Math.min(9, (x1 - x0) / 5);
+  const bottomRail = Math.min(12, h / 8);
+  const topRail = Math.min(9, h / 10);
+  const middle = (z0 + z1) / 2;
+  const profile = (px0: number, px1: number, py0: number, py1: number) => {
+    if (outerFace === null) {
+      parts.leaf.push(box(px0, px1, py0, py1, z0, z1));
+      return;
+    }
+    const outerHalf: [number, number] = Math.abs(outerFace - z1) < Math.abs(outerFace - z0) ? [middle, z1] : [z0, middle];
+    const innerHalf: [number, number] = outerHalf[0] === middle ? [z0, middle] : [middle, z1];
+    parts.outer.push(box(px0, px1, py0, py1, outerHalf[0], outerHalf[1]));
+    parts.leaf.push(box(px0, px1, py0, py1, innerHalf[0], innerHalf[1]));
+  };
+  profile(x0, x1, b, b + bottomRail);
+  profile(x0, x1, b + h - topRail, b + h);
+  profile(x0, x0 + side, b + bottomRail - 0.1, b + h - topRail + 0.1);
+  profile(x1 - side, x1, b + bottomRail - 0.1, b + h - topRail + 0.1);
+  parts.glass.push(box(x0 + side, x1 - side, b + bottomRail, b + h - topRail, middle - 0.6, middle + 0.6));
+}
+
+/** Terrace door: a glazed leaf with a slim frame, in the frame colors (inside and outside). */
+function terraceLeaf(parts: Parts, layout: DoorLayout, w: number, b: number, h: number, t: number): void {
+  const outerFace = layout.outside === 1 ? 0 : layout.outside === -1 ? -t : null;
+  glazedLeaf(parts, 0, w, b, h, -t, 0, outerFace);
+}
+
 // ---------------------------------------------------------------- handles and hinges
 
 /** Lever handle with round rose and key rose on one face; `out` = +1 for the z = 0 face, −1 for the other. */
@@ -234,7 +285,7 @@ function hinges(parts: Parts, b: number, h: number, count: number): void {
 
 /** All parts of a leaf in leaf coordinates (cm). */
 export function leafParts(layout: DoorLayout): Parts {
-  const parts: Parts = { leaf: [], glass: [], metal: [] };
+  const parts = emptyParts();
   const { width: w, height: h, thickness: t, bottom: b } = layout;
   switch (layout.style) {
     case 'panels':
@@ -248,6 +299,9 @@ export function leafParts(layout: DoorLayout): Parts {
       break;
     case 'entrance':
       entranceLeaf(parts, w, b, h, t);
+      break;
+    case 'terrace':
+      terraceLeaf(parts, layout, w, b, h, t);
       break;
     default:
       flatLeaf(parts, w, b, h, t);
@@ -263,7 +317,7 @@ export function leafParts(layout: DoorLayout): Parts {
     lever(parts, handleX, handleY, 0, 1);
     lever(parts, handleX, handleY, -t, -1);
   }
-  hinges(parts, b, h, layout.style === 'entrance' ? 3 : 2);
+  hinges(parts, b, h, layout.style === 'entrance' || layout.style === 'terrace' ? 3 : 2);
   return parts;
 }
 
@@ -272,8 +326,9 @@ export function leafParts(layout: DoorLayout): Parts {
  * coordinates (meters). Front doors get a casing only inside: outside the plaster runs into the reveal.
  */
 export function doorFrameGeometry(layout: DoorLayout, wallHeight: number): THREE.BufferGeometry | null {
-  // Garage doors hang behind the wall: the plaster runs into the reveal, no lining
-  if (layout.style === 'garage') return null;
+  // Garage doors hang behind the wall: the plaster runs into the reveal, no lining. Glass doors have a
+  // window-like frame in their frame colors instead (see glassDoorFrame)
+  if (layout.style === 'garage' || layout.style === 'terrace' || layout.style === 'lift-slide') return null;
   const w = layout.openingWidth;
   const h = Math.min(layout.openingHeight, wallHeight);
   const t = layout.wallThickness;
@@ -348,9 +403,128 @@ export function buildDoorLeaf(layout: DoorLayout, materials: DoorMaterials, angl
     pivot.add(mesh);
   };
   add(parts.leaf, materials.leaf, 'door-panel', true);
+  add(parts.outer, materials.outer ?? materials.leaf, 'door-panel-outside', true);
   add(parts.glass, materials.glass, 'door-glass', false);
   add(parts.metal, materials.handle, 'door-handle', false);
   return holder;
+}
+
+/** Meshes of some parts, added to `group` (materials as for a leaf). */
+function addParts(group: THREE.Object3D, parts: Parts, materials: DoorMaterials): void {
+  for (const [geometries, material, name, castShadow] of [
+    [parts.leaf, materials.leaf, 'door-panel', true],
+    [parts.outer, materials.outer ?? materials.leaf, 'door-panel-outside', true],
+    [parts.glass, materials.glass, 'door-glass', false],
+    [parts.metal, materials.handle, 'door-handle', false],
+  ] as const) {
+    const geometry = merge(geometries);
+    if (!geometry) continue;
+    const mesh = new THREE.Mesh(name.startsWith('door-panel') ? doorUVs(geometry) : geometry, material);
+    mesh.name = name;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+}
+
+/** Name of the part of a sliding door that moves (see applyMovingDoor). */
+const SLIDE_PART = 'door-slide';
+
+/**
+ * Sliding door or lift-and-slide door: a holder (see GARAGE_DOOR) with local x along `closed` (the way the
+ * leaf slides open), z towards `swing` and the moving part in a child group. Built opened by `openness`.
+ */
+export function buildSlidingDoor(layout: DoorLayout, materials: DoorMaterials, openness = 0): THREE.Group {
+  const holder = new THREE.Group();
+  holder.name = `sliding-door:${layout.openingId}`;
+  holder.position.set(layout.hinge.x * CM, 0, layout.hinge.y * CM);
+  // Local x = closed; local z of a rotation θ is (sin θ, cos θ) = perp(closed) in the plan: mirror if needed
+  holder.rotation.y = Math.atan2(-layout.closed.y, layout.closed.x);
+  const localZ = perp(layout.closed);
+  if (localZ.x * layout.swing.x + localZ.y * layout.swing.y < 0) holder.scale.z = -1;
+  const data: GarageDoorData = { id: layout.openingId, layout };
+  holder.userData[GARAGE_DOOR] = data;
+  const fixed = emptyParts();
+  const moving = emptyParts();
+  if (layout.style === 'lift-slide') liftSlideParts(layout, fixed, moving);
+  else slidingLeafParts(layout, fixed, moving);
+  addParts(holder, fixed, materials);
+  const slide = new THREE.Group();
+  slide.name = SLIDE_PART;
+  addParts(slide, moving, materials);
+  holder.add(slide);
+  applyMovingDoor(holder, layout, openness);
+  return holder;
+}
+
+/**
+ * Sliding door parts in holder coordinates (cm): x along the slide (0 = middle of the closed leaf), y up,
+ * z from the wall-side face of the leaf (0) away from the wall. The rail above stays; the leaf moves.
+ */
+function slidingLeafParts(layout: DoorLayout, fixed: Parts, moving: Parts): void {
+  const { width: w, height: h, thickness: t, bottom: b } = layout;
+  const travel = slideTravel(layout);
+  flatLeaf(moving, w, b, h, t);
+  for (const geometry of moving.leaf) geometry.translate((-w / 2) * CM, 0, t * CM);
+  // Recessed grips on both faces near the edge that leads when closing, plus a small pull at the other edge
+  const grip = (x: number) => {
+    moving.metal.push(box(x - 1.5, x + 1.5, b + 85, b + 125, t, t + 0.4));
+    moving.metal.push(box(x - 1.5, x + 1.5, b + 85, b + 125, -0.4, 0));
+  };
+  grip(-w / 2 + 6);
+  grip(w / 2 - 6);
+  // Rail above the leaf, on the wall: as long as the leaf plus its way
+  const top = b + h;
+  fixed.metal.push(box(-w / 2, w / 2 + travel, top, top + 4, -SLIDING_RAIL_GAP, 3));
+  // Rollers between rail and leaf
+  for (const x of [-w / 2 + 12, w / 2 - 12]) moving.metal.push(box(x - 3, x + 3, top - 0.5, top + 1.5, 0.5, 3));
+}
+/** The rail of a sliding door touches the wall: from the leaf back to the wall face (cm). */
+const SLIDING_RAIL_GAP = 1.5;
+
+/**
+ * Lift-and-slide door parts in holder coordinates (cm): x along the slide (0 = middle of the opening),
+ * y up, z towards the inside (0 = middle of the wall). The frame and the fixed pane stay; the sliding
+ * pane on the inner track moves.
+ */
+function liftSlideParts(layout: DoorLayout, fixed: Parts, moving: Parts): void {
+  const { width: paneWidth, height: h, thickness: t, bottom: b } = layout;
+  const w = layout.openingWidth;
+  const top = layout.openingHeight;
+  const f = LIFT_SLIDE_FRAME;
+  const inner = w / 2 - f;
+  // Outer frame in the opening: inside half in the inside color, outside half in the outside color
+  const depth = Math.min(2 * t + 6, layout.wallThickness);
+  const outsideKnown = layout.outside !== 0;
+  const frameBox = (x0: number, x1: number, y0: number, y1: number) => {
+    fixed.leaf.push(box(x0, x1, y0, y1, 0, depth / 2));
+    (outsideKnown ? fixed.outer : fixed.leaf).push(box(x0, x1, y0, y1, -depth / 2, 0));
+  };
+  frameBox(-w / 2, w / 2, 0, f);
+  frameBox(-w / 2, w / 2, top - f, top);
+  frameBox(-w / 2, -w / 2 + f, f - 0.1, top - f + 0.1);
+  frameBox(w / 2 - f, w / 2, f - 0.1, top - f + 0.1);
+  // Fixed pane on the outer track at the far end of the slide, sliding pane on the inner track
+  const outerFace = outsideKnown ? -t - 0.5 : null;
+  glazedLeaf(fixed, inner - paneWidth, inner, b, h, -t - 0.5, -0.5, outerFace);
+  glazedLeaf(moving, -inner, -inner + paneWidth, b, h, 0.5, t + 0.5, outsideKnown ? 0.5 : null);
+  // Long handle on the inside face of the sliding pane, near its outer edge
+  const x = -inner + 5;
+  moving.metal.push(cylinder(1.3, 36, 'y', x, 105, t + 4));
+  for (const y of [91, 119]) moving.metal.push(cylinder(0.9, 4, 'z', x, y, t + 2));
+}
+
+/**
+ * Moves a door built by buildGarageDoor or buildSlidingDoor to `openness` (0 = closed, 1 = open): the
+ * sections of a garage door follow their track, the leaf of a sliding door slides.
+ */
+export function applyMovingDoor(holder: THREE.Object3D, layout: DoorLayout, openness: number): void {
+  if (layout.style === 'garage') {
+    applyGarageDoor(holder, layout, openness);
+    return;
+  }
+  const slide = holder.getObjectByName(SLIDE_PART);
+  if (slide) slide.position.x = Math.max(0, Math.min(1, openness)) * slideTravel(layout) * CM;
 }
 
 /** Mirroring a geometry turns its faces inside out: swap two corners of every triangle and flip normals. */
@@ -379,7 +553,7 @@ const SECTION_JOINT = 0.25;
  * section has a groove in the middle; the lowest one gets a handle on both faces.
  */
 export function garageSectionParts(layout: DoorLayout, sectionHeight: number, lowest: boolean): Parts {
-  const parts: Parts = { leaf: [], glass: [], metal: [] };
+  const parts = emptyParts();
   const w = layout.width / 2;
   const t = layout.thickness;
   const h = sectionHeight;
@@ -419,18 +593,7 @@ export function buildGarageDoor(layout: DoorLayout, materials: DoorMaterials, op
     const section = new THREE.Group();
     section.name = `garage-section:${i}`;
     const parts = garageSectionParts(layout, sectionHeight, i === 0);
-    for (const [geometries, material, name, castShadow] of [
-      [parts.leaf, materials.leaf, 'door-panel', true],
-      [parts.metal, materials.handle, 'door-handle', false],
-    ] as const) {
-      const geometry = merge(geometries);
-      if (!geometry) continue;
-      const mesh = new THREE.Mesh(name === 'door-panel' ? doorUVs(geometry) : geometry, material);
-      mesh.name = name;
-      mesh.castShadow = castShadow;
-      mesh.receiveShadow = true;
-      section.add(mesh);
-    }
+    addParts(section, parts, materials);
     holder.add(section);
   }
   applyGarageDoor(holder, layout, openness);

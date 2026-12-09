@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/TresZone/Hausplaner/blob/main/docs/plan-format.schema.json",
   "title": "Hausplaner-Projektdatei",
-  "description": "Projektdatei des Hausplaners (Format-Version 7). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
+  "description": "Projektdatei des Hausplaners (Format-Version 8). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
   "type": "object",
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 7, "description": "Formatversion; aktuell 7." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Formatversion; aktuell 8." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -102,8 +102,10 @@
         "sillHeight": { "type": "number", "minimum": 0, "description": "Unterkante über dem Fußboden; Türen 0." },
         "swingFlipped": { "type": "boolean" },
         "hingeFlipped": { "type": "boolean" },
-        "doorStyle": { "enum": ["flat", "panels", "country", "glass", "entrance", "garage"] },
-        "doorFinish": { "enum": ["white", "grey", "oak", "walnut", "anthracite"] }
+        "doorStyle": { "enum": ["flat", "panels", "country", "glass", "entrance", "garage", "terrace", "sliding", "lift-slide"] },
+        "doorFinish": { "enum": ["white", "grey", "oak", "walnut", "anthracite"] },
+        "frameInside": { "enum": ["white", "grey", "anthracite", "black", "oak"], "description": "Ab Format 8: Rahmenfarbe innen (Fenster, Terrassentür, Hebeschiebetür)." },
+        "frameOutside": { "enum": ["white", "grey", "anthracite", "black", "oak"], "description": "Ab Format 8: Rahmenfarbe außen." }
       }
     },
     "room": {
@@ -154,7 +156,8 @@
         "tread": { "type": "number", "minimum": 15, "maximum": 45, "description": "Auftritt." },
         "landingAfter": { "type": "integer", "minimum": 0, "description": "Steigungen vor dem Podest; gerade Treppe: 0 = ohne Podest." },
         "landingDepth": { "type": "number", "minimum": 50, "maximum": 400, "description": "Gerade: Podestlänge, U: Podesttiefe." },
-        "gap": { "type": "number", "minimum": 0, "maximum": 150, "description": "Nur U: Abstand der Läufe (Treppenauge)." }
+        "gap": { "type": "number", "minimum": 0, "maximum": 150, "description": "Nur U: Abstand der Läufe (Treppenauge)." },
+        "construction": { "enum": ["solid", "open", "storage"], "description": "Ab Format 8: massiv, offen mit Stahlwange oder massiv mit Abstellraum-Tür." }
       }
     },
     "roof": {

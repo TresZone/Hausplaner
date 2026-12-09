@@ -41,6 +41,7 @@ import { wallLength } from '../model/queries';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { DoorDesignPicker } from './DoorDesignPicker';
+import { FrameColorPicker } from './FrameColorPicker';
 import { StairRailingPicker } from './StairRailingPicker';
 import { StairConfigEditor } from './StairConfigEditor';
 import { PlanOrientation } from './PlanOrientation';
@@ -299,6 +300,14 @@ function WallProperties({ services, walls }: { services: EditorServices; walls: 
   );
 }
 
+/** Panel title of a single door by its design (missing: „Tür“). */
+const DOOR_TITLES: Readonly<Record<string, string>> = {
+  garage: 'Garagentor',
+  terrace: 'Terrassentür',
+  sliding: 'Schiebetür',
+  'lift-slide': 'Hebeschiebetür',
+};
+
 function OpeningProperties({
   services,
   openings,
@@ -314,9 +323,7 @@ function OpeningProperties({
   const allWindows = openings.every((opening) => opening.kind === 'window');
   const title = single
     ? single.kind === 'door'
-      ? single.doorStyle === 'garage'
-        ? 'Garagentor'
-        : 'Tür'
+      ? DOOR_TITLES[single.doorStyle ?? ''] ?? 'Tür'
       : 'Fenster'
     : allDoors
       ? `${openings.length} Türen`
@@ -359,19 +366,26 @@ function OpeningProperties({
       )}
       {single?.kind === 'door' && (
         <div className="button-row">
-          <button onClick={() => setOpeningProperties(services, ids, { swingFlipped: !single.swingFlipped })}>
-            <Icon name="swapSide" />
-            {single.doorStyle === 'garage' ? 'Läuft zur anderen Seite' : 'Öffnet zur anderen Seite'}
-          </button>
+          {single.doorStyle !== 'lift-slide' && (
+            <button onClick={() => setOpeningProperties(services, ids, { swingFlipped: !single.swingFlipped })}>
+              <Icon name="swapSide" />
+              {single.doorStyle === 'garage'
+                ? 'Läuft zur anderen Seite'
+                : single.doorStyle === 'sliding'
+                  ? 'Andere Wandseite'
+                  : 'Öffnet zur anderen Seite'}
+            </button>
+          )}
           {single.doorStyle !== 'garage' && (
             <button onClick={() => setOpeningProperties(services, ids, { hingeFlipped: !single.hingeFlipped })}>
               <Icon name="hinge" />
-              Scharnier wechseln
+              {single.doorStyle === 'sliding' || single.doorStyle === 'lift-slide' ? 'Schiebt zur anderen Seite' : 'Scharnier wechseln'}
             </button>
           )}
         </div>
       )}
       {allDoors && <DoorDesignPicker services={services} doors={openings} />}
+      {allWindows && <FrameColorPicker services={services} openings={openings} />}
     </>
   );
 }
