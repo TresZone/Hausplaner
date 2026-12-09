@@ -1,3 +1,4 @@
+import { CLOSE_NEAR, orbitNear } from './depthRange';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { type EditorServices, activeFloor, snapObjectTo } from '../editor2d/actions';
@@ -6,7 +7,7 @@ import { type Floor, type Id, SURROUNDING_KINDS } from '../model/types';
 import type { Vec2 } from '../utils/vec2';
 import { FurnitureLibrary, OBJECT_IDS } from './furniture';
 import { boundsOf, type Bounds } from '../utils/geometry';
-import { createMaterials, disposeMaterials, type Materials } from './materials';
+import { createMaterials, disposeMaterials, groundSurface, type Materials } from './materials';
 import { SPECIAL_MATERIALS } from '../catalog/materials';
 import { SceneLighting } from './lighting';
 import { CM } from './meshBuilder';
@@ -204,7 +205,7 @@ export class Viewer3D {
    */
   private contextLost = false;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
+  private readonly camera = new THREE.PerspectiveCamera(50, 1, CLOSE_NEAR, 1000);
   private readonly controls: OrbitControls;
   private readonly materials: Materials;
   private readonly lighting: SceneLighting;
@@ -1152,7 +1153,7 @@ export class Viewer3D {
   private groundMaterial(): THREE.MeshStandardMaterial {
     if (this.realisticGround) return this.realisticGround;
     // Little sky reflection: at flat angles grass would otherwise look misty
-    const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, envMapIntensity: 0.3 });
+    const material = groundSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, envMapIntensity: 0.3 }));
     const grass = SPECIAL_MATERIALS.grass;
     const repeat = GROUND_SIZE / grass.repeat;
     this.textures.use(grass, 256, material, (set) => {
@@ -1610,6 +1611,7 @@ export class Viewer3D {
   }
 
   private draw(): void {
+    this.fitNearPlane();
     if (this.shadowsDirty) {
       const wait = SHADOW_INTERVAL_MS - (performance.now() - this.lastShadowUpdate);
       if (wait <= 0) {
@@ -1642,6 +1644,15 @@ export class Viewer3D {
       this.lighting.updateEnvironment();
       this.post.render();
     } else this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Moves the near plane out when the orbit camera is far away, so distant flat surfaces do not flicker. */
+  private fitNearPlane(): void {
+    const orbiting = !this.walk.isActive && !this.renderer.xr.isPresenting;
+    const near = orbiting ? orbitNear(this.camera.position.distanceTo(this.controls.target)) : CLOSE_NEAR;
+    if (Math.abs(near - this.camera.near) < 1e-4) return;
+    this.camera.near = near;
+    this.camera.updateProjectionMatrix();
   }
 
   /**

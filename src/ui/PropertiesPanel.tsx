@@ -849,12 +849,25 @@ function RoofSettings({ services, floor }: { services: EditorServices; floor: Fl
 
 const ROOF_GROUPS = ['roof'] as const;
 
+/** Where the height of a neighbouring house comes from, in plain words. */
+function neighbourHeightNote(area: SiteArea | undefined): string {
+  const blocks = 'Nachbarhäuser sind schlichte Klötze. ';
+  if (area?.heightFrom === 'storeys') {
+    return `${blocks}Die Höhe ist aus den Geschossen im Kataster geschätzt (3 m je Geschoss und 0,5 m für Sockel und Dachrand). Kennst du sie genauer, trag sie hier ein.`;
+  }
+  if (area?.heightFrom === 'guess') {
+    return `${blocks}Das Kataster nennt für dieses Haus keine Geschosse, die Höhe ist deshalb nur geschätzt (Wohnhaus: zwei Geschosse, Garage oder Schuppen: 2,8 m). Kennst du sie, trag sie hier ein.`;
+  }
+  return `${blocks}Die Höhe kannst du hier anpassen.`;
+}
+
 /** Garden areas: kind and area (Phase 7). */
 function SiteAreaProperties({ services, areas }: { services: EditorServices; areas: readonly SiteArea[] }) {
   const ids = areas.map((area) => area.id);
   const kind = areas.every((area) => area.kind === areas[0]?.kind) ? areas[0]?.kind : undefined;
   const area = areas.reduce((sum, item) => sum + polygonArea(item.polygon), 0) / 10000;
   const label = areas.length === 1 ? areas[0]?.label : undefined;
+  const single = areas.length === 1 ? areas[0] : undefined;
   return (
     <>
       <h2>{areas.length === 1 && kind ? siteKindInfo(kind).name : `${areas.length} Flächen`}</h2>
@@ -863,6 +876,12 @@ function SiteAreaProperties({ services, areas }: { services: EditorServices; are
           <>
             <dt>Kataster</dt>
             <dd>{label}</dd>
+          </>
+        )}
+        {single?.storeys !== undefined && (
+          <>
+            <dt>Geschosse</dt>
+            <dd>{single.storeys} (laut Kataster)</dd>
           </>
         )}
         <dt>{kind === 'neighbour' ? 'Grundfläche' : 'Fläche'}</dt>
@@ -877,7 +896,7 @@ function SiteAreaProperties({ services, areas }: { services: EditorServices; are
             min={100}
             onCommit={(height) => setNeighbourHeight(services, ids, height)}
           />
-          <p className="note">Nachbarhäuser sind schlichte Klötze. Die Höhe schätzt die App aus der Zahl der Geschosse, du kannst sie hier anpassen.</p>
+          <p className="note">{neighbourHeightNote(single)}</p>
         </>
       )}
       <h3>Art</h3>
