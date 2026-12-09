@@ -13,6 +13,7 @@ import { cleanNumber, radToDeg } from '../utils/math';
 import { formatDegrees, formatMeters, parseNumber } from '../utils/format';
 import { axisTurn, houseFit, housePoints, mainAxis, placeHouse, polygonEdges } from '../model/housePlacement';
 import { mainParcel } from '../model/parcels';
+import { aerialPlanImage } from './aerialLoader';
 import { planCenter } from '../model/projectCommands';
 import type { Project } from '../model/types';
 import { boundsOf } from '../utils/geometry';
@@ -1512,6 +1513,7 @@ export class EditorController {
       railings: stairRailings(below, floor),
       siteAreas: siteSelected ? project.site.areas : [],
       parcels: siteSelected ? (project.site.parcels ?? []) : [],
+      aerial: siteSelected ? aerialPlanImage(project, state.aerial) : null,
       north: project.site.geo ? project.site.geo.rotation : null,
       siteDraft:
         state.tool === 'site' && (this.siteDraft.length > 0 || this.preview)

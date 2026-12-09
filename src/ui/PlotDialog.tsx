@@ -1,23 +1,29 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { applyPlot, loadTheSurroundings, setMode } from '../editor2d/plotActions';
 import type { AddressResult } from '../io/online/addressSearch';
-import { findParcels, loadPlotAt, loadPlotFor } from '../io/online/alkis';
+import { findParcels, loadPlotAt, loadPlotFor, type PlotResult } from '../io/online/alkis';
+import { searchAddress } from '../io/online/addressSearch';
 import { OnlineError } from '../io/online/onlineFetch';
 import { type PlotAddressSearch, searchPlotByAddress } from '../io/online/plotSearch';
 import { pickParcelFile } from '../io/parcelFile';
-import { type ParcelData, parcelTitle } from '../model/parcels';
+import { mainParcel, type ParcelData, parcelTitle, planToUtm } from '../model/parcels';
+import type { Project } from '../model/types';
+import { polygonCentroid } from '../utils/geometry';
+import { HESSEN_VIEW, type MapView } from '../utils/mapView';
+import { MapPicker } from './MapPicker';
 import { formatSquareMeters } from '../utils/format';
 import { polygonArea } from '../utils/geometry';
-import { latLonToUtm32 } from '../utils/utm';
+import { latLonToUtm32, type Utm } from '../utils/utm';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
 import { MODE_TEXTS, OnlineInfo, PlotSources } from './OnlineInfo';
 
-type Tab = 'address' | 'parcel' | 'file';
+type Tab = 'address' | 'map' | 'parcel' | 'file';
 
 const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: 'address', label: 'Adresse' },
+  { id: 'map', label: 'Karte' },
   { id: 'parcel', label: 'Flurstück' },
   { id: 'file', label: 'Datei' },
 ];
@@ -25,6 +31,19 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
 /** Area of a found parcel: official value or computed from the outline (m²). */
 const areaOf = (parcel: ParcelData) =>
   parcel.officialArea ?? polygonArea(parcel.ring.map((p) => ({ x: p.easting, y: p.northing })));
+
+/** Close enough to see the plots (meters per pixel). */
+const PLOT_ZOOM = 0.35;
+/** Zoom for a found street or place without a house number. */
+const PLACE_ZOOM = 1.2;
+
+/** First view of the map: the loaded plot, otherwise all of Hessen. */
+function startView(project: Project): MapView {
+  const main = mainParcel(project.site);
+  const geo = project.site.geo;
+  if (!main || !geo) return HESSEN_VIEW;
+  return { center: planToUtm(geo, polygonCentroid(main.polygon)), metersPerPixel: PLOT_ZOOM };
+}
 
 /**
  * "Grundstück laden": find the real plot by address or by Gemarkung/Flur/Flurstück (online projects only), or
@@ -47,6 +66,9 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const [number, setNumber] = useState('');
   const [parcelResults, setParcelResults] = useState<readonly ParcelData[] | null>(null);
   const [fileParcels, setFileParcels] = useState<readonly ParcelData[] | null>(null);
+  const [mapView, setMapView] = useState<MapView>(() => startView(services.project.project));
+  const [mapQuery, setMapQuery] = useState('');
+  const [picked, setPicked] = useState<PlotResult | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   // Closing the dialog cancels a running request
@@ -116,6 +138,26 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const chooseParcel = async (parcel: ParcelData) => {
     const plot = await run('Nachbarflurstücke werden geladen …', (signal) => loadPlotFor(mode, parcel, { signal }));
     if (plot) finish(plot.main, plot.neighbours);
+  };
+
+  /** Moves the map to a typed place (OpenStreetMap address search); nothing is loaded from the registry yet. */
+  const submitMapQuery = async (event: FormEvent) => {
+    event.preventDefault();
+    const places = await run('Ort wird gesucht …', (signal) => searchAddress(mode, mapQuery, { signal }));
+    if (!places) return;
+    const place = places[0];
+    if (!place) {
+      setError('Diesen Ort gibt es in Hessen nicht. Prüfe die Schreibweise.');
+      return;
+    }
+    setPicked(null);
+    setMapView({ center: latLonToUtm32(place), metersPerPixel: place.houseNumber ? PLOT_ZOOM : PLACE_ZOOM });
+  };
+
+  /** A tap on the map: shows the plot there with its outline; loading it into the plan is the next button. */
+  const pickOnMap = async (point: Utm) => {
+    const plot = await run('Flurstück wird gesucht …', (signal) => loadPlotAt(mode, point, { signal }));
+    if (plot) setPicked(plot);
   };
 
   const openFile = async () => {
@@ -216,6 +258,51 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
               </form>
               <p className="settings-note">Die Adresse geht an die Adresssuche von OpenStreetMap, danach lädt die App das Flurstück an dieser Stelle vom Land Hessen. Kennt OpenStreetMap die Hausnummer nicht, sucht die App sie gleich im Kataster Hessen.</p>
               {addressSearch && <AddressResults search={addressSearch} onPlace={chooseAddress} onParcel={chooseParcel} />}
+            </section>
+          )}
+
+          {mode === 'online' && tab === 'map' && (
+            <section className="export-section">
+              <form className="plot-form" onSubmit={(event) => void submitMapQuery(event)}>
+                <label className="claude-field">
+                  <span>Ort oder Straße</span>
+                  <input
+                    value={mapQuery}
+                    onChange={(event) => setMapQuery(event.target.value)}
+                    placeholder="z. B. Gießen, Musterweg"
+                    maxLength={200}
+                    enterKeyHint="search"
+                  />
+                </label>
+                <button type="submit" disabled={busy !== null || mapQuery.trim().length < 3}>
+                  <Icon name="search" />
+                  Hinfahren
+                </button>
+              </form>
+              <MapPicker
+                mode={mode}
+                view={mapView}
+                onViewChange={setMapView}
+                onPick={(point) => void pickOnMap(point)}
+                selection={picked?.main.ring ?? null}
+                neighbours={picked?.neighbours.map((parcel) => parcel.ring)}
+              />
+              {picked && (
+                <div className="map-choice">
+                  <span>
+                    <b>{parcelTitle(picked.main)}</b>
+                    <em>{formatSquareMeters(areaOf(picked.main))}{picked.main.address ? ` · ${picked.main.address}` : ''}</em>
+                  </span>
+                  <button className="primary" onClick={() => finish(picked.main, picked.neighbours)}>
+                    <Icon name="check" />
+                    Dieses Grundstück laden
+                  </button>
+                </div>
+              )}
+              <p className="settings-note">
+                Luftbild und Karte kommen vom Land Hessen. Gesendet wird nur der gezeigte Kartenausschnitt, die Ortssuche geht an
+                OpenStreetMap.
+              </p>
             </section>
           )}
 
