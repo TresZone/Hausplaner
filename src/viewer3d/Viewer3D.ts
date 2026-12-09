@@ -44,7 +44,7 @@ import { buildFloorRoof, roofBounds, roofRise } from './roofBuilder';
 import { buildSite } from './siteBuilder';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
 import { SurfaceMaterials } from './surfaceMaterials';
-import { TextureCache } from './textureCache';
+import { TextureCache, applySurfaceTextures } from './textureCache';
 import { type WalkStatus, WalkMode } from './walk/WalkMode';
 import { DoorStates, ensureDoorStart } from './walk/doors';
 import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyMovingDoor } from './doors';
@@ -344,7 +344,11 @@ export class Viewer3D {
     this.furniture = new FurnitureLibrary(this.textures);
     this.lighting = new SceneLighting(this.scene, this.renderer, this.materials.ground);
 
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), this.materials.ground);
+    const groundGeometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
+    // Texture coordinates in meters, like the garden areas: the lawn and the ground share one grass texture
+    const uv = groundGeometry.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * GROUND_SIZE, uv.getY(i) * GROUND_SIZE);
+    this.ground = new THREE.Mesh(groundGeometry, this.materials.ground);
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.position.y = -0.03; // a little below the room floors to avoid flickering
     this.ground.receiveShadow = true;
@@ -1154,14 +1158,8 @@ export class Viewer3D {
     if (this.realisticGround) return this.realisticGround;
     // Little sky reflection: at flat angles grass would otherwise look misty
     const material = groundSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, envMapIntensity: 0.3 }));
-    const grass = SPECIAL_MATERIALS.grass;
-    const repeat = GROUND_SIZE / grass.repeat;
-    this.textures.use(grass, 256, material, (set) => {
-      material.map = set.map;
-      material.normalMap = set.normalMap;
-      material.roughnessMap = set.roughnessMap;
-      for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(repeat, repeat);
-    });
+    // Same grass as the lawns (texture coordinates of the ground in meters, see the constructor)
+    this.textures.useSurface(SPECIAL_MATERIALS.grass, 256, 512, material, (set, look) => applySurfaceTextures(material, set, look));
     this.realisticGround = material;
     return material;
   }
@@ -1200,7 +1198,9 @@ export class Viewer3D {
     }
     this.lighting.updateSunShadowBias();
     this.textures.anisotropy = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
-    this.surfaces.configure(this.mode, profile.textureSize);
+    // Phones and tablets keep the small photos: their browsers reload the page when graphics memory runs short.
+    // Taking a photo keeps the size of the quality level, so the photo does not wait for other files.
+    this.surfaces.configure(this.mode, profile.textureSize, this.lowMemoryDevice ? 512 : QUALITY_PROFILES[this.qualityLevel].photoSize);
     this.furniture.configure({ mode: this.mode, textureSize: profile.textureSize, detailed: realistic && profile.detailedFurniture });
     if (realistic) {
       this.post ??= new PostProcessing(this.renderer, this.scene, this.camera);
