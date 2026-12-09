@@ -1,4 +1,5 @@
-import { DOOR_FINISHES, DOOR_STYLES, GARAGE_DOOR_SIZE, doorLayout } from '../catalog/doors';
+import { DOOR_FINISHES, DOOR_STYLES, GARAGE_DOOR_SIZE, LIFT_SLIDE_DOOR_SIZE, TERRACE_DOOR_SIZE, doorLayout, hasFrameColors } from '../catalog/doors';
+import { FrameColorPicker } from './FrameColorPicker';
 import { type EditorServices, activeFloor, setOpeningProperties } from '../editor2d/actions';
 import type { DoorFinish, DoorStyle, Opening } from '../model/types';
 
@@ -12,6 +13,13 @@ function DoorPreview({ style }: { style: DoorStyle }) {
           <rect x="1" y="12" width="26" height="30" rx="1" {...stroke} />
           <path d="M1 19.5h26 M1 27h26 M1 34.5h26" {...stroke} strokeWidth={0.9} />
           <path d="M11 39h6" {...stroke} strokeWidth={2} strokeLinecap="round" />
+        </>
+      ) : style === 'lift-slide' ? (
+        <>
+          <rect x="1" y="6" width="26" height="36" rx="1" {...stroke} />
+          <rect x="3.5" y="8.5" width="10.5" height="31" fill="currentColor" opacity="0.25" stroke="currentColor" strokeWidth={1} />
+          <rect x="14" y="8.5" width="10.5" height="31" fill="currentColor" opacity="0.15" stroke="currentColor" strokeWidth={1} />
+          <path d="M6 4h9 M12.5 2.5l2.5 1.5-2.5 1.5" {...stroke} strokeWidth={1} />
         </>
       ) : (
         <rect x="3" y="2" width="22" height="40" rx="1" {...stroke} />
@@ -37,7 +45,12 @@ function DoorPreview({ style }: { style: DoorStyle }) {
           <path d="M20.5 13v16" {...stroke} strokeWidth={2.2} strokeLinecap="round" />
         </>
       )}
-      {style !== 'entrance' && style !== 'garage' && <path d="M21.5 23h-4" {...stroke} strokeWidth={2} strokeLinecap="round" />}
+      {style === 'terrace' && <rect x="6" y="5" width="16" height="34" fill="currentColor" opacity="0.25" stroke="currentColor" strokeWidth={1.2} />}
+      {style === 'sliding' && <path d="M1 1.5h26 M7 6h12 M16.5 4.5l2.5 1.5-2.5 1.5" {...stroke} strokeWidth={1} />}
+      {style !== 'entrance' && style !== 'garage' && style !== 'lift-slide' && style !== 'sliding' && (
+        <path d="M21.5 23h-4" {...stroke} strokeWidth={2} strokeLinecap="round" />
+      )}
+      {style === 'sliding' && <path d="M21.5 19v8" {...stroke} strokeWidth={1.6} strokeLinecap="round" />}
     </svg>
   );
 }
@@ -61,6 +74,14 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
     if (value === 'garage' && doors.every((door) => door.width < GARAGE_DOOR_SIZE.width - 50)) {
       const height = Math.max(GARAGE_DOOR_SIZE.height, ...doors.map((door) => door.height));
       if (setOpeningProperties(services, ids, { doorStyle: value, width: GARAGE_DOOR_SIZE.width, height })) return;
+    }
+    // A lift-and-slide door is much wider than a room door; a terrace door a little higher
+    if (value === 'lift-slide' && doors.every((door) => door.width < LIFT_SLIDE_DOOR_SIZE.width - 60)) {
+      const height = Math.max(LIFT_SLIDE_DOOR_SIZE.height, ...doors.map((door) => door.height));
+      if (setOpeningProperties(services, ids, { doorStyle: value, width: LIFT_SLIDE_DOOR_SIZE.width, height })) return;
+    }
+    if (value === 'terrace' && doors.every((door) => door.height < TERRACE_DOOR_SIZE.height)) {
+      if (setOpeningProperties(services, ids, { doorStyle: value, height: TERRACE_DOOR_SIZE.height })) return;
     }
     // A new design brings its usual surface, unless one was chosen on purpose
     setOpeningProperties(services, ids, { doorStyle: value });
@@ -88,6 +109,24 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
           );
         })}
       </div>
+      {style && hasFrameColors(style) ? (
+        <FrameColorPicker services={services} openings={doors} />
+      ) : (
+        <DoorFinishes finish={finish} onChoose={chooseFinish} />
+      )}
+      <p className="note">
+        Zu sehen in der 3D-Ansicht. Beim Begehen öffnest und schließt du Türen mit F, einem Klick oder der Tür-Taste; in der 3D-Ansicht mit einem Doppelklick.
+        {style === 'garage' && ' Das Garagentor fährt dabei nach oben unter die Decke, in den Raum hinein.'}
+        {style === 'sliding' && ' Die Schiebetür läuft vor der Wand zur Seite; daneben braucht sie so viel freie Wand, wie sie breit ist.'}
+        {style === 'lift-slide' && ' Der innere Flügel schiebt sich vor den festen Flügel.'}
+      </p>
+    </>
+  );
+}
+
+function DoorFinishes({ finish, onChoose }: { finish: DoorFinish | undefined; onChoose: (finish: DoorFinish) => void }) {
+  return (
+    <>
       <h3>Oberfläche</h3>
       <div className="site-kinds door-finishes" role="radiogroup" aria-label="Oberfläche der Tür">
         {DOOR_FINISHES.map((option) => (
@@ -96,17 +135,13 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
             role="radio"
             aria-checked={finish === option.id}
             className={`site-kind${finish === option.id ? ' on' : ''}`}
-            onClick={() => chooseFinish(option.id)}
+            onClick={() => onChoose(option.id)}
           >
             <span className="swatch" style={{ background: option.color }} aria-hidden="true" />
             {option.name}
           </button>
         ))}
       </div>
-      <p className="note">
-        Zu sehen in der 3D-Ansicht. Beim Begehen öffnest und schließt du Türen mit F, einem Klick oder der Tür-Taste; in der 3D-Ansicht mit einem Doppelklick.
-        {style === 'garage' && ' Das Garagentor fährt dabei nach oben unter die Decke, in den Raum hinein.'}
-      </p>
     </>
   );
 }

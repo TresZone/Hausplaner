@@ -1,5 +1,5 @@
-import { C, box, cone, cabinet, cyl, item, lamp, lathe, legs, rbox, shift, taperedLegs } from '../parts';
-import type { CatalogItem, Finish, Part } from '../types';
+import { C, box, cone, cabinet, cyl, fittedItem, item, lamp, lathe, legs, rbox, seat, shift, taperedLegs } from '../parts';
+import type { CatalogItem, Finish, FitSize, Part, Seat } from '../types';
 
 /** Living and dining: sofas with real cushions, tables, storage, TV, fireplace, piano. */
 
@@ -42,6 +42,28 @@ export function sofa(
   return parts;
 }
 
+/** Places to sit on a sofa made by `sofa()`: one per seat cushion, on top of the cushion. */
+export function sofaSeats(w: number, d: number, seats: number): Seat[] {
+  const innerW = w - 36;
+  const seatW = innerW / seats;
+  return Array.from({ length: seats }, (_, i) => seat(-innerW / 2 + seatW * (i + 0.5), Math.min(d / 2 - 28, 12), 47));
+}
+
+/**
+ * Open shelf without books that adapts to its size: a side wall every 100 cm at most and a board about
+ * every 36 cm, so a wider or taller shelf gets more compartments instead of stretched ones.
+ */
+export function openShelf({ width: w, depth: d, height: h }: FitSize, color: string): Part[] {
+  const sides = Math.max(1, Math.ceil((w - 6) / 100));
+  const bay = (w - 3) / sides;
+  const parts: Part[] = [box(0, -d / 2 + 0.5, 0, w - 6, 1, h, color)];
+  for (let i = 0; i <= sides; i++) parts.push(box(-w / 2 + 1.5 + bay * i, 0, 0, 3, d, h, color));
+  const boards = Math.max(1, Math.round((h - 3) / 36));
+  const step = (h - 3) / boards;
+  for (let i = 0; i <= boards; i++) parts.push(box(0, 0.5, step * i, w - 6, d - 1, 3, color));
+  return parts;
+}
+
 /** Rows of books on a shelf board: varied widths, heights and colors (always the same pattern). */
 function books(x0: number, x1: number, y: number, z: number, maxH: number, depth: number, seed: number): Part[] {
   const colors = ['#a0594a', '#56708f', '#c9a35d', '#5f7f63', '#e4dfd6', '#3f4a5a', '#b5835a'];
@@ -81,8 +103,8 @@ function shelfWithBooks(w: number, d: number, h: number, count: number, color: s
 }
 
 export const LIVING_ITEMS: CatalogItem[] = [
-  item('sofa-3', 'Sofa, 3-Sitzer', 'living', [220, 92, 85], sofa(220, 92, 85, 3, C.fabricBlue, '#8aa0b9', { pillow: C.fabricSand }), { againstWall: true }),
-  item('sofa-2', 'Sofa, 2-Sitzer', 'living', [165, 90, 85], sofa(165, 90, 85, 2, C.fabricGrey, '#b1b1ab', { pillow: C.fabricRust }), { againstWall: true }),
+  item('sofa-3', 'Sofa, 3-Sitzer', 'living', [220, 92, 85], sofa(220, 92, 85, 3, C.fabricBlue, '#8aa0b9', { pillow: C.fabricSand }), { againstWall: true, seats: sofaSeats(220, 92, 3) }),
+  item('sofa-2', 'Sofa, 2-Sitzer', 'living', [165, 90, 85], sofa(165, 90, 85, 2, C.fabricGrey, '#b1b1ab', { pillow: C.fabricRust }), { againstWall: true, seats: sofaSeats(165, 90, 2) }),
   item('corner-sofa', 'Ecksofa', 'living', [260, 180, 85], [
     ...([[-126, -86], [126, -86], [126, 86], [42, 86], [-126, -2], [42, -2]] as const).map(([x, y]) =>
       lathe(x, y, 0, 4.5, 4.5, 12, C.blackMetal, [[0, 0], [0.3, 0], [0.5, 1], [0, 1]])),
@@ -98,12 +120,12 @@ export const LIVING_ITEMS: CatalogItem[] = [
     rbox(84, -63, 47, 86, 14, 33, '#d8c8b1', 6, { pitch: 12 }),
     rbox(-96, -55, 47, 42, 12, 36, C.fabricGreen, 7, { pitch: 20 }),
     rbox(60, -55, 47, 42, 12, 36, C.fabricRust, 7, { pitch: 20 }),
-  ], { againstWall: true }),
-  item('armchair', 'Ledersessel', 'living', [85, 85, 90], sofa(85, 85, 90, 1, C.leather, C.leather, { finish: 'leather', legColor: C.blackMetal })),
-  item('armchair-fabric', 'Sessel', 'living', [80, 82, 95], sofa(80, 82, 95, 1, C.fabricGreen, '#93a68c', { legColor: C.oak })),
+  ], { againstWall: true, seats: [seat(-74.5, -30, 47), seat(0.5, -30, 47), seat(84, -30, 47), seat(84, 50, 47, -90)] }),
+  item('armchair', 'Ledersessel', 'living', [85, 85, 90], sofa(85, 85, 90, 1, C.leather, C.leather, { finish: 'leather', legColor: C.blackMetal }), { seats: sofaSeats(85, 85, 1) }),
+  item('armchair-fabric', 'Sessel', 'living', [80, 82, 95], sofa(80, 82, 95, 1, C.fabricGreen, '#93a68c', { legColor: C.oak }), { seats: sofaSeats(80, 82, 1) }),
   item('pouf', 'Pouf', 'living', [50, 50, 42], [
     lathe(0, 0, 0, 50, 50, 42, C.fabricRust, [[0, 0], [0.42, 0], [0.49, 0.15], [0.5, 0.5], [0.49, 0.85], [0.42, 1], [0, 1]]),
-  ]),
+  ], { seats: [seat(0, 0, 42)] }),
   item('coffee-table', 'Couchtisch', 'living', [110, 60, 42], [
     ...taperedLegs(104, 54, 38, 4, C.oak),
     box(0, 0, 12, 100, 50, 2.5, C.oak),
@@ -146,12 +168,12 @@ export const LIVING_ITEMS: CatalogItem[] = [
     rbox(0, 1, 42, 45, 46, 4, C.wood, 1),
     rbox(0, 2, 46, 41, 41, 3, C.fabricSand, 1.4),
     rbox(0, -20.5, 48, 42, 3, 42, C.wood, 1.2, { pitch: 8 }),
-  ]),
+  ], { seats: [seat(0, 2, 49)] }),
   item('bench', 'Sitzbank', 'living', [140, 40, 46], [
     box(-62, 0, 0, 4, 36, 42, C.oak),
     box(62, 0, 0, 4, 36, 42, C.oak),
     rbox(0, 0, 42, 140, 40, 4, C.oak, 1),
-  ]),
+  ], { seats: [seat(-42, 0, 46), seat(0, 0, 46), seat(42, 0, 46)] }),
   item('rug', 'Teppich', 'living', [200, 140, 1], [
     rbox(0, 0, 0, 200, 140, 0.8, C.rugEdge, 0.3),
     rbox(0, 0, 0, 186, 126, 1, C.rug, 0.3),
@@ -192,4 +214,6 @@ export const LIVING_ITEMS: CatalogItem[] = [
     rbox(0, 8, 88, 70, 2, 26, C.black, 0.5, { pitch: 12, finish: 'lacquer' }),
     ...[-6, 0, 6].map((x) => box(x, 18, 4, 2.5, 6, 1.5, C.brass)),
   ], { againstWall: true }),
+  fittedItem('shelf-open', 'Regal ohne Bücher', 'living', [80, 35, 180], (size) => openShelf(size, C.white), { againstWall: true }),
+  fittedItem('shelf-open-oak', 'Regal ohne Bücher, Eiche', 'living', [120, 35, 180], (size) => openShelf(size, C.oak), { againstWall: true }),
 ];

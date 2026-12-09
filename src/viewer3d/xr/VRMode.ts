@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Floor, Project } from '../../model/types';
 import type { Vec2 } from '../../utils/vec2';
-import { type DoorStates, nearbyDoorObstacles, targetDoor } from '../walk/doors';
+import { type DoorStates, ensureDoorStart, nearbyDoorObstacles, targetDoor } from '../walk/doors';
 import {
   type BodyState,
   type GroundHeight,
@@ -174,7 +174,7 @@ export class VRMode {
     const world = buildWorld(project);
     this.obstacles = world.obstacles;
     this.doors = world.doors;
-    for (const door of this.doors) if (door.layout.style === 'garage') this.doorStates.ensure(door.layout.openingId, false, true);
+    for (const door of this.doors) ensureDoorStart(this.doorStates, door.layout);
     this.ground = worldGround(world);
     if (this.active) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
   }

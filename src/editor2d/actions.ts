@@ -30,6 +30,7 @@ import {
   addSiteArea as addSiteAreaCommand,
   createSiteArea,
   deleteFloor,
+  moveFloor,
   deleteSiteAreas,
   renameFloor as renameFloorCommand,
   renameProject as renameProjectCommand,
@@ -106,6 +107,12 @@ export function rotateView(services: EditorServices, delta: number | null): void
   const { view, viewportWidth, viewportHeight } = services.editor.get();
   const target = delta === null ? 0 : (view.rotation ?? 0) + delta;
   services.editor.set({ view: rotateViewAt(view, { x: viewportWidth / 2, y: viewportHeight / 2 }, target) });
+}
+
+/** Turns the view to `degrees` (clockwise) around the canvas center, e.g. while dragging the compass. */
+export function setViewRotation(services: EditorServices, degrees: number): void {
+  const { view, viewportWidth, viewportHeight } = services.editor.get();
+  services.editor.set({ view: rotateViewAt(view, { x: viewportWidth / 2, y: viewportHeight / 2 }, degrees) });
 }
 
 /** Zooms around the canvas center (toolbar buttons). */
@@ -331,6 +338,14 @@ export function removeFloor(services: EditorServices, floorId: Id): boolean {
   return true;
 }
 
+/** Moves a floor one level up or down (swaps it with its neighbour); returns the floor's new name. */
+export function shiftFloor(services: EditorServices, floorId: Id, direction: 'up' | 'down'): string | null {
+  const command = moveFloor(services.project.project, floorId, direction);
+  if (!command) return null;
+  services.project.execute(command);
+  return services.project.project.floors.find((floor) => floor.id === floorId)?.name ?? null;
+}
+
 export function renameFloor(services: EditorServices, floorId: Id, name: string): void {
   const trimmed = name.trim();
   if (trimmed) services.project.execute(renameFloorCommand(services.project.project, floorId, trimmed));
@@ -375,6 +390,49 @@ export function addSiteArea(services: EditorServices, kind: SiteAreaKind, polygo
   const area = createSiteArea(kind, polygon);
   services.project.execute(addSiteAreaCommand(services.project.project, area));
   return area;
+}
+
+/** Catalog item that the garden tool draws as a line ("Hecke ziehen"). */
+export const HEDGE_ITEM_ID = 'hedge';
+/** Hedges shorter than this (cm) are not created: a slip of the finger, not a hedge. */
+const MIN_HEDGE_LENGTH = 20;
+
+/**
+ * Hedge pieces along a drawn line: one hedge per segment, as long as the segment and turned along it.
+ * Where two segments meet, both reach half the hedge depth past the corner, so the corner is closed.
+ * `closed`: the line comes back to its first point (a hedge all around).
+ */
+export function hedgeObjects(points: readonly Vec2[], closed = false, itemId = HEDGE_ITEM_ID): PlacedObject[] {
+  const item = findCatalogItem(itemId);
+  const ring = closed && points.length >= 3 ? [...points, points[0]!] : [...points];
+  const count = ring.length - 1;
+  const objects: PlacedObject[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = ring[i]!;
+    const b = ring[i + 1]!;
+    const along = sub(b, a);
+    const length = Math.hypot(along.x, along.y);
+    if (length < MIN_HEDGE_LENGTH) continue;
+    const direction = scale(along, 1 / length);
+    // Joints: the hedge continues there, so this piece reaches past the corner
+    const extendStart = closed || i > 0 ? item.depth / 2 : 0;
+    const extendEnd = closed || i < count - 1 ? item.depth / 2 : 0;
+    const start = sub(a, scale(direction, extendStart));
+    const end = add(b, scale(direction, extendEnd));
+    const width = length + extendStart + extendEnd;
+    const rotation = normalizeRotation((Math.atan2(direction.y, direction.x) * 180) / Math.PI);
+    const created = createPlacedObject(item, scale(add(start, end), 0.5), rotation);
+    objects.push({ ...created, scale: { ...created.scale, x: Math.round(width) / item.width } });
+  }
+  return objects;
+}
+
+/** Garden tool, mode "Hecke": adds the hedges along the drawn line on the ground floor in one undo step. */
+export function addHedgeLine(services: EditorServices, points: readonly Vec2[], closed = false): PlacedObject[] {
+  const floor = groundFloor(services.project.project) ?? activeFloor(services);
+  const objects = hedgeObjects(points, closed);
+  if (objects.length > 0) services.project.execute(addObjects(floor, objects, objects.length === 1 ? 'Hecke ziehen' : `${objects.length} Hecken ziehen`));
+  return objects;
 }
 
 export function setSiteAreaKind(services: EditorServices, ids: readonly Id[], kind: SiteAreaKind): void {

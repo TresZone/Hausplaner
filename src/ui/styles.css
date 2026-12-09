@@ -195,6 +195,7 @@ select:hover, input:hover { border-color: var(--muted); }
   position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 2px; padding: 4px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
 }
+.compass-button { touch-action: none; cursor: grab; }
 .overlay-top { position: absolute; left: 12px; top: 12px; right: 12px; pointer-events: none; display: flex; }
 .overlay-top > * { pointer-events: auto; }
 /* Side by side: hints of the plan stay above the plan and do not cover the 3D controls */
@@ -555,6 +556,8 @@ details.help b { color: var(--text); }
 .site-kind .swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, 0.15); }
 @media (pointer: coarse) { .site-kind { min-height: var(--touch); } }
 .floor-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.floor-move { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.floor-move button { white-space: nowrap; justify-content: center; padding-inline: 8px; }
 .door-styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 10px; }
 .door-style {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 64px;

@@ -1,5 +1,5 @@
 import { CATALOG, CATEGORIES } from '../catalog/catalog';
-import { DOOR_FINISHES, DOOR_STYLES } from '../catalog/doors';
+import { DOOR_FINISHES, DOOR_STYLES, FRAME_COLORS } from '../catalog/doors';
 import { SURFACE_MATERIALS } from '../catalog/materials';
 import type { Command } from '../model/commands';
 import { MODEL_VERSION, type Project } from '../model/types';
@@ -35,7 +35,8 @@ export function formatSummary(): string {
     '  Wände, die sich treffen, müssen exakt denselben Endpunkt haben (oder an einer anderen Wand enden, T-Stoß). Nur geschlossene Wandzüge ergeben Räume.',
     '- Tür/Fenster (openings[]): {"id","wallId","kind":"door"|"window","offset" (Abstand Wandanfang → MITTE der Öffnung entlang der Wand),"width","height","sillHeight" (Brüstung; Türen 0, Fenster meist 90)}.',
     `  Türen optional: "swingFlipped" (öffnet zur anderen Wandseite; ohne: zur linken Seite der Wandrichtung, bei einer Wand von links nach rechts nach UNTEN), "hingeFlipped" (Band am Wandende), "doorStyle" (${DOOR_STYLES.map((s) => s.id).join('|')}), "doorFinish" (${DOOR_FINISHES.map((f) => f.id).join('|')}).`,
-    '  Garagentor ("doorStyle":"garage", 250×212.5 oder 500×212.5): KEIN "swingFlipped" – es fährt automatisch in die Garage hinein. Schiebetüren als bodentiefes Fenster ("sillHeight":0).',
+    '  Garagentor ("doorStyle":"garage", 250×212.5 oder 500×212.5): KEIN "swingFlipped" – es fährt automatisch in die Garage hinein. Terrassentür "terrace" (101×215), Schiebetür innen "sliding", Hebeschiebetür zur Terrasse "lift-slide" (240×215).',
+    `  Fenster, "terrace" und "lift-slide" optional: "frameInside" und "frameOutside" (Rahmenfarbe innen/außen: ${FRAME_COLORS.map((c) => c.id).join('|')}; ohne: weiß).`,
     '  Typische Maße: Innentür 88.5×201, Haustür 101×213.5, Fenster 126×138.5 mit Brüstung 90.',
     '- Räume (rooms[]) erkennt das Programm selbst aus den Wänden. Für Raumnamen: {"id","name","polygon":[Punkte innerhalb des Raums]}; optional "floorMaterialId", "ceilingMaterialId".',
     '- Möbel (objects[]): {"id","catalogId","position":{"x","y"} (Mitte),"elevation" (cm über Boden, meist 0),"rotation" (Grad, im Uhrzeigersinn; 0 = Vorderseite zeigt nach unten/+y),"scale":{"x":1,"y":1,"z":1}}.',

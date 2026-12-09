@@ -1,4 +1,4 @@
-import { DOOR_OPEN_ANGLE, doorLeafFootprint } from '../../catalog/doors';
+import { DOOR_OPEN_ANGLE, type DoorLayout, doorLeafFootprint, doorMovesSlowly, doorStartsOpen } from '../../catalog/doors';
 import { projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, scale } from '../../utils/vec2';
 import { type Obstacle, PLAYER, type WalkDoor, doorObstacle } from './physics';
@@ -113,6 +113,14 @@ export function targetDoor(
     }
   }
   return best;
+}
+
+/**
+ * Starting state of a door the player has not moved yet: open as drawn, but garage doors and
+ * lift-and-slide doors closed; garage doors move slowly.
+ */
+export function ensureDoorStart(states: DoorStates, layout: DoorLayout): void {
+  states.ensure(layout.openingId, doorStartsOpen(layout.style), doorMovesSlowly(layout.style));
 }
 
 /** Obstacles of the door leaves near `position` (m), at their current angle (far doors cannot be touched). */

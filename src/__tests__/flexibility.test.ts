@@ -74,10 +74,10 @@ describe('file format 7', () => {
     };
     const project = parseProject(JSON.stringify(v6));
     expect(project.version).toBe(MODEL_VERSION);
-    expect(MODEL_VERSION).toBe(7);
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(7);
     const sofa = project.floors[0]!.objects[0]!;
     expect(sofa.mirrored).toBeUndefined();
-    expect(JSON.parse(serializeProject(project)).version).toBe(7);
+    expect(JSON.parse(serializeProject(project)).version).toBe(MODEL_VERSION);
   });
 
   it('keeps mirrored furniture, placeholders and stairs made to measure when saving and loading', () => {

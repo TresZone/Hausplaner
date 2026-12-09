@@ -298,12 +298,16 @@ export function Viewer3DView() {
       {walk.active && !walk.touch && walk.locked && (
         <>
           <div className="crosshair" aria-hidden="true" />
-          {walk.door && (
+          {walk.door ? (
             <div className="walk-door-hint" role="status">
               <kbd>F</kbd> {walk.door === 'open' ? 'Tür schließen' : 'Tür öffnen'}
             </div>
-          )}
-          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür · Esc beenden</div>
+          ) : walk.seat ? (
+            <div className="walk-door-hint" role="status">
+              <kbd>F</kbd> {walk.seat === 'sitting' ? 'Aufstehen (oder einfach loslaufen)' : 'Hinsetzen'}
+            </div>
+          ) : null}
+          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür oder Hinsetzen · Esc beenden</div>
         </>
       )}
 
@@ -339,6 +343,20 @@ export function Viewer3DView() {
             >
               <Icon name="door" size={22} />
               {walk.door === 'open' ? 'Schließen' : 'Öffnen'}
+            </button>
+          )}
+          {!walk.door && walk.seat && (
+            <button
+              className="walk-door"
+              onPointerDown={(event) => {
+                event.preventDefault();
+                viewerRef.current?.toggleSeat();
+              }}
+              onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.toggleSeat()}
+              title={walk.seat === 'sitting' ? 'Aufstehen' : 'Hinsetzen'}
+            >
+              <Icon name="sofa" size={22} />
+              {walk.seat === 'sitting' ? 'Aufstehen' : 'Hinsetzen'}
             </button>
           )}
           {/* Pointer events instead of click: iOS drops clicks while the other thumb is on the joystick */}
