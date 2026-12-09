@@ -7,7 +7,7 @@
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Formatversion; aktuell 8." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 9, "description": "Formatversion; aktuell 9." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -178,8 +178,11 @@
       "required": ["kind", "polygon"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "kind": { "enum": ["lawn", "terrace", "paving", "gravel", "bed", "water"] },
-        "polygon": { "$ref": "#/$defs/polygon" }
+        "kind": { "enum": ["lawn", "terrace", "paving", "gravel", "bed", "water", "road", "sidewalk", "neighbour"] },
+        "polygon": { "$ref": "#/$defs/polygon" },
+        "height": { "type": "number", "minimum": 100, "maximum": 10000, "description": "Nur Nachbarhaus (ab Format 9): Höhe des Klotzes in cm; ohne Angabe 650." },
+        "label": { "type": "string", "maxLength": 120, "description": "Ab Format 9: kurze Beschreibung, z. B. Funktion und Adresse aus dem Kataster." },
+        "cadastre": { "type": "boolean", "description": "Ab Format 9: aus dem Kataster geladen (wird beim erneuten Laden der Umgebung ersetzt)." }
       }
     }
   }

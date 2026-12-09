@@ -1,4 +1,5 @@
-import type { Floor, PlacedObject, Project } from '../../model/types';
+import * as THREE from 'three';
+import { NEIGHBOUR_HEIGHT, type Floor, type PlacedObject, type Project, type SiteArea } from '../../model/types';
 import type { Part } from '../../catalog/types';
 import { objectItem } from '../../catalog/objectItem';
 import { type FootprintRect, solidFootprint } from '../../catalog/collisionShape';
@@ -100,7 +101,51 @@ export function buildWorld(project: Project): WalkWorld {
     const outlines = computeWallOutlines(floor.walls);
     for (const outline of outlines.values()) surfaces.push({ polygon: toMeters(outline), height, holes: [] });
   }
+  obstacles.push(...siteObstacles(project.site.areas));
   return { obstacles, surfaces, doors };
+}
+
+/** Raised garden areas (m above the ground): decks and sidewalks are stepped onto, house blocks stop the player. */
+const SITE_TOPS: Partial<Record<SiteArea['kind'], number>> = { terrace: 0.06, sidewalk: 0.12 };
+
+/**
+ * Obstacles of the garden and the surroundings: terraces and sidewalks to stand on, neighbouring houses as
+ * solid blocks. Concave outlines (an L-shaped house, a sidewalk around a corner) are split into triangles,
+ * because obstacles must be convex.
+ */
+export function siteObstacles(areas: readonly SiteArea[]): Obstacle[] {
+  const obstacles: Obstacle[] = [];
+  for (const area of areas) {
+    if (area.polygon.length < 3) continue;
+    const neighbour = area.kind === 'neighbour';
+    const top = neighbour ? (area.height ?? NEIGHBOUR_HEIGHT) / 100 : SITE_TOPS[area.kind];
+    if (top === undefined) continue;
+    for (const piece of convexPieces(toMeters(area.polygon))) {
+      obstacles.push(neighbour ? { polygon: piece, bottom: 0, top } : { polygon: piece, bottom: 0, top, walkable: true });
+    }
+  }
+  return obstacles;
+}
+
+/** The polygon itself if it is convex, otherwise its triangles. */
+export function convexPieces(polygon: readonly Vec2[]): Vec2[][] {
+  if (isConvex(polygon)) return [[...polygon]];
+  const contour = polygon.map((p) => new THREE.Vector2(p.x, p.y));
+  return THREE.ShapeUtils.triangulateShape(contour, []).map((triangle) => triangle.map((index) => polygon[index]!));
+}
+
+function isConvex(polygon: readonly Vec2[]): boolean {
+  let sign = 0;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    const c = polygon[(i + 2) % polygon.length]!;
+    const turn = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(turn) < 1e-9) continue;
+    if (sign === 0) sign = Math.sign(turn);
+    else if (Math.sign(turn) !== sign) return false;
+  }
+  return true;
 }
 
 /** Longest piece of a sloped stair railing that becomes one (flat) obstacle (cm). */

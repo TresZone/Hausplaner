@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 8;
+export const MODEL_VERSION = 9;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -74,14 +74,38 @@ export interface Roof {
   readonly angle?: number;
 }
 
-export type SiteAreaKind = 'lawn' | 'terrace' | 'paving' | 'gravel' | 'bed' | 'water';
+export type SiteAreaKind =
+  | 'lawn'
+  | 'terrace'
+  | 'paving'
+  | 'gravel'
+  | 'bed'
+  | 'water'
+  // Surroundings (format 9): street (asphalt), sidewalk (raised, with a curb) and neighbouring houses as blocks
+  | 'road'
+  | 'sidewalk'
+  | 'neighbour';
 
 /** A surface of the garden drawn as a polygon on the ground (plan cm). */
 export interface SiteArea {
   readonly id: Id;
   readonly kind: SiteAreaKind;
   readonly polygon: readonly Vec2[];
+  /** Neighbouring house (format 9): height of the block (cm). Missing: NEIGHBOUR_HEIGHT. */
+  readonly height?: number;
+  /** Short description, e.g. "Wohnhaus · Musterweg 3" for a house from the land registry (format 9). */
+  readonly label?: string;
+  /**
+   * Loaded from the land registry (format 9) with "Umgebung laden": such areas are replaced when the
+   * surroundings are loaded again. Areas drawn by hand never are.
+   */
+  readonly cadastre?: boolean;
 }
+
+/** Height of a neighbouring house without a known height (cm): two storeys. */
+export const NEIGHBOUR_HEIGHT = 650;
+/** Kinds that belong to the surroundings, not to the own garden. */
+export const SURROUNDING_KINDS: readonly SiteAreaKind[] = ['road', 'sidewalk', 'neighbour'];
 
 export interface Site {
   readonly areas: readonly SiteArea[];

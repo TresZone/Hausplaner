@@ -1338,6 +1338,7 @@ body { background-color: var(--status-bar); }
 .plot-section { margin: 4px 0 14px; padding: 10px 0 12px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .plot-section h3 { display: flex; align-items: center; gap: 6px; margin-top: 0; }
 .plot-section h3 .icon { color: #c8641e; }
+.plot-section h4 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; }
 .plot-section > button { gap: 6px; width: 100%; }
 .plot-section .facts { margin-bottom: 6px; }
 .plot-move { display: flex; flex-wrap: wrap; gap: 4px; justify-content: space-between; margin: 6px 0 10px; }
