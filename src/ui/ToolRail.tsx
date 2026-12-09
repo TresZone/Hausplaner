@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ToolId } from '../editor2d/editorState';
+import { type ToolId, isCatalogTool } from '../editor2d/editorState';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon, type IconName } from './icons';
@@ -84,7 +84,7 @@ function FullToolRail() {
           key={item.id}
           className={tool === item.id ? 'active' : undefined}
           aria-pressed={tool === item.id}
-          onClick={() => editor.set({ tool: item.id })}
+          onClick={() => editor.chooseTool(item.id)}
           title={`${item.title} (${item.shortcut})`}
           data-tour={`tool-${item.id}`}
         >
@@ -103,10 +103,13 @@ function CompactToolBar() {
   // Remembers the building tool used last, so "Bauen" shows its icon while another group is active
   const [lastBuildTool, setLastBuildTool] = useState<ToolId>('wall');
   const ref = useRef<HTMLElement>(null);
+  // Set while "Bauen" opens and closes the catalog at the same time: that tool change keeps the picker open
+  const keepPicker = useRef(false);
 
   useEffect(() => {
     if (groupOfTool(tool).id === 'build') setLastBuildTool(tool);
-    setOpenGroup(null);
+    if (keepPicker.current) keepPicker.current = false;
+    else setOpenGroup(null);
   }, [tool]);
 
   useEffect(() => {
@@ -140,8 +143,18 @@ function CompactToolBar() {
             aria-haspopup={multiple ? 'menu' : undefined}
             aria-expanded={multiple ? openGroup === group.id : undefined}
             onClick={() => {
-              if (multiple) setOpenGroup(openGroup === group.id ? null : group.id);
-              else editor.set({ tool: group.tools[0]! });
+              if (multiple) {
+                const opening = openGroup !== group.id;
+                setOpenGroup(opening ? group.id : null);
+                // The picker and the furniture sheet would cover each other: opening "Bauen" closes the catalog
+                if (opening && isCatalogTool(tool)) {
+                  keepPicker.current = true;
+                  editor.chooseTool('select', true);
+                }
+              } else if (active && isCatalogTool(group.tools[0]!)) {
+                // A second tap on "Möbel" closes the catalog again
+                editor.chooseTool('select', true);
+              } else editor.chooseTool(group.tools[0]!, true);
             }}
             title={group.title}
             data-tour={`tool-group-${group.id}`}
@@ -169,7 +182,7 @@ function CompactToolBar() {
                   aria-checked={tool === id}
                   className={tool === id ? 'active' : undefined}
                   onClick={() => {
-                    editor.set({ tool: id });
+                    editor.chooseTool(id, true);
                     setOpenGroup(null);
                   }}
                   title={info.title}
