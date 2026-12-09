@@ -39,6 +39,7 @@ import { beginTour, endTour, TOUR_STEPS, type TourSession } from './tourSteps';
 import { UpdateBanner } from './UpdateBanner';
 import { WelcomeDialog } from './WelcomeDialog';
 import { PlotDialog } from './PlotDialog';
+import { startAerialLoader } from '../editor2d/aerialLoader';
 import type { ProjectMode } from '../model/types';
 
 interface Startup {
@@ -88,6 +89,8 @@ export function App({ updates }: { updates: UpdateService }) {
   const welcome = useExitTransition(welcomeOpen, WELCOME_EXIT_MS);
 
   useEffect(() => startAutosave(services.project), [services]);
+  // Aerial photo of the real plot (online projects): loaded in the background whenever plot or switch change
+  useEffect(() => startAerialLoader(services), [services]);
   useEffect(() => updates.startAutoCheck(), [updates]);
   // Colour mode "Wie Gerät": follow the device when it switches (e.g. in the evening)
   useEffect(() => {
@@ -103,11 +106,11 @@ export function App({ updates }: { updates: UpdateService }) {
   useEffect(() => {
     let previous = '';
     return services.editor.subscribe(() => {
-      const { renderMode, renderQuality, timeOfDay, lampMode } = services.editor.get();
-      const key = `${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}`;
+      const { renderMode, renderQuality, timeOfDay, lampMode, showAerial } = services.editor.get();
+      const key = `${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}|${showAerial}`;
       if (key === previous) return;
       previous = key;
-      saveViewPreferences({ renderMode, renderQuality, timeOfDay, lampMode });
+      saveViewPreferences({ renderMode, renderQuality, timeOfDay, lampMode, showAerial });
     });
   }, [services]);
   const closeWelcome = useCallback(() => {

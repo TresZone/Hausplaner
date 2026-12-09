@@ -42,6 +42,8 @@ import { DoorShadowWatch } from './doorShadows';
 import { PAINT_FRAMES } from '../utils/busy';
 import { buildFloorRoof, roofBounds, roofRise } from './roofBuilder';
 import { buildSite } from './siteBuilder';
+import { AerialGround } from './aerialGround';
+import { boxCorners } from '../model/parcels';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
 import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache, applySurfaceTextures } from './textureCache';
@@ -210,6 +212,8 @@ export class Viewer3D {
   private readonly materials: Materials;
   private readonly lighting: SceneLighting;
   private readonly ground: THREE.Mesh;
+  /** Aerial photo of the real plot on the ground (online projects, switch "Luftbild"). */
+  private readonly aerialGround = new AerialGround();
   private readonly textures: TextureCache;
   private readonly surfaces: SurfaceMaterials;
   private readonly furniture: FurnitureLibrary;
@@ -353,6 +357,7 @@ export class Viewer3D {
     this.ground.position.y = -0.03; // a little below the room floors to avoid flickering
     this.ground.receiveShadow = true;
     this.scene.add(this.ground);
+    this.scene.add(this.aerialGround.mesh);
 
     // Orbit camera: left drag rotates, right/middle drag pans, wheel zooms
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -419,6 +424,19 @@ export class Viewer3D {
         }
       }),
     );
+    // Aerial photo: a new photo arrived, it was switched off, or the plan was turned against north
+    let previousAerial = services.editor.get().aerial;
+    let previousGeo = services.project.project.site.geo;
+    const updateAerial = () => {
+      const aerial = services.editor.get().aerial;
+      const geo = services.project.project.site.geo;
+      if (aerial === previousAerial && geo === previousGeo) return;
+      previousAerial = aerial;
+      previousGeo = geo;
+      this.updateAerialGround();
+    };
+    this.cleanups.push(services.editor.subscribe(updateAerial), services.project.subscribe(updateAerial));
+    this.updateAerialGround();
     let previousSelection = services.editor.get().selectedIds;
     let previousFloor = services.editor.get().activeFloorId;
     let previousWholeHouse = services.editor.get().wholeHouse;
@@ -464,6 +482,7 @@ export class Viewer3D {
     this.post?.dispose();
     this.realisticGround?.dispose();
     this.ground.geometry.dispose();
+    this.aerialGround.dispose();
     disposeMaterials(this.materials);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1151,6 +1170,17 @@ export class Viewer3D {
     if (!this.textureBusyEnd && now - this.textureBusySince >= TEXTURE_BUSY_DELAY_MS) {
       this.textureBusyEnd = this.services.editor.busy.begin();
     }
+  }
+
+  /** Puts the loaded aerial photo on the ground where the plot lies (or hides it). */
+  private updateAerialGround(): void {
+    const project = this.services.project.project;
+    const aerial = this.services.editor.get().aerial;
+    const geo = project.site.geo;
+    const corners = aerial && geo && project.mode === 'online' ? boxCorners(geo, aerial.box) : null;
+    this.aerialGround.update(aerial, corners, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    this.shadowsDirty = true;
+    this.requestRender();
   }
 
   /** Grass for the realistic view. */

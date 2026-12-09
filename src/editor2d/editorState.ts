@@ -1,4 +1,5 @@
 import type { ExportFile } from '../io/download';
+import type { MapImage } from '../io/online/aerial';
 import type { CategoryId } from '../catalog/types';
 import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
 import type { WalkSpot } from '../viewer3d/walk/WalkMode';
@@ -126,7 +127,16 @@ export interface EditorState {
   readonly houseEdit: boolean;
   /** Short feedback message (e.g. "Gespeichert"); `id` changes with every new message. */
   readonly toast: Toast | null;
+  /** Show the aerial photo of the real plot under the plan and on the 3D ground (online projects, kept between visits). */
+  readonly showAerial: boolean;
+  /** The loaded aerial photo around the plot (see editor2d/aerialLoader.ts); null while none is loaded. */
+  readonly aerial: AerialPhoto | null;
+  /** Loading state of the aerial photo, shown next to the switch. */
+  readonly aerialStatus: 'idle' | 'loading' | 'ready' | 'failed';
 }
+
+/** A decoded aerial photo and the map rectangle it shows (drawn by the plan and the 3D view). */
+export type AerialPhoto = MapImage<CanvasImageSource>;
 
 export type Theme = 'light' | 'dark';
 
@@ -152,6 +162,7 @@ export interface EditorStoreOptions {
   readonly renderQuality?: QualitySetting;
   readonly timeOfDay?: number;
   readonly lampMode?: LampMode;
+  readonly showAerial?: boolean;
 }
 
 export class EditorStore extends Store<EditorState> {
@@ -198,6 +209,9 @@ export class EditorStore extends Store<EditorState> {
       plotDialogOpen: false,
       houseEdit: false,
       toast: null,
+      showAerial: options.showAerial ?? true,
+      aerial: null,
+      aerialStatus: 'idle',
     });
   }
 
