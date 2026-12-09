@@ -43,7 +43,7 @@ export function createMaterials() {
       side: THREE.DoubleSide,
     }),
     openingSelected: new THREE.MeshStandardMaterial({ color: '#2f6fe0', roughness: 0.5 }),
-    ground: new THREE.MeshStandardMaterial({ color: '#9fb38a', roughness: 1 }),
+    ground: groundSurface(new THREE.MeshStandardMaterial({ color: '#9fb38a', roughness: 1 })),
     /** Pond or pool in the garden: dark, smooth, reflects the sky. */
     water: new THREE.MeshPhysicalMaterial({
       color: '#2f6378',
@@ -92,4 +92,15 @@ export type Materials = ReturnType<typeof createMaterials>;
 
 export function disposeMaterials(materials: Materials): void {
   for (const material of Object.values(materials)) material.dispose();
+}
+
+/**
+ * The ground lies only a few millimeters below streets, lawns and paths. Its depth is pushed back a little
+ * (polygon offset), so these flat areas always win over it, also seen from far away at a flat angle.
+ */
+export function groundSurface<T extends THREE.Material>(material: T): T {
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = 1;
+  material.polygonOffsetUnits = 4;
+  return material;
 }

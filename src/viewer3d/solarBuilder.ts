@@ -13,6 +13,12 @@ export interface SolarMaterials {
 /** Thickness of a module (cm) and width of its frame seen from above. */
 const MODULE_THICKNESS = 4;
 const FRAME = 2;
+/**
+ * How far (cm) the glass stands above the frame. The frame is one box under the glass; with only a few
+ * millimeters between their tops the graphics chip could not tell them apart from afar and the frame
+ * flickered through the glass in stripes.
+ */
+export const GLASS_ABOVE_FRAME = 1;
 
 /**
  * Solar modules on the roof (format 10), relative to the floor's group: one instanced mesh for the glass and
@@ -44,9 +50,11 @@ export function buildSolarModules(floor: Floor, roof: Roof, materials: SolarMate
       const center = new THREE.Vector3(p.x * CM, faceHeight(face, module.up) * CM, p.y * CM).addScaledVector(normal, lift * CM);
       // Box axes: x along the ridge, y out of the roof, z up the slope
       matrix.makeBasis(along, normal, up).setPosition(center);
-      inner.makeScale(sizeAlong * CM, MODULE_THICKNESS * CM, sizeUp * CM);
+      // Frame: from the bottom of the module up to just below the glass top
+      const frameThickness = MODULE_THICKNESS - GLASS_ABOVE_FRAME;
+      inner.makeTranslation(0, (-GLASS_ABOVE_FRAME / 2) * CM, 0).scale(new THREE.Vector3(sizeAlong * CM, frameThickness * CM, sizeUp * CM));
       frame.setMatrixAt(index, matrix.clone().multiply(inner));
-      inner.makeScale((sizeAlong - 2 * FRAME) * CM, (MODULE_THICKNESS + 0.4) * CM, (sizeUp - 2 * FRAME) * CM);
+      inner.makeScale((sizeAlong - 2 * FRAME) * CM, MODULE_THICKNESS * CM, (sizeUp - 2 * FRAME) * CM);
       glass.setMatrixAt(index, matrix.clone().multiply(inner));
       index++;
     }

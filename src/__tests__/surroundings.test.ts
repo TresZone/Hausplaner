@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadSurroundings, parseBuildings, parseLandUse, surroundingsUrl, BUILDING_TYPE } from '../io/online/surroundings';
 import { parseProject, serializeProject } from '../io/projectJson';
 import { createEmptyProject } from '../model/factory';
-import { buildingHeight, removeSurroundings, setSurroundings, splitSidewalks, surroundingAreas } from '../model/surroundings';
+import { buildingHeight, neighbourHeightText, removeSurroundings, setSurroundings, splitSidewalks, surroundingAreas } from '../model/surroundings';
 import { MODEL_VERSION, NEIGHBOUR_HEIGHT, type Project, type SiteArea, type Vec2 } from '../model/types';
+import { updateSiteAreas } from '../model/projectCommands';
 import { polygonArea } from '../utils/geometry';
 import { convexPieces, moveWithCollisions, siteObstacles, worldGround, buildWorld } from '../viewer3d/walk/physics';
 
@@ -213,5 +214,57 @@ describe('file format 9', () => {
     expect(read.site.areas[0]).toEqual(project.site.areas[0]);
     expect(read.site.areas[1]!.height).toBe(10000);
     expect(read.site.areas[2]!.height).toBeUndefined();
+  });
+});
+
+describe('height of neighbouring houses (format 11)', () => {
+  it('says whether the height comes from the storeys in the registry or is only a guess', () => {
+    const project = projectWithPlot();
+    const areas = surroundingAreas(project, { buildings: parseBuildings(BUILDINGS), landUse: [] }, CENTER, 60);
+    const [house, garage] = areas.filter((area) => area.kind === 'neighbour');
+    // Two storeys known: 6,50 m, as before – but now the plan says where the number comes from
+    expect(house).toMatchObject({ storeys: 2, heightFrom: 'storeys', height: 650 });
+    expect(neighbourHeightText(house!)).toBe('2 Geschosse · ca. 6,5 m');
+    // No storeys in the registry (Hessen leaves them out for many houses): a guess, and the plan says so
+    expect(garage).toMatchObject({ heightFrom: 'guess', height: 280 });
+    expect(garage!.storeys).toBeUndefined();
+    expect(neighbourHeightText(garage!)).toBe('Höhe geschätzt · ca. 2,8 m');
+    expect(neighbourHeightText({ height: 650, heightFrom: 'guess' })).toBe('Höhe geschätzt · ca. 6,5 m');
+    expect(neighbourHeightText({ storeys: 1, heightFrom: 'storeys', height: 350 })).toBe('1 Geschoss · ca. 3,5 m');
+  });
+
+  it('treats a height entered by hand as exact', () => {
+    const project = projectWithPlot();
+    const house: SiteArea = { id: 'site_h', kind: 'neighbour', polygon: [{ x: 0, y: 0 }, { x: 900, y: 0 }, { x: 900, y: 800 }], height: 650, storeys: 2, heightFrom: 'storeys', cadastre: true };
+    const withHouse = { ...project, site: { ...project.site, areas: [house] } };
+    const command = updateSiteAreas(withHouse, new Map([[house.id, { height: 820, heightFrom: undefined }]]));
+    const changed = command.apply(withHouse).site.areas[0]!;
+    expect(changed.height).toBe(820);
+    expect('heightFrom' in changed).toBe(false);
+    expect(changed.storeys).toBe(2);
+    expect(neighbourHeightText(changed)).toBe('Höhe 8,20 m');
+    // Undo brings the estimate back
+    expect(command.revert(command.apply(withHouse)).site.areas[0]).toEqual(house);
+  });
+
+  it('keeps storeys and height source in files, and opens files of format 10 unchanged', () => {
+    const project = projectWithPlot();
+    const house: SiteArea = { id: 'site_h', kind: 'neighbour', polygon: [{ x: 0, y: 0 }, { x: 900, y: 0 }, { x: 900, y: 800 }], height: 950, storeys: 3, heightFrom: 'storeys', cadastre: true };
+    const withHouse = { ...project, site: { ...project.site, areas: [house] } };
+    expect(parseProject(serializeProject(withHouse)).site.areas[0]).toEqual(house);
+    const old = JSON.parse(serializeProject(withHouse));
+    old.version = 10;
+    delete old.site.areas[0].storeys;
+    delete old.site.areas[0].heightFrom;
+    old.site.areas.push({ id: 'odd', kind: 'road', polygon: [[0, 0], [100, 0], [100, 100]], storeys: 4, heightFrom: 'storeys' });
+    old.site.areas.push({ id: 'odd2', kind: 'neighbour', polygon: [[0, 0], [100, 0], [100, 100]], storeys: 2.5, heightFrom: 'magic' });
+    const read = parseProject(JSON.stringify(old));
+    expect(read.version).toBe(MODEL_VERSION);
+    expect(read.site.areas[0]).toEqual({ id: 'site_h', kind: 'neighbour', polygon: house.polygon, height: 950, cadastre: true });
+    expect(neighbourHeightText(read.site.areas[0]!)).toBe('Höhe 9,50 m');
+    expect(read.site.areas[1]!.storeys).toBeUndefined();
+    expect(read.site.areas[1]!.heightFrom).toBeUndefined();
+    expect(read.site.areas[2]!.storeys).toBeUndefined();
+    expect(read.site.areas[2]!.heightFrom).toBeUndefined();
   });
 });

@@ -227,12 +227,16 @@ export function addSiteArea(project: Project, area: SiteArea): ProjectEditComman
 
 export function updateSiteAreas(
   project: Project,
-  changes: ReadonlyMap<Id, Partial<Pick<SiteArea, 'kind' | 'polygon' | 'height'>>>,
+  changes: ReadonlyMap<Id, { readonly [K in 'kind' | 'polygon' | 'height' | 'heightFrom']?: SiteArea[K] | undefined }>,
   label = 'Fläche ändern',
 ): ProjectEditCommand {
   const areas = project.site.areas.map((area) => {
     const change = changes.get(area.id);
-    return change ? { ...area, ...change } : area;
+    if (!change) return area;
+    // A change to undefined removes the field (e.g. heightFrom once the height is entered by hand)
+    const next: Record<string, unknown> = { ...area, ...change };
+    for (const key of Object.keys(change)) if (next[key] === undefined) delete next[key];
+    return next as unknown as SiteArea;
   });
   return editProject(project, label, { site: { ...project.site, areas } });
 }

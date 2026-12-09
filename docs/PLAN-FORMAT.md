@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 10` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 11` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 10,
+  "version": 11,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -173,7 +173,7 @@ So baut die App das Dach:
 { "id": "site_terrasse", "kind": "terrace", "polygon": [ {"x": 620, "y": 818}, {"x": 980, "y": 818}, {"x": 980, "y": 1100}, {"x": 620, "y": 1100} ] }
 ```
 
-`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich), ab Format 9 außerdem die Umgebung: `road` (Straße, Asphalt), `sidewalk` (Gehweg, 12 cm hoch mit Bordstein) und `neighbour` (Nachbarhaus als schlichter Klotz, Höhe in `height` in cm, ohne Angabe 650). Optional `label` (kurze Beschreibung) und `cadastre: true` für Flächen, die die App aus dem Kataster geladen hat (sie werden beim erneuten Laden der Umgebung ersetzt). Bäume, Hecken und Gartenmöbel sind Objekte (Kategorie „Garten & Außen“) im Erdgeschoss. Hecken (`hedge`, `hedge-low`), offene Regale (`shelf-open`), Sichtschutz (`privacy-screen`) und die Kücheninsel ohne Überstand (`kitchen-island-flush`) wachsen beim Strecken mit (mehr Büsche, Böden, Schubladen) statt sich zu verziehen: eine 6 m lange Hecke ist einfach `hedge` mit `scale.x` = 3.
+`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich), ab Format 9 außerdem die Umgebung: `road` (Straße, Asphalt), `sidewalk` (Gehweg, 12 cm hoch mit Bordstein) und `neighbour` (Nachbarhaus als schlichter Klotz, Höhe in `height` in cm, ohne Angabe 650). Optional `label` (kurze Beschreibung) und `cadastre: true` für Flächen, die die App aus dem Kataster geladen hat (sie werden beim erneuten Laden der Umgebung ersetzt). Ab Format 11 haben Nachbarhäuser aus dem Kataster optional `storeys` (Geschosse laut Kataster) und `heightFrom` (`storeys`: Höhe aus den Geschossen geschätzt, `guess`: das Kataster nennt keine Geschosse, die Höhe ist nur angenommen); beim Schreiben von Hand beides weglassen. Bäume, Hecken und Gartenmöbel sind Objekte (Kategorie „Garten & Außen“) im Erdgeschoss. Hecken (`hedge`, `hedge-low`), offene Regale (`shelf-open`), Sichtschutz (`privacy-screen`) und die Kücheninsel ohne Überstand (`kitchen-island-flush`) wachsen beim Strecken mit (mehr Büsche, Böden, Schubladen) statt sich zu verziehen: eine 6 m lange Hecke ist einfach `hedge` mit `scale.x` = 3.
 
 **Grundstück (ab Format 6, optional):** `mode` ist `"offline"` (Standard) oder `"online"`. Ein geladenes Grundstück steht in
 `site.parcels` (Flurstücke mit `polygon` in cm, `main: true` für das eigene Grundstück, dazu `label`, `district` = Gemarkung,
