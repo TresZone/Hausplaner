@@ -16,7 +16,8 @@ import {
   sub,
 } from '../utils/vec2';
 
-export type SnapKind = 'none' | 'grid' | 'endpoint' | 'wall' | 'angle';
+/** 'boundary': a corner or the line of the plot boundary (Grundstücksgrenze). */
+export type SnapKind = 'none' | 'grid' | 'endpoint' | 'wall' | 'angle' | 'boundary';
 
 export interface SnapResult {
   readonly point: Vec2;
@@ -38,6 +39,8 @@ export interface SnapOptions {
   /** Points that are being moved and must not snap to themselves. */
   readonly excludePoints?: readonly Vec2[];
   readonly excludeWallIds?: ReadonlySet<string>;
+  /** Further lines to snap to, like walls (the plot boundary): their corners and points on them. */
+  readonly guides?: readonly (readonly [Vec2, Vec2])[];
 }
 
 const cleanPoint = (p: Vec2): Vec2 => ({ x: cleanNumber(p.x), y: cleanNumber(p.y) });
@@ -65,6 +68,19 @@ export function snapPoint(raw: Vec2, options: SnapOptions): SnapResult {
   }
   if (best) return { point: best, kind: 'endpoint' };
 
+  // 1b. Corners of the plot boundary
+  const guides = options.guides ?? [];
+  bestDistance = options.tolerance;
+  for (const [a] of guides) {
+    if (excluded(a)) continue;
+    const d = distance(raw, a);
+    if (d <= bestDistance) {
+      best = a;
+      bestDistance = d;
+    }
+  }
+  if (best) return { point: cleanPoint(best), kind: 'boundary' };
+
   // 2. Angle + length relative to the previous point
   const angleResult = options.anchor ? snapAngle(raw, options.anchor, options) : null;
 
@@ -80,6 +96,17 @@ export function snapPoint(raw: Vec2, options: SnapOptions): SnapResult {
     bestDistance = projection.distance;
   }
   if (wallPoint) return { point: cleanPoint(wallPoint), kind: 'wall' };
+
+  // 3b. Points on the plot boundary (exactly on the line: a driveway or hedge right up to the boundary)
+  let guidePoint: Vec2 | null = null;
+  bestDistance = options.tolerance;
+  for (const [a, b] of guides) {
+    const projection = projectOnSegment(raw, a, b);
+    if (projection.distance > bestDistance) continue;
+    guidePoint = projection.point;
+    bestDistance = projection.distance;
+  }
+  if (guidePoint) return { point: cleanPoint(guidePoint), kind: 'boundary' };
   if (angleResult) return angleResult;
 
   // 4. Grid

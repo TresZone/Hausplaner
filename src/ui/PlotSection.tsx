@@ -1,5 +1,5 @@
 import { type EditorServices } from '../editor2d/actions';
-import { moveThePlot, openPlotDialog, removeThePlot, showPlot } from '../editor2d/plotActions';
+import { autoPlaceTheHouse, houseFitText, moveTheHouse, openPlotDialog, removeThePlot, setHouseEdit, showPlot, turnPlanToNorth } from '../editor2d/plotActions';
 import { mainParcel, parcelArea } from '../model/parcels';
 import { formatMeters, formatSquareMeters } from '../utils/format';
 import { polygonPerimeter } from '../utils/geometry';
@@ -8,24 +8,27 @@ import { Icon, type IconName } from './icons';
 import { NumberField } from './NumberField';
 import { PlotSources } from './OnlineInfo';
 
-/** One tap moves the plot by this much (cm) or turns it by this much (degrees). */
-const MOVE_STEP = 50;
+/** One tap moves the house by this much (cm) or turns it by this much (degrees). */
+const MOVE_STEP = 10;
 const TURN_STEP = 1;
 
 const MOVES: ReadonlyArray<{ icon: IconName; label: string; dx: number; dy: number }> = [
-  { icon: 'chevronLeft', label: 'Grundstück nach links', dx: -MOVE_STEP, dy: 0 },
-  { icon: 'chevronUp', label: 'Grundstück nach oben', dx: 0, dy: -MOVE_STEP },
-  { icon: 'chevronDown', label: 'Grundstück nach unten', dx: 0, dy: MOVE_STEP },
-  { icon: 'chevronRight', label: 'Grundstück nach rechts', dx: MOVE_STEP, dy: 0 },
+  { icon: 'chevronLeft', label: 'Haus nach links', dx: -MOVE_STEP, dy: 0 },
+  { icon: 'chevronUp', label: 'Haus nach oben', dx: 0, dy: -MOVE_STEP },
+  { icon: 'chevronDown', label: 'Haus nach unten', dx: 0, dy: MOVE_STEP },
+  { icon: 'chevronRight', label: 'Haus nach rechts', dx: MOVE_STEP, dy: 0 },
 ];
 
 /**
- * "Grundstück" in the panel of the ground floor (nothing selected): the loaded plot with its area, buttons to fit it
- * to the house (move in 50 cm steps, turn), and loading or removing it.
+ * "Grundstück" in the panel of the ground floor (nothing selected): the loaded plot with its area, placing the
+ * house on it (with the mouse or a finger, automatically, or in small steps), and loading or removing the plot.
+ * The plot itself stays where the land registry put it.
  */
 export function PlotSection({ services }: { services: EditorServices }) {
   const site = useStore(services.project, (s) => s.project.site);
   const online = useStore(services.project, (s) => s.project.mode === 'online');
+  const houseEdit = useStore(services.editor, (s) => s.houseEdit);
+  const floors = useStore(services.project, (s) => s.project.floors);
   const main = mainParcel(site);
 
   if (!main) {
@@ -48,6 +51,7 @@ export function PlotSection({ services }: { services: EditorServices }) {
   }
 
   const north = site.geo?.rotation ?? null;
+  const fit = floors.some((floor) => floor.walls.length > 0) ? houseFitText(services) : null;
   return (
     <section className="plot-section" data-tour="plot">
       <h3>
@@ -73,13 +77,27 @@ export function PlotSection({ services }: { services: EditorServices }) {
         <dt>Umfang</dt>
         <dd>{formatMeters(polygonPerimeter(main.polygon))}</dd>
       </dl>
-      <p className="note">Passt das Haus noch nicht? Verschiebe oder drehe das Grundstück, bis es stimmt.</p>
-      <div className="plot-move" role="group" aria-label="Grundstück verschieben und drehen">
+      <p className="note">
+        Das Grundstück liegt fest. Das Haus setzt du darauf: mit der Maus oder dem Finger ziehen und am runden Griff
+        drehen, automatisch ausrichten lassen oder in kleinen Schritten. Garten, Bäume und Hecken bleiben dabei liegen.
+      </p>
+      {fit && <p className="note">{fit}</p>}
+      <div className="plot-actions">
+        <button className={houseEdit ? 'primary' : undefined} onClick={() => setHouseEdit(services, !houseEdit)} title="Haus mit der Maus oder dem Finger verschieben und am Griff drehen">
+          <Icon name="select" />
+          {houseEdit ? 'Fertig' : 'Haus platzieren'}
+        </button>
+        <button onClick={() => autoPlaceTheHouse(services)} title="Haus parallel zur Grundstücksgrenze drehen und in die Mitte des Grundstücks setzen">
+          <Icon name="sparkle" />
+          Automatisch
+        </button>
+      </div>
+      <div className="plot-move" role="group" aria-label="Haus verschieben und drehen">
         <button
           className="icon-button"
-          onClick={() => moveThePlot(services, { x: 0, y: 0 }, -TURN_STEP, 'plot-move')}
-          title="Grundstück 1° gegen den Uhrzeigersinn drehen"
-          aria-label="Grundstück nach links drehen"
+          onClick={() => moveTheHouse(services, { x: 0, y: 0 }, -TURN_STEP, 'house-step')}
+          title="Haus 1° gegen den Uhrzeigersinn drehen"
+          aria-label="Haus nach links drehen"
         >
           <Icon name="rotateLeft" />
         </button>
@@ -87,7 +105,7 @@ export function PlotSection({ services }: { services: EditorServices }) {
           <button
             key={move.label}
             className="icon-button"
-            onClick={() => moveThePlot(services, { x: move.dx, y: move.dy }, 0, 'plot-move')}
+            onClick={() => moveTheHouse(services, { x: move.dx, y: move.dy }, 0, 'house-step')}
             title={`${move.label} (${MOVE_STEP} cm)`}
             aria-label={move.label}
           >
@@ -96,21 +114,24 @@ export function PlotSection({ services }: { services: EditorServices }) {
         ))}
         <button
           className="icon-button"
-          onClick={() => moveThePlot(services, { x: 0, y: 0 }, TURN_STEP, 'plot-move')}
-          title="Grundstück 1° im Uhrzeigersinn drehen"
-          aria-label="Grundstück nach rechts drehen"
+          onClick={() => moveTheHouse(services, { x: 0, y: 0 }, TURN_STEP, 'house-step')}
+          title="Haus 1° im Uhrzeigersinn drehen"
+          aria-label="Haus nach rechts drehen"
         >
           <Icon name="rotateRight" />
         </button>
       </div>
       {north !== null && (
-        <NumberField
-          label="Drehung gegen Norden"
-          value={north > 180 ? north - 360 : north}
-          unit="°"
-          min={-180}
-          onCommit={(value) => moveThePlot(services, { x: 0, y: 0 }, value - north)}
-        />
+        <>
+          <NumberField
+            label="Plan gegen Norden"
+            value={north > 180 ? north - 360 : north}
+            unit="°"
+            min={-180}
+            onCommit={(value) => turnPlanToNorth(services, value - north)}
+          />
+          <p className="note">Dreht Grundstück und Haus gemeinsam, zum Beispiel damit das Haus im Plan gerade liegt. Das Haus bleibt dabei an seinem Platz auf dem Grundstück.</p>
+        </>
       )}
       <div className="plot-actions">
         <button onClick={() => showPlot(services)} title="Den ganzen Plot im Plan zeigen">

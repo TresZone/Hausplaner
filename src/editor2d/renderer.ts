@@ -154,6 +154,18 @@ export interface RenderInput {
   /** Rotate and resize handles of the selected piece of furniture. */
   readonly objectHandles: ObjectHandles | null;
   readonly hoverObjectHandle: ObjectHandleId | null;
+  /** "Haus platzieren": frame around the house with the turning handle. */
+  readonly houseFrame?: HouseFrame | null;
+}
+
+/** Frame around the house while it is placed on the plot (plan cm). */
+export interface HouseFrame {
+  readonly corners: readonly Vec2[];
+  readonly center: Vec2;
+  /** Round handle to turn the house. */
+  readonly handle: Vec2;
+  /** Shown next to the handle, e.g. "12,5°" while turning. */
+  readonly label?: string | null;
 }
 
 export interface OpeningPreview {
@@ -234,6 +246,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   drawRoomLabels(ctx, view, input);
 
   drawSiteDraft(ctx, view, input);
+  if (input.houseFrame) drawHouseFrame(ctx, view, input.houseFrame, input);
   if (input.objectHandles) drawObjectHandles(ctx, view, input.objectHandles, input.hoverObjectHandle, COLORS);
   drawHandles(ctx, view, input.chainPoint ? [...input.handles, input.chainPoint] : input.handles, input.hoverHandle, COLORS);
   if (input.snap) drawSnapIndicator(ctx, view, input.snap, COLORS);
@@ -241,6 +254,71 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
 }
 
 // ---------------------------------------------------------------- real plot (format 6)
+
+/** "Haus platzieren": dashed frame around the house, a stem up to the turning handle and the handle. */
+function drawHouseFrame(ctx: CanvasRenderingContext2D, view: ViewState, frame: HouseFrame, input: RenderInput): void {
+  const accent = input.palette.wallSelected;
+  const corners = frame.corners.map((p) => worldToScreen(view, p));
+  ctx.save();
+  ctx.beginPath();
+  corners.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.globalAlpha = 0.08;
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([8, 5]);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const handle = worldToScreen(view, frame.handle);
+  const top = worldToScreen(view, scale(add(frame.corners[0]!, frame.corners[1]!), 0.5));
+  ctx.beginPath();
+  ctx.moveTo(top.x, top.y);
+  ctx.lineTo(handle.x, handle.y);
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(handle.x, handle.y, HOUSE_HANDLE_RADIUS, 0, Math.PI * 2);
+  ctx.fillStyle = input.palette.background;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // Turning arrow inside the handle
+  ctx.beginPath();
+  ctx.arc(handle.x, handle.y, HOUSE_HANDLE_RADIUS - 6, -Math.PI * 0.85, Math.PI * 0.35);
+  ctx.stroke();
+  const tip = { x: handle.x + Math.cos(Math.PI * 0.35) * (HOUSE_HANDLE_RADIUS - 6), y: handle.y + Math.sin(Math.PI * 0.35) * (HOUSE_HANDLE_RADIUS - 6) };
+  ctx.beginPath();
+  ctx.moveTo(tip.x - 5, tip.y - 1);
+  ctx.lineTo(tip.x, tip.y);
+  ctx.lineTo(tip.x + 1, tip.y - 5);
+  ctx.stroke();
+  // Cross in the middle: the house turns around it
+  const center = worldToScreen(view, frame.center);
+  ctx.beginPath();
+  ctx.moveTo(center.x - 6, center.y);
+  ctx.lineTo(center.x + 6, center.y);
+  ctx.moveTo(center.x, center.y - 6);
+  ctx.lineTo(center.x, center.y + 6);
+  ctx.stroke();
+  if (frame.label) {
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const text = frame.label;
+    const width = ctx.measureText(text).width + 12;
+    const x = handle.x + HOUSE_HANDLE_RADIUS + 6;
+    ctx.fillStyle = input.palette.background;
+    ctx.fillRect(x, handle.y - 11, width, 22);
+    ctx.fillStyle = accent;
+    ctx.fillText(text, x + 6, handle.y);
+  }
+  ctx.restore();
+}
+
+/** Radius of the round handle that turns the house (screen px). */
+export const HOUSE_HANDLE_RADIUS = 16;
 
 /** Faint fill of the own plot, under the garden areas. */
 function drawParcelAreas(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
@@ -1164,6 +1242,9 @@ function drawSnapIndicator(ctx: CanvasRenderingContext2D, view: ViewState, snap:
       ctx.lineTo(p.x, p.y + 7);
       ctx.lineTo(p.x - 7, p.y);
       ctx.closePath();
+      break;
+    case 'boundary':
+      ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
       break;
     default:
       ctx.moveTo(p.x - 8, p.y);

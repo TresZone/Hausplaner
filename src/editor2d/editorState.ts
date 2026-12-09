@@ -1,6 +1,7 @@
 import type { ExportFile } from '../io/download';
 import type { CategoryId } from '../catalog/types';
 import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
+import type { WalkSpot } from '../viewer3d/walk/WalkMode';
 import type { Id, SiteAreaKind } from '../model/types';
 
 /** What the garden tool draws: an area of the given kind or a hedge along a line. */
@@ -107,12 +108,22 @@ export interface EditorState {
   readonly siteDraftPoints: number;
   /** First-person walk in the 3D view is active: the plan ignores keyboard shortcuts (WASD …). */
   readonly walking: boolean;
+  /**
+   * Where the last walk ended (this session only): the next walk on the same floor continues there,
+   * so leaving the walk for the plan and coming back does not start over.
+   */
+  readonly walkSpot: WalkSpot | null;
   /** The photo dialog of the 3D view should open (set from the export dialog, cleared by the 3D view). */
   readonly photoPending: boolean;
   /** A finished export waiting in the "Datei ist fertig" sheet (phones and tablets, where downloads often fail). */
   readonly readyFile: ExportFile | null;
   /** The "Grundstück" dialog (search the real plot, online mode) is open. */
   readonly plotDialogOpen: boolean;
+  /**
+   * "Haus platzieren": the house is moved (drag) and turned (round handle) on the fixed plot with the mouse
+   * or a finger; everything else in the plan is locked meanwhile.
+   */
+  readonly houseEdit: boolean;
   /** Short feedback message (e.g. "Gespeichert"); `id` changes with every new message. */
   readonly toast: Toast | null;
 }
@@ -181,9 +192,11 @@ export class EditorStore extends Store<EditorState> {
       siteKind: 'lawn',
       siteDraftPoints: 0,
       walking: false,
+      walkSpot: null,
       photoPending: false,
       readyFile: null,
       plotDialogOpen: false,
+      houseEdit: false,
       toast: null,
     });
   }

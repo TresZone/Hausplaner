@@ -46,7 +46,7 @@ import { findFloor } from '../model/queries';
 import { wallSideRooms, type WallSide } from '../model/surfaces';
 import { roomAreaSquareMeters } from '../model/rooms';
 import type { Floor, Id, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, Wall } from '../model/types';
-import { boundsOf } from '../utils/geometry';
+import { boundsOf, pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
 import { roundToStep } from '../utils/math';
 import type { EditorStore } from './editorState';
@@ -401,8 +401,10 @@ const MIN_HEDGE_LENGTH = 20;
  * Hedge pieces along a drawn line: one hedge per segment, as long as the segment and turned along it.
  * Where two segments meet, both reach half the hedge depth past the corner, so the corner is closed.
  * `closed`: the line comes back to its first point (a hedge all around).
+ * `plot`: the own plot's boundary. A piece drawn exactly on the boundary moves inwards by half its depth, so
+ * the hedge stands on the own plot right up to the boundary.
  */
-export function hedgeObjects(points: readonly Vec2[], closed = false, itemId = HEDGE_ITEM_ID): PlacedObject[] {
+export function hedgeObjects(points: readonly Vec2[], closed = false, itemId = HEDGE_ITEM_ID, plot?: readonly Vec2[]): PlacedObject[] {
   const item = findCatalogItem(itemId);
   const ring = closed && points.length >= 3 ? [...points, points[0]!] : [...points];
   const count = ring.length - 1;
@@ -421,16 +423,31 @@ export function hedgeObjects(points: readonly Vec2[], closed = false, itemId = H
     const end = add(b, scale(direction, extendEnd));
     const width = length + extendStart + extendEnd;
     const rotation = normalizeRotation((Math.atan2(direction.y, direction.x) * 180) / Math.PI);
-    const created = createPlacedObject(item, scale(add(start, end), 0.5), rotation);
+    let middle = scale(add(start, end), 0.5);
+    if (plot && onBoundary(a, b, plot)) {
+      const normal = { x: -direction.y, y: direction.x };
+      const probe = add(scale(add(a, b), 0.5), scale(normal, 1));
+      const inward = pointInPolygon(probe, plot) ? normal : scale(normal, -1);
+      middle = add(middle, scale(inward, item.depth / 2));
+    }
+    const created = createPlacedObject(item, middle, rotation);
     objects.push({ ...created, scale: { ...created.scale, x: Math.round(width) / item.width } });
   }
   return objects;
 }
 
+/** Is the segment a–b on one edge of the polygon (both ends within 1 cm of the same edge)? */
+function onBoundary(a: Vec2, b: Vec2, polygon: readonly Vec2[]): boolean {
+  return polygon.some((p, i) => {
+    const q = polygon[(i + 1) % polygon.length]!;
+    return projectOnSegment(a, p, q).distance <= 1 && projectOnSegment(b, p, q).distance <= 1;
+  });
+}
+
 /** Garden tool, mode "Hecke": adds the hedges along the drawn line on the ground floor in one undo step. */
 export function addHedgeLine(services: EditorServices, points: readonly Vec2[], closed = false): PlacedObject[] {
   const floor = groundFloor(services.project.project) ?? activeFloor(services);
-  const objects = hedgeObjects(points, closed);
+  const objects = hedgeObjects(points, closed, HEDGE_ITEM_ID, mainParcel(services.project.project.site)?.polygon);
   if (objects.length > 0) services.project.execute(addObjects(floor, objects, objects.length === 1 ? 'Hecke ziehen' : `${objects.length} Hecken ziehen`));
   return objects;
 }
@@ -484,7 +501,16 @@ export function snapObjectTo(services: EditorServices, object: PlacedObject, pos
     gridSize: snap.gridSize,
     wallTolerance: WALL_SNAP_DISTANCE,
     walls: activeFloor(services).walls,
+    boundary: plotBoundary(services),
   });
+}
+
+/** Lines of the own plot's boundary when the ground floor (with the garden) is being edited. */
+export function plotBoundary(services: EditorServices): [Vec2, Vec2][] {
+  const project = services.project.project;
+  const parcel = mainParcel(project.site);
+  if (!parcel || groundFloor(project)?.id !== services.editor.get().activeFloorId) return [];
+  return parcel.polygon.map((p, i) => [p, parcel.polygon[(i + 1) % parcel.polygon.length]!] as [Vec2, Vec2]);
 }
 
 /** Adds a catalog item at `position` (default: middle of the view), selects it and switches to the select tool. */

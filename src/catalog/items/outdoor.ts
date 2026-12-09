@@ -85,8 +85,8 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     ...leafCrown(0, 0, 200, 320, 320, 320),
   ], { collision: 'parts' }),
   item('shrub', 'Strauch', 'outdoor', [120, 120, 100], leafCrown(0, 0, 0, 120, 120, 100, [C.leafDark, C.leaf, C.leafDark])),
-  fittedItem('hedge', 'Hecke', 'outdoor', [200, 60, 150], hedgeParts),
-  fittedItem('hedge-low', 'Hecke, niedrig (Buchs)', 'outdoor', [150, 40, 60], hedgeParts),
+  fittedItem('hedge', 'Hecke', 'outdoor', [200, 60, 150], hedgeParts, { againstBoundary: true }),
+  fittedItem('hedge-low', 'Hecke, niedrig (Buchs)', 'outdoor', [150, 40, 60], hedgeParts, { againstBoundary: true }),
   item('grill', 'Grill', 'outdoor', [60, 55, 100], [
     ...[0, 120, 240].map((angle) => {
       const rad = (angle * Math.PI) / 180;
@@ -159,7 +159,7 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     const step = h / boards;
     for (let i = 0; i < boards; i++) parts.push(box(0, 0, i * step + 1, w - 2, 2.5, step - 2, TEAK));
     return parts;
-  }),
+  }, { againstBoundary: true }),
   item('lawn-mower', 'Rasenmäher', 'outdoor', [55, 150, 100], [
     // Deck at the front, handle rising to the back
     rbox(0, 40, 6, 50, 60, 22, '#3d7d46', 6, { finish: 'plastic' }),
