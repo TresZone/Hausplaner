@@ -61,6 +61,9 @@ const migrations: Record<number, Migration> = {
   // Version 8 adds terrace, sliding and lift-and-slide doors and frame colors inside and outside (frameInside,
   // frameOutside). Both are optional: older plans keep white frames and their door designs.
   7: (data) => data,
+  // Version 9 adds the surroundings: streets, sidewalks and neighbouring houses as kinds of site areas, with an
+  // optional height, label and cadastre mark. Older plans have none of them and look exactly as before.
+  8: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -376,7 +379,9 @@ function duplicateWalls(walls: readonly Wall[]): DuplicateWall[] {
 }
 
 const ROOF_KINDS: readonly Roof['kind'][] = ['gable', 'shed', 'flat'];
-const SITE_KINDS: readonly SiteAreaKind[] = ['lawn', 'terrace', 'paving', 'gravel', 'bed', 'water'];
+const SITE_KINDS: readonly SiteAreaKind[] = ['lawn', 'terrace', 'paving', 'gravel', 'bed', 'water', 'road', 'sidewalk', 'neighbour'];
+/** Height of a neighbouring house (cm): from a garden shed to a high-rise. */
+const NEIGHBOUR_HEIGHT_RANGE = [100, 10000] as const;
 
 function readRoof(value: Json): Roof {
   const kind = ROOF_KINDS.includes(value.kind as Roof['kind']) ? (value.kind as Roof['kind']) : 'gable';
@@ -407,7 +412,20 @@ function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
       return [];
     }
     const kind = SITE_KINDS.includes(area.kind as SiteAreaKind) ? (area.kind as SiteAreaKind) : 'lawn';
-    return [{ id: uniqueId(area.id, 'site', ids), kind, polygon }];
+    const height = typeof area.height === 'number' && Number.isFinite(area.height) && kind === 'neighbour'
+      ? Math.round(Math.min(Math.max(area.height, NEIGHBOUR_HEIGHT_RANGE[0]), NEIGHBOUR_HEIGHT_RANGE[1]))
+      : undefined;
+    const label = typeof area.label === 'string' && area.label.trim() ? area.label.trim().slice(0, 120) : undefined;
+    return [
+      {
+        id: uniqueId(area.id, 'site', ids),
+        kind,
+        polygon,
+        ...(height !== undefined ? { height } : {}),
+        ...(label ? { label } : {}),
+        ...(area.cadastre === true ? { cadastre: true } : {}),
+      },
+    ];
   });
   if (skipped > 0) warnings.push(`Garten: ${skipped} Fläche(n) mit weniger als 3 Punkten übersprungen.`);
   const geo = readGeo(value.geo);

@@ -1,0 +1,217 @@
+import { describe, expect, it, vi } from 'vitest';
+import { loadSurroundings, parseBuildings, parseLandUse, surroundingsUrl, BUILDING_TYPE } from '../io/online/surroundings';
+import { parseProject, serializeProject } from '../io/projectJson';
+import { createEmptyProject } from '../model/factory';
+import { buildingHeight, removeSurroundings, setSurroundings, splitSidewalks, surroundingAreas } from '../model/surroundings';
+import { NEIGHBOUR_HEIGHT, type Project, type SiteArea, type Vec2 } from '../model/types';
+import { polygonArea } from '../utils/geometry';
+import { convexPieces, moveWithCollisions, siteObstacles, worldGround, buildWorld } from '../viewer3d/walk/physics';
+
+const E0 = 477000;
+const N0 = 5603000;
+
+/** One feature of the land registry answer with a rectangle (local meters around E0/N0). */
+function feature(type: string, x0: number, y0: number, x1: number, y1: number, fields: Record<string, string | number>): string {
+  const e = (x: number) => E0 + x;
+  const n = (y: number) => N0 + y;
+  const attributes = Object.entries(fields)
+    .map(([key, value]) => `<ave:${key}>${value}</ave:${key}>`)
+    .join('');
+  return `<wfs:member><ave:${type} gml:id="${type}-${x0}-${y0}">${attributes}<ave:geometrie>
+    <gml:MultiSurface srsName="urn:ogc:def:crs:EPSG::25832"><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing>
+    <gml:posList srsDimension="2">${e(x0)} ${n(y0)} ${e(x1)} ${n(y0)} ${e(x1)} ${n(y1)} ${e(x0)} ${n(y1)} ${e(x0)} ${n(y0)}</gml:posList>
+    </gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember></gml:MultiSurface></ave:geometrie></ave:${type}></wfs:member>`;
+}
+
+const collection = (members: string[]) =>
+  `<?xml version="1.0" encoding="UTF-8"?><wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:ave="http://repository.gdi-de.org/schemas/adv/produkt/alkis-vereinfacht/2.0">${members.join('')}</wfs:FeatureCollection>`;
+
+const BUILDINGS = collection([
+  feature('GebaeudeBauwerk', 25, 5, 35, 15, { gebnutzbez: 'Gebäude', funktion: 'Wohnhaus', anzahlgs: 2, lagebeztxt: 'Musterweg 5' }),
+  // The old shed on the own plot: left out, the new house stands there
+  feature('GebaeudeBauwerk', 5, 5, 8, 8, { funktion: 'Schuppen' }),
+  feature('GebaeudeBauwerk', 25, 20, 28, 26, { funktion: 'Garage' }),
+]);
+
+const LAND_USE = collection([
+  // A 10 m wide street south of the plot, much longer than the loaded square
+  feature('Nutzung', -100, -10, 100, 0, { nutzart: 'Straßenverkehr', name: 'Musterweg' }),
+  feature('Nutzung', -5, 0, 0, 30, { nutzart: 'Weg' }),
+  feature('Nutzung', 0, 0, 20, 30, { nutzart: 'Wohnbaufläche' }),
+]);
+
+/** Online project placed at E0/N0, north up, with the own plot 20 × 30 m north of the street. */
+function projectWithPlot(): Project {
+  const empty = createEmptyProject('Test', 'online');
+  const plan = (x: number, y: number): Vec2 => ({ x: x * 100, y: -y * 100 });
+  return {
+    ...empty,
+    site: {
+      areas: [{ id: 'site_lawn', kind: 'lawn', polygon: [plan(1, 1), plan(10, 1), plan(10, 10)] }],
+      geo: { crs: 'EPSG:25832', easting: E0, northing: N0, rotation: 0 },
+      parcels: [{ id: 'parcel_1', main: true, label: 'Flurstück 1', polygon: [plan(0, 0), plan(20, 0), plan(20, 30), plan(0, 30)] }],
+    },
+  };
+}
+
+const CENTER = { easting: E0 + 10, northing: N0 + 15 };
+
+describe('surroundings from the land registry', () => {
+  it('reads buildings with function, storeys and address, and the land use', () => {
+    const buildings = parseBuildings(BUILDINGS);
+    expect(buildings).toHaveLength(3);
+    expect(buildings[0]).toMatchObject({ function: 'Wohnhaus', storeys: 2, address: 'Musterweg 5' });
+    expect(buildings[0]!.ring).toHaveLength(4);
+    expect(parseLandUse(LAND_USE).map((use) => use.use)).toEqual(['Straßenverkehr', 'Weg', 'Wohnbaufläche']);
+    expect(surroundingsUrl(BUILDING_TYPE, CENTER)).toContain('TYPENAMES=ave%3AGebaeudeBauwerk');
+    expect(surroundingsUrl(BUILDING_TYPE, CENTER)).toContain('BBOX=476950%2C5602955%2C477070%2C5603075');
+  });
+
+  it('estimates the height of a block from its storeys, small for garages and sheds', () => {
+    expect(buildingHeight({ storeys: 2 })).toBe(650);
+    expect(buildingHeight({ storeys: 3 })).toBe(950);
+    expect(buildingHeight({ function: 'Garage' })).toBe(280);
+    expect(buildingHeight({ function: 'Wohnhaus' })).toBe(NEIGHBOUR_HEIGHT);
+  });
+
+  it('loads both from the official server only, in online projects', async () => {
+    const fetcher = vi.fn(async (input: string) => new Response(input.includes('Gebaeude') ? BUILDINGS : LAND_USE, { status: 200 }));
+    const data = await loadSurroundings('online', CENTER, { fetcher });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls.every(([url]) => url.startsWith('https://www.gds.hessen.de/'))).toBe(true);
+    expect(data.buildings).toHaveLength(3);
+    await expect(loadSurroundings('offline', CENTER, { fetcher })).rejects.toMatchObject({ kind: 'blocked' });
+  });
+
+  it('places neighbouring houses as blocks and the street with sidewalks on both sides', () => {
+    const project = projectWithPlot();
+    const areas = surroundingAreas(project, { buildings: parseBuildings(BUILDINGS), landUse: parseLandUse(LAND_USE) }, CENTER, 60);
+    const houses = areas.filter((area) => area.kind === 'neighbour');
+    expect(houses.map((house) => [house.height, house.label])).toEqual([
+      [650, 'Wohnhaus · Musterweg 5'],
+      [280, 'Garage'],
+    ]);
+    // Plan: x east, y south (cm)
+    expect(houses[0]!.polygon).toEqual([
+      { x: 2500, y: -500 },
+      { x: 3500, y: -500 },
+      { x: 3500, y: -1500 },
+      { x: 2500, y: -1500 },
+    ]);
+    const road = areas.find((area) => area.kind === 'road')!;
+    expect(road.label).toBe('Musterweg');
+    // Cut to the loaded square (60 m around the plot's middle), lane between the sidewalks (2 m each)
+    const ys = road.polygon.map((p) => p.y);
+    const xs = road.polygon.map((p) => p.x);
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([200, 800]);
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([-5000, 7000]);
+    const sidewalks = areas.filter((area) => area.kind === 'sidewalk');
+    expect(sidewalks).toHaveLength(2);
+    for (const sidewalk of sidewalks) expect(polygonArea(sidewalk.polygon) / 10000).toBeCloseTo(240, 0);
+    expect(areas.filter((area) => area.kind === 'paving')).toHaveLength(1);
+    expect(areas.every((area) => area.cadastre)).toBe(true);
+    // Streets first (drawn below), houses last
+    expect(areas[0]!.kind).toBe('road');
+    expect(areas[areas.length - 1]!.kind).toBe('neighbour');
+  });
+
+  it('replaces surroundings loaded before and keeps areas drawn by hand', () => {
+    const project = projectWithPlot();
+    const loaded: SiteArea = { id: 'site_a', kind: 'neighbour', polygon: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }], cadastre: true };
+    const once = setSurroundings(project, [loaded]).apply(project);
+    expect(once.site.areas.map((area) => area.id)).toEqual(['site_a', 'site_lawn']);
+    const again = setSurroundings(once, [{ ...loaded, id: 'site_b' }]);
+    expect(again.label).toBe('Umgebung neu laden');
+    expect(again.apply(once).site.areas.map((area) => area.id)).toEqual(['site_b', 'site_lawn']);
+    expect(removeSurroundings(once).apply(once).site.areas.map((area) => area.id)).toEqual(['site_lawn']);
+  });
+});
+
+describe('sidewalks along a street', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+
+  it('does not run across where the street goes on', () => {
+    const split = splitSidewalks(rect(0, 0, 30, 10), [rect(30, 0, 60, 10)]);
+    // Along the bottom, the dead end on the left and the top: one strip; the right edge continues the street
+    expect(split.sidewalks).toHaveLength(1);
+    const xs = split.road.map((p) => p.x);
+    expect(Math.min(...xs)).toBeCloseTo(2);
+    expect(Math.max(...xs)).toBeCloseTo(30);
+    expect(split.sidewalks[0]!.every((p) => p.x <= 30 + 1e-9)).toBe(true);
+  });
+
+  it('leaves narrow lanes without a sidewalk', () => {
+    const lane = rect(0, 0, 40, 4);
+    expect(splitSidewalks(lane, [])).toEqual({ road: lane, sidewalks: [] });
+  });
+
+  it('follows an L-shaped street around the corner', () => {
+    const street: Vec2[] = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 40 },
+      { x: 30, y: 40 },
+      { x: 30, y: 10 },
+      { x: 0, y: 10 },
+    ];
+    const split = splitSidewalks(street, []);
+    expect(split.sidewalks.length).toBeGreaterThan(0);
+    const total = split.sidewalks.reduce((sum, walk) => sum + polygonArea(walk), 0) + polygonArea(split.road);
+    expect(total).toBeCloseTo(polygonArea(street), 3);
+  });
+});
+
+describe('walking in the surroundings', () => {
+  it('stops at a neighbouring house, also an L-shaped one, and steps onto the sidewalk', () => {
+    const l: Vec2[] = [
+      { x: 0, y: 0 },
+      { x: 1000, y: 0 },
+      { x: 1000, y: 400 },
+      { x: 400, y: 400 },
+      { x: 400, y: 1000 },
+      { x: 0, y: 1000 },
+    ];
+    expect(convexPieces(l.map((p) => ({ x: p.x / 100, y: p.y / 100 }))).length).toBe(4);
+    const areas: SiteArea[] = [
+      { id: 'a', kind: 'neighbour', polygon: l, height: 650 },
+      { id: 'b', kind: 'sidewalk', polygon: [{ x: 0, y: 2000 }, { x: 1000, y: 2000 }, { x: 1000, y: 2200 }, { x: 0, y: 2200 }] },
+    ];
+    const obstacles = siteObstacles(areas);
+    expect(obstacles.filter((o) => !o.walkable).every((o) => o.top === 6.5)).toBe(true);
+    // Walking from the open corner of the L into the house stops at its wall
+    const end = moveWithCollisions({ x: 7, y: 7 }, { x: -3, y: 0 }, 0, obstacles);
+    expect(end.x).toBeGreaterThan(4);
+    const project = { ...createEmptyProject(), site: { areas } };
+    const ground = worldGround(buildWorld(project));
+    expect(ground({ x: 5, y: 21 }, 0)).toBeCloseTo(0.12);
+    expect(ground({ x: 5, y: 18 }, 0)).toBe(0);
+  });
+});
+
+describe('file format 9', () => {
+  it('keeps street, sidewalk and neighbouring houses with height, label and cadastre mark', () => {
+    const project = projectWithPlot();
+    const house: SiteArea = { id: 'site_h', kind: 'neighbour', polygon: [{ x: 0, y: 0 }, { x: 900, y: 0 }, { x: 900, y: 800 }], height: 720, label: 'Wohnhaus', cadastre: true };
+    const withHouse = { ...project, site: { ...project.site, areas: [house, ...project.site.areas] } };
+    const read = parseProject(serializeProject(withHouse));
+    expect(read.site.areas[0]).toEqual(house);
+  });
+
+  it('opens files of format 8 unchanged and repairs odd values', () => {
+    const project = projectWithPlot();
+    const old = JSON.parse(serializeProject(project));
+    old.version = 8;
+    old.site.areas.push({ id: 'x', kind: 'neighbour', polygon: [[0, 0], [100, 0], [100, 100]], height: 999999 });
+    old.site.areas.push({ id: 'y', kind: 'road', polygon: [[0, 0], [100, 0], [100, 100]], height: 500 });
+    const read = parseProject(JSON.stringify(old));
+    expect(read.version).toBe(9);
+    expect(read.site.areas[0]).toEqual(project.site.areas[0]);
+    expect(read.site.areas[1]!.height).toBe(10000);
+    expect(read.site.areas[2]!.height).toBeUndefined();
+  });
+});

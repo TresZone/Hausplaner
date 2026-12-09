@@ -457,6 +457,12 @@ export function setSiteAreaKind(services: EditorServices, ids: readonly Id[], ki
   services.project.execute(updateSiteAreas(services.project.project, changes, 'Flächenart ändern'));
 }
 
+/** Height of neighbouring houses (cm). */
+export function setNeighbourHeight(services: EditorServices, ids: readonly Id[], height: number): void {
+  const changes = new Map(ids.map((id) => [id, { height: Math.round(Math.min(Math.max(height, 100), 10000)) }] as const));
+  services.project.execute(updateSiteAreas(services.project.project, changes, 'Höhe ändern'));
+}
+
 /** Moves garden areas (dragging); mergeKey makes one drag a single undo step. */
 export function moveSiteAreas(services: EditorServices, originals: readonly SiteArea[], delta: Vec2, mergeKey: string): void {
   const changes = new Map(

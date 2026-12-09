@@ -2,6 +2,7 @@ import { findCatalogItem } from '../catalog/catalog';
 import { createEmptyProject, createOpening, createWall, type OpeningSize } from './factory';
 import { createId } from './ids';
 import { addFloorOnTop, createSiteArea, DEFAULT_ROOF } from './projectCommands';
+import { splitSidewalks } from './surroundings';
 import { detectRooms, reconcileRooms } from './rooms';
 import { pointInPolygon } from '../utils/geometry';
 import type { DoorStyle, Floor, Opening, Parcel, PlacedObject, Project, Room, SiteArea, StairRailingStyle, Vec2, Wall } from './types';
@@ -30,7 +31,7 @@ export function createSampleProject(): Project {
   return {
     ...stacked,
     floors: [stacked.floors[0]!, { ...upper, roof: { ...DEFAULT_ROOF, materialId: 'roof-tiles-anthracite' } }],
-    site: { areas: createSampleGarden(), parcels: createSampleParcels() },
+    site: { areas: [...createSampleSurroundings(), ...createSampleGarden()], parcels: createSampleParcels() },
   };
 }
 
@@ -424,6 +425,29 @@ function createOutdoorObjects(): PlacedObject[] {
  * A made-up plot around the house and garden with three neighbours (no real place, no map link), so the
  * sample and the tour show what a loaded plot looks like without contacting any server.
  */
+/**
+ * The surroundings of the made-up plot: the street in front (south) with sidewalks on both sides, and the
+ * houses of the neighbours as blocks.
+ */
+function createSampleSurroundings(): SiteArea[] {
+  const WEST = -2400;
+  const EAST = 4040;
+  // The street land follows the plots' front boundary and is 10 m deep; it goes on at both ends
+  const street = [p(WEST, 1810), p(-600, 1840), p(2260, 1880), p(EAST, 1910), p(EAST, 2910), p(WEST, 2810)];
+  const meters = street.map((q) => ({ x: q.x / 100, y: q.y / 100 }));
+  const split = splitSidewalks(meters, [], (a, b) => Math.abs(a.x - b.x) < 0.01);
+  const toPlan = (ring: readonly Vec2[]) => ring.map((q) => p(Math.round(q.x * 100), Math.round(q.y * 100)));
+  const house = (label: string, height: number, polygon: Vec2[]): SiteArea => ({ ...createSiteArea('neighbour', polygon), height, label });
+  return [
+    { ...createSiteArea('road', toPlan(split.road)), label: 'Musterweg' },
+    ...split.sidewalks.map((sidewalk) => createSiteArea('sidewalk', toPlan(sidewalk))),
+    house('Wohnhaus · Musterweg 1', 650, [p(-1900, 100), p(-1000, 100), p(-1000, 1100), p(-1900, 1100)]),
+    house('Wohnhaus · Musterweg 5', 950, [p(2900, 150), p(3700, 150), p(3700, 1150), p(2900, 1150)]),
+    house('Garage', 280, [p(2450, 1100), p(2750, 1100), p(2750, 1700), p(2450, 1700)]),
+    house('Wohnhaus · Lindenweg 2', 650, [p(200, -2300), p(1400, -2300), p(1400, -1700), p(800, -1700), p(800, -1300), p(200, -1300)]),
+  ];
+}
+
 function createSampleParcels(): Parcel[] {
   const parcel = (main: boolean, number: string, polygon: Vec2[]): Parcel => ({
     id: createId('parcel'),

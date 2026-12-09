@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { applyPlot, setMode } from '../editor2d/plotActions';
+import { applyPlot, loadTheSurroundings, setMode } from '../editor2d/plotActions';
 import type { AddressResult } from '../io/online/addressSearch';
 import { findParcels, loadPlotAt, loadPlotFor } from '../io/online/alkis';
 import { OnlineError } from '../io/online/onlineFetch';
@@ -84,6 +84,8 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
     applyPlot(services, main, neighbours);
     services.editor.notify(`${main.label} geladen (${formatSquareMeters(areaOf(main))}) – Rückgängig entfernt es wieder.`);
     onClose();
+    // Neighbouring houses and streets follow in the background (a separate undo step)
+    void loadTheSurroundings(services);
   };
 
   const submitAddress = async (event: FormEvent) => {
