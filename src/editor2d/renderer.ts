@@ -132,6 +132,8 @@ export interface RenderInput {
   readonly siteAreas: readonly SiteArea[];
   /** Land parcels of the real plot (only on the ground floor, format 6). */
   readonly parcels?: readonly Parcel[];
+  /** Aerial photo under the plan (only on the ground floor): the image and the plan points of its corners. */
+  readonly aerial?: PlanImage | null;
   /** Direction of north (clockwise degrees from up) for the north arrow; null/missing: no arrow. */
   readonly north?: number | null;
   readonly siteDraft: SiteDraft | null;
@@ -167,6 +169,16 @@ export interface RenderInput {
   readonly houseFrame?: HouseFrame | null;
 }
 
+/** An image lying flat under the plan, e.g. the aerial photo: its corners in the plan (cm). */
+export interface PlanImage {
+  readonly image: CanvasImageSource;
+  readonly width: number;
+  readonly height: number;
+  readonly nw: Vec2;
+  readonly ne: Vec2;
+  readonly sw: Vec2;
+}
+
 /** Frame around the house while it is placed on the plot (plan cm). */
 export interface HouseFrame {
   readonly corners: readonly Vec2[];
@@ -192,6 +204,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   ctx.fillRect(0, 0, width, height);
 
   if (input.grid !== false) drawGrid(ctx, input);
+  if (input.aerial) drawPlanImage(ctx, view, input.aerial, COLORS.background === PLAN_PALETTES.dark.background ? 0.7 : 0.9);
   drawParcelAreas(ctx, view, input);
   drawSite(ctx, view, input);
   drawParcelLines(ctx, view, input);
@@ -263,6 +276,28 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
 }
 
 // ---------------------------------------------------------------- real plot (format 6)
+
+/** Draws an image whose corners lie at plan points (follows zoom, panning and the turned plan). */
+export function drawPlanImage(ctx: CanvasRenderingContext2D, view: ViewState, plan: PlanImage, opacity: number): void {
+  const nw = worldToScreen(view, plan.nw);
+  const ne = worldToScreen(view, plan.ne);
+  const sw = worldToScreen(view, plan.sw);
+  if (plan.width <= 0 || plan.height <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.transform(
+    (ne.x - nw.x) / plan.width,
+    (ne.y - nw.y) / plan.width,
+    (sw.x - nw.x) / plan.height,
+    (sw.y - nw.y) / plan.height,
+    nw.x,
+    nw.y,
+  );
+  ctx.drawImage(plan.image, 0, 0, plan.width, plan.height);
+  ctx.restore();
+}
 
 /** "Haus platzieren": dashed frame around the house, a stem up to the turning handle and the handle. */
 function drawHouseFrame(ctx: CanvasRenderingContext2D, view: ViewState, frame: HouseFrame, input: RenderInput): void {
@@ -531,7 +566,8 @@ function drawSite(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderI
     const neighbour = area.kind === 'neighbour';
     ctx.beginPath();
     tracePoints(ctx, view, area.polygon);
-    ctx.globalAlpha = neighbour ? (dark ? 0.6 : 0.75) : dark ? 0.35 : 0.5;
+    // Over the aerial photo the garden is only tinted, so the real ground shows through
+    ctx.globalAlpha = neighbour ? (dark ? 0.6 : 0.75) : input.aerial ? 0.25 : dark ? 0.35 : 0.5;
     ctx.fillStyle = info.color;
     ctx.fill();
     ctx.globalAlpha = 1;

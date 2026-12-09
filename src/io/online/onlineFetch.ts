@@ -24,6 +24,12 @@ export const ONLINE_SERVERS = [
     purpose: 'Flurstücke, Gebäude und Straßen aus dem Liegenschaftskataster',
     sends: 'Gemarkung, Flur und Flurstücksnummer oder einen Kartenausschnitt (bei fehlender Hausnummer mit dem Straßennamen)',
   },
+  {
+    origin: 'https://www.gds-srv.hessen.de',
+    owner: 'Land Hessen (HVBG)',
+    purpose: 'Luftbilder und Karten zum Auswählen des Grundstücks und als Hintergrund im Plan und in 3D',
+    sends: 'nur den gezeigten Kartenausschnitt (Koordinaten)',
+  },
 ] as const;
 
 export const ALLOWED_ORIGINS: readonly string[] = ONLINE_SERVERS.map((server) => server.origin);
@@ -77,7 +83,30 @@ export type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
 const browserFetch: Fetcher = (input, init) => fetch(input, init);
 
 /** Fetches text from an allowed server under the safety rules above. */
-export async function onlineFetchText(request: OnlineRequest, fetcher: Fetcher = browserFetch): Promise<string> {
+export function onlineFetchText(request: OnlineRequest, fetcher: Fetcher = browserFetch): Promise<string> {
+  return onlineFetch(request, fetcher, (response, maxBytes) => readLimited(response, maxBytes, 'text'));
+}
+
+/**
+ * Fetches an image (aerial photo, map) from an allowed server under the same rules. Only answers that say they
+ * are an image are taken; a server error page or an XML error message ("ServiceException") is refused.
+ */
+export function onlineFetchImage(request: OnlineRequest, fetcher: Fetcher = browserFetch): Promise<Blob> {
+  return onlineFetch(request, fetcher, async (response, maxBytes) => {
+    const type = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+    if (!IMAGE_TYPES.includes(type)) throw new OnlineError('Der Server hat kein Bild geschickt.', 'server');
+    return new Blob([await readLimited(response, maxBytes, 'bytes')], { type });
+  });
+}
+
+/** Image types the app accepts from map servers. */
+const IMAGE_TYPES = ['image/jpeg', 'image/png'];
+
+async function onlineFetch<T>(
+  request: OnlineRequest,
+  fetcher: Fetcher,
+  read: (response: Response, maxBytes: number) => Promise<T>,
+): Promise<T> {
   const url = checkOnlineRequest(request.mode, request.url);
   const maxBytes = request.maxBytes ?? DEFAULT_MAX_BYTES;
   const controller = new AbortController();
@@ -111,7 +140,7 @@ export async function onlineFetchText(request: OnlineRequest, fetcher: Fetcher =
     if (!response.ok) throw new OnlineError(`Der Server meldet einen Fehler (${response.status}).`, 'server');
     const declared = Number(response.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > maxBytes) throw new OnlineError('Die Antwort des Servers ist zu groß.', 'server');
-    return await readLimited(response, maxBytes);
+    return await read(response, maxBytes);
   } catch (error) {
     if (error instanceof OnlineError) throw error;
     if (request.signal?.aborted) throw new OnlineError('Abgebrochen.', 'aborted');
@@ -122,28 +151,41 @@ export async function onlineFetchText(request: OnlineRequest, fetcher: Fetcher =
   }
 }
 
-/** Reads the body as UTF-8 text and stops as soon as it gets larger than allowed. */
-async function readLimited(response: Response, maxBytes: number): Promise<string> {
+/** Reads the body as UTF-8 text or as bytes and stops as soon as it gets larger than allowed. */
+async function readLimited(response: Response, maxBytes: number, as: 'text'): Promise<string>;
+async function readLimited(response: Response, maxBytes: number, as: 'bytes'): Promise<Uint8Array<ArrayBuffer>>;
+async function readLimited(response: Response, maxBytes: number, as: 'text' | 'bytes'): Promise<string | Uint8Array<ArrayBuffer>> {
+  const tooLarge = () => new OnlineError('Die Antwort des Servers ist zu groß.', 'server');
   const reader = response.body?.getReader();
   if (!reader) {
-    const text = await response.text();
-    if (text.length > maxBytes) throw new OnlineError('Die Antwort des Servers ist zu groß.', 'server');
-    return text;
+    if (as === 'text') {
+      const text = await response.text();
+      if (text.length > maxBytes) throw tooLarge();
+      return text;
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw tooLarge();
+    return bytes;
   }
-  const decoder = new TextDecoder('utf-8');
+  const chunks: Uint8Array[] = [];
   let size = 0;
-  let text = '';
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
     if (size > maxBytes) {
       await reader.cancel();
-      throw new OnlineError('Die Antwort des Servers ist zu groß.', 'server');
+      throw tooLarge();
     }
-    text += decoder.decode(value, { stream: true });
+    chunks.push(value);
   }
-  return text + decoder.decode();
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return as === 'text' ? new TextDecoder('utf-8').decode(bytes) : bytes;
 }
 
 /** Spaces requests to one server (the OpenStreetMap address search allows at most one per second). */

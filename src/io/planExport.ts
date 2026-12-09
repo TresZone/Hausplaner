@@ -1,6 +1,6 @@
 import { objectItem } from '../catalog/objectItem';
 import { floorArea, groundFloor } from '../editor2d/actions';
-import { PLAN_PALETTES, renderPlan, type PlanPalette } from '../editor2d/renderer';
+import { PLAN_PALETTES, type PlanImage, renderPlan, type PlanPalette } from '../editor2d/renderer';
 import type { ViewState } from '../editor2d/viewport';
 import { floorBelow, floorsBottomUp, stairCutouts, stairRailings } from '../model/stairs';
 import type { Floor, Project } from '../model/types';
@@ -26,6 +26,8 @@ export interface PlanContent {
   readonly dimensions: boolean;
   /** Garden areas (on the ground floor). */
   readonly garden: boolean;
+  /** Aerial photo under the ground floor (online projects, when it is loaded and chosen). */
+  readonly aerial?: PlanImage | null;
 }
 
 /** Print colors: the light plan on white paper. */
@@ -121,6 +123,7 @@ function renderSheet(
     railings: stairRailings(below, floor),
     siteAreas: withGarden ? project.site.areas : [],
     parcels: withGarden ? (project.site.parcels ?? []) : [],
+    aerial: groundFloor(project)?.id === floor.id ? (content.aerial ?? null) : null,
     siteDraft: null,
     width,
     height,
