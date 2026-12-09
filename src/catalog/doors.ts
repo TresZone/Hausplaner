@@ -1,4 +1,4 @@
-import type { DoorFinish, DoorStyle, Opening, Room, Wall } from '../model/types';
+import type { DoorFinish, DoorStyle, FrameColor, Opening, Room, Wall } from '../model/types';
 import { pointInPolygon } from '../utils/geometry';
 import { type Vec2, add, normalize, perp, scale, sub } from '../utils/vec2';
 
@@ -25,7 +25,73 @@ export const DOOR_STYLES: readonly DoorStyleInfo[] = [
   { id: 'glass', name: 'Glas', description: 'Großer Ausschnitt mit satiniertem Glas', thickness: 4, defaultFinish: 'white' },
   { id: 'entrance', name: 'Haustür', description: 'Dicke Haustür mit Glasstreifen und Stoßgriff', thickness: 7, defaultFinish: 'anthracite' },
   { id: 'garage', name: 'Garagentor', description: 'Sektionaltor: fährt beim Öffnen nach oben unter die Decke', thickness: 4, defaultFinish: 'white' },
+  { id: 'terrace', name: 'Terrassentür', description: 'Glastür mit schmalem Rahmen, wie ein bodentiefes Fenster', thickness: 7, defaultFinish: 'white' },
+  { id: 'sliding', name: 'Schiebetür', description: 'Läuft vor der Wand zur Seite, braucht keinen Platz zum Aufschwenken', thickness: 4, defaultFinish: 'white' },
+  {
+    id: 'lift-slide',
+    name: 'Hebeschiebetür',
+    description: 'Große Glastür zur Terrasse: ein Flügel steht fest, der andere schiebt sich davor',
+    thickness: 6,
+    defaultFinish: 'white',
+  },
 ];
+
+/** Usual size of a new lift-and-slide door and terrace door (cm): much larger than a room door. */
+export const LIFT_SLIDE_DOOR_SIZE = { width: 240, height: 215 } as const;
+export const TERRACE_DOOR_SIZE = { width: 101, height: 215 } as const;
+
+/** Doors that slide instead of swinging: the leaf moves along the wall. */
+export const isSlidingStyle = (style: DoorStyle): boolean => style === 'sliding' || style === 'lift-slide';
+/** Glass doors with a window-like frame: their frame colors are chosen inside and outside, like windows. */
+export const hasFrameColors = (style: DoorStyle): boolean => style === 'terrace' || style === 'lift-slide';
+/** Doors that move like a garage door or a slide, not around a hinge (see viewer3d/doors.ts). */
+export const isMovingHolderStyle = (style: DoorStyle): boolean => style === 'garage' || isSlidingStyle(style);
+/**
+ * How a door is when the house is shown: doors start open as drawn in the plan, but a garage door and a
+ * lift-and-slide door (the house seen from outside) start closed.
+ */
+export const doorStartsOpen = (style: DoorStyle): boolean => style !== 'garage' && style !== 'lift-slide';
+/** Motor-driven doors move slowly. */
+export const doorMovesSlowly = (style: DoorStyle): boolean => style === 'garage';
+
+// ---------------------------------------------------------------- frame colors (windows, glass doors)
+
+export interface FrameColorInfo {
+  readonly id: FrameColor;
+  readonly name: string;
+  readonly color: string;
+  readonly roughness: number;
+  readonly wood?: boolean;
+}
+
+export const FRAME_COLORS: readonly FrameColorInfo[] = [
+  { id: 'white', name: 'Weiß', color: '#f6f5f1', roughness: 0.4 },
+  { id: 'grey', name: 'Silbergrau', color: '#a9acaf', roughness: 0.35 },
+  { id: 'anthracite', name: 'Anthrazit', color: '#383b40', roughness: 0.38 },
+  { id: 'black', name: 'Schwarz', color: '#1d1e20', roughness: 0.4 },
+  { id: 'oak', name: 'Eiche', color: '#b98d5f', roughness: 0.55, wood: true },
+];
+
+export const isFrameColor = (value: unknown): value is FrameColor => FRAME_COLORS.some((color) => color.id === value);
+export const frameColorInfo = (color: FrameColor | undefined): FrameColorInfo =>
+  FRAME_COLORS.find((info) => info.id === color) ?? FRAME_COLORS[0]!;
+
+/**
+ * Frame colors of a window or glass door on each side of the wall: `left` is the wall's left side (+normal).
+ * The outside of the house is the side without a room; between two rooms (or with none) both sides get the
+ * inside color.
+ */
+export function frameColorsBySide(
+  wall: Wall,
+  opening: Pick<Opening, 'offset' | 'frameInside' | 'frameOutside'>,
+  rooms: readonly Room[],
+): { left: FrameColor; right: FrameColor } {
+  const inside = opening.frameInside ?? 'white';
+  const outside = opening.frameOutside ?? 'white';
+  const sides = doorSides(wall, opening, rooms);
+  if (!isOuterDoor(sides)) return { left: inside, right: inside };
+  return sides.left ? { left: inside, right: outside } : { left: outside, right: inside };
+}
 
 /** Usual size of a single garage door (cm): what a new garage door gets when the opening is smaller. */
 export const GARAGE_DOOR_SIZE = { width: 250, height: 212.5 } as const;
@@ -93,6 +159,10 @@ export const DOOR_LINING = 2.5;
 export const DOOR_GAP = 0.3;
 /** Gap between leaf and floor (cm). */
 export const DOOR_FLOOR_GAP = 1;
+/** Frame of a terrace door and of windows (cm): width of the profiles, depth across the wall, threshold. */
+export const TERRACE_FRAME_WIDTH = 6;
+export const TERRACE_FRAME_DEPTH = 8;
+export const TERRACE_THRESHOLD = 2;
 /** Angle of an open door (radians): opened by 90°, like the symbol in the plan. */
 export const DOOR_OPEN_ANGLE = Math.PI / 2;
 
@@ -141,14 +211,20 @@ export function doorLayout(wall: Wall, opening: Opening, rooms: readonly Room[])
   // Outside of a front door: the side without a room
   const outsideSide = isOuterDoor(sides) ? (sides.left ? -1 : 1) : 0;
   if (style === 'garage') return garageDoorLayout(wall, opening, center, direction, normal, sides, finish, outsideSide);
+  if (style === 'sliding') return slidingDoorLayout(wall, opening, center, direction, normal, finish, outsideSide);
+  if (style === 'lift-slide') return liftSlideLayout(wall, opening, center, direction, normal, finish, outsideSide);
   const side = opening.swingFlipped ? -1 : 1;
   const swing = scale(normal, side);
   const hingeSign = opening.hingeFlipped ? 1 : -1;
-  const lining = Math.min(DOOR_LINING, opening.width / 6);
+  // A terrace door hangs in a window-like frame in the middle of the wall, not at the wall face
+  const terrace = style === 'terrace';
+  const lining = Math.min(terrace ? TERRACE_FRAME_WIDTH : DOOR_LINING, opening.width / 6);
   const inner = opening.width / 2 - lining - DOOR_GAP;
-  const hinge = add(add(center, scale(direction, hingeSign * inner)), scale(swing, wall.thickness / 2));
+  const face = terrace ? Math.min(TERRACE_FRAME_DEPTH, wall.thickness) / 2 : wall.thickness / 2;
+  const hinge = add(add(center, scale(direction, hingeSign * inner)), scale(swing, face));
   const thickness = Math.max(1, Math.min(doorStyleInfo(style).thickness, wall.thickness - 1));
-  const height = Math.max(10, opening.height - lining - DOOR_GAP - DOOR_FLOOR_GAP);
+  const bottom = terrace ? TERRACE_THRESHOLD + DOOR_GAP : DOOR_FLOOR_GAP;
+  const height = Math.max(10, opening.height - lining - DOOR_GAP - bottom);
   return {
     openingId: opening.id,
     style,
@@ -161,7 +237,7 @@ export function doorLayout(wall: Wall, opening: Opening, rooms: readonly Room[])
     width: Math.max(10, 2 * inner),
     height,
     thickness,
-    bottom: DOOR_FLOOR_GAP,
+    bottom,
     outside: outsideSide === 0 ? 0 : outsideSide === side ? 1 : -1,
     wallThickness: wall.thickness,
     wallHeight: wall.height,
@@ -220,6 +296,127 @@ function garageDoorLayout(
     openingWidth: opening.width,
     openingHeight: opening.height,
   };
+}
+
+// ---------------------------------------------------------------- sliding doors
+
+/** How far a sliding door reaches past the opening on each side and at the top (cm). */
+export const SLIDING_DOOR_OVERLAP = 5;
+/** Gap between the wall face and a sliding door (cm): room for the rail's holder. */
+export const SLIDING_DOOR_WALL_GAP = 1.5;
+/** Width of the frame of a lift-and-slide door (cm). */
+export const LIFT_SLIDE_FRAME = 7;
+/** How far the two panes of a lift-and-slide door overlap in the middle when closed (cm). */
+export const LIFT_SLIDE_PANE_OVERLAP = 4;
+
+/**
+ * Sliding door in front of the wall. It hangs on the wall face of the swing side (`swingFlipped` picks the
+ * other face) and slides towards the hinge side (`hingeFlipped` picks the other way). `hinge` is the middle
+ * of the closed leaf's lower edge on its wall-side face, `closed` the direction it slides to when opened,
+ * `swing` points away from the wall.
+ */
+function slidingDoorLayout(
+  wall: Wall,
+  opening: Opening,
+  center: Vec2,
+  direction: Vec2,
+  normal: Vec2,
+  finish: DoorFinish,
+  outsideSide: number,
+): DoorLayout {
+  const side = opening.swingFlipped ? -1 : 1;
+  const swing = scale(normal, side);
+  const slide = scale(direction, opening.hingeFlipped ? 1 : -1);
+  const bottom = DOOR_FLOOR_GAP;
+  const top = Math.min(opening.height + SLIDING_DOOR_OVERLAP, wall.height - 8);
+  return {
+    openingId: opening.id,
+    style: 'sliding',
+    finish,
+    center,
+    direction,
+    hinge: add(center, scale(swing, wall.thickness / 2 + SLIDING_DOOR_WALL_GAP)),
+    closed: slide,
+    swing,
+    width: opening.width + 2 * SLIDING_DOOR_OVERLAP,
+    height: Math.max(10, top - bottom),
+    thickness: doorStyleInfo('sliding').thickness,
+    bottom,
+    outside: outsideSide === 0 ? 0 : outsideSide === side ? 1 : -1,
+    wallThickness: wall.thickness,
+    wallHeight: wall.height,
+    openingWidth: opening.width,
+    openingHeight: opening.height,
+  };
+}
+
+/**
+ * Lift-and-slide door: a frame in the wall opening with two glass panes. The fixed pane stands on the
+ * outer track, the sliding one on the inner track and slides in front of the fixed one. `hinge` is the
+ * middle of the opening, `closed` the direction the sliding pane moves to (`hingeFlipped` picks the other
+ * way), `swing` points to the inside of the house. `width` is the width of one pane.
+ */
+function liftSlideLayout(
+  wall: Wall,
+  opening: Opening,
+  center: Vec2,
+  direction: Vec2,
+  normal: Vec2,
+  finish: DoorFinish,
+  outsideSide: number,
+): DoorLayout {
+  // Inside is the side with the room; with rooms on both sides (or none) the wall's left side
+  const insideSign = outsideSide === 0 ? 1 : -outsideSide;
+  const swing = scale(normal, insideSign);
+  const inner = Math.max(20, opening.width - 2 * LIFT_SLIDE_FRAME);
+  const height = Math.max(10, opening.height - 2 * LIFT_SLIDE_FRAME);
+  return {
+    openingId: opening.id,
+    style: 'lift-slide',
+    finish,
+    center,
+    direction,
+    hinge: center,
+    closed: scale(direction, opening.hingeFlipped ? 1 : -1),
+    swing,
+    width: inner / 2 + LIFT_SLIDE_PANE_OVERLAP / 2,
+    height,
+    thickness: doorStyleInfo('lift-slide').thickness,
+    bottom: LIFT_SLIDE_FRAME,
+    outside: outsideSide === 0 ? 0 : -1,
+    wallThickness: wall.thickness,
+    wallHeight: wall.height,
+    openingWidth: opening.width,
+    openingHeight: opening.height,
+  };
+}
+
+/** How far a sliding leaf or pane moves when fully open (cm). */
+export function slideTravel(layout: DoorLayout): number {
+  if (layout.style === 'lift-slide') return layout.width - LIFT_SLIDE_PANE_OVERLAP;
+  return layout.openingWidth;
+}
+
+/**
+ * Footprint of a sliding door at `openness` (0 = closed, 1 = open), plan cm. A sliding door: its leaf in
+ * front of the wall. A lift-and-slide door: the part of the doorway still closed by glass (from the fixed
+ * pane's jamb to the sliding pane's edge), through the whole wall.
+ */
+export function slidingDoorFootprint(layout: DoorLayout, openness: number): [Vec2, Vec2, Vec2, Vec2] {
+  const shift = scale(layout.closed, Math.max(0, Math.min(1, openness)) * slideTravel(layout));
+  if (layout.style === 'lift-slide') {
+    const half = layout.openingWidth / 2 - LIFT_SLIDE_FRAME;
+    const fixedJamb = add(layout.center, scale(layout.closed, half));
+    const movingEdge = add(add(layout.center, scale(layout.closed, -half)), shift);
+    const across = scale(layout.swing, layout.wallThickness / 2);
+    return [sub(fixedJamb, across), sub(movingEdge, across), add(movingEdge, across), add(fixedJamb, across)];
+  }
+  const middle = add(layout.hinge, shift);
+  const half = scale(layout.closed, layout.width / 2);
+  const depth = scale(layout.swing, layout.thickness);
+  const a = sub(middle, half);
+  const b = add(middle, half);
+  return [a, b, add(b, depth), add(a, depth)];
 }
 
 /** One section of a garage door: lower edge on the track and how far it leans towards the room. */
@@ -286,6 +483,7 @@ export function garageDoorClearance(layout: DoorLayout, openness: number): numbe
 /** Footprint of the leaf opened by `angle` (radians, 0 = closed), in plan cm. Convex, four corners. */
 export function doorLeafFootprint(layout: DoorLayout, angle: number): [Vec2, Vec2, Vec2, Vec2] {
   if (layout.style === 'garage') return garageDoorFootprint(layout);
+  if (isSlidingStyle(layout.style)) return slidingDoorFootprint(layout, angle / DOOR_OPEN_ANGLE);
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const along = add(scale(layout.closed, cos), scale(layout.swing, sin));

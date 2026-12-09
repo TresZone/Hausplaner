@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import type { DoorFinishInfo } from '../catalog/doors';
+/** Look of a door, frame or window frame: lacquer in a color, or wood with grain. */
+export interface FinishLook {
+  /** Identifies the look in the material cache. */
+  readonly id: string;
+  readonly color: string;
+  readonly roughness: number;
+  readonly wood?: boolean;
+}
 import { findSurfaceMaterial, type SurfaceMaterial } from '../catalog/materials';
 import type { RenderMode } from './renderSettings';
 import type { TextureCache } from './textureCache';
@@ -55,7 +62,7 @@ export class SurfaceMaterials {
    * Door leaf and frame. Lacquer is smooth and needs no texture; wood gets a fine, tinted grain
    * running up the door (see viewer3d/doors.ts for the texture coordinates).
    */
-  door(finish: DoorFinishInfo): THREE.MeshStandardMaterial {
+  door(finish: FinishLook): THREE.MeshStandardMaterial {
     const key = `door-${finish.id}|door`;
     let material = this.cache.get(key);
     if (material) return material;

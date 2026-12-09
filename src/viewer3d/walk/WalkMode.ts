@@ -3,7 +3,7 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import type { Floor, Project } from '../../model/types';
 import { labelPoint, pointInPolygon, polygonArea } from '../../utils/geometry';
 import type { Vec2 } from '../../utils/vec2';
-import { DoorStates, nearbyDoorObstacles, targetDoor } from './doors';
+import { DoorStates, ensureDoorStart, nearbyDoorObstacles, targetDoor } from './doors';
 import {
   type BodyState,
   type GroundHeight,
@@ -247,7 +247,7 @@ export class WalkMode {
     this.obstacles = world.obstacles;
     this.doors = world.doors;
     // Garage doors start closed and move slowly
-    for (const door of this.doors) if (door.layout.style === 'garage') this.doorStates.ensure(door.layout.openingId, false, true);
+    for (const door of this.doors) ensureDoorStart(this.doorStates, door.layout);
     this.ground = worldGround(world);
     if (this.active) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
   }

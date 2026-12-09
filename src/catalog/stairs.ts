@@ -1,4 +1,4 @@
-import type { StairConfig } from '../model/types';
+import type { StairConfig, StairConstruction } from '../model/types';
 import type { CatalogItem, Part, StairRailPoint } from './types';
 
 /**
@@ -181,6 +181,72 @@ function spiral(diameter: number): CatalogItem {
 
 // ---------------------------------------------------------------- stairs made to measure (format 7)
 
+/** Open stair (format 8): thickness of a floating tread, of the steel plates and how far they reach down (cm). */
+const OPEN_TREAD = 5;
+const STRINGER_THICKNESS = 1.5;
+const STRINGER_DEPTH = 26;
+const STEEL_COLOR = '#2f3236';
+
+/** Steel plate under the side of a tread (not walkable: a prism, see walk/physics.ts). */
+const stringerPlate = (x: number, y: number, w: number, d: number, bottom: number, top: number): Part => ({
+  shape: 'prism',
+  x,
+  y,
+  z: bottom,
+  w,
+  d,
+  h: top - bottom,
+  color: STEEL_COLOR,
+  // Powder-coated steel: smooth, no brushed grain
+  finish: 'lacquer',
+  sharp: true,
+});
+
+/** Storage under the stair: lowest height (cm) of the steps above the door and the door's size. */
+const STORAGE_DOOR_WIDTH = 70;
+const STORAGE_DOOR_MAX_HEIGHT = 190;
+const STORAGE_DOOR_MIN_HEIGHT = 100;
+const STORAGE_DOOR_COLOR = '#ebe8e1';
+
+/**
+ * Door of the storage cupboard in the side of the first flight (the right side, the left one when the
+ * stair turns right), where the steps above are high enough. It is a front with a handle: the cupboard
+ * behind it is part of the solid stair.
+ */
+function storageDoor(
+  config: StairConfig,
+  width: number,
+  depth: number,
+  riseOf: (index: number) => number,
+  mx: (x: number) => number,
+): Part[] {
+  const { shape, risers, tread, landingAfter: a } = config;
+  const d = depth / 2;
+  // The first flight runs from +y to −y along the right side (straight: over the whole width)
+  const side = width / 2;
+  const steps = shape === 'straight' ? (a > 0 ? a : risers) : a;
+  if (steps < 2) return [];
+  // Front edge (y) of step i in the first flight; U stairs start further back when the second flight is longer
+  const firstFront = shape === 'u' ? -d + config.landingDepth + a * tread : d;
+  const frontOf = (i: number) => firstFront - i * tread;
+  // The door goes as far back as possible: its top must stay under the steps above it
+  const backEdge = frontOf(steps);
+  const doorBack = backEdge + 5;
+  const doorFront = Math.min(frontOf(0) - 5, doorBack + STORAGE_DOOR_WIDTH);
+  if (doorFront - doorBack < 40) return [];
+  // Lowest step above the door: the one over its front edge
+  const index = Math.max(0, Math.floor((firstFront - doorFront) / tread));
+  const height = Math.min(STORAGE_DOOR_MAX_HEIGHT, riseOf(index) - 12);
+  if (height < STORAGE_DOOR_MIN_HEIGHT) return [];
+  const x = mx(side + 0.4);
+  const y = (doorBack + doorFront) / 2;
+  const w = doorFront - doorBack;
+  return [
+    { shape: 'box', x, y, z: 2, w: 0.8, d: w, h: height, color: STORAGE_DOOR_COLOR, finish: 'paint', sharp: true },
+    { shape: 'box', x: mx(side + 1), y: doorFront - 8, z: 95, w: 1.5, d: 2, h: 22, color: '#9da2a8', finish: 'metal' },
+  ];
+}
+
 /** Catalog id of the stair made to measure; its shape and dimensions are stored in PlacedObject.stair. */
 export const CUSTOM_STAIR_ID = 'stair-custom';
 
@@ -216,6 +282,7 @@ export function normalizeStairConfig(config: Partial<StairConfig> | undefined): 
   // L and U need at least one step before and after the landing; straight stairs may have no landing (0)
   const minLanding = shape === 'straight' ? 0 : 1;
   const landingAfter = Math.round(Math.min(Math.max(Number.isFinite(base.landingAfter) ? base.landingAfter : 0, minLanding), risers - 2));
+  const construction = isStairConstruction(base.construction) && base.construction !== 'solid' ? base.construction : undefined;
   return {
     shape,
     turn: base.turn === 'right' ? 'right' : 'left',
@@ -225,8 +292,13 @@ export function normalizeStairConfig(config: Partial<StairConfig> | undefined): 
     landingAfter: Math.max(landingAfter, minLanding),
     landingDepth: clampTo(base.landingDepth, STAIR_LIMITS.landingDepth, DEFAULT_STAIR_CONFIG.landingDepth),
     gap: clampTo(base.gap, STAIR_LIMITS.gap, DEFAULT_STAIR_CONFIG.gap),
+    // Solid is the default and is not written, so older files and new ones stay alike
+    ...(construction ? { construction } : {}),
   };
 }
+
+export const STAIR_CONSTRUCTIONS: readonly StairConstruction[] = ['solid', 'open', 'storage'];
+export const isStairConstruction = (value: unknown): value is StairConstruction => STAIR_CONSTRUCTIONS.includes(value as StairConstruction);
 
 /**
  * A stair made to measure takes its size from its config. A stretch in x/y (scale, e.g. written by another
@@ -267,7 +339,7 @@ export function stairConfigWithScale(config: StairConfig, sx: number, sy: number
 
 /** Stable key of a config, used as the id of the generated item (furniture models are cached per id). */
 const configKey = (c: StairConfig) =>
-  `${CUSTOM_STAIR_ID}:${c.shape}:${c.turn}:${c.width}:${c.risers}:${c.tread}:${c.landingAfter}:${c.landingDepth}:${c.gap}`;
+  `${CUSTOM_STAIR_ID}:${c.shape}:${c.turn}:${c.width}:${c.risers}:${c.tread}:${c.landingAfter}:${c.landingDepth}:${c.gap}:${c.construction ?? 'solid'}`;
 
 const customCache = new Map<string, CatalogItem>();
 
@@ -301,9 +373,27 @@ function buildCustomStair(config: StairConfig, id: string): CatalogItem {
     const [l, r] = mirror ? [-x1, -x0] : [x0, x1];
     return [{ x: l, y: y0 }, { x: r, y: y0 }, { x: r, y: y1 }, { x: l, y: y1 }];
   };
-  /** Step block between x0..x1 and y0..y1 (unmirrored coordinates). */
-  const block = (x0: number, y0: number, x1: number, y1: number, top: number) =>
-    parts.push(step(mx((x0 + x1) / 2), (y0 + y1) / 2, x1 - x0, y1 - y0, top));
+  const construction = config.construction ?? 'solid';
+  /**
+   * Step between x0..x1 and y0..y1 (unmirrored coordinates), walked along `along`. Solid: a block down to
+   * the floor. Open: a floating tread with a steel plate under each side; the plates of neighboring steps
+   * overlap into a stepped steel stringer, and the space under the stair stays free.
+   */
+  const block = (x0: number, y0: number, x1: number, y1: number, top: number, along: 'x' | 'y' = 'y') => {
+    if (construction !== 'open') {
+      parts.push(step(mx((x0 + x1) / 2), (y0 + y1) / 2, x1 - x0, y1 - y0, top));
+      return;
+    }
+    const treadBottom = Math.max(0, top - OPEN_TREAD);
+    parts.push(step(mx((x0 + x1) / 2), (y0 + y1) / 2, x1 - x0, y1 - y0, top, treadBottom));
+    const plates: Array<[number, number, number, number]> =
+      along === 'y'
+        ? [[x0, y0, x0 + STRINGER_THICKNESS, y1], [x1 - STRINGER_THICKNESS, y0, x1, y1]]
+        : [[x0, y0, x1, y0 + STRINGER_THICKNESS], [x0, y1 - STRINGER_THICKNESS, x1, y1]];
+    for (const [px0, py0, px1, py1] of plates) {
+      parts.push(stringerPlate(mx((px0 + px1) / 2), (py0 + py1) / 2, px1 - px0, py1 - py0, Math.max(0, treadBottom - STRINGER_DEPTH), treadBottom + 0.5));
+    }
+  };
   const r = (x: number, y: number, z: number) => rail(mx(x), y, z);
   let width: number;
   let depth: number;
@@ -350,7 +440,7 @@ function buildCustomStair(config: StairConfig, id: string): CatalogItem {
     block(flightX0, -d, hw, -d + w + OVERLAP, riseOf(a));
     for (let i = 0; i < b; i++) {
       const x1 = flightX0 - i * tread + OVERLAP; // towards the landing (+x)
-      block(flightX0 - (i + 1) * tread, -d, x1, -d + w, riseOf(a + 1 + i));
+      block(flightX0 - (i + 1) * tread, -d, x1, -d + w, riseOf(a + 1 + i), 'x');
     }
     cutouts.push(box(flightX0, -d, hw, d), box(-hw, -d, flightX0, -d + w));
     railingSides.push(
@@ -386,7 +476,7 @@ function buildCustomStair(config: StairConfig, id: string): CatalogItem {
       const front = landingEdge + a * tread;
       block(rightX0, front - (i + 1) * tread, hw, front - i * tread + extra, riseOf(i));
     }
-    block(-hw, -d, hw, landingEdge + OVERLAP, riseOf(a));
+    block(-hw, -d, hw, landingEdge + OVERLAP, riseOf(a), 'x');
     for (let i = 0; i < b; i++) {
       const y0 = landingEdge + i * tread - OVERLAP; // towards the landing (−y)
       block(-hw, y0, leftX1, landingEdge + (i + 1) * tread, riseOf(a + 1 + i));
@@ -417,6 +507,8 @@ function buildCustomStair(config: StairConfig, id: string): CatalogItem {
       ],
     );
   }
+
+  if (construction === 'storage') parts.push(...storageDoor(config, width, depth, riseOf, mx));
 
   const names: Record<StairConfig['shape'], string> = {
     straight: a > 0 ? 'Gerade Treppe mit Podest' : 'Gerade Treppe',

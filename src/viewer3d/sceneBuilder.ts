@@ -14,11 +14,22 @@ import type { RenderMode } from './renderSettings';
 import type { SurfaceMaterials } from './surfaceMaterials';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import { type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
-import { buildDoorLeaf, buildGarageDoor, doorFrameGeometry } from './doors';
-import { doorFinishInfo, doorLayout } from '../catalog/doors';
+import { buildDoorLeaf, buildGarageDoor, buildSlidingDoor, doorFrameGeometry, doorUVs } from './doors';
+import {
+  TERRACE_FRAME_DEPTH,
+  TERRACE_FRAME_WIDTH,
+  TERRACE_THRESHOLD,
+  type FrameColorInfo,
+  doorFinishInfo,
+  doorLayout,
+  frameColorInfo,
+  frameColorsBySide,
+  hasFrameColors,
+  isSlidingStyle,
+} from '../catalog/doors';
 
-const FRAME_WIDTH = 6; // cm
-const FRAME_DEPTH = 8; // cm
+const FRAME_WIDTH = TERRACE_FRAME_WIDTH; // cm, same frame for windows and terrace doors
+const FRAME_DEPTH = TERRACE_FRAME_DEPTH; // cm
 
 /** Everything the scene builder needs besides the model: materials and the furniture library. */
 export interface SceneContext {
@@ -157,16 +168,35 @@ export function buildFloor(
   // Windows and doors
   const realistic = context.mode === 'realistic';
   const wallById = new Map(floor.walls.map((wall) => [wall.id, wall]));
-  const frames: THREE.BufferGeometry[] = [];
-  const selectedFrames: THREE.BufferGeometry[] = [];
-  // Door linings and casings, merged per finish (one draw call each)
+  // Door linings and casings and window frames, merged per finish or color (one draw call each)
   const doorFrames = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const windowFrames = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const addTo = (frames: Map<THREE.Material, THREE.BufferGeometry[]>, material: THREE.Material, geometries: readonly THREE.BufferGeometry[]) => {
+    if (geometries.length === 0) return;
+    const list = frames.get(material) ?? [];
+    list.push(...geometries);
+    frames.set(material, list);
+  };
+  const addFrames = (material: THREE.Material, geometries: readonly THREE.BufferGeometry[]) => addTo(doorFrames, material, geometries);
+  const addWindowFrames = (material: THREE.Material, geometries: readonly THREE.BufferGeometry[]) => addTo(windowFrames, material, geometries);
+  const frameMaterial = (info: FrameColorInfo) => surfaces.door({ ...info, id: `frame-${info.id}` });
+  /** Window-like frame of a window or terrace door, each side of the wall in its own color. */
+  const addColoredFrame = (wall: Wall, opening: Opening, isSelected: boolean, door: boolean) => {
+    const halves = windowFrame(wall, opening, door);
+    if (isSelected) {
+      addWindowFrames(materials.openingSelected, [...halves.left, ...halves.right]);
+      return;
+    }
+    const colors = frameColorsBySide(wall, opening, floor.rooms);
+    addWindowFrames(frameMaterial(frameColorInfo(colors.left)), halves.left);
+    addWindowFrames(frameMaterial(frameColorInfo(colors.right)), halves.right);
+  };
   for (const opening of floor.openings) {
     const wall = wallById.get(opening.wallId);
     if (!wall) continue;
     const isSelected = selected.has(opening.id);
     if (opening.kind === 'window') {
-      (isSelected ? selectedFrames : frames).push(...windowFrame(wall, opening));
+      addColoredFrame(wall, opening, isSelected, false);
       group.add(windowGlass(wall, opening, realistic ? materials.glassRealistic : materials.glass));
       // Floor-to-ceiling windows have no sill block: without a floor strip the ground (lawn) shows through
       // the wall's thickness below the frame
@@ -177,15 +207,25 @@ export function buildFloor(
     } else {
       const layout = doorLayout(wall, opening, floor.rooms);
       if (layout) {
-        const finish = isSelected ? materials.openingSelected : surfaces.door(doorFinishInfo(layout.finish));
+        const colored = hasFrameColors(layout.style);
+        const finish = isSelected
+          ? materials.openingSelected
+          : colored
+            ? frameMaterial(frameColorInfo(opening.frameInside))
+            : surfaces.door(doorFinishInfo(layout.finish));
+        const outer = isSelected ? finish : colored ? frameMaterial(frameColorInfo(opening.frameOutside)) : finish;
         const frame = doorFrameGeometry(layout, wall.height);
-        if (frame) {
-          const list = doorFrames.get(finish) ?? [];
-          list.push(frame);
-          doorFrames.set(finish, list);
-        }
-        const doorMaterials = { leaf: finish, glass: materials.doorGlass, handle: materials.doorHandle };
-        group.add(layout.style === 'garage' ? buildGarageDoor(layout, doorMaterials) : buildDoorLeaf(layout, doorMaterials));
+        if (frame) addFrames(finish, [frame]);
+        if (layout.style === 'terrace') addColoredFrame(wall, opening, isSelected, true);
+        const glass = realistic ? materials.glassRealistic : materials.doorGlass;
+        const doorMaterials = { leaf: finish, outer, glass: colored ? glass : materials.doorGlass, handle: materials.doorHandle };
+        group.add(
+          layout.style === 'garage'
+            ? buildGarageDoor(layout, doorMaterials)
+            : isSlidingStyle(layout.style)
+              ? buildSlidingDoor(layout, doorMaterials)
+              : buildDoorLeaf(layout, doorMaterials),
+        );
       }
       // Floor through the doorway (room floors end at the wall surface): use the floor of a neighboring room
       const room = openingFloorRoom(wall, floor.rooms);
@@ -195,8 +235,11 @@ export function buildFloor(
       }
     }
   }
-  if (frames.length > 0) group.add(mergedMesh(frames, materials.frame, 'window-frames'));
-  if (selectedFrames.length > 0) group.add(mergedMesh(selectedFrames, materials.openingSelected, 'window-frames-selected'));
+  let windowFrameIndex = 0;
+  for (const [material, geometries] of windowFrames) {
+    group.add(mergedMesh(geometries, material, windowFrameIndex === 0 ? 'window-frames' : `window-frames:${windowFrameIndex}`));
+    windowFrameIndex += 1;
+  }
   let frameIndex = 0;
   for (const [material, geometries] of doorFrames) group.add(mergedMesh(geometries, material, `door-frames:${frameIndex++}`));
 
@@ -669,22 +712,35 @@ function localBox(
   return geometry;
 }
 
-function windowFrame(wall: Wall, opening: Opening): THREE.BufferGeometry[] {
+/**
+ * Frame of a window (or the fixed frame of a terrace door, `door`: low threshold, no mullion), split in two
+ * halves across the wall: `left` on the wall's left side (+normal), `right` on the other, so each side can
+ * have its own color. Texture coordinates in meters, so wood grain has the right size.
+ */
+function windowFrame(wall: Wall, opening: Opening, door = false): { left: THREE.BufferGeometry[]; right: THREE.BufferGeometry[] } {
   const a = axes(wall, opening);
   const w = opening.width;
   const h = opening.height;
   const s = opening.sillHeight;
   const f = FRAME_WIDTH;
+  const bottom = door ? DOOR_THRESHOLD : f;
   const depth = Math.min(FRAME_DEPTH, wall.thickness);
-  return [
-    localBox(a, { along: w, height: f, across: depth }, { along: 0, bottom: s }),
-    localBox(a, { along: w, height: f, across: depth }, { along: 0, bottom: s + h - f }),
-    localBox(a, { along: f, height: h - 2 * f, across: depth }, { along: -w / 2 + f / 2, bottom: s + f }),
-    localBox(a, { along: f, height: h - 2 * f, across: depth }, { along: w / 2 - f / 2, bottom: s + f }),
-    // Middle mullion for wide windows
-    ...(w > 110 ? [localBox(a, { along: f, height: h - 2 * f, across: depth }, { along: 0, bottom: s + f })] : []),
+  const boxes: Array<{ along: number; height: number; at: number; bottom: number }> = [
+    { along: w, height: bottom, at: 0, bottom: s },
+    { along: w, height: f, at: 0, bottom: s + h - f },
+    { along: f, height: h - bottom - f, at: -w / 2 + f / 2, bottom: s + bottom },
+    { along: f, height: h - bottom - f, at: w / 2 - f / 2, bottom: s + bottom },
   ];
+  // Middle mullion for wide windows
+  if (!door && w > 110) boxes.push({ along: f, height: h - 2 * f, at: 0, bottom: s + f });
+  const half = (side: 1 | -1) =>
+    boxes.map((piece) =>
+      doorUVs(localBox(a, { along: piece.along, height: piece.height, across: depth / 2 }, { along: piece.at, bottom: piece.bottom, across: (side * depth) / 4 })),
+    );
+  return { left: half(1), right: half(-1) };
 }
+/** Threshold of a terrace door's frame (cm): low, so one can step over it. */
+const DOOR_THRESHOLD = TERRACE_THRESHOLD;
 
 function windowGlass(wall: Wall, opening: Opening, material: THREE.Material): THREE.Mesh {
   const a = axes(wall, opening);

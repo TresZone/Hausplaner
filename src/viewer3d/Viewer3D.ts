@@ -45,8 +45,8 @@ import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwel
 import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache } from './textureCache';
 import { type WalkStatus, WalkMode } from './walk/WalkMode';
-import { DoorStates } from './walk/doors';
-import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyGarageDoor } from './doors';
+import { DoorStates, ensureDoorStart } from './walk/doors';
+import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyMovingDoor } from './doors';
 import { DOOR_OPEN_ANGLE } from '../catalog/doors';
 import { VRMode } from './xr/VRMode';
 import {
@@ -849,7 +849,7 @@ export class Viewer3D {
   private applyDoorAngles(): void {
     for (const { object, data } of this.doorPivots) object.rotation.y = data.sign * this.doorStates.angle(data.id);
     for (const { object, data } of this.garageDoors) {
-      applyGarageDoor(object, data.layout, this.doorStates.angle(data.id) / DOOR_OPEN_ANGLE);
+      applyMovingDoor(object, data.layout, this.doorStates.angle(data.id) / DOOR_OPEN_ANGLE);
     }
   }
 
@@ -1412,8 +1412,9 @@ export class Viewer3D {
       if (data) this.doorPivots.push({ object, data });
       const garage = object.userData[GARAGE_DOOR] as GarageDoorData | undefined;
       if (garage) {
-        // Garage doors start closed (a garage seen from outside) and move slowly, like a motor-driven door
-        this.doorStates.ensure(garage.id, false, true);
+        // Garage doors start closed (a garage seen from outside) and move slowly, like a motor-driven door;
+        // sliding doors start open as drawn, lift-and-slide doors closed
+        ensureDoorStart(this.doorStates, garage.layout);
         this.garageDoors.push({ object, data: garage });
       }
     });

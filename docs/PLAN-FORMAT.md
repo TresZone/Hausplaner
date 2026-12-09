@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 7` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 8` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 7,
+  "version": 8,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -77,10 +77,11 @@ Grundgerüst:
 - Nur Türen, optional:
   - `swingFlipped: true` – Türblatt öffnet zur anderen Wandseite. Ohne: zur „linken“ Seite der Wand (siehe Wände: bei einer Wand von links nach rechts ist das **unten**, bei einer Wand von oben nach unten **links**). So rechnest du es aus: Liegt der Raum, in den die Tür aufgehen soll, auf der linken Seite der Wandrichtung, `swingFlipped` weglassen, sonst `true`.
   - `hingeFlipped: true` – Türband auf der Seite des Wandendes (`end`) statt des Wandanfangs (`start`).
-  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
-  - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite`.
+  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`), ab Format 8 außerdem `terrace` (Terrassentür: Glastür mit Fensterrahmen, übliche Größe `101 × 215`), `sliding` (Schiebetür, läuft vor der Wand zur Seite; `swingFlipped` wählt die Wandseite, `hingeFlipped` die Richtung) und `lift-slide` (Hebeschiebetür zur Terrasse, übliche Größe `240 × 215`; `hingeFlipped` wählt, welcher Flügel schiebt). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
+  - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite` (nicht bei `terrace` und `lift-slide`: die haben Rahmenfarben).
+- Fenster, Terrassentüren und Hebeschiebetüren, optional (ab Format 8): `frameInside` und `frameOutside` – Rahmenfarbe innen und außen: `white`, `grey` (Silbergrau), `anthracite`, `black`, `oak`. Ohne Angabe: weiß. Innen und außen richten sich nach den Räumen, nicht nach der Wandrichtung.
 - **Garagentore (`doorStyle: "garage"`): `swingFlipped` weglassen!** Ein Garagentor fährt beim Öffnen automatisch nach oben unter die Decke **in den Raum hinein** (in die Garage), egal wie die Wand läuft. Hier bedeutet `swingFlipped: true` „läuft aus dem Raum hinaus“, also fast immer falsch. Würde ein Garagentor nach außen fahren, dreht die App es beim Öffnen selbst um und meldet das.
-- **Schiebetüren und Hebeschiebetüren** gibt es (noch) nicht als eigene Tür: als bodentiefes Fenster eintragen (`kind: "window"`, `sillHeight: 0`, Höhe z. B. `213.5`–`230`).
+- **Schiebetüren und Hebeschiebetüren** als Tür mit `doorStyle: "sliding"` bzw. `"lift-slide"` eintragen (ab Format 8), nicht mehr als Fenster.
 
 ## 5. Räume (`rooms`)
 
@@ -142,6 +143,7 @@ Treppen haben optional `railing`: `"bars"` (Holz-Handlauf mit Stäben), `"rods"`
 | `landingAfter` | Steigungen vor dem Podest. Gerade Treppe: `0` = ohne Podest. L/U: mindestens 1. Das Podest zählt selbst als eine Steigung |
 | `landingDepth` | Gerade Treppe: Länge des Podests in Laufrichtung. U-Treppe: Tiefe des Podests. L-Treppe: nicht benutzt (Podest = Laufbreite × Laufbreite) |
 | `gap` | Nur U: Abstand zwischen den beiden Läufen (Treppenauge) in cm |
+| `construction` | Optional, ab Format 8: `solid` (massiv, Standard), `open` (schwebende Stufen auf Stahlwange, darunter frei), `storage` (massiv mit Tür zum Abstellraum seitlich am ersten Lauf) |
 
 Die Grundfläche ergibt sich **nur** aus den Maßen. **Bei `stair-custom` kein `scale` angeben** (auch nicht `z`: die Höhe folgt der Geschosshöhe von selbst). Passt die Grundfläche nicht zum Treppenhaus im Plan, die Maße ändern, nicht strecken: Beispiel U-Treppe in einem 220 × 260 cm großen Treppenhaus mit 10 cm Auge → `width` = (220 − 10) ÷ 2 = 105, und `landingDepth` + Stufen × `tread` = 260. Ein trotzdem angegebenes `scale.x`/`scale.y` rechnet die App beim Öffnen in die Maße um und meldet das.
 
