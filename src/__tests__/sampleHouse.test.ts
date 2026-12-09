@@ -6,8 +6,8 @@ import { parseProject, serializeProject } from '../io/projectJson';
 import { mainParcel } from '../model/parcels';
 import { SAMPLE_STAIR_CENTER, createSampleProject } from '../model/sampleProject';
 import { floorsBottomUp, stairSideRailings, stairwellRailings } from '../model/stairs';
-import type { Floor, PlacedObject, Vec2 } from '../model/types';
-import { pointInPolygon, signedArea } from '../utils/geometry';
+import { SURROUNDING_KINDS, type Floor, type PlacedObject, type Vec2 } from '../model/types';
+import { pointInPolygon, polygonCentroid, signedArea } from '../utils/geometry';
 
 const sample = createSampleProject();
 const [ground, upper] = floorsBottomUp(sample) as [Floor, Floor];
@@ -133,9 +133,15 @@ describe('sample house', () => {
     for (const corner of [{ x: -18, y: -18 }, { x: 1518, y: -18 }, { x: 1518, y: 1018 }, { x: -18, y: 1018 }]) {
       expect(pointInPolygon(corner, plot.polygon)).toBe(true);
     }
-    for (const area of sample.site.areas) {
+    // The garden lies on the plot; the street and the neighbours' houses around it
+    for (const area of sample.site.areas.filter((item) => !SURROUNDING_KINDS.includes(item.kind))) {
       for (const point of area.polygon) expect(pointInPolygon(point, plot.polygon)).toBe(true);
     }
+    for (const area of sample.site.areas.filter((item) => SURROUNDING_KINDS.includes(item.kind))) {
+      expect(pointInPolygon(polygonCentroid(area.polygon), plot.polygon)).toBe(false);
+    }
+    expect(sample.site.areas.filter((area) => area.kind === 'sidewalk')).toHaveLength(2);
+    expect(sample.site.areas.filter((area) => area.kind === 'neighbour')).toHaveLength(4);
   });
 
   it('survives saving and loading unchanged', () => {

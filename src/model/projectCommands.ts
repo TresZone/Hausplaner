@@ -227,7 +227,7 @@ export function addSiteArea(project: Project, area: SiteArea): ProjectEditComman
 
 export function updateSiteAreas(
   project: Project,
-  changes: ReadonlyMap<Id, Partial<Pick<SiteArea, 'kind' | 'polygon'>>>,
+  changes: ReadonlyMap<Id, Partial<Pick<SiteArea, 'kind' | 'polygon' | 'height'>>>,
   label = 'Fläche ändern',
 ): ProjectEditCommand {
   const areas = project.site.areas.map((area) => {

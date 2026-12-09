@@ -1,5 +1,9 @@
 import { autoPlaceHouse, houseFit, placeHouse, turnPlanAndPlot } from '../model/housePlacement';
-import { mainParcel, type ParcelData, placeParcels, removePlot, setPlot, setProjectMode } from '../model/parcels';
+import { mainParcel, type ParcelData, placeParcels, planToUtm, removePlot, setPlot, setProjectMode } from '../model/parcels';
+import { removeSurroundings, setSurroundings, surroundingAreas } from '../model/surroundings';
+import { loadSurroundings, SURROUNDING_RADIUS } from '../io/online/surroundings';
+import { OnlineError } from '../io/online/onlineFetch';
+import { polygonCentroid } from '../utils/geometry';
 import { formatMeters } from '../utils/format';
 import type { ProjectMode, Vec2 } from '../model/types';
 import { boundsOf } from '../utils/geometry';
@@ -85,3 +89,51 @@ export function removeThePlot(services: EditorServices): void {
 }
 
 export const openPlotDialog = (services: EditorServices) => services.editor.set({ plotDialogOpen: true });
+
+/** True if the surroundings can be loaded: an online project with a plot from the land registry. */
+export function canLoadSurroundings(services: EditorServices): boolean {
+  const project = services.project.project;
+  return project.mode === 'online' && project.site.geo !== undefined && mainParcel(project.site) !== undefined;
+}
+
+/**
+ * Loads the neighbouring houses and the streets (with sidewalks) around the plot from the land registry of
+ * Hessen and puts them into the plan as one undo step. Loading again replaces what was loaded before.
+ */
+export async function loadTheSurroundings(services: EditorServices, signal?: AbortSignal): Promise<void> {
+  const before = services.project.project;
+  const main = mainParcel(before.site);
+  const geo = before.site.geo;
+  if (before.mode !== 'online' || !geo || !main) return;
+  const center = planToUtm(geo, polygonCentroid(main.polygon));
+  services.editor.notify('Nachbarhäuser und Straßen werden geladen …');
+  const end = services.editor.busy.begin();
+  try {
+    const data = await loadSurroundings(before.mode, center, { signal });
+    const project = services.project.project;
+    // Another house was opened or the plot was removed meanwhile: nothing to do
+    if (project.id !== before.id || !project.site.geo) return;
+    const areas = surroundingAreas(project, data, center, SURROUNDING_RADIUS);
+    if (areas.length === 0) {
+      services.editor.notify('Rund um das Grundstück stehen im Kataster keine Häuser oder Straßen.');
+      return;
+    }
+    services.project.execute(setSurroundings(project, areas));
+    const houses = areas.filter((area) => area.kind === 'neighbour').length;
+    const streets = areas.filter((area) => area.kind === 'road').length;
+    services.editor.notify(`Umgebung geladen: ${houses} Gebäude und ${streets} ${streets === 1 ? 'Straßenstück' : 'Straßenstücke'}.`);
+  } catch (error) {
+    if (error instanceof OnlineError && error.kind === 'aborted') return;
+    const reason = error instanceof Error ? error.message : 'unbekannter Fehler';
+    services.editor.notify(`Die Umgebung konnte nicht geladen werden: ${reason}`, 'error');
+  } finally {
+    end();
+  }
+}
+
+export function removeTheSurroundings(services: EditorServices): void {
+  const project = services.project.project;
+  if (!project.site.areas.some((area) => area.cadastre)) return;
+  services.project.execute(removeSurroundings(project));
+  services.editor.notify('Umgebung entfernt (selbst gezeichnete Flächen bleiben)');
+}

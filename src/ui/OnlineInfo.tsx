@@ -39,7 +39,7 @@ export function OnlineInfo() {
 export function PlotSources() {
   return (
     <p className="note plot-sources">
-      Flurstücke: Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Datenlizenz Deutschland – Zero – 2.0.
+      Flurstücke, Gebäude und Straßen: Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Datenlizenz Deutschland – Zero – 2.0.
       Adresssuche: © OpenStreetMap-Mitwirkende (ODbL).
     </p>
   );

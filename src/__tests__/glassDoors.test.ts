@@ -54,8 +54,8 @@ describe('format 8: new doors and frame colors', () => {
       ],
     };
     const old = parseProject(JSON.stringify(v7));
-    expect(MODEL_VERSION).toBe(8);
-    expect(old.version).toBe(8);
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(8);
+    expect(old.version).toBe(MODEL_VERSION);
     expect(old.floors[0]!.openings[0]).toMatchObject({ doorStyle: 'glass' });
     expect(old.floors[0]!.openings[0]!.frameInside).toBeUndefined();
 

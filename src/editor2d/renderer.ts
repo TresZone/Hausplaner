@@ -1,6 +1,6 @@
 import { canvasMeasure, drawTextBlock, fitText } from './textLayout';
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Opening, Parcel, PlacedObject, Room, SiteArea, SiteAreaKind, Wall } from '../model/types';
+import { NEIGHBOUR_HEIGHT, type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type Wall } from '../model/types';
 import { parcelArea } from '../model/parcels';
 import { boundsOf, labelPoint } from '../utils/geometry';
 import { formatMeters, formatSquareMeters } from '../utils/format';
@@ -90,7 +90,14 @@ export const SITE_KINDS: ReadonlyArray<{ readonly id: SiteAreaKind; readonly nam
   { id: 'gravel', name: 'Kies', color: '#d2c7b1' },
   { id: 'bed', name: 'Beet', color: '#86624a' },
   { id: 'water', name: 'Wasser', color: '#5a9fcf' },
+  { id: 'road', name: 'Straße', color: '#6b6e73' },
+  { id: 'sidewalk', name: 'Gehweg', color: '#bdb8ae' },
+  { id: 'neighbour', name: 'Nachbarhaus', color: '#8f949b' },
 ];
+
+/** Drawing order in the plan: streets at the bottom, neighbouring houses on top of everything else. */
+const SITE_LAYER: Partial<Record<SiteAreaKind, number>> = { road: -2, sidewalk: -1, neighbour: 1 };
+const siteLayer = (area: SiteArea) => SITE_LAYER[area.kind] ?? 0;
 
 export const siteKindInfo = (kind: SiteAreaKind) => SITE_KINDS.find((entry) => entry.id === kind) ?? SITE_KINDS[0]!;
 
@@ -497,12 +504,14 @@ function tracePoints(ctx: CanvasRenderingContext2D, view: ViewState, points: rea
 function drawSite(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
   const COLORS = input.palette;
   const dark = COLORS.background === PLAN_PALETTES.dark.background;
-  for (const area of input.siteAreas) {
+  const areas = [...input.siteAreas].sort((a, b) => siteLayer(a) - siteLayer(b));
+  for (const area of areas) {
     if (area.polygon.length < 3) continue;
     const info = siteKindInfo(area.kind);
+    const neighbour = area.kind === 'neighbour';
     ctx.beginPath();
     tracePoints(ctx, view, area.polygon);
-    ctx.globalAlpha = dark ? 0.35 : 0.5;
+    ctx.globalAlpha = neighbour ? (dark ? 0.6 : 0.75) : dark ? 0.35 : 0.5;
     ctx.fillStyle = info.color;
     ctx.fill();
     ctx.globalAlpha = 1;
@@ -510,6 +519,7 @@ function drawSite(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderI
     ctx.strokeStyle = selected ? COLORS.wallSelected : area.id === input.hoverId ? COLORS.wallHover : info.color;
     ctx.lineWidth = selected ? 2 : 1;
     ctx.stroke();
+    if (neighbour) hatch(ctx, view, area.polygon, dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.16)');
     // Name in the middle when there is room for it
     const bounds = screenBounds(view, area.polygon);
     if (bounds && bounds.maxX - bounds.minX > 60 && bounds.maxY - bounds.minY > 24) {
@@ -519,10 +529,31 @@ function drawSite(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderI
       ctx.textBaseline = 'middle';
       ctx.fillStyle = COLORS.roomText;
       ctx.globalAlpha = 0.75;
-      ctx.fillText(info.name, label.x, label.y);
+      ctx.fillText(neighbour ? `${info.name} · ${formatMeters(area.height ?? NEIGHBOUR_HEIGHT)}` : info.name, label.x, label.y);
       ctx.globalAlpha = 1;
     }
   }
+}
+
+/** Diagonal lines inside a polygon (neighbouring houses: built, but not ours). */
+function hatch(ctx: CanvasRenderingContext2D, view: ViewState, polygon: readonly Vec2[], color: string): void {
+  const bounds = screenBounds(view, polygon);
+  if (!bounds) return;
+  ctx.save();
+  ctx.beginPath();
+  tracePoints(ctx, view, polygon);
+  ctx.clip();
+  ctx.beginPath();
+  const spacing = 8;
+  const height = bounds.maxY - bounds.minY;
+  for (let x = bounds.minX - height; x < bounds.maxX; x += spacing) {
+    ctx.moveTo(x, bounds.maxY);
+    ctx.lineTo(x + height, bounds.minY);
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawSiteDraft(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
