@@ -35,7 +35,7 @@ import { type ObjectHandleId, objectHandles } from './furnitureRenderer';
 import { hitsOpening, openingFrame } from './openingGeometry';
 import { type OpeningPreview, PLAN_PALETTES, renderPlan } from './renderer';
 import { type SnapResult, snapPoint } from './snapping';
-import { panBy, screenToWorld, viewRotation, zoomAt } from './viewport';
+import { angleDelta, panBy, rotateViewAt, screenToWorld, snapViewRotation, viewRotation, zoomAt } from './viewport';
 
 const ARROW_DIRECTIONS: Readonly<Record<string, Vec2>> = {
   ArrowLeft: { x: -1, y: 0 },
@@ -68,8 +68,13 @@ type Interaction =
   | { readonly kind: 'idle' }
   /** Finger on the canvas with a drawing tool: the preview follows the finger, lifting it places the point. */
   | { readonly kind: 'touchPlace'; readonly start: Vec2; moved: boolean }
-  /** Two fingers: pinch to zoom and move to pan. Ends when all fingers are lifted. */
-  | { readonly kind: 'gesture'; distance: number; mid: Vec2 }
+  /**
+   * Two fingers: pinch to zoom, move to pan and twist to turn the view (once the twist is clear, so a pinch
+   * does not turn by accident). Ends when all fingers are lifted.
+   */
+  | { readonly kind: 'gesture'; distance: number; mid: Vec2; angle: number; twist: number; readonly baseRotation: number }
+  /** Shift + right (or middle) mouse button: turn the view around the middle of the plan like a knob. */
+  | { readonly kind: 'rotateView'; readonly center: Vec2; readonly startAngle: number; readonly baseRotation: number }
   | { readonly kind: 'gestureEnd' }
   | { readonly kind: 'pan'; readonly button: number; last: Vec2; moved: boolean; readonly start: Vec2 }
   | { readonly kind: 'press'; readonly start: Vec2; readonly target: PressTarget; readonly additive: boolean }
@@ -510,6 +515,7 @@ export class EditorController {
   private updateCursorStyle(): void {
     let cursor = 'default';
     if (this.interaction.kind === 'pan') cursor = 'grabbing';
+    else if (this.interaction.kind === 'rotateView') cursor = 'alias';
     else if (this.spacePressed) cursor = 'grab';
     else if (isCatalogTool(this.state.tool)) cursor = this.objectPreview ? 'copy' : 'default';
     else if (this.state.tool !== 'select') cursor = this.openingPreview?.valid === false ? 'not-allowed' : 'crosshair';
@@ -543,7 +549,14 @@ export class EditorController {
     if (this.pointers.size === 2) {
       this.abortInteraction();
       const [p1, p2] = [...this.pointers.values()] as [Vec2, Vec2];
-      this.interaction = { kind: 'gesture', distance: distance(p1, p2), mid: scale(add(p1, p2), 0.5) };
+      this.interaction = {
+        kind: 'gesture',
+        distance: distance(p1, p2),
+        mid: scale(add(p1, p2), 0.5),
+        angle: screenAngle(p1, p2),
+        twist: 0,
+        baseRotation: this.state.view.rotation ?? 0,
+      };
       this.preview = null;
       this.openingPreview = null;
       this.requestRender();
@@ -551,6 +564,13 @@ export class EditorController {
     }
     if (this.pointers.size > 2 || this.interaction.kind === 'gestureEnd') return;
 
+    if ((event.button === 1 || event.button === 2) && event.shiftKey) {
+      event.preventDefault();
+      const center = { x: this.state.viewportWidth / 2, y: this.state.viewportHeight / 2 };
+      this.interaction = { kind: 'rotateView', center, startAngle: screenAngle(center, screen), baseRotation: this.state.view.rotation ?? 0 };
+      this.updateCursorStyle();
+      return;
+    }
     const wantsPan = event.button === 1 || event.button === 2 || (event.button === 0 && this.spacePressed);
     if (wantsPan) {
       event.preventDefault();
@@ -610,6 +630,13 @@ export class EditorController {
         return;
       case 'gestureEnd':
         return;
+      case 'rotateView': {
+        if (distance(screen, interaction.center) < 12) return; // too close to the middle: the angle jumps
+        const turned = angleDelta(interaction.startAngle, screenAngle(interaction.center, screen));
+        const rotation = snapViewRotation(interaction.baseRotation + turned);
+        this.services.editor.set({ view: rotateViewAt(this.state.view, interaction.center, rotation) });
+        return;
+      }
       case 'pan': {
         const dx = screen.x - interaction.last.x;
         const dy = screen.y - interaction.last.y;
@@ -724,6 +751,13 @@ export class EditorController {
     const newMid = scale(add(p1, p2), 0.5);
     let view = panBy(this.state.view, newMid.x - gesture.mid.x, newMid.y - gesture.mid.y);
     if (gesture.distance > 1 && newDistance > 1) view = zoomAt(view, newMid, newDistance / gesture.distance);
+    const newAngle = screenAngle(p1, p2);
+    gesture.twist += angleDelta(gesture.angle, newAngle);
+    gesture.angle = newAngle;
+    const turn = twistTurn(gesture.twist);
+    if (turn !== 0 || (view.rotation ?? 0) !== gesture.baseRotation) {
+      view = rotateViewAt(view, newMid, snapViewRotation(gesture.baseRotation + turn));
+    }
     gesture.distance = newDistance;
     gesture.mid = newMid;
     this.services.editor.set({ view });
@@ -1406,4 +1440,17 @@ export class EditorController {
       hoverObjectHandle: this.hoverObjectHandle,
     });
   }
+}
+
+/** Direction from `a` to `b` on screen in degrees (clockwise from the x axis, as the plan view turns). */
+function screenAngle(a: Vec2, b: Vec2): number {
+  return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+}
+
+/** Two fingers must turn this far (degrees) before the view turns with them: pinching alone never turns it. */
+export const TWIST_START = 10;
+
+/** How far the view turns for a twist of the fingers (degrees): nothing below TWIST_START, then smoothly from 0. */
+export function twistTurn(twist: number): number {
+  return Math.abs(twist) <= TWIST_START ? 0 : twist - Math.sign(twist) * TWIST_START;
 }

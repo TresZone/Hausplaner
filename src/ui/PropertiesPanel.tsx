@@ -17,6 +17,7 @@ import {
   renameRoom,
   resetObjectSize,
   removeFloor,
+  shiftFloor,
   renameFloor,
   renameProject,
   resolveSelection,
@@ -682,6 +683,11 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
     if (name.trim() && name.trim() !== floor.name) renameFloor(services, floor.id, name);
     else setName(floor.name);
   };
+  const level = floors.findIndex((candidate) => candidate.id === floor.id);
+  const move = (direction: 'up' | 'down') => {
+    const name = shiftFloor(services, floor.id, direction);
+    if (name) services.editor.notify(`Geschoss getauscht: jetzt ${name}`);
+  };
   const remove = () => {
     const filled = floor.walls.length + floor.objects.length > 0;
     if (!filled || window.confirm(`${floor.name} mit allen Wänden und Möbeln löschen?`)) {
@@ -722,6 +728,24 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
       </p>
       {floors.length > 1 && (
         <div className="floor-actions">
+          <div className="floor-move">
+            <button
+              onClick={() => move('down')}
+              disabled={level === 0}
+              title="Dieses Geschoss mit allem darauf eine Ebene nach unten schieben (tauscht mit dem Geschoss darunter)"
+            >
+              <Icon name="chevronDown" />
+              Nach unten
+            </button>
+            <button
+              onClick={() => move('up')}
+              disabled={level === floors.length - 1}
+              title="Dieses Geschoss mit allem darauf eine Ebene nach oben schieben (tauscht mit dem Geschoss darüber)"
+            >
+              <Icon name="chevronUp" />
+              Nach oben
+            </button>
+          </div>
           <button className="danger" onClick={remove} title="Dieses Geschoss löschen">
             <Icon name="trash" />
             Geschoss löschen
