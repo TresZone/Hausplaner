@@ -129,6 +129,42 @@ export function deleteFloor(project: Project, floorId: Id): ProjectEditCommand |
   return editProject(project, `${removed.name} löschen`, { floors });
 }
 
+/** Names that describe a level of the house rather than its content: they stay on their level when floors swap. */
+const LEVEL_NAME = /^(Erdgeschoss|Obergeschoss|\d+\. Obergeschoss|Dachgeschoss|Kellergeschoss|Keller|Untergeschoss|EG|OG|\d+\. OG|DG|KG|UG)$/i;
+
+/**
+ * Moves a floor one level up or down: it swaps places with the floor above or below, with everything on it
+ * (walls, rooms, furniture, stairs, floor height). The floors are stacked again from the lowest elevation.
+ * What belongs to the level stays where it is: names like "Erdgeschoss" or "Obergeschoss" (a custom name
+ * moves with the floor) and the roof, which stays on top of the house.
+ */
+export function moveFloor(project: Project, floorId: Id, direction: 'up' | 'down'): ProjectEditCommand | null {
+  const floors = stackFloors(project.floors);
+  const index = floors.findIndex((floor) => floor.id === floorId);
+  const other = direction === 'up' ? index + 1 : index - 1;
+  if (index < 0 || other < 0 || other >= floors.length) return null;
+  const moved = floors[index]!;
+  const swapped = floors[other]!;
+  const levelNames = LEVEL_NAME.test(moved.name) && LEVEL_NAME.test(swapped.name);
+  // Content changes places, the level keeps its name (if it is a level name) and its roof
+  const onLevel = (floor: Floor, level: Floor): Floor => {
+    const { roof: _roof, ...content } = floor;
+    return { ...content, ...(levelNames ? { name: level.name } : {}), ...(level.roof ? { roof: level.roof } : {}) };
+  };
+  const order = [...floors];
+  order[index] = onLevel(swapped, moved);
+  order[other] = onLevel(moved, swapped);
+  // Stack again from the lowest elevation (stackFloors sorts by elevation, so set it first)
+  let elevation = floors[0]!.elevation;
+  const stacked = order.map((floor) => {
+    const placed = { ...floor, elevation };
+    elevation += floor.height;
+    return placed;
+  });
+  const label = direction === 'up' ? `${moved.name} nach oben` : `${moved.name} nach unten`;
+  return editProject(project, label, { floors: stacked });
+}
+
 function updateFloorById(project: Project, floorId: Id, update: (floor: Floor) => Floor): Floor[] {
   return project.floors.map((floor) => (floor.id === floorId ? update(floor) : floor));
 }

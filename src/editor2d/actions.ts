@@ -30,6 +30,7 @@ import {
   addSiteArea as addSiteAreaCommand,
   createSiteArea,
   deleteFloor,
+  moveFloor,
   deleteSiteAreas,
   renameFloor as renameFloorCommand,
   renameProject as renameProjectCommand,
@@ -106,6 +107,12 @@ export function rotateView(services: EditorServices, delta: number | null): void
   const { view, viewportWidth, viewportHeight } = services.editor.get();
   const target = delta === null ? 0 : (view.rotation ?? 0) + delta;
   services.editor.set({ view: rotateViewAt(view, { x: viewportWidth / 2, y: viewportHeight / 2 }, target) });
+}
+
+/** Turns the view to `degrees` (clockwise) around the canvas center, e.g. while dragging the compass. */
+export function setViewRotation(services: EditorServices, degrees: number): void {
+  const { view, viewportWidth, viewportHeight } = services.editor.get();
+  services.editor.set({ view: rotateViewAt(view, { x: viewportWidth / 2, y: viewportHeight / 2 }, degrees) });
 }
 
 /** Zooms around the canvas center (toolbar buttons). */
@@ -329,6 +336,14 @@ export function removeFloor(services: EditorServices, floorId: Id): boolean {
   services.project.execute(command);
   if (services.editor.get().activeFloorId === floorId && next) services.editor.set({ activeFloorId: next.id, selectedIds: [] });
   return true;
+}
+
+/** Moves a floor one level up or down (swaps it with its neighbour); returns the floor's new name. */
+export function shiftFloor(services: EditorServices, floorId: Id, direction: 'up' | 'down'): string | null {
+  const command = moveFloor(services.project.project, floorId, direction);
+  if (!command) return null;
+  services.project.execute(command);
+  return services.project.project.floors.find((floor) => floor.id === floorId)?.name ?? null;
 }
 
 export function renameFloor(services: EditorServices, floorId: Id, name: string): void {

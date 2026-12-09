@@ -27,7 +27,7 @@ export function StatusBar() {
       : 'Klicken, um eine Wand zu beginnen',
     door: 'Auf eine Wand klicken, um eine Tür einzusetzen · die Tür öffnet zur Seite des Mauszeigers',
     window: 'Auf eine Wand klicken, um ein Fenster einzusetzen',
-    select: 'Element anklicken · Shift+Klick für Mehrfachauswahl · ziehen zum Verschieben · R dreht Möbel',
+    select: 'Element anklicken · Shift+Klick für Mehrfachauswahl · ziehen zum Verschieben · R dreht Möbel · Shift + rechte Maustaste dreht die Ansicht',
     site: hedge
       ? 'Punkte entlang der Hecke klicken · Doppelklick oder Enter beendet, Klick auf den ersten Punkt schließt den Ring · Esc bricht ab'
       : 'Punkt für Punkt klicken · Klick auf den ersten Punkt, Doppelklick oder Enter schließt die Fläche · Esc bricht ab',
