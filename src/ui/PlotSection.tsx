@@ -1,5 +1,17 @@
 import { type EditorServices } from '../editor2d/actions';
-import { autoPlaceTheHouse, houseFitText, moveTheHouse, openPlotDialog, removeThePlot, setHouseEdit, showPlot, turnPlanToNorth } from '../editor2d/plotActions';
+import {
+  autoPlaceTheHouse,
+  canLoadSurroundings,
+  houseFitText,
+  loadTheSurroundings,
+  moveTheHouse,
+  openPlotDialog,
+  removeThePlot,
+  removeTheSurroundings,
+  setHouseEdit,
+  showPlot,
+  turnPlanToNorth,
+} from '../editor2d/plotActions';
 import { mainParcel, parcelArea } from '../model/parcels';
 import { formatMeters, formatSquareMeters } from '../utils/format';
 import { polygonPerimeter } from '../utils/geometry';
@@ -51,6 +63,7 @@ export function PlotSection({ services }: { services: EditorServices }) {
   }
 
   const north = site.geo?.rotation ?? null;
+  const hasSurroundings = site.areas.some((area) => area.cadastre);
   const fit = floors.some((floor) => floor.walls.length > 0) ? houseFitText(services) : null;
   return (
     <section className="plot-section" data-tour="plot">
@@ -132,6 +145,29 @@ export function PlotSection({ services }: { services: EditorServices }) {
           />
           <p className="note">Dreht Grundstück und Haus gemeinsam, zum Beispiel damit das Haus im Plan gerade liegt. Das Haus bleibt dabei an seinem Platz auf dem Grundstück.</p>
         </>
+      )}
+      <h4>Umgebung</h4>
+      <p className="note">
+        {online && site.geo
+          ? 'Nachbarhäuser als Klötze und Straßen mit Gehweg aus dem Kataster Hessen. '
+          : 'Im Online-Modus lädt die App Nachbarhäuser und Straßen aus dem Kataster Hessen. '}
+        Selbst zeichnen geht im Garten-Werkzeug (Straße, Gehweg, Nachbarhaus).
+      </p>
+      {(canLoadSurroundings(services) || hasSurroundings) && (
+        <div className="plot-actions">
+          {canLoadSurroundings(services) && (
+            <button onClick={() => void loadTheSurroundings(services)} title="Gebäude und Straßen rund um das Grundstück laden">
+              <Icon name="download" />
+              {hasSurroundings ? 'Neu laden' : 'Umgebung laden'}
+            </button>
+          )}
+          {hasSurroundings && (
+            <button className="danger" onClick={() => removeTheSurroundings(services)} title="Geladene Nachbarhäuser und Straßen entfernen">
+              <Icon name="trash" />
+              Umgebung entfernen
+            </button>
+          )}
+        </div>
       )}
       <div className="plot-actions">
         <button onClick={() => showPlot(services)} title="Den ganzen Plot im Plan zeigen">

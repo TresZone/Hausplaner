@@ -14,6 +14,40 @@ const FEATURE_NAMES = ['Flurstueck', 'AX_Flurstueck', 'CadastralParcel'];
 
 /** Reads all parcels of a GML document. Parcels without a usable outline are skipped. */
 export function parseParcelsGml(text: string): ParcelData[] {
+  const root = parseGmlRoot(text);
+  const defaultSrs = root.attributes.srsName;
+  const parcels: ParcelData[] = [];
+  for (const name of FEATURE_NAMES) {
+    for (const feature of findAll(root, name)) {
+      const parcel = readFeature(feature, defaultSrs);
+      if (parcel) parcels.push(parcel);
+    }
+  }
+  return parcels;
+}
+
+/** A feature of a GML document with the outer ring of its (largest) polygon in UTM 32N. */
+export interface GmlFeature {
+  readonly element: XmlElement;
+  readonly ring: Utm[];
+}
+
+/**
+ * All features with one of the given names (e.g. "GebaeudeBauwerk") that have an outline of at least three
+ * points. Throws ParcelFormatError for a broken document or an error report of the server.
+ */
+export function parseGmlFeatures(text: string, names: readonly string[]): GmlFeature[] {
+  const root = parseGmlRoot(text);
+  const defaultSrs = root.attributes.srsName;
+  return names.flatMap((name) =>
+    findAll(root, name).flatMap((element) => {
+      const ring = outerRing(element, defaultSrs);
+      return ring && ring.length >= 3 ? [{ element, ring }] : [];
+    }),
+  );
+}
+
+function parseGmlRoot(text: string): XmlElement {
   let root: XmlElement;
   try {
     root = parseXml(text);
@@ -24,15 +58,7 @@ export function parseParcelsGml(text: string): ParcelData[] {
     const message = findFirst(root, 'ExceptionText', 'ServiceException')?.text.trim();
     throw new ParcelFormatError(`Der Server meldet: ${message ? message.slice(0, 200) : 'unbekannter Fehler'}`);
   }
-  const defaultSrs = root.attributes.srsName;
-  const parcels: ParcelData[] = [];
-  for (const name of FEATURE_NAMES) {
-    for (const feature of findAll(root, name)) {
-      const parcel = readFeature(feature, defaultSrs);
-      if (parcel) parcels.push(parcel);
-    }
-  }
-  return parcels;
+  return root;
 }
 
 function readFeature(feature: XmlElement, defaultSrs: string | undefined): ParcelData | null {

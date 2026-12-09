@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SPECIAL_MATERIALS } from '../catalog/materials';
-import type { Parcel, Site, SiteArea, SiteAreaKind, Vec2 } from '../model/types';
+import { NEIGHBOUR_HEIGHT, type Parcel, type Site, type SiteArea, type SiteAreaKind, type Vec2 } from '../model/types';
 import { CM } from './meshBuilder';
 import { polygonShape } from './sceneBuilder';
 import type { SurfaceMaterials } from './surfaceMaterials';
@@ -12,7 +12,15 @@ export const SITE_MATERIAL: Record<Exclude<SiteAreaKind, 'water'>, string> = {
   paving: 'garden-paving',
   gravel: 'garden-gravel',
   bed: 'garden-soil',
+  road: 'garden-asphalt',
+  sidewalk: 'garden-sidewalk',
+  neighbour: 'neighbour-wall',
 };
+/** Flat top of a neighbouring house block. */
+const NEIGHBOUR_ROOF = 'neighbour-roof';
+
+/** Top of a sidewalk above the street (cm): the curb. */
+export const SIDEWALK_HEIGHT = 12;
 
 /** Top of a terrace above the ground (cm); the other areas lie flat on the ground. */
 export const TERRACE_HEIGHT = 6;
@@ -20,8 +28,9 @@ export const TERRACE_HEIGHT = 6;
 const FLAT_LEVEL = -2;
 
 /**
- * Garden areas as flat surfaces on the ground; terraces are low wooden decks.
- * Later areas lie a tiny bit higher than earlier ones, so overlapping areas do not flicker.
+ * Garden areas as flat surfaces on the ground; terraces are low wooden decks, sidewalks stand a curb high
+ * above the street and neighbouring houses are plain blocks. Later areas lie a tiny bit higher than earlier
+ * ones, so overlapping areas do not flicker; streets lie below everything else.
  */
 export function buildSite(
   site: Site,
@@ -34,7 +43,9 @@ export function buildSite(
   const group = new THREE.Group();
   group.name = 'site';
   site.areas.forEach((area, index) => {
-    const mesh = areaMesh(area, index, area.kind === 'water' ? water : surfaces.get(SITE_MATERIAL[area.kind], SPECIAL_MATERIALS.grass.id, 'floor'));
+    const material = area.kind === 'water' ? water : surfaces.get(SITE_MATERIAL[area.kind], SPECIAL_MATERIALS.grass.id, area.kind === 'neighbour' ? 'wall' : 'floor');
+    const roof = area.kind === 'neighbour' ? surfaces.get(NEIGHBOUR_ROOF, SPECIAL_MATERIALS.grass.id, 'floor') : null;
+    const mesh = areaMesh(area, index, roof ? [roof, material] : material);
     if (mesh) group.add(mesh);
     if (mesh && selected.has(area.id)) group.add(outline(area, highlight));
   });
@@ -129,16 +140,30 @@ function bandGeometry(polygons: ReadonlyArray<readonly Vec2[]>, width: number, l
   return geometry;
 }
 
-function areaMesh(area: SiteArea, index: number, material: THREE.Material): THREE.Mesh | null {
+/** Height of the top of an area above the ground (cm): decks, curbs and house blocks stand up. */
+export function areaTop(area: SiteArea): number {
+  if (area.kind === 'terrace') return TERRACE_HEIGHT;
+  if (area.kind === 'sidewalk') return SIDEWALK_HEIGHT;
+  if (area.kind === 'neighbour') return area.height ?? NEIGHBOUR_HEIGHT;
+  return FLAT_LEVEL;
+}
+
+function areaMesh(area: SiteArea, index: number, material: THREE.Material | THREE.Material[]): THREE.Mesh | null {
   if (area.polygon.length < 3) return null;
   const shape = polygonShape(area.polygon);
   const offset = index * 0.05; // cm
   let geometry: THREE.BufferGeometry;
-  if (area.kind === 'terrace') {
-    geometry = new THREE.ExtrudeGeometry(shape, { depth: (TERRACE_HEIGHT - FLAT_LEVEL) * CM, bevelEnabled: false });
+  if (area.kind === 'terrace' || area.kind === 'sidewalk' || area.kind === 'neighbour') {
+    geometry = new THREE.ExtrudeGeometry(shape, { depth: (areaTop(area) - FLAT_LEVEL) * CM, bevelEnabled: false });
     geometry.rotateX(-Math.PI / 2);
     geometry.translate(0, (FLAT_LEVEL + offset) * CM, 0);
-    planarUVs(geometry);
+    // Decks and sidewalk slabs keep their size from above; house walls keep the default (along the walls)
+    if (area.kind !== 'neighbour') planarUVs(geometry);
+  } else if (area.kind === 'road') {
+    geometry = new THREE.ShapeGeometry(shape);
+    geometry.rotateX(-Math.PI / 2);
+    // Streets lie just below the other flat areas (paths and drives reach onto them)
+    geometry.translate(0, (FLAT_LEVEL - 0.4 + offset * 0.1) * CM, 0);
   } else {
     geometry = new THREE.ShapeGeometry(shape);
     geometry.rotateX(-Math.PI / 2);
@@ -147,7 +172,7 @@ function areaMesh(area: SiteArea, index: number, material: THREE.Material): THRE
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = `site:${area.id}`;
   mesh.receiveShadow = true;
-  mesh.castShadow = false;
+  mesh.castShadow = area.kind === 'neighbour';
   return mesh;
 }
 
@@ -163,7 +188,7 @@ function planarUVs(geometry: THREE.BufferGeometry): void {
 }
 
 function outline(area: SiteArea, material: THREE.Material): THREE.Line {
-  const height = (area.kind === 'terrace' ? TERRACE_HEIGHT : FLAT_LEVEL) + 1;
+  const height = areaTop(area) + 1;
   const points = [...area.polygon, area.polygon[0]!].map((p) => new THREE.Vector3(p.x * CM, height * CM, p.y * CM));
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material);
   line.name = `site-outline:${area.id}`;

@@ -94,6 +94,11 @@ export const SURFACE_MATERIALS: readonly SurfaceMaterial[] = [
   { id: 'garden-paving', name: 'Pflaster', group: 'garden', pattern: 'tiles', color: '#a19c94', accent: '#6c6862', roughness: 0.85, repeat: 0.5 },
   { id: 'garden-gravel', name: 'Kies', group: 'garden', pattern: 'gravel', color: '#c3b9a8', accent: '#857c6e', roughness: 0.95, repeat: 0.8 },
   { id: 'garden-soil', name: 'Beet', group: 'garden', pattern: 'gravel', color: '#5e4634', accent: '#3a2a1f', roughness: 1, repeat: 1.2 },
+  // Surroundings (format 9): street, sidewalk and the plain blocks of the neighbouring houses
+  { id: 'garden-asphalt', name: 'Asphalt', group: 'garden', pattern: 'concrete', color: '#5b5e62', roughness: 0.9, repeat: 1.5 },
+  { id: 'garden-sidewalk', name: 'Gehwegplatten', group: 'garden', pattern: 'tiles', color: '#b9b5ae', accent: '#8a867f', roughness: 0.85, repeat: 0.3 },
+  { id: 'neighbour-wall', name: 'Nachbarhaus', group: 'garden', pattern: 'plaster', color: '#e6e2da', roughness: 0.95, repeat: 2 },
+  { id: 'neighbour-roof', name: 'Nachbarhaus Dach', group: 'garden', pattern: 'plaster', color: '#8d9095', roughness: 0.9, repeat: 2 },
 ];
 
 /** Materials used directly by the 3D view (ground, default roof). */

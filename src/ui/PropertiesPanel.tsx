@@ -25,6 +25,7 @@ import {
   selectionCount,
   setFloorHeight,
   setRoof,
+  setNeighbourHeight,
   setSiteAreaKind,
   setLampBrightness,
   setObjectProperties,
@@ -46,7 +47,7 @@ import { FrameColorPicker } from './FrameColorPicker';
 import { StairRailingPicker } from './StairRailingPicker';
 import { StairConfigEditor } from './StairConfigEditor';
 import { PlanOrientation } from './PlanOrientation';
-import type { Floor, Opening, PlacedObject, Roof, RoofKind, Room, SiteArea, Wall } from '../model/types';
+import { NEIGHBOUR_HEIGHT, type Floor, type Opening, type PlacedObject, type Roof, type RoofKind, type Room, type SiteArea, type Wall } from '../model/types';
 import { DEFAULT_ROOF, MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
 import { SITE_KINDS, siteKindInfo } from '../editor2d/renderer';
@@ -851,13 +852,32 @@ function SiteAreaProperties({ services, areas }: { services: EditorServices; are
   const ids = areas.map((area) => area.id);
   const kind = areas.every((area) => area.kind === areas[0]?.kind) ? areas[0]?.kind : undefined;
   const area = areas.reduce((sum, item) => sum + polygonArea(item.polygon), 0) / 10000;
+  const label = areas.length === 1 ? areas[0]?.label : undefined;
   return (
     <>
       <h2>{areas.length === 1 && kind ? siteKindInfo(kind).name : `${areas.length} Flächen`}</h2>
       <dl className="facts">
-        <dt>Fläche</dt>
+        {label && (
+          <>
+            <dt>Kataster</dt>
+            <dd>{label}</dd>
+          </>
+        )}
+        <dt>{kind === 'neighbour' ? 'Grundfläche' : 'Fläche'}</dt>
         <dd>{formatSquareMeters(area)}</dd>
       </dl>
+      {kind === 'neighbour' && (
+        <>
+          <NumberField
+            label="Höhe"
+            value={common(areas, (item) => item.height ?? NEIGHBOUR_HEIGHT)}
+            unit="cm"
+            min={100}
+            onCommit={(height) => setNeighbourHeight(services, ids, height)}
+          />
+          <p className="note">Nachbarhäuser sind schlichte Klötze. Die Höhe schätzt die App aus der Zahl der Geschosse, du kannst sie hier anpassen.</p>
+        </>
+      )}
       <h3>Art</h3>
       <div className="site-kinds" role="radiogroup" aria-label="Art der Fläche">
         {SITE_KINDS.map((option) => (

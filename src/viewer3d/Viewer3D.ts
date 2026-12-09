@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { type EditorServices, activeFloor, snapObjectTo } from '../editor2d/actions';
 import { updateObjects } from '../model/commands';
-import type { Floor, Id } from '../model/types';
+import { type Floor, type Id, SURROUNDING_KINDS } from '../model/types';
 import type { Vec2 } from '../utils/vec2';
 import { FurnitureLibrary, OBJECT_IDS } from './furniture';
 import { boundsOf, type Bounds } from '../utils/geometry';
@@ -1282,7 +1282,8 @@ export class Viewer3D {
   private planBounds(withSite = false): Bounds {
     const project = this.services.project.project;
     const points = project.floors.flatMap((floor) => floor.walls.flatMap((wall) => [wall.start, wall.end]));
-    if (withSite) points.push(...project.site.areas.flatMap((area) => area.polygon));
+    // Streets and neighbouring houses reach far: the sun's shadows stay sharp on the own house and garden
+    if (withSite) points.push(...project.site.areas.filter((area) => !SURROUNDING_KINDS.includes(area.kind)).flatMap((area) => area.polygon));
     return boundsOf(points) ?? { minX: -500, minY: -500, maxX: 500, maxY: 500 };
   }
 
