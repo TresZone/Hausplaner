@@ -2,10 +2,11 @@ import { findCatalogItem } from '../catalog/catalog';
 import { createEmptyProject, createOpening, createWall, type OpeningSize } from './factory';
 import { createId } from './ids';
 import { addFloorOnTop, createSiteArea, DEFAULT_ROOF } from './projectCommands';
+import { DEFAULT_SOLAR, goodFaces } from './solar';
 import { splitSidewalks } from './surroundings';
 import { detectRooms, reconcileRooms } from './rooms';
 import { pointInPolygon } from '../utils/geometry';
-import type { DoorStyle, Floor, Opening, Parcel, PlacedObject, Project, Room, SiteArea, StairRailingStyle, Vec2, Wall } from './types';
+import type { DoorStyle, Floor, Opening, Parcel, PlacedObject, Project, Roof, Room, SiteArea, StairRailingStyle, Vec2, Wall } from './types';
 
 /**
  * The example house ("Beispielhaus"): a family house of 15 × 10 m on two floors with a gable roof.
@@ -30,7 +31,7 @@ export function createSampleProject(): Project {
   const upper = createSampleUpperFloor(stacked.floors[1]!);
   return {
     ...stacked,
-    floors: [stacked.floors[0]!, { ...upper, roof: { ...DEFAULT_ROOF, materialId: 'roof-tiles-anthracite' } }],
+    floors: [stacked.floors[0]!, { ...upper, roof: sampleRoof(upper) }],
     site: { areas: [...createSampleSurroundings(), ...createSampleGarden()], parcels: createSampleParcels() },
   };
 }
@@ -425,6 +426,12 @@ function createOutdoorObjects(): PlacedObject[] {
  * A made-up plot around the house and garden with three neighbours (no real place, no map link), so the
  * sample and the tour show what a loaded plot looks like without contacting any server.
  */
+/** Anthracite gable roof with solar modules on the faces that look south, east or west (format 10). */
+function sampleRoof(upper: Floor): Roof {
+  const roof: Roof = { ...DEFAULT_ROOF, materialId: 'roof-tiles-anthracite' };
+  return { ...roof, solar: { ...DEFAULT_SOLAR, faces: goodFaces(upper, roof) } };
+}
+
 /**
  * The surroundings of the made-up plot: the street in front (south) with sidewalks on both sides, and the
  * houses of the neighbours as blocks.

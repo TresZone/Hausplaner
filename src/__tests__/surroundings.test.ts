@@ -3,7 +3,7 @@ import { loadSurroundings, parseBuildings, parseLandUse, surroundingsUrl, BUILDI
 import { parseProject, serializeProject } from '../io/projectJson';
 import { createEmptyProject } from '../model/factory';
 import { buildingHeight, removeSurroundings, setSurroundings, splitSidewalks, surroundingAreas } from '../model/surroundings';
-import { NEIGHBOUR_HEIGHT, type Project, type SiteArea, type Vec2 } from '../model/types';
+import { MODEL_VERSION, NEIGHBOUR_HEIGHT, type Project, type SiteArea, type Vec2 } from '../model/types';
 import { polygonArea } from '../utils/geometry';
 import { convexPieces, moveWithCollisions, siteObstacles, worldGround, buildWorld } from '../viewer3d/walk/physics';
 
@@ -209,7 +209,7 @@ describe('file format 9', () => {
     old.site.areas.push({ id: 'x', kind: 'neighbour', polygon: [[0, 0], [100, 0], [100, 100]], height: 999999 });
     old.site.areas.push({ id: 'y', kind: 'road', polygon: [[0, 0], [100, 0], [100, 100]], height: 500 });
     const read = parseProject(JSON.stringify(old));
-    expect(read.version).toBe(9);
+    expect(read.version).toBe(MODEL_VERSION);
     expect(read.site.areas[0]).toEqual(project.site.areas[0]);
     expect(read.site.areas[1]!.height).toBe(10000);
     expect(read.site.areas[2]!.height).toBeUndefined();

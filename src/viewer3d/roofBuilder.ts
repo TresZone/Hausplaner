@@ -4,47 +4,21 @@ import { detectOutlines } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Roof } from '../model/types';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
-import { boundsOf, offsetPolygon, polygonArea, subtractConvexAll, type Bounds } from '../utils/geometry';
-import { rotate, type Vec2 } from '../utils/vec2';
+import { FLAT_THICKNESS, PARAPET_WIDTH, ROOF_THICKNESS, roofBase, roofBounds, roofRise, roofTurn } from '../model/roofShape';
+import { offsetPolygon, polygonArea, subtractConvexAll } from '../utils/geometry';
+import type { Vec2 } from '../utils/vec2';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import type { SurfaceMaterials } from './surfaceMaterials';
+import { buildSolarModules, type SolarMaterials } from './solarBuilder';
 
-/** Thickness of the roof (rafters + covering), measured vertically (cm). */
-const ROOF_THICKNESS = 22;
-/** Thickness of a flat roof slab and height of its parapet (cm). */
-const FLAT_THICKNESS = 30;
+/** Height of the parapet of a flat roof (cm); thicknesses and parapet width are in model/roofShape.ts. */
 const PARAPET_HEIGHT = 35;
-const PARAPET_WIDTH = 20;
 /** How far the covering of an automatic flat roof lies above the wall tops (cm). */
 const COVER_LIFT = 0.3;
 /** Flat roofs with at least this much overhang (cm) have no parapet. */
 const PARAPET_MAX_OVERHANG = 5;
 
-/** Turn of the roof in the plan (radians, clockwise); 0 = ridge along x or y as stored. */
-const roofTurn = (roof: Roof | undefined): number => ((roof?.angle ?? 0) * Math.PI) / 180;
-
-/**
- * Rectangle around the outer faces of a floor's walls (plan cm), or null without walls.
- * For a turned roof (Roof.angle) the rectangle is measured in the roof's own, turned directions.
- */
-export function roofBounds(floor: Floor, roof?: Roof): Bounds | null {
-  const turn = roofTurn(roof);
-  const points = [...computeWallOutlines(floor.walls).values()].flat();
-  return boundsOf(turn === 0 ? points : points.map((p) => rotate(p, -turn)));
-}
-
-/** Height of the wall tops the roof sits on, relative to the floor (cm). */
-export function roofBase(floor: Floor): number {
-  return floor.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
-}
-
-/** Height from the wall tops to the ridge (cm); 0 for flat roofs. */
-export function roofRise(roof: Roof, bounds: Bounds): number {
-  if (roof.kind === 'flat') return 0;
-  const span = roof.ridge === 'x' ? bounds.maxY - bounds.minY : bounds.maxX - bounds.minX;
-  const run = roof.kind === 'gable' ? span / 2 : span;
-  return run * Math.tan((Math.min(Math.max(roof.pitch, 0), 60) * Math.PI) / 180);
-}
+export { roofBase, roofBounds, roofRise };
 
 /**
  * Everything on top of a floor, relative to the floor's group:
@@ -57,9 +31,18 @@ export function buildFloorRoof(
   above: Floor | undefined,
   surfaces: SurfaceMaterials,
   fascia: THREE.Material,
+  solar?: SolarMaterials,
 ): THREE.Group | null {
   if (above) return buildUncoveredRoofs(floor, above, surfaces);
-  return floor.roof ? buildRoof(floor, floor.roof, surfaces, fascia) : null;
+  if (!floor.roof) return null;
+  const roof = buildRoof(floor, floor.roof, surfaces, fascia);
+  const modules = solar && floor.roof.solar ? buildSolarModules(floor, floor.roof, solar) : null;
+  if (!modules) return roof;
+  const group = new THREE.Group();
+  group.name = 'roof-and-solar';
+  if (roof) group.add(roof);
+  group.add(modules);
+  return group;
 }
 
 /** A simple (possibly concave) polygon as convex pieces (triangles). */
