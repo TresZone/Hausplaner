@@ -14,18 +14,21 @@
 export const ONLINE_SERVERS = [
   {
     origin: 'https://nominatim.openstreetmap.org',
+    name: 'Die Adresssuche von OpenStreetMap',
     owner: 'OpenStreetMap Foundation',
     purpose: 'Adresse in Koordinaten umwandeln',
     sends: 'den eingegebenen Adresstext',
   },
   {
     origin: 'https://www.gds.hessen.de',
+    name: 'Das Kataster Hessen',
     owner: 'Land Hessen (HVBG)',
     purpose: 'Flurstücke, Gebäude und Straßen aus dem Liegenschaftskataster',
     sends: 'Gemarkung, Flur und Flurstücksnummer oder einen Kartenausschnitt (bei fehlender Hausnummer mit dem Straßennamen)',
   },
   {
     origin: 'https://www.gds-srv.hessen.de',
+    name: 'Der Kartenserver Hessen',
     owner: 'Land Hessen (HVBG)',
     purpose: 'Luftbilder und Karten zum Auswählen des Grundstücks und als Hintergrund im Plan und in 3D',
     sends: 'nur den gezeigten Kartenausschnitt (Koordinaten)',
@@ -103,12 +106,15 @@ export function onlineFetchImage(request: OnlineRequest, fetcher: Fetcher = brow
   });
 }
 
-/** Error text for a refused request, with a plain explanation of the common cases. */
-export function statusMessage(status: number): string {
-  if (status === 429) return 'Der Server meldet zu viele Anfragen (429), bitte eine Minute warten.';
-  if (status === 403) return 'Der Server lehnt die Anfrage ab (403).';
-  if (status >= 500) return `Der Server ist gerade gestört (${status}).`;
-  return `Der Server meldet einen Fehler (${status}).`;
+/** Error text for a refused request, naming the server and explaining the common cases in plain words. */
+export function statusMessage(status: number, origin?: string): string {
+  const server = ONLINE_SERVERS.find((entry) => entry.origin === origin)?.name ?? 'Der Server';
+  if (status === 429) return `${server} meldet zu viele Anfragen (429), bitte eine Minute warten.`;
+  // Seen at the land registry: its front server refuses some networks or browsers for a while ("Falsche oder
+  // unbekannte url"), while the same request from elsewhere works
+  if (status === 403) return `${server} lehnt Anfragen aus deinem Netz gerade ab (403). Versuch es in einem anderen Netz (z. B. WLAN statt Mobilfunk) oder später noch einmal.`;
+  if (status >= 500) return `${server} ist gerade gestört (${status}).`;
+  return `${server} meldet einen Fehler (${status}).`;
 }
 
 /** The technical reason of an error, e.g. "Der Server ist gerade gestört (503)": the innermost message. */
@@ -161,7 +167,7 @@ async function onlineFetch<T>(
     );
   }
   try {
-    if (!response.ok) throw new OnlineError(statusMessage(response.status), 'server', response.status);
+    if (!response.ok) throw new OnlineError(statusMessage(response.status, url.origin), 'server', response.status);
     const declared = Number(response.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > maxBytes) throw new OnlineError('Die Antwort des Servers ist zu groß.', 'server');
     return await read(response, maxBytes);

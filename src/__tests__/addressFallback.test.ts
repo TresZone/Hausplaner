@@ -136,7 +136,7 @@ describe('house number missing in OpenStreetMap', () => {
     expect(result.parcels).toEqual([]);
     expect(result.missing?.number).toBe('7');
     // The reason is shown, not only "could not be searched"
-    expect(result.registryError).toBe('Der Server ist gerade gestört (500)');
+    expect(result.registryError).toBe('Das Kataster Hessen ist gerade gestört (500)');
     // Tried twice, then no further searches against a server that is down
     expect(fetcher.mock.calls.filter(([url]) => url.startsWith(ALKIS_WFS))).toHaveLength(2);
   }, 15_000);
@@ -165,7 +165,7 @@ describe('house number missing in OpenStreetMap', () => {
       return new Response('bad', { status: 400 });
     });
     const result = await searchPlotByAddress('online', 'Musterweg 7', { fetcher, retryDelayMs: 0 });
-    expect(result.registryError).toBe('Der Server meldet einen Fehler (400)');
+    expect(result.registryError).toBe('Das Kataster Hessen meldet einen Fehler (400)');
     // The street search and the search around the street, each once
     expect(registryCalls).toBe(2);
   });
@@ -173,6 +173,11 @@ describe('house number missing in OpenStreetMap', () => {
   it('explains refused requests in plain words', () => {
     expect(statusMessage(429)).toMatch(/zu viele Anfragen/);
     expect(statusMessage(503)).toMatch(/gestört \(503\)/);
+    // Reported from an iPhone on mobile data: say which server refused, and what may help
+    expect(statusMessage(403, 'https://www.gds.hessen.de')).toBe(
+      'Das Kataster Hessen lehnt Anfragen aus deinem Netz gerade ab (403). Versuch es in einem anderen Netz (z. B. WLAN statt Mobilfunk) oder später noch einmal.',
+    );
+    expect(statusMessage(429, 'https://nominatim.openstreetmap.org')).toMatch(/^Die Adresssuche von OpenStreetMap meldet zu viele/);
     expect(isTemporary(new OnlineError('x', 'server', 429))).toBe(true);
     expect(isTemporary(new OnlineError('x', 'server', 404))).toBe(false);
     expect(isTemporary(new OnlineError('x', 'network'))).toBe(false);
