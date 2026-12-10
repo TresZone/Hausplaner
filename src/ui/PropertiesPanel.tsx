@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { objectItem } from '../catalog/objectItem';
 import { PLACEHOLDER_COLOR, isPlaceholderId } from '../catalog/items/placeholder';
 import { CUSTOM_STAIR_ID } from '../catalog/stairs';
@@ -24,7 +24,6 @@ import {
   rotateObjects,
   selectionCount,
   setFloorHeight,
-  setRoof,
   setNeighbourHeight,
   setSiteAreaKind,
   setTerrainHeight,
@@ -49,8 +48,8 @@ import { StairRailingPicker } from './StairRailingPicker';
 import { StairConfigEditor } from './StairConfigEditor';
 import { PlanOrientation } from './PlanOrientation';
 import { InfoNote, PanelGroup } from './PanelGroup';
-import { NEIGHBOUR_HEIGHT, type Floor, type Opening, type PlacedObject, type Roof, type RoofKind, type Room, type SiteArea, type TerrainPoint, TERRAIN_HEIGHT_RANGE, type Wall } from '../model/types';
-import { DEFAULT_ROOF, MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
+import { NEIGHBOUR_HEIGHT, type Floor, type Opening, type PlacedObject, type Roof, type Room, type SiteArea, type TerrainPoint, TERRAIN_HEIGHT_RANGE, type Wall } from '../model/types';
+import { MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
 import { SITE_KINDS, siteKindInfo } from '../editor2d/renderer';
 import { polygonArea } from '../utils/geometry';
@@ -64,7 +63,7 @@ import { NumberField } from './NumberField';
 import { plotSummary, PlotSection, SurroundingsSection, surroundingsSummary } from './PlotSection';
 import { TerrainSection, terrainSummary } from './TerrainSection';
 import { mainParcel } from '../model/parcels';
-import { SolarSettings } from './SolarSettings';
+import { AnnexRoofLinks, AnnexRoofSettings, annexRoofSummary, namedParts, RoofSettings } from './RoofSettings';
 
 /** Same value for all items -> that value, otherwise null ("mixed"). */
 /** The shared material id of several surfaces, or "mixed" when they differ. */
@@ -218,6 +217,8 @@ function FloorSummary({ services }: { services: EditorServices }) {
   const hasWalls = project.floors.some((candidate) => candidate.walls.length > 0);
   const plotLoaded = mainParcel(site) !== undefined;
   const show = (part: 'build' | 'furnish' | 'garden' | 'plot') => area === null || area === part;
+  // Parts of this floor without a floor above (format 15): they get their own roof here
+  const annexes = useMemo(() => (isTop ? [] : namedParts(project).filter((entry) => entry.floor.id === floor.id)), [project, floor.id, isTop]);
 
   const rooms =
     floor.rooms.length > 0 ? (
@@ -295,8 +296,9 @@ function FloorSummary({ services }: { services: EditorServices }) {
           )}
           {!isTop && (
             <InfoNote label="Wo ist das Dach?">
-              Das Dach stellst du im obersten Geschoss ein. Teile dieses Geschosses ohne Geschoss darüber (z. B. eine Garage) bekommen in
-              3D von selbst ein Flachdach.
+              {annexes.length > 0
+                ? 'Das Hauptdach stellst du im obersten Geschoss ein. Die Teile dieses Geschosses ohne Geschoss darüber haben ihr eigenes Dach: siehe „Dach“ unten.'
+                : 'Das Dach stellst du im obersten Geschoss ein. Teile dieses Geschosses ohne Geschoss darüber (z. B. eine Garage) bekommen in 3D von selbst ein Flachdach.'}
             </InfoNote>
           )}
           {hasWalls && !(isGround && plotLoaded) && <PlanOrientation services={services} />}
@@ -305,6 +307,18 @@ function FloorSummary({ services }: { services: EditorServices }) {
       {show('build') && isTop && (
         <PanelGroup id="roof" icon="roof" title="Dach" summary={roofSummary(floor.roof)} tour="roof">
           <RoofSettings services={services} floor={floor} />
+          <AnnexRoofLinks services={services} />
+        </PanelGroup>
+      )}
+      {show('build') && annexes.length > 0 && (
+        <PanelGroup
+          id="roof"
+          icon="roof"
+          title={annexes.length > 1 ? 'Dächer der Anbauten' : 'Dach des Anbaus'}
+          summary={annexes.length > 1 ? `${annexes.length} Anbauten` : annexRoofSummary(annexes[0]!.roof).replace(/^./, (c) => c.toUpperCase())}
+          tour="roof"
+        >
+          <AnnexRoofSettings services={services} floor={floor} />
         </PanelGroup>
       )}
       {area === 'furnish' && (
@@ -588,7 +602,7 @@ function PlaceholderFields({ services, objects }: { services: EditorServices; ob
     <>
       <label className="field" title="Text auf dem Platzhalter im Plan, z. B. Wärmepumpe oder Einbauschrank">
         <span>Beschriftung</span>
-        <span className="field-input">
+        <span className="field-input wide">
           <input
             className="text"
             value={label}
@@ -764,7 +778,7 @@ function HouseName({ services }: { services: EditorServices }) {
   return (
     <label className="field" title="Name des Hauses: steht auf dem Startbildschirm und im Dateinamen beim Speichern">
       <span>Haus</span>
-      <span className="field-input">
+      <span className="field-input wide">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -808,7 +822,7 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
     <>
       <label className="field">
         <span>Geschoss</span>
-        <span className="field-input">
+        <span className="field-input wide">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -865,95 +879,6 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
   );
 }
 
-const ROOF_KINDS: ReadonlyArray<{ value: RoofKind | 'none'; label: string; title: string }> = [
-  { value: 'none', label: 'Keins', title: 'Kein Dach' },
-  { value: 'gable', label: 'Sattel', title: 'Satteldach: zwei Dachflächen, die sich am First treffen' },
-  { value: 'shed', label: 'Pult', title: 'Pultdach: eine schräge Dachfläche' },
-  { value: 'flat', label: 'Flach', title: 'Flachdach mit Kies' },
-];
-
-/** Roof of the top floor: kind, pitch, overhang, ridge direction and covering (Phase 7). */
-function RoofSettings({ services, floor }: { services: EditorServices; floor: Floor }) {
-  const roof = floor.roof;
-  const update = (values: Partial<Roof>, mergeKey?: string) => roof && setRoof(services, { ...roof, ...values }, mergeKey);
-  const choose = (kind: RoofKind | 'none') => {
-    if (kind === 'none') setRoof(services, null);
-    else {
-      const base = roof ?? DEFAULT_ROOF;
-      const pitch = kind === 'shed' && base.kind !== 'shed' ? 15 : kind === 'gable' && base.kind !== 'gable' ? DEFAULT_ROOF.pitch : base.pitch;
-      setRoof(services, { ...base, kind, pitch, ...(kind === 'flat' ? { overhang: Math.min(base.overhang, 20) } : {}) });
-    }
-  };
-  return (
-    <>
-      <div className="roof-kinds segmented-grid" role="radiogroup" aria-label="Dachform">
-        {ROOF_KINDS.map((option) => {
-          const active = (roof?.kind ?? 'none') === option.value;
-          return (
-            <button
-              key={option.value}
-              role="radio"
-              aria-checked={active}
-              className={active ? 'active' : undefined}
-              onClick={() => choose(option.value)}
-              title={option.title}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </div>
-      {roof && (
-        <>
-          {roof.kind !== 'flat' && (
-            <NumberField label="Neigung" value={roof.pitch} unit="°" onCommit={(pitch) => update({ pitch: Math.min(pitch, 60) })} />
-          )}
-          <NumberField label="Überstand" value={roof.overhang} unit="cm" onCommit={(overhang) => update({ overhang: Math.min(overhang, 150) })} />
-          {roof.kind !== 'flat' && (
-            <div className="button-pair">
-              <button
-                className={roof.ridge === 'x' ? 'active' : undefined}
-                aria-pressed={roof.ridge === 'x'}
-                onClick={() => update({ ridge: 'x' })}
-                title="First verläuft im Plan von links nach rechts"
-              >
-                First ↔
-              </button>
-              <button
-                className={roof.ridge === 'y' ? 'active' : undefined}
-                aria-pressed={roof.ridge === 'y'}
-                onClick={() => update({ ridge: 'y' })}
-                title="First verläuft im Plan von oben nach unten"
-              >
-                First ↕
-              </button>
-            </div>
-          )}
-          {roof.kind === 'shed' && (
-            <button onClick={() => update({ flipped: !roof.flipped })} title="Hohe und niedrige Seite des Pultdachs tauschen">
-              <Icon name="swapSide" />
-              Hohe Seite tauschen
-            </button>
-          )}
-          <MaterialPicker
-            label="Eindeckung"
-            value={roof.materialId}
-            fallbackId={roof.kind === 'flat' ? DEFAULT_MATERIALS.flatRoof : DEFAULT_MATERIALS.roof}
-            groups={ROOF_GROUPS}
-            onChange={(material, mergeKey) => {
-              const { materialId: _old, ...rest } = roof;
-              setRoof(services, material ? { ...rest, materialId: material } : rest, mergeKey);
-            }}
-          />
-          <p className="note">Das Dach sieht man in der 3D-Ansicht mit „Ganzes Haus“ und beim Begehen.</p>
-          <SolarSettings services={services} floor={floor} roof={roof} />
-        </>
-      )}
-    </>
-  );
-}
-
-const ROOF_GROUPS = ['roof'] as const;
 
 /** Where the height of a neighbouring house comes from, in plain words. */
 function neighbourHeightNote(area: SiteArea | undefined): string {

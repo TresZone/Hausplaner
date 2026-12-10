@@ -54,6 +54,19 @@ function safeAreaInsets(probe: HTMLElement | null): Insets {
   return { top: px(style.paddingTop), right: px(style.paddingRight), bottom: px(style.paddingBottom), left: px(style.paddingLeft) };
 }
 
+/**
+ * The target together with the collapsed panel sheet right above it (phones): a target at the bottom of the
+ * screen, like the bar with the areas, gets the card above the sheet instead of over it.
+ */
+export function withSheetAbove(target: Rect, sheet: Rect | null): Rect {
+  if (!sheet || sheet.height === 0) return target;
+  const bottom = target.top + target.height;
+  // Only when the target lies below the sheet's visible top (the sheet's box reaches behind the bar at the bottom)
+  if (target.top <= sheet.top + 8) return target;
+  const top = Math.min(target.top, sheet.top);
+  return { left: target.left, top, width: target.width, height: bottom - top };
+}
+
 const sameLayout = (a: Layout, b: Layout) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -101,7 +114,14 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
       // Natural height: as if the text did not have to scroll
       const extra = text ? text.scrollHeight - text.clientHeight : 0;
       const size = card ? { width: card.offsetWidth, height: card.offsetHeight + extra } : { width: 0, height: 0 };
-      const placement = placeTourCardSafe(padded, size, viewport, insets);
+      // On phones the card keeps clear of the panel's handle too (it sits between a bar at the bottom and the
+      // card), so no cut-off line of the panel shows under the card
+      const anchor = compact && padded ? withSheetAbove(padded, document.querySelector('.sheet:not(.expanded)')?.getBoundingClientRect() ?? null) : padded;
+      const placed = placeTourCardSafe(anchor, size, viewport, insets);
+      const sameRect = (a: Rect | null, b: Rect | null) =>
+        !!a && !!b && Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 && Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1;
+      // The highlight stays on the target itself, the sheet only moves the card
+      const placement = anchor !== padded && sameRect(placed.spot, anchor) ? { ...placed, spot: padded } : placed;
       const round = (rect: Rect | null) =>
         rect && { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) };
       const next: Layout = {
@@ -116,7 +136,7 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
     };
     update();
     return () => cancelAnimationFrame(frame);
-  }, [step, services]);
+  }, [step, services, compact]);
 
   const context = { touch, compact };
   const progress = ((index + 1) / steps.length) * 100;

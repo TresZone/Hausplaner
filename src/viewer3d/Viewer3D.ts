@@ -1410,8 +1410,10 @@ export class Viewer3D {
         aboveShown,
         withRoof,
         isActive ? selectionKey : '',
+        // Roofs over the parts the floor above leaves free follow that floor's walls
+        withRoof && above ? refId(above.walls) : '',
         // Racks on a flat roof face south: they turn with the north of the plot
-        withRoof && floor.roof?.solar?.mount ? (northRotation(project.site) ?? 0) : '',
+        withRoof && (floor.roof?.solar?.mount || floor.annexRoofs?.some((roof) => roof.solar?.mount)) ? (northRotation(project.site) ?? 0) : '',
       ].join('|');
       const group = this.cachedGroup(`floor:${floor.id}`, key, used, () => {
         const built = buildFloor(

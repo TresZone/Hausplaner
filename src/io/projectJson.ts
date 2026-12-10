@@ -18,6 +18,7 @@ import {
   type Parcel,
   type PlacedObject,
   type Project,
+  type AnnexRoof,
   type Roof,
   type RoofSolar,
   type Room,
@@ -83,6 +84,9 @@ const migrations: Record<number, Migration> = {
   // Version 14 adds racks for solar modules on flat roofs (roof.solar.mount). Optional: older plans keep their
   // modules lying flat.
   13: (data) => data,
+  // Version 15 adds own roofs for single-storey parts next to a higher house (floor.annexRoofs). Optional:
+  // older plans keep the plain flat roofs over those parts.
+  14: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -365,7 +369,17 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     rooms,
     objects,
     ...(isObject(value.roof) ? { roof: readRoof(value.roof) } : {}),
+    ...readAnnexRoofs(value.annexRoofs),
   };
+}
+
+/** Own roofs of single-storey parts (format 15): a roof with a point inside its part; unusable ones are left out. */
+function readAnnexRoofs(value: unknown): { annexRoofs?: AnnexRoof[] } {
+  if (!Array.isArray(value)) return {};
+  const roofs = value.flatMap((entry): AnnexRoof[] =>
+    isObject(entry) && isPoint(entry.at) ? [{ ...readRoof(entry), at: toPoint(entry.at) }] : [],
+  );
+  return roofs.length > 0 ? { annexRoofs: roofs } : {};
 }
 
 /** End points closer than this (cm) count as the same point when looking for walls written twice. */

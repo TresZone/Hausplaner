@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 14;
+export const MODEL_VERSION = 15;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -48,6 +48,11 @@ export interface Floor {
   readonly objects: readonly PlacedObject[];
   /** Roof on top of this floor's walls (Phase 7); usually only on the top floor. */
   readonly roof?: Roof;
+  /**
+   * Own roofs over the parts of this floor that the floor above does not cover (format 15), e.g. a
+   * single-storey granny flat or garage next to a two-storey house. Parts without one get a plain flat roof.
+   */
+  readonly annexRoofs?: readonly AnnexRoof[];
 }
 
 export type RoofKind = 'gable' | 'shed' | 'flat';
@@ -74,6 +79,15 @@ export interface Roof {
   readonly angle?: number;
   /** Solar modules on the roof (format 10). Missing: none. */
   readonly solar?: RoofSolar;
+}
+
+/**
+ * Roof over one part of a floor that has no floor above it (format 15). The part is found again from a point
+ * inside it, so the roof stays with its part while walls are moved (see model/buildingParts.ts).
+ */
+export interface AnnexRoof extends Roof {
+  /** A point inside the part (plan cm). */
+  readonly at: Vec2;
 }
 
 /** One face of a roof: the first (or only) one, or the second face of a gable roof. */

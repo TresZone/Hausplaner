@@ -7,7 +7,7 @@
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 14, "description": "Formatversion; aktuell 14." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 15, "description": "Formatversion; aktuell 15." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -105,7 +105,16 @@
         "openings": { "type": "array", "items": { "$ref": "#/$defs/opening" } },
         "rooms": { "type": "array", "items": { "$ref": "#/$defs/room" } },
         "objects": { "type": "array", "items": { "$ref": "#/$defs/object" } },
-        "roof": { "$ref": "#/$defs/roof" }
+        "roof": { "$ref": "#/$defs/roof" },
+        "annexRoofs": {
+          "type": "array",
+          "description": "Ab Format 15, bei unteren Geschossen: eigene Dächer für Teile ohne Geschoss darüber (z. B. Einliegerwohnung). at = ein Punkt innerhalb des Teils.",
+          "items": {
+            "allOf": [{ "$ref": "#/$defs/roof" }],
+            "required": ["at", "kind"],
+            "properties": { "at": { "$ref": "#/$defs/point" } }
+          }
+        }
       }
     },
     "wall": {

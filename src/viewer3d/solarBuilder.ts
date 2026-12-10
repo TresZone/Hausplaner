@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { floorRoofSite, type RoofSite } from '../model/buildingParts';
 import { MODULE_LIFT, RACK_FOOT, faceAxes, faceHeight, facePoint, solarLayout } from '../model/solar';
 import type { Floor, Roof } from '../model/types';
 import { rotate } from '../utils/vec2';
@@ -28,8 +29,15 @@ const POST = 4;
  * one for the frames, so even 60 modules cost only two draw calls. Modules on racks (flat roofs, format 14)
  * also get two posts under their raised edge and one foot rail under the low edge, in the frame material.
  */
-export function buildSolarModules(floor: Floor, roof: Roof, materials: SolarMaterials, north = 0): THREE.Group | null {
-  const layout = solarLayout(floor, roof, north);
+export function buildSolarModules(
+  floor: Floor,
+  roof: Roof,
+  materials: SolarMaterials,
+  north = 0,
+  /** What the roof covers: the whole floor by default, a part for Floor.annexRoofs. */
+  site: RoofSite | null = floorRoofSite(floor, roof),
+): THREE.Group | null {
+  const layout = solarLayout(floor, roof, north, site);
   if (layout.count === 0) return null;
   const glass = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), materials.glass, layout.count);
   const frame = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), materials.frame, layout.count);

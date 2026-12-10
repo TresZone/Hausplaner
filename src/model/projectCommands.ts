@@ -9,7 +9,7 @@ import { createId } from './ids';
 import { detectRooms, reconcileRooms } from './rooms';
 import { wallSideRooms } from './surfaces';
 import { isStair } from './stairs';
-import { TERRAIN_HEIGHT_RANGE, type Floor, type Id, type Project, type Roof, type Site, type SiteArea, type SiteAreaKind, type Terrain, type TerrainPoint, type Vec2, type Wall } from './types';
+import { TERRAIN_HEIGHT_RANGE, type AnnexRoof, type Floor, type Id, type Project, type Roof, type Site, type SiteArea, type SiteAreaKind, type Terrain, type TerrainPoint, type Vec2, type Wall } from './types';
 
 /** The parts of the project that floor and garden commands change. */
 export interface ProjectContent {
@@ -215,6 +215,24 @@ export function setRoof(project: Project, floorId: Id, roof: Roof | null, label 
   });
 }
 
+/**
+ * Sets, changes or (with null) removes the own roof of a part of a floor (format 15). The part is named by the
+ * point stored with its roof (AnnexRoof.at): a roof with the same point is replaced.
+ */
+export function setAnnexRoof(project: Project, floorId: Id, at: Vec2, roof: AnnexRoof | null, label = roof ? 'Dach ändern' : 'Dach entfernen'): ProjectEditCommand {
+  return editProject(project, label, {
+    floors: updateFloorById(project, floorId, (floor) => {
+      const others = (floor.annexRoofs ?? []).filter((entry) => entry.at.x !== at.x || entry.at.y !== at.y);
+      const index = (floor.annexRoofs ?? []).findIndex((entry) => entry.at.x === at.x && entry.at.y === at.y);
+      // A changed roof keeps its place in the list, a new one goes to the end
+      const place = index < 0 ? others.length : index;
+      const roofs = roof ? [...others.slice(0, place), roof, ...others.slice(place)] : others;
+      const { annexRoofs: _old, ...rest } = floor;
+      return roofs.length > 0 ? { ...rest, annexRoofs: roofs } : rest;
+    }),
+  });
+}
+
 // ------------------------------------------------------------ garden
 
 export function createSiteArea(kind: SiteAreaKind, polygon: readonly Vec2[]): SiteArea {
@@ -334,7 +352,7 @@ export function planCenter(project: Project): Vec2 {
  * where needed, the high side of a shed roof; only the rest is kept as Roof.angle, so a plan turned by 90°
  * keeps a plain roof.
  */
-export function turnRoof(roof: Roof, degrees: number): Roof {
+export function turnRoof<R extends Roof>(roof: R, degrees: number): R {
   // The roof is built turned by its angle (see viewer3d/roofBuilder.ts); split the new total angle into
   // quarter turns, which become ridge/flipped, and a rest below 90°
   const total = ((((roof.angle ?? 0) + degrees) % 360) + 360) % 360;
@@ -349,7 +367,8 @@ export function turnRoof(roof: Roof, degrees: number): Roof {
   }
   const { angle: _angle, flipped: _flipped, ...plain } = roof;
   const angle = Math.round(rest * 1000) / 1000;
-  return { ...plain, ridge, ...(flipped ? { flipped: true } : {}), ...(angle > 0 && angle < 90 ? { angle } : {}) };
+  // Only the turn changes: whatever else a roof carries (AnnexRoof.at) stays as it is
+  return { ...plain, ridge, ...(flipped ? { flipped: true } : {}), ...(angle > 0 && angle < 90 ? { angle } : {}) } as unknown as R;
 }
 
 /**
@@ -373,6 +392,7 @@ export function rotatePlan(project: Project, degrees: number, center: Vec2 = pla
       rotation: normalizeRotation(object.rotation + degrees),
     })),
     ...(floor.roof ? { roof: turnRoof(floor.roof, degrees) } : {}),
+    ...(floor.annexRoofs ? { annexRoofs: floor.annexRoofs.map((roof) => ({ ...turnRoof(roof, degrees), at: turn(roof.at) })) } : {}),
   }));
   const site = { ...project.site, areas: project.site.areas.map((area) => ({ ...area, polygon: area.polygon.map(turn) })) };
   const label = `Grundriss um ${Math.round(Math.abs(degrees) * 10) / 10}° ${degrees >= 0 ? 'im' : 'gegen den'} Uhrzeigersinn drehen`;

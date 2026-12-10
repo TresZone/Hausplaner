@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { CatalogPanel } from './CatalogPanel';
@@ -35,6 +35,14 @@ export function SidePanel() {
     if (panelFocus && compact) setExpanded(true);
   }, [panelFocus, compact]);
 
+  // Another area, floor or selection starts at the top of the sheet, not halfway down the previous content
+  const body = useRef<HTMLDivElement>(null);
+  const workArea = useStore(editor, (s) => s.workArea);
+  const floorId = useStore(editor, (s) => s.activeFloorId);
+  useEffect(() => {
+    if (body.current && !editor.get().panelFocus) body.current.scrollTop = 0;
+  }, [workArea, floorId, selectionTitle, catalog, editor]);
+
   const showsCatalog = catalog !== null && !(catalog === 'furniture' && catalogLeft);
   const content = showsCatalog && catalog ? <CatalogPanel kind={catalog} onInserted={() => setExpanded(false)} /> : <PropertiesPanel />;
   const catalogTitle = catalog === 'stairs' ? 'Treppen' : 'Möbel';
@@ -54,7 +62,9 @@ export function SidePanel() {
         <span className="sheet-title">{title}</span>
         <Icon name={expanded ? 'chevronDown' : 'chevronUp'} />
       </button>
-      <div className="sheet-body">{content}</div>
+      <div ref={body} className="sheet-body">
+        {content}
+      </div>
     </aside>
   );
 }

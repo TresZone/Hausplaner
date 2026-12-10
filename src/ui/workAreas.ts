@@ -14,8 +14,10 @@ import type { IconName } from './icons';
 export interface LayoutInfo {
   readonly id: UiLayout;
   readonly name: string;
-  /** One sentence for the choice at the first start and in the settings. */
+  /** One sentence for the choice at the first start and in the settings (large screens). */
   readonly text: string;
+  /** The same for phones, where the bars sit at the bottom and the panel is pulled up from below. */
+  readonly phoneText: string;
 }
 
 /** The two layouts with the names the user sees. */
@@ -24,11 +26,13 @@ export const LAYOUTS: readonly LayoutInfo[] = [
     id: 'classic',
     name: 'Klassisch',
     text: 'Alle Werkzeuge in einer Leiste, rechts alles zum Plan. Wie bei gängigen Planern, alles auf einen Blick.',
+    phoneText: 'Unten die Knöpfe Auswählen, Bauen, Möbel und Garten, darüber das Panel zum Hochziehen. Alles mit wenigen Tipps erreichbar.',
   },
   {
     id: 'areas',
     name: 'Arbeitsbereiche',
     text: 'Vier Bereiche: Bauen, Einrichten, Garten und Grundstück. Jeder zeigt nur seine eigenen Werkzeuge, das wirkt aufgeräumter.',
+    phoneText: 'Unten die vier Bereiche Bauen, Einrichten, Garten und Grundstück, oben nur die Werkzeuge des Bereichs. Aufgeräumter.',
   },
 ];
 
@@ -89,8 +93,8 @@ const AREA_TOOLS: Record<WorkArea, readonly AreaTool[]> = {
     SELECT,
     { id: 'site-area', icon: 'garden', label: 'Fläche', title: 'Rasen, Terrasse, Weg, Kies, Beet oder Wasser zeichnen (G)' },
     { id: 'hedge', icon: 'pencil', label: 'Hecke', title: 'Hecke entlang einer Linie ziehen' },
-    { id: 'plants', icon: 'sparkle', label: 'Pflanzen', title: 'Bäume, Sträucher, Gartenmöbel und Gartengeräte einfügen' },
-    { id: 'height', icon: 'compass', label: 'Höhe', title: 'Höhenpunkt setzen: Gelände mit Hang' },
+    { id: 'plants', icon: 'sprout', label: 'Pflanzen', title: 'Bäume, Sträucher, Gartenmöbel und Gartengeräte einfügen' },
+    { id: 'height', icon: 'terrain', label: 'Höhe', title: 'Höhenpunkt setzen: Gelände mit Hang' },
   ],
   plot: [
     SELECT,

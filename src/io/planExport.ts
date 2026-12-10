@@ -140,6 +140,7 @@ function renderSheet(
     selectedIds: new Set(),
     hoverId: null,
     showDimensions: content.dimensions,
+    innerDimensions: true,
     gridSize: 10,
     draft: null,
     snap: null,

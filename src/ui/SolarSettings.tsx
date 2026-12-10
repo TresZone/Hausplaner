@@ -1,4 +1,5 @@
 import { type EditorServices, setRoof } from '../editor2d/actions';
+import type { RoofSite } from '../model/buildingParts';
 import { northRotation } from '../model/parcels';
 import { useState } from 'react';
 import { MODULE_TYPES, RACK_TILT, autoSolar, compassName, roofFaces, solarLayout } from '../model/solar';
@@ -18,11 +19,18 @@ const MOUNTS: ReadonlyArray<{ id: SolarMount; label: string; title: string }> = 
 ];
 
 /** "Automatisch belegen": the layout that brings the most, with a message what was left free and why. */
-export function applyAutoSolar(services: EditorServices, floor: Floor, roof: Roof, north: number): void {
-  const result = autoSolar(floor, roof, north);
+export function applyAutoSolar(
+  services: EditorServices,
+  floor: Floor,
+  roof: Roof,
+  north: number,
+  site?: RoofSite | null,
+  set: (roof: Roof) => void = (next) => setRoof(services, next),
+): void {
+  const result = autoSolar(floor, roof, north, undefined, site);
   if (!result) return;
-  setRoof(services, { ...roof, solar: result.solar });
-  const layout = solarLayout(floor, { ...roof, solar: result.solar }, north);
+  set({ ...roof, solar: result.solar });
+  const layout = solarLayout(floor, { ...roof, solar: result.solar }, north, site);
   const free = result.skipped.map((face) => `${face.name} (nur ${percent(face.share)})`).join(', ');
   services.editor.notify(
     `${layout.count} Module, ${kwpFormat.format(layout.kwp)} kWp${free ? `. Frei gelassen: ${free}` : ''}`,
@@ -30,16 +38,30 @@ export function applyAutoSolar(services: EditorServices, floor: Floor, roof: Roo
 }
 
 /**
- * Solar modules on the roof of the top floor (format 10): which faces are covered, module type, upright or
- * lying, distance to the edges, and what it brings (modules, kWp, yearly yield estimated for Hessen).
+ * Solar modules on a roof (format 10): which faces are covered, module type, upright or lying, distance to the
+ * edges, and what it brings (modules, kWp, yearly yield estimated for Hessen). By default the roof of the top
+ * floor; `roofSite` and `onSet` point it at the roof of a single-storey part (format 15).
  */
-export function SolarSettings({ services, floor, roof }: { services: EditorServices; floor: Floor; roof: Roof }) {
+export function SolarSettings({
+  services,
+  floor,
+  roof,
+  roofSite,
+  onSet,
+}: {
+  services: EditorServices;
+  floor: Floor;
+  roof: Roof;
+  roofSite?: RoofSite | null;
+  onSet?: (roof: Roof) => void;
+}) {
   const site = useStore(services.project, (s) => s.project.site);
   const north = northRotation(site);
   const solar = roof.solar;
-  const update = (values: Partial<RoofSolar>) => solar && setRoof(services, { ...roof, solar: { ...solar, ...values } });
+  const set = onSet ?? ((next: Roof) => setRoof(services, next));
+  const update = (values: Partial<RoofSolar>) => solar && set({ ...roof, solar: { ...solar, ...values } });
   const [customOpen, setCustomOpen] = useState(false);
-  const auto = () => applyAutoSolar(services, floor, roof, north ?? 0);
+  const auto = () => applyAutoSolar(services, floor, roof, north ?? 0, roofSite, set);
 
   if (!solar) {
     return (
@@ -49,16 +71,16 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
           Belegt das Dach so, dass es am meisten bringt: Dachflächen nach Süden, Osten und Westen, hochkant oder quer, auf dem Flachdach
           aufgeständert. Danach kannst du alles ändern.
         </p>
-        <button onClick={auto}>
-          <Icon name="sun" />
+        <button className="solar-auto" onClick={auto}>
+          <Icon name="sparkle" />
           Automatisch belegen
         </button>
       </>
     );
   }
 
-  const layout = solarLayout(floor, roof, north ?? 0);
-  const faces = roofFaces(floor, roof);
+  const layout = solarLayout(floor, roof, north ?? 0, roofSite);
+  const faces = roofFaces(floor, roof, roofSite);
   const presetId = MODULE_TYPES.find((type) => type.module.length === solar.module.length && type.module.width === solar.module.width && type.module.watts === solar.module.watts)?.id;
   const typeId = customOpen || !presetId ? 'custom' : presetId;
   const flat = faces.every((face) => face.tilt === 0);
@@ -67,7 +89,7 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
     const next = solar.faces.includes(id) ? solar.faces.filter((face) => face !== id) : [...solar.faces, id];
     if (next.length === 0) {
       const { solar: _removed, ...rest } = roof;
-      setRoof(services, rest);
+      set(rest);
     } else update({ faces: next });
   };
   return (
@@ -85,7 +107,7 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
           );
         })}
       </div>
-      <button onClick={auto} title="Dachflächen, Ausrichtung und Aufbau so wählen, dass es am meisten bringt">
+      <button className="solar-auto" onClick={auto} title="Dachflächen, Ausrichtung und Aufbau so wählen, dass es am meisten bringt">
         <Icon name="sparkle" />
         Automatisch belegen
       </button>
@@ -105,7 +127,7 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
           ))}
         </div>
       )}
-      <label className="field">
+      <label className="field stacked">
         <span>Modul</span>
         <select
           value={typeId}
@@ -156,7 +178,7 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
         className="danger"
         onClick={() => {
           const { solar: _removed, ...rest } = roof;
-          setRoof(services, rest);
+          set(rest);
         }}
       >
         <Icon name="trash" />
