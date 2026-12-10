@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 12` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 13` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 12,
+  "version": 13,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -184,7 +184,9 @@ Beides erzeugt der Hausplaner selbst beim Laden des Grundstücks – beim Schrei
 `{ "id": "h1", "position": {"x": 0, "y": -800}, "height": -60 }`: `height` ist die Höhe des Geländes in cm über ±0
 (= Fußboden Erdgeschoss), negativ heißt tiefer. Zwischen den Punkten verläuft das Gelände gerade (Dreiecksnetz), außerhalb
 bleibt es auf der Höhe des nächsten Randes. Ein einzelner Punkt hebt oder senkt das ganze Gelände. Ohne `terrain` ist das
-Gelände eben.
+Gelände eben. Ab Format 13 kann `site.terrain` außerdem `grid` (ein eingelesenes amtliches Höhenmodell als Raster) und
+`datum` (Höhe von ±0 über NHN in cm) enthalten; beides schreibt die App beim Import einer GeoTIFF-Datei, beim Schreiben von
+Hand weglassen. Ist `grid` vorhanden, gilt es statt der Höhenpunkte.
 
 ## 9. Materialien
 

@@ -148,8 +148,16 @@ export function movePlot(project: Project, offset: Vec2, degrees: number, label 
   const turn = toRad(degrees);
   const move = (p: Vec2): Vec2 => roundPoint(add(add(rotate(sub(p, center), turn), center), offset));
   const parcels = site.parcels.map((parcel) => ({ ...parcel, polygon: parcel.polygon.map(move) }));
-  // The ground belongs to the plot: its height points move with it (format 12)
-  const terrain = site.terrain ? { points: site.terrain.points.map((point) => ({ ...point, position: move(point.position) })) } : undefined;
+  // The ground belongs to the plot: its height points (format 12) and terrain model (format 13) move with it
+  const terrain = site.terrain
+    ? {
+        ...site.terrain,
+        points: site.terrain.points.map((point) => ({ ...point, position: move(point.position) })),
+        ...(site.terrain.grid
+          ? { grid: { ...site.terrain.grid, origin: move(site.terrain.grid.origin), angle: (((site.terrain.grid.angle + degrees) % 360) + 360) % 360 } }
+          : {}),
+      }
+    : undefined;
   let geo = site.geo;
   if (geo) {
     const rotation = (((geo.rotation + degrees) % 360) + 360) % 360;

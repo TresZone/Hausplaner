@@ -1233,6 +1233,10 @@ export class EditorController {
     if (this.state.siteKind === 'height') {
       // A height point is set with one click; its height is entered in the panel
       const created = addTerrainPoint(this.services, point);
+      if (!created) {
+        this.services.editor.notify('Das Gelände kommt aus dem Höhenmodell. Für Höhenpunkte erst im Panel „Gelände entfernen“.');
+        return;
+      }
       this.services.editor.set({ selectedIds: [created.id] });
       this.services.editor.notify('Höhenpunkt gesetzt – Höhe im Seitenpanel eintragen');
       return;

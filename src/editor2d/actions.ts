@@ -503,8 +503,10 @@ export function moveSiteAreaPoint(services: EditorServices, area: SiteArea, inde
  * Garden tool, mode "Höhenpunkt": sets a height point. It starts with the height the ground has there now, so
  * setting a point changes nothing until its height is entered.
  */
-export function addTerrainPoint(services: EditorServices, position: Vec2): TerrainPoint {
+export function addTerrainPoint(services: EditorServices, position: Vec2): TerrainPoint | null {
   const project = services.project.project;
+  // With an imported terrain model the ground comes from it; height points would have no effect
+  if (project.site.terrain?.grid) return null;
   const point = createTerrainPoint(position, groundHeightAt(project.site.terrain, position));
   services.project.execute(addTerrainPointCommand(project, point));
   return point;
