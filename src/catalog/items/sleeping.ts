@@ -1,5 +1,5 @@
-import { C, barHandleV, box, cabinet, cushion, cyl, item, legs, rbox, shift, taperedLegs } from '../parts';
-import type { CatalogItem, Part } from '../types';
+import { C, barHandleV, box, cabinet, cushion, cyl, item, legs, rbox, seat, shift, taperedLegs } from '../parts';
+import type { CatalogItem, Part, Seat } from '../types';
 
 /** Bedroom: upholstered beds with mattress, duvet and pillows, wardrobes, children's furniture. */
 
@@ -30,9 +30,18 @@ function bed(w: number, d: number, frame: string, pillows: number, options: { du
   return parts;
 }
 
+/**
+ * Places to sit on a bed of width `w` and length `d` with its top at `z` (cm): on the edge of each long
+ * side, looking out of the bed, and at the foot end, looking forward.
+ */
+export function bedSeats(w: number, d: number, z: number): Seat[] {
+  const side = w / 2 - 25;
+  return [seat(-side, 15, z, 90), seat(side, 15, z, -90), seat(0, d / 2 - 25, z)];
+}
+
 export const SLEEPING_ITEMS: CatalogItem[] = [
-  item('double-bed', 'Doppelbett', 'sleeping', [180, 205, 95], bed(180, 205, C.oak, 2, { throw: C.fabricRust }), { againstWall: true }),
-  item('single-bed', 'Einzelbett', 'sleeping', [90, 205, 95], bed(90, 205, C.white, 1, { duvet: C.fabricGreen }), { againstWall: true }),
+  item('double-bed', 'Doppelbett', 'sleeping', [180, 205, 95], bed(180, 205, C.oak, 2, { throw: C.fabricRust }), { againstWall: true, seats: bedSeats(180, 205, 55) }),
+  item('single-bed', 'Einzelbett', 'sleeping', [90, 205, 95], bed(90, 205, C.white, 1, { duvet: C.fabricGreen }), { againstWall: true, seats: bedSeats(90, 205, 55) }),
   item('boxspring-bed', 'Boxspringbett', 'sleeping', [180, 210, 120], [
     ...[[-82, -96], [82, -96], [-82, 96], [82, 96]].map(([x, y]) => cyl(x!, y!, 0, 5, 5, 6, C.blackMetal)),
     rbox(0, 4, 6, 176, 200, 28, C.velvet, 3),
@@ -42,7 +51,7 @@ export const SLEEPING_ITEMS: CatalogItem[] = [
     rbox(0, 22, 62, 178, 150, 7, C.linen, 3),
     rbox(0, 70, 68.5, 174, 34, 3, C.fabricSand, 1.5),
     ...[-42, 42].map((x) => pillow(x, -72, 63, 78)),
-  ], { againstWall: true }),
+  ], { againstWall: true, seats: bedSeats(180, 210, 66) }),
   item('bunk-bed', 'Etagenbett', 'sleeping', [100, 208, 165], [
     ...[[-47, -101], [47, -101], [-47, 101], [47, 101]].map(([x, y]) => box(x!, y!, 0, 6, 6, 165, C.lightWood)),
     // Two bed frames with slats and mattresses

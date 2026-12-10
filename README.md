@@ -23,7 +23,7 @@ Kostenlos · keine Anmeldung · funktioniert offline · auf Wunsch mit deinem ec
 - **Einrichten:** rund 125 Möbel und Gegenstände von Wohnen bis Garage & Auto, Platzhalter für alles andere, Farben und Materialien für jede Fläche
 - **Garten und Gelände:** Rasen, Terrasse, Wege, Teich, Hecken, Bäume, Hanglage mit Höhenlinien (Höhenpunkte setzt du unter „Grundstück“ bzw. im Panel bei „Gelände“), Straßen und Nachbarhäuser
 - **3D:** „Planung“ (schlicht) oder „Realistisch“ mit Fotomaterialien, Sonne nach Tageszeit, Lampen und Schatten; Fotomodus
-- **Begehen:** in Ich-Perspektive durchs Haus, Treppen hinauf, Türen öffnen, hinsetzen; auch in VR mit Meta Quest
+- **Begehen:** in Ich-Perspektive durchs Haus, Treppen hinauf, Türen öffnen, auf Stühle, Sofas, Bänke und Betten setzen; auch in VR mit Meta Quest
 - **Echtes Grundstück (Online-Modus, nur Hessen):** Adresse oder Flurstück eingeben, die amtliche Grenze, Nachbarhäuser, Straßen, Luftbild und Geländehöhen kommen in den Plan. Ein kleiner Assistent führt durch Grundstück, Geländehöhen und Luftbild; jede Seite zeigt deine Eingabe und das gefundene Flurstück zur Bestätigung, der Pfeil oben links geht einen Schritt zurück
 - **Speichern:** automatisch im Browser, als Datei, Export als PNG, PDF oder 3D-Modell (glTF)
 - **Zwei Ansichten:** „Klassisch“ (alle Werkzeuge in einer Leiste) oder „Arbeitsbereiche“ (Bauen, Einrichten, Garten, Grundstück, jeweils nur die passenden Werkzeuge). Die App fragt beim ersten Start (am Handy mit eigenen Skizzen und Texten); umstellen unter Menü › Einstellungen › Ansicht
@@ -91,6 +91,7 @@ Die Server sehen dabei wie bei jeder Webseite deine IP-Adresse; Grundriss, Möbe
 - **Am PC (beste Qualität):** Meta-Link-App installieren, dort Quest Link als aktive OpenXR-Laufzeit festlegen, Brille per Kabel oder Air Link verbinden. Dann in Chrome oder Edge die 3D-Ansicht öffnen und auf **VR** klicken. Virtual Desktop geht genauso (VDXR als Laufzeit).
 - **In der Brille:** den Link im Meta Quest Browser öffnen und **VR** tippen.
 - **Steuerung:** linker Stick gehen (drücken = sprinten), rechter Stick drehen oder nach vorn halten zum Teleportieren, Trigger öffnet Türen, B/Y zeigt die Hilfe.
+- **Hinsetzen:** mit dem Controller auf einen Stuhl, ein Sofa, eine Bank oder ein Bett zeigen und Trigger drücken. Die Sicht sinkt auf Sitzhöhe, ohne dass du selbst in die Hocke gehen musst; echtes Bücken und Vorbeugen geht weiterhin. Aufstehen mit Trigger, linkem Stick oder indem du einfach losgehst.
 - Geht nicht in Firefox und Safari am PC. Fehlt der Knopf **VR**, ist meist die OpenXR-Laufzeit nicht auf Link gestellt.
 
 ## Rückmeldung

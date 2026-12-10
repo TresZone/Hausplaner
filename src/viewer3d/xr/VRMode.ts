@@ -15,6 +15,7 @@ import {
   stepBody,
   worldGround,
 } from '../walk/physics';
+import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, sameSeat, seatOfObject } from '../walk/seats';
 import { physicsSteps, walkStartPoint } from '../walk/WalkMode';
 import {
   type RigPose,
@@ -26,21 +27,33 @@ import {
   placeHeadAt,
   rigDirectionToWorld,
   rigToWorld,
+  seatedRig,
   teleportArc,
   turnAroundHead,
 } from './locomotion';
-import { type ControllerState, VRControls, readController } from './vrInput';
+import { type ControllerState, type VRActions, VRControls, readController } from './vrInput';
 import { TeleportVisual, createControllerModel, createHelpCard, createPointerRay, disposeTree } from './vrScenery';
 
 /** A physical step larger than this (m) in one frame is a jump of the tracking (recentering), not walking. */
 const TRACKING_JUMP = 1.2;
 /** How far (m) a door can be pointed at with a controller. */
 const DOOR_POINT_REACH = 3;
+/** How far (m) a chair, sofa or bed can be pointed at to sit down on it. */
+const SEAT_POINT_REACH = 3;
+/** Sitting: the head moved this far (m) away from the seat for real, so the player got up and walks. */
+const SEAT_LEAVE_DISTANCE = 0.8;
 /** Stick walking and sprinting speed in VR (m/s). */
 export const VR_SPEEDS = { walk: PLAYER.vrWalkSpeed, run: PLAYER.vrRunSpeed } as const;
 
 /** Finds the door (garage door included) a controller ray points at; returns its id. */
 export type DoorPicker = (origin: THREE.Vector3, direction: THREE.Vector3, maxDistance: number) => string | null;
+
+/** Finds the piece of furniture a controller ray hits: its object id and where the ray hit it (world m). */
+export type FurniturePicker = (
+  origin: THREE.Vector3,
+  direction: THREE.Vector3,
+  maxDistance: number,
+) => { readonly objectId: string; readonly point: THREE.Vector3 } | null;
 
 interface Hand {
   readonly ray: THREE.XRTargetRaySpace;
@@ -53,6 +66,8 @@ interface Hand {
  * on a PC). The camera sits in a "rig" that stands for the play area: the headset moves the camera inside
  * it, while walking with the stick, snap turns and teleports move the rig. The walking physics (collision,
  * stairs, gravity) is the same as in the walk on the screen; walking for real in the room collides too.
+ * Pointing at a chair, sofa or bed and pulling the trigger sits the player down on it: the play area is
+ * lowered to seated eye height, so nobody has to crouch for real (crouching still works on top of it).
  */
 export class VRMode {
   readonly rig = new THREE.Group();
@@ -61,6 +76,11 @@ export class VRMode {
   private obstacles: readonly Obstacle[] = [];
   private doors: readonly WalkDoor[] = [];
   private ground: GroundHeight = flatGround;
+  private seats: readonly WalkSeat[] = [];
+  /** Sitting: the seat and where the player stood before (they get up there again). */
+  private sitting: { readonly seat: WalkSeat; readonly standing: BodyState } | null = null;
+  /** Head in the play area in the last frame (m): getting up puts it back above the standing place. */
+  private lastHead: Vec3 = { x: 0, y: PLAYER.eyeHeight, z: 0 };
   private readonly controls = new VRControls();
   private readonly hands: Hand[] = [];
   private readonly teleport = new TeleportVisual(70);
@@ -79,6 +99,7 @@ export class VRMode {
     private readonly camera: THREE.PerspectiveCamera,
     private readonly doorStates: DoorStates,
     private readonly pickDoor: DoorPicker,
+    private readonly pickFurniture: FurniturePicker = () => null,
   ) {
     this.rig.name = 'vr-rig';
     for (let i = 0; i < 2; i++) {
@@ -115,8 +136,17 @@ export class VRMode {
     return this.tracked;
   }
 
-  /** Where the player's eyes are in the world (m): their place in the house at standing eye height. */
+  /** True while the player sits on a chair, sofa or bed. */
+  get isSitting(): boolean {
+    return this.sitting !== null;
+  }
+
+  /** Where the player's eyes are in the world (m): their place in the house at standing (or seated) eye height. */
   viewerPosition(target = new THREE.Vector3()): THREE.Vector3 {
+    if (this.sitting) {
+      const { position, height } = this.sitting.seat;
+      return target.set(position.x, height + SEATED_EYE_HEIGHT, position.y);
+    }
     return target.set(this.body.position.x, this.body.feet + PLAYER.eyeHeight, this.body.position.y);
   }
 
@@ -140,6 +170,7 @@ export class VRMode {
       fov: this.camera.fov,
     };
     this.controls.reset();
+    this.sitting = null;
     this.tracked = false;
     this.rig.add(this.camera);
     for (const hand of this.hands) this.rig.add(hand.ray, hand.grip);
@@ -153,6 +184,7 @@ export class VRMode {
     if (!this.active) return;
     this.active = false;
     this.pendingStart = null;
+    this.sitting = null;
     this.teleport.hide();
     this.scene.remove(this.rig, this.teleport.group);
     for (const hand of this.hands) this.rig.remove(hand.ray, hand.grip);
@@ -176,6 +208,9 @@ export class VRMode {
     this.doors = world.doors;
     for (const door of this.doors) ensureDoorStart(this.doorStates, door.layout);
     this.ground = worldGround(world);
+    this.seats = buildSeats(project);
+    // The seat was moved or removed while sitting (e.g. in the plan on the PC): get up
+    if (this.sitting && !this.seats.some((seat) => sameSeat(seat, this.sitting!.seat))) this.standUp(this.lastHead);
     if (this.active) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
   }
 
@@ -200,6 +235,42 @@ export class VRMode {
     if (actions.toggleHelp) this.helpCard.visible = !this.helpCard.visible;
     if (actions.turn !== 0) this.pose = turnAroundHead(this.pose, head, -actions.turn * SNAP_TURN);
 
+    // Sitting: walking with the stick or for real gets up again (back where the player stood)
+    if (this.sitting) {
+      const seat = this.sitting.seat.position;
+      const headWorld = rigToWorld(this.pose, head);
+      const walkedAway = Math.hypot(headWorld.x - seat.x, headWorld.z - seat.y) > SEAT_LEAVE_DISTANCE;
+      if (walkedAway || actions.move.x !== 0 || actions.move.y !== 0) this.standUp(head);
+    }
+
+    if (!this.sitting) this.walk(dt, head, orientation, actions);
+    this.aimTeleport(frame, actions);
+
+    // The play area follows: the head stands above the body, the floor under the feet. Sitting, it stays
+    // where sitting down put it, so the head moves freely (leaning, looking around, crouching).
+    if (!this.sitting) this.pose = { ...placeHeadAt(this.pose, head, this.body.position), y: this.body.feet };
+    this.applyPose();
+    this.lastHead = head;
+
+    if (actions.door) {
+      this.interact(frame, head, orientation);
+      this.applyPose();
+    }
+  }
+
+    dispose(): void {
+    this.stop();
+    for (const cleanup of this.cleanups) cleanup();
+    for (const hand of this.hands) {
+      disposeTree(hand.ray);
+      disposeTree(hand.grip);
+    }
+    disposeTree(this.helpCard);
+    this.teleport.dispose();
+  }
+
+  /** Walking for real in the room and with the stick, with collisions, gravity and stairs. */
+  private walk(dt: number, head: Vec3, orientation: DOMPointReadOnly, actions: VRActions): void {
     const obstacles = this.doors.length > 0 ? [...this.obstacles, ...nearbyDoorObstacles(this.doors, this.doorStates, this.body.position)] : this.obstacles;
 
     // Walking for real in the room: the body follows the head, but not through walls
@@ -217,52 +288,81 @@ export class VRMode {
     for (const physicsStep of physicsSteps(dt)) {
       this.body = stepBody(this.body, { direction, run: actions.run, jump: false, speeds: VR_SPEEDS }, obstacles, physicsStep, this.ground);
     }
+  }
 
-    // Teleport with the right stick
+  /** Teleport with the right stick: shows the arc while aiming, jumps when the stick is let go (also from a seat). */
+  private aimTeleport(frame: XRFrame, actions: VRActions): void {
     const aimHand = this.handPose(frame, 'right') ?? this.handPose(frame, 'left');
-    if ((actions.aiming || actions.teleport) && aimHand) {
-      const target = findTeleportTarget(teleportArc(aimHand.origin, aimHand.direction), this.ground, this.obstacles, this.body.position);
-      if (actions.teleport) {
-        this.teleport.hide();
-        if (target.valid && target.landing) {
-          this.body = { position: { x: target.landing.x, y: target.landing.z }, feet: target.landing.y, velocityY: 0, onGround: true };
-        }
-      } else this.teleport.show(target.path, target.landing, target.valid);
-    } else this.teleport.hide();
-
-    // The play area follows: the head stands above the body, the floor under the feet
-    this.pose = { ...placeHeadAt(this.pose, head, this.body.position), y: this.body.feet };
-    this.applyPose();
-
-    if (actions.door) this.toggleDoor(frame, orientation);
-  }
-
-  dispose(): void {
-    this.stop();
-    for (const cleanup of this.cleanups) cleanup();
-    for (const hand of this.hands) {
-      disposeTree(hand.ray);
-      disposeTree(hand.grip);
+    if (!(actions.aiming || actions.teleport) || !aimHand) {
+      this.teleport.hide();
+      return;
     }
-    disposeTree(this.helpCard);
-    this.teleport.dispose();
+    const target = findTeleportTarget(teleportArc(aimHand.origin, aimHand.direction), this.ground, this.obstacles, this.body.position);
+    if (!actions.teleport) {
+      this.teleport.show(target.path, target.landing, target.valid);
+      return;
+    }
+    this.teleport.hide();
+    if (target.valid && target.landing) {
+      this.sitting = null;
+      this.body = { position: { x: target.landing.x, y: target.landing.z }, feet: target.landing.y, velocityY: 0, onGround: true };
+    }
   }
 
-  /** Door the player points at with a controller, or else the one in front of them, opens or closes. */
-  private toggleDoor(frame: XRFrame, orientation: DOMPointReadOnly): void {
-    for (const handedness of ['right', 'left'] as const) {
+  /**
+   * Trigger or A / X: the door a controller points at opens or closes. Else, sitting, the player gets up;
+   * standing, they sit down on the chair, sofa or bed they point at, or open the door in front of them.
+   */
+  private interact(frame: XRFrame, head: Vec3, orientation: DOMPointReadOnly): void {
+    const rays = (['right', 'left'] as const).flatMap((handedness) => {
       const hand = this.handPose(frame, handedness);
-      if (!hand) continue;
+      if (!hand) return [];
       const origin = new THREE.Vector3(hand.origin.x, hand.origin.y, hand.origin.z);
       const direction = new THREE.Vector3(hand.direction.x, hand.direction.y, hand.direction.z).normalize();
+      return [{ origin, direction }];
+    });
+    for (const { origin, direction } of rays) {
       const id = this.pickDoor(origin, direction, DOOR_POINT_REACH);
       if (id) {
         this.doorStates.toggle(id);
         return;
       }
     }
+    if (this.sitting) {
+      this.standUp(head);
+      return;
+    }
+    for (const { origin, direction } of rays) {
+      const hit = this.pickFurniture(origin, direction, SEAT_POINT_REACH);
+      const seat = hit ? seatOfObject(this.seats, hit.objectId, { x: hit.point.x, y: hit.point.z }, this.body.feet) : null;
+      if (seat) {
+        this.sitDown(seat, head, orientation);
+        return;
+      }
+    }
     const door = targetDoor(this.doors, this.doorStates, this.body.position, this.body.feet, headHeading(this.pose, orientation));
     if (door) this.doorStates.toggle(door.layout.openingId);
+  }
+
+  /** Sits down: head above the seat, looking the seat's way, the play area lowered to seated eye height. */
+  private sitDown(seat: WalkSeat, head: Vec3, orientation: DOMPointReadOnly): void {
+    this.sitting = { seat, standing: { ...this.body, velocityY: 0, onGround: true } };
+    this.teleport.hide();
+    this.pose = seatedRig(this.pose, head, orientation, {
+      position: seat.position,
+      yaw: seat.yaw,
+      eyeHeight: seat.height + SEATED_EYE_HEIGHT,
+    });
+  }
+
+  /** Gets up where the player stood before sitting down; the floor of the play area is under the feet again. */
+  private standUp(head: Vec3): void {
+    if (!this.sitting) return;
+    this.body = this.sitting.standing;
+    this.sitting = null;
+    // Something may have been put there meanwhile
+    this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
+    this.pose = { ...placeHeadAt(this.pose, head, this.body.position), y: this.body.feet };
   }
 
   /** Gamepad state of the left and the right controller (null if missing). */

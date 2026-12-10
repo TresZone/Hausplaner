@@ -17,7 +17,7 @@ import {
   stepBody,
   worldGround,
 } from './physics';
-import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, targetSeat } from './seats';
+import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, sameSeat, targetSeat } from './seats';
 import { isTypingTarget } from '../../utils/typing';
 
 /** What the UI needs to know to show the right overlay. */
@@ -487,9 +487,6 @@ export class WalkMode {
     });
   }
 }
-
-const sameSeat = (a: WalkSeat, b: WalkSeat): boolean =>
-  a.objectId === b.objectId && Math.abs(a.position.x - b.position.x) < 1e-6 && Math.abs(a.position.y - b.position.y) < 1e-6 && Math.abs(a.height - b.height) < 1e-6;
 
 /**
  * Start in the largest room: from its middle, look in the direction with the longest free view and

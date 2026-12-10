@@ -397,10 +397,20 @@ export class Viewer3D {
       onWalkStatus(status);
     }, this.doorStates);
 
-    this.vr = new VRMode(this.renderer, this.scene, this.camera, this.doorStates, (origin, direction, maxDistance) => {
-      this.raycaster.set(origin, direction);
-      return this.doorAt(this.raycaster, maxDistance);
-    });
+    this.vr = new VRMode(
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.doorStates,
+      (origin, direction, maxDistance) => {
+        this.raycaster.set(origin, direction);
+        return this.doorAt(this.raycaster, maxDistance);
+      },
+      (origin, direction, maxDistance) => {
+        this.raycaster.set(origin, direction);
+        return this.furnitureAt(this.raycaster, maxDistance);
+      },
+    );
 
     // Look speed while walking (settings); follows changes right away
     this.walk.setLookSensitivity(services.editor.get().lookSensitivity);
@@ -909,6 +919,19 @@ export class Viewer3D {
     while (object && !object.userData[DOOR_PIVOT] && !object.userData[GARAGE_DOOR]) object = object.parent;
     if (!object) return null;
     return ((object.userData[DOOR_PIVOT] ?? object.userData[GARAGE_DOOR]) as { id: string }).id;
+  }
+
+  /** The first piece of furniture the ray hits on any floor shown (VR: sitting down), with the hit point. */
+  private furnitureAt(raycaster: THREE.Raycaster, maxDistance: number): { objectId: Id; point: THREE.Vector3 } | null {
+    if (!this.content) return null;
+    const meshes: THREE.Object3D[] = [];
+    this.content.traverse((object) => {
+      if (object.userData[OBJECT_IDS]) meshes.push(object);
+    });
+    const hit = raycaster.intersectObjects(meshes, false)[0];
+    if (!hit || hit.distance > maxDistance || hit.instanceId === undefined) return null;
+    const objectId = (hit.object.userData[OBJECT_IDS] as Id[])[hit.instanceId];
+    return objectId ? { objectId, point: hit.point } : null;
   }
 
   /** Moves the camera so that the whole floor is visible from a raised front-left angle. */
