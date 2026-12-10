@@ -24,6 +24,8 @@ import {
   type Site,
   type SiteArea,
   type SiteAreaKind,
+  TERRAIN_HEIGHT_RANGE,
+  type Terrain,
   type Vec2,
   type Wall,
 } from '../model/types';
@@ -71,6 +73,8 @@ const migrations: Record<number, Migration> = {
   // Version 11 adds to neighbouring houses from the land registry their storeys and how their height was
   // estimated (storeys, heightFrom). Optional: older plans show the height as before.
   10: (data) => data,
+  // Version 12 adds the terrain (site.terrain: height points of a slope). Optional: older plans keep flat ground.
+  11: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -465,7 +469,24 @@ function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
   if (skipped > 0) warnings.push(`Garten: ${skipped} Fläche(n) mit weniger als 3 Punkten übersprungen.`);
   const geo = readGeo(value.geo);
   const parcels = readParcels(value.parcels, ids, warnings);
-  return { areas, ...(geo ? { geo } : {}), ...(parcels.length > 0 ? { parcels } : {}) };
+  const terrain = readTerrain(value.terrain, ids, warnings);
+  return { areas, ...(geo ? { geo } : {}), ...(parcels.length > 0 ? { parcels } : {}), ...(terrain ? { terrain } : {}) };
+}
+
+/** Height points of the ground (format 12); points without a usable position or height are skipped. */
+function readTerrain(value: unknown, ids: Set<string>, warnings: string[]): Terrain | undefined {
+  if (!isObject(value)) return undefined;
+  let skipped = 0;
+  const points = list(value.points).flatMap((entry) => {
+    if (!isPoint(entry.position) || !isFiniteNumber(entry.height)) {
+      skipped++;
+      return [];
+    }
+    const height = Math.min(Math.max(entry.height, TERRAIN_HEIGHT_RANGE[0]), TERRAIN_HEIGHT_RANGE[1]);
+    return [{ id: uniqueId(entry.id, 'height', ids), position: toPoint(entry.position), height }];
+  });
+  if (skipped > 0) warnings.push(`Gelände: ${skipped} Höhenpunkt(e) ohne gültige Lage oder Höhe übersprungen.`);
+  return points.length > 0 ? { points } : undefined;
 }
 
 /** Plausible UTM 32N coordinates (m) for Germany and its neighbours. */

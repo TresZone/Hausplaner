@@ -5,8 +5,8 @@ import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSet
 import type { WalkSpot } from '../viewer3d/walk/WalkMode';
 import type { Id, SiteAreaKind } from '../model/types';
 
-/** What the garden tool draws: an area of the given kind or a hedge along a line. */
-export type SiteToolKind = SiteAreaKind | 'hedge';
+/** What the garden tool draws: an area of the given kind, a hedge along a line or a height point of the ground. */
+export type SiteToolKind = SiteAreaKind | 'hedge' | 'height';
 import { DEFAULT_DOOR, DEFAULT_WALL_HEIGHT, DEFAULT_WALL_THICKNESS, DEFAULT_WINDOW, type OpeningSize } from '../model/factory';
 import { BusyTracker } from '../utils/busy';
 import { Store } from '../utils/store';

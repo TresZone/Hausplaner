@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 11` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 12` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 11,
+  "version": 12,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -179,6 +179,12 @@ So baut die App das Dach:
 `site.parcels` (Flurstücke mit `polygon` in cm, `main: true` für das eigene Grundstück, dazu `label`, `district` = Gemarkung,
 `flur`, `number`, `officialArea` in m²) und `site.geo` (UTM-Koordinaten EPSG:25832 des Planpunkts (0, 0) und `rotation` gegen Norden).
 Beides erzeugt der Hausplaner selbst beim Laden des Grundstücks – beim Schreiben von Hand einfach weglassen.
+
+**Gelände mit Hang (ab Format 12, optional):** `site.terrain.points` ist eine Liste von Höhenpunkten
+`{ "id": "h1", "position": {"x": 0, "y": -800}, "height": -60 }`: `height` ist die Höhe des Geländes in cm über ±0
+(= Fußboden Erdgeschoss), negativ heißt tiefer. Zwischen den Punkten verläuft das Gelände gerade (Dreiecksnetz), außerhalb
+bleibt es auf der Höhe des nächsten Randes. Ein einzelner Punkt hebt oder senkt das ganze Gelände. Ohne `terrain` ist das
+Gelände eben.
 
 ## 9. Materialien
 
