@@ -30,8 +30,16 @@ export const ONLINE_SERVERS = [
     origin: 'https://www.gds-srv.hessen.de',
     name: 'Der Kartenserver Hessen',
     owner: 'Land Hessen (HVBG)',
-    purpose: 'Luftbilder und Karten zum Auswählen des Grundstücks und als Hintergrund im Plan und in 3D',
-    sends: 'nur den gezeigten Kartenausschnitt (Koordinaten)',
+    purpose:
+      'Luftbilder und Karten zum Auswählen des Grundstücks und als Hintergrund im Plan und in 3D; amtliche Hausadressen, wenn das Kataster nicht antwortet',
+    sends: 'nur den gezeigten Kartenausschnitt bzw. einen Ausschnitt um die Straße (Koordinaten)',
+  },
+  {
+    origin: 'https://www.geoportal.hessen.de',
+    name: 'Das Geoportal Hessen',
+    owner: 'Land Hessen (HVBG)',
+    purpose: 'Flurstücke als Ersatz, wenn das Kataster die Anfrage ablehnt (dieselben amtlichen Daten im INSPIRE-Format)',
+    sends: 'nur einen Kartenausschnitt (Koordinaten)',
   },
 ] as const;
 
@@ -110,9 +118,9 @@ export function onlineFetchImage(request: OnlineRequest, fetcher: Fetcher = brow
 export function statusMessage(status: number, origin?: string): string {
   const server = ONLINE_SERVERS.find((entry) => entry.origin === origin)?.name ?? 'Der Server';
   if (status === 429) return `${server} meldet zu viele Anfragen (429), bitte eine Minute warten.`;
-  // Seen at the land registry: its front server refuses some networks or browsers for a while ("Falsche oder
-  // unbekannte url"), while the same request from elsewhere works
-  if (status === 403) return `${server} lehnt Anfragen aus deinem Netz gerade ab (403). Versuch es in einem anderen Netz (z. B. WLAN statt Mobilfunk) oder später noch einmal.`;
+  // Seen at the land registry: its front server refuses requests of some browsers ("Falsche oder unbekannte
+  // url"), whatever the network, while the same request from other programs works
+  if (status === 403) return `${server} lehnt Anfragen von diesem Browser gerade ab (403).`;
   if (status >= 500) return `${server} ist gerade gestört (${status}).`;
   return `${server} meldet einen Fehler (${status}).`;
 }

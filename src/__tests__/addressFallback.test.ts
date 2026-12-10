@@ -173,10 +173,8 @@ describe('house number missing in OpenStreetMap', () => {
   it('explains refused requests in plain words', () => {
     expect(statusMessage(429)).toMatch(/zu viele Anfragen/);
     expect(statusMessage(503)).toMatch(/gestört \(503\)/);
-    // Reported from an iPhone on mobile data: say which server refused, and what may help
-    expect(statusMessage(403, 'https://www.gds.hessen.de')).toBe(
-      'Das Kataster Hessen lehnt Anfragen aus deinem Netz gerade ab (403). Versuch es in einem anderen Netz (z. B. WLAN statt Mobilfunk) oder später noch einmal.',
-    );
+    // Reported from an iPhone, on mobile data and in the WLAN alike: say which server refused
+    expect(statusMessage(403, 'https://www.gds.hessen.de')).toBe('Das Kataster Hessen lehnt Anfragen von diesem Browser gerade ab (403).');
     expect(statusMessage(429, 'https://nominatim.openstreetmap.org')).toMatch(/^Die Adresssuche von OpenStreetMap meldet zu viele/);
     expect(isTemporary(new OnlineError('x', 'server', 429))).toBe(true);
     expect(isTemporary(new OnlineError('x', 'server', 404))).toBe(false);

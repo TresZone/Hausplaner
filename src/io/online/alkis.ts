@@ -1,5 +1,7 @@
 import { type ParcelData, ringCentroid, ringContains } from '../../model/parcels';
 import type { Utm } from '../../utils/utm';
+import { loadAddressPoints } from './addressPoints';
+import { loadGeoportalParcels } from './geoportal';
 import { parseParcelsGml, ParcelFormatError } from './gml';
 import { type Fetcher, OnlineError, onlineFetchText } from './onlineFetch';
 import { escapeXml } from './xml';
@@ -8,6 +10,10 @@ import { escapeXml } from './xml';
  * Land parcels ("Flurstücke") from the official land registry of Hessen (ALKIS), web feature service
  * "ALKIS vereinfacht" of the HVBG. Open data under "Datenlizenz Deutschland – Zero – 2.0" (§ 18 HVGG).
  * Sent: a map rectangle in UTM coordinates, or Gemarkung, Flur and Flurstück number.
+ *
+ * When this service refuses the browser (its front server answers 403 to some browsers, whatever the network),
+ * the parcels come from the INSPIRE service of the Geoportal Hessen instead (same data, see geoportal.ts) and
+ * the addresses from the official house coordinates (addressPoints.ts).
  */
 
 export const ALKIS_WFS = 'https://www.gds.hessen.de/wfs2/aaa-suite/cgi-bin/alkis/vereinf/wfs';
@@ -170,6 +176,13 @@ export async function findParcelsByAddress(
   try {
     parcels = await fetchParcels(mode, url, options.signal, options.fetcher);
   } catch (error) {
+    if (canUseFallback(error)) {
+      try {
+        return await findParcelsByAddressPoints(mode, center, street, number, radius, options);
+      } catch (second) {
+        if (second instanceof OnlineError && second.kind === 'aborted') throw second;
+      }
+    }
     // E.g. a server that does not offer the address text: say what still works
     if (error instanceof OnlineError && error.kind === 'server') {
       throw new OnlineError(
@@ -185,6 +198,75 @@ export async function findParcelsByAddress(
   return parcels
     .filter((parcel) => parcel.address !== undefined && addressMatches(parcel.address, street, number))
     .sort((a, b) => distanceSquared(ringCentroid(a.ring), center) - distanceSquared(ringCentroid(b.ring), center));
+}
+
+/**
+ * True for a refusal of the ALKIS service that the second source can stand in for: 403 (its front server refuses
+ * some browsers) or no answer at all (a refusal without CORS headers looks like that to the browser). A server
+ * busy for a moment (429, 5xx) is asked again instead (see plotSearch.ts).
+ */
+export function canUseFallback(error: unknown): boolean {
+  if (!(error instanceof OnlineError)) return false;
+  return error.kind === 'network' || (error.kind === 'server' && error.status === 403);
+}
+
+/** Parcels around a point: from the ALKIS service, or from the Geoportal when the ALKIS service refuses. */
+export async function parcelsAround(
+  mode: 'offline' | 'online',
+  center: Utm,
+  radius: number,
+  options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
+): Promise<ParcelData[]> {
+  try {
+    return await fetchParcels(mode, parcelsInBoxUrl(center, radius), options.signal, options.fetcher);
+  } catch (error) {
+    if (!canUseFallback(error)) throw error;
+    try {
+      return await loadGeoportalParcels(mode, center, radius, options);
+    } catch (second) {
+      if (second instanceof OnlineError && second.kind === 'aborted') throw second;
+      // Both refused: the first reason is the one to tell, the second one goes along
+      const reason = errorText(second);
+      throw new OnlineError(
+        `${errorText(error)}. Auch der Ersatz (Geoportal Hessen) hat nicht geantwortet: ${reason}.`,
+        error instanceof OnlineError ? error.kind : 'server',
+        error instanceof OnlineError ? error.status : undefined,
+      );
+    }
+  }
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message.replace(/\.$/, '') : 'unbekannter Fehler');
+
+/** How far around an official address point the parcels are loaded to find the one under it (m). */
+const ADDRESS_PARCEL_RADIUS = 25;
+/** At most this many houses with the same address are looked up (e.g. the same street in two villages). */
+const MAX_ADDRESS_HITS = 3;
+
+/**
+ * The second way to `findParcelsByAddress`: the official house coordinates around `center` give the point of the
+ * address, the Geoportal the parcel under it.
+ */
+async function findParcelsByAddressPoints(
+  mode: 'offline' | 'online',
+  center: Utm,
+  street: string,
+  number: string,
+  radius: number,
+  options: { signal?: AbortSignal; fetcher?: Fetcher },
+): Promise<ParcelData[]> {
+  const wantedStreet = streetKey(street);
+  const wanted = houseNumberKey(number);
+  const hits = (await loadAddressPoints(mode, center, radius, options))
+    .filter((entry) => streetKey(entry.street) === wantedStreet && entry.number === wanted)
+    .sort((a, b) => distanceSquared(a.point, center) - distanceSquared(b.point, center))
+    .slice(0, MAX_ADDRESS_HITS);
+  const found: ParcelData[] = [];
+  for (const hit of hits) {
+    const plot = plotAt(await loadGeoportalParcels(mode, hit.point, ADDRESS_PARCEL_RADIUS, options), hit.point);
+    if (plot) found.push({ ...plot.main, address: `${hit.street} ${number}` });
+  }
+  return found;
 }
 
 async function fetchParcels(mode: 'offline' | 'online', url: string, signal?: AbortSignal, fetcher?: Fetcher): Promise<ParcelData[]> {
@@ -220,7 +302,7 @@ export async function loadPlotAt(
   point: Utm,
   options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
 ): Promise<PlotResult> {
-  const parcels = await fetchParcels(mode, parcelsInBoxUrl(point, NEIGHBOUR_RADIUS), options.signal, options.fetcher);
+  const parcels = await parcelsAround(mode, point, NEIGHBOUR_RADIUS, options);
   const plot = plotAt(parcels, point);
   if (!plot) throw new OnlineError('An dieser Stelle wurde kein Flurstück gefunden. Liegt sie in Hessen?', 'server');
   return plot;
@@ -233,7 +315,19 @@ export async function findParcels(
   options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
 ): Promise<ParcelData[]> {
   if (query.district.trim().length < 2) throw new OnlineError('Bitte die Gemarkung eingeben.', 'blocked');
-  const parcels = await fetchParcels(mode, parcelsByNumberUrl(query), options.signal, options.fetcher);
+  let parcels: ParcelData[];
+  try {
+    parcels = await fetchParcels(mode, parcelsByNumberUrl(query), options.signal, options.fetcher);
+  } catch (error) {
+    // The second source has no Gemarkung names: say which ways still work
+    if (!canUseFallback(error)) throw error;
+    throw new OnlineError(
+      `${errorText(error)}. Die Suche nach Gemarkung und Flurstück geht nur über diesen Dienst. Such über die Adresse oder tippe das Grundstück auf der Karte an.`,
+      'server',
+      error instanceof OnlineError ? error.status : undefined,
+      error,
+    );
+  }
   const flur = query.flur?.trim() ? String(Number(query.flur.trim())) : null;
   return flur ? parcels.filter((parcel) => !parcel.flur || parcel.flur === flur) : parcels;
 }
@@ -245,7 +339,7 @@ export async function loadPlotFor(
   options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
 ): Promise<PlotResult> {
   const center = ringCentroid(main.ring);
-  const parcels = await fetchParcels(mode, parcelsInBoxUrl(center, NEIGHBOUR_RADIUS), options.signal, options.fetcher);
+  const parcels = await parcelsAround(mode, center, NEIGHBOUR_RADIUS, options);
   const isSame = (parcel: ParcelData) => distanceSquared(ringCentroid(parcel.ring), center) < 0.25;
   return { main, neighbours: parcels.filter((parcel) => !isSame(parcel)) };
 }
