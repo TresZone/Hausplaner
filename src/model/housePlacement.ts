@@ -55,6 +55,7 @@ export function placeHouse(
         : object,
     ),
     ...(floor.roof ? { roof: turnRoof(floor.roof, degrees) } : {}),
+    ...(floor.annexRoofs ? { annexRoofs: floor.annexRoofs.map((roof) => ({ ...turnRoof(roof, degrees), at: move(roof.at) })) } : {}),
   }));
   return new ProjectEditCommand(label, { floors: project.floors, site: project.site }, { floors, site: project.site });
 }

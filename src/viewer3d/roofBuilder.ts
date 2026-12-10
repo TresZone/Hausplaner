@@ -1,11 +1,23 @@
 import * as THREE from 'three';
 import { DEFAULT_MATERIALS } from '../catalog/materials';
-import { detectOutlines } from '../model/rooms';
+import {
+  annexParts,
+  annexRoofSite,
+  convexPieces,
+  coveredPieces,
+  floorRoofSite,
+  outsideOf,
+  partAt,
+  sideOverhangs,
+  siteCorners,
+  type RoofSide,
+  type RoofSite,
+} from '../model/buildingParts';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Roof } from '../model/types';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
 import { FLAT_THICKNESS, PARAPET_WIDTH, ROOF_THICKNESS, roofBase, roofBounds, roofRise, roofTurn } from '../model/roofShape';
-import { offsetPolygon, polygonArea, subtractConvexAll } from '../utils/geometry';
+import { offsetPolygon, polygonArea } from '../utils/geometry';
 import type { Vec2 } from '../utils/vec2';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import type { SurfaceMaterials } from './surfaceMaterials';
@@ -22,8 +34,9 @@ export { roofBase, roofBounds, roofRise };
 
 /**
  * Everything on top of a floor, relative to the floor's group:
- * - with a floor above: flat roofs over the rooms that the floor above does not cover (e.g. a garage or
- *   granny flat next to a two-storey house), so they are not open to the sky;
+ * - with a floor above: roofs over the parts that the floor above does not cover (e.g. a garage or granny
+ *   flat next to a two-storey house): their own roof (Floor.annexRoofs, format 15) or a plain flat roof, so
+ *   they are not open to the sky;
  * - on the top floor: its roof (Floor.roof), if it has one.
  */
 export function buildFloorRoof(
@@ -35,38 +48,48 @@ export function buildFloorRoof(
   /** Turn of the plan against north (degrees): racks on flat roofs face south. */
   north = 0,
 ): THREE.Group | null {
-  if (above) return buildUncoveredRoofs(floor, above, surfaces);
+  if (above) {
+    const group = new THREE.Group();
+    group.name = 'roofs';
+    // Parts with their own roof; the plain flat roof leaves out what they cover
+    const claimed: Vec2[][] = [];
+    const parts = floor.annexRoofs?.length ? annexParts(floor, above) : [];
+    for (const annex of floor.annexRoofs ?? []) {
+      const part = partAt(parts, annex.at);
+      const site = part ? annexRoofSite(floor, above, part, annex) : null;
+      if (!site) continue;
+      claimed.push(...convexPieces(siteCorners(site, annex)));
+      const built = roofWithSolar(floor, annex, site, surfaces, fascia, solar, north);
+      if (built) group.add(built);
+    }
+    const plain = buildUncoveredRoofs(floor, above, surfaces, claimed);
+    if (plain) group.add(plain);
+    return group.children.length > 0 ? group : null;
+  }
   if (!floor.roof) return null;
-  const roof = buildRoof(floor, floor.roof, surfaces, fascia);
-  const modules = solar && floor.roof.solar ? buildSolarModules(floor, floor.roof, solar, north) : null;
-  if (!modules) return roof;
+  const site = floorRoofSite(floor, floor.roof);
+  return site ? roofWithSolar(floor, floor.roof, site, surfaces, fascia, solar, north) : null;
+}
+
+/** A roof with the solar modules on it. */
+function roofWithSolar(
+  floor: Floor,
+  roof: Roof,
+  site: RoofSite,
+  surfaces: SurfaceMaterials,
+  fascia: THREE.Material,
+  solar: SolarMaterials | undefined,
+  north: number,
+): THREE.Group | null {
+  const built = buildRoof(floor, roof, surfaces, fascia, site);
+  const modules = solar && roof.solar ? buildSolarModules(floor, roof, solar, north, site) : null;
+  if (!modules) return built;
   const group = new THREE.Group();
   group.name = 'roof-and-solar';
-  if (roof) group.add(roof);
+  if (built) group.add(built);
   group.add(modules);
   return group;
 }
-
-/** A simple (possibly concave) polygon as convex pieces (triangles). */
-function convexPieces(polygon: readonly Vec2[]): Vec2[][] {
-  if (polygon.length < 3) return [];
-  const contour = polygon.map((p) => new THREE.Vector2(p.x, p.y));
-  return THREE.ShapeUtils.triangulateShape(contour, []).map(([i, j, k]) => [polygon[i!]!, polygon[j!]!, polygon[k!]!]);
-}
-
-/**
- * The parts of `polygon` (plan cm) that lie outside the outline of the floor above, as convex pieces.
- * A room may stick out only partly (a hallway reaching beyond the upper floor): only that part counts.
- */
-function outsideOf(polygon: readonly Vec2[], above: readonly (readonly Vec2[])[]): Vec2[][] {
-  // Slivers along shared edges are rounding noise
-  return convexPieces(polygon)
-    .flatMap((piece) => subtractConvexAll(piece, above))
-    .filter((piece) => polygonArea(piece) >= 1);
-}
-
-/** Convex pieces of the outlines of `above` (outer wall faces), used to cut away what it covers. */
-const coveredPieces = (above: Floor): Vec2[][] => detectOutlines(above.walls).flatMap(convexPieces);
 
 /**
  * The areas of the rooms of `floor` that the floor above does not cover (plan cm), as convex pieces:
@@ -83,8 +106,14 @@ export function uncoveredAreas(floor: Floor, above: Floor): Vec2[][] {
  * the outer walls. Rooms and walls are cut along the outline of the floor above, so a room that sticks out
  * only partly still gets a roof over that part. The covering comes from the floor's own flat roof, if any.
  */
-function buildUncoveredRoofs(floor: Floor, above: Floor, surfaces: SurfaceMaterials): THREE.Group | null {
-  const covered = coveredPieces(above);
+function buildUncoveredRoofs(
+  floor: Floor,
+  above: Floor,
+  surfaces: SurfaceMaterials,
+  /** Areas under parts with their own roof (convex pieces, plan cm). */
+  claimed: readonly (readonly Vec2[])[] = [],
+): THREE.Group | null {
+  const covered = [...coveredPieces(above), ...claimed];
   const ceiling = roofBase(floor);
   const top = Math.max(floor.height, ceiling);
   // The covering lies a hair above the wall tops and also covers the inner walls, so the roof is one surface
@@ -161,10 +190,9 @@ function addFlatTop(builder: MeshBuilder, polygon: readonly Vec2[], height: numb
  * garage sticking out gets no roof over the garden next to it. Returns false when the walls form no closed
  * outline; the caller then uses the rectangle around the walls.
  */
-function addFlatRoofOnOutline(floor: Floor, roof: Roof, cover: MeshBuilder, parapets: MeshBuilder): boolean {
-  const outlines = detectOutlines(floor.walls);
+function addFlatRoofOnOutline(site: RoofSite, roof: Roof, cover: MeshBuilder, parapets: MeshBuilder): boolean {
+  const { outlines, base } = site;
   if (outlines.length === 0) return false;
-  const base = roofBase(floor);
   const overhang = Math.max(roof.overhang, 0);
   for (const outline of outlines) {
     cover.addSlab(overhang > 0 ? offsetPolygon(outline, overhang) : outline, base, base + FLAT_THICKNESS, 0, 1, 1);
@@ -187,11 +215,19 @@ function addFlatRoofOnOutline(floor: Floor, roof: Roof, cover: MeshBuilder, para
  * Internally the roof is built in "slope coordinates": `along` runs parallel to the ridge,
  * `across` is the direction in which the roof rises and falls.
  */
-export function buildRoof(floor: Floor, roof: Roof, surfaces: SurfaceMaterials, fascia: THREE.Material): THREE.Group | null {
+export function buildRoof(
+  floor: Floor,
+  roof: Roof,
+  surfaces: SurfaceMaterials,
+  fascia: THREE.Material,
+  /** What the roof covers: by default the whole floor; a part of it for Floor.annexRoofs. */
+  site: RoofSite | null = floorRoofSite(floor, roof),
+): THREE.Group | null {
+  if (!site) return null;
   if (roof.kind === 'flat') {
     const cover = new MeshBuilder();
     const parapets = new MeshBuilder();
-    if (addFlatRoofOnOutline(floor, roof, cover, parapets)) {
+    if (addFlatRoofOnOutline(site, roof, cover, parapets)) {
       const group = new THREE.Group();
       group.name = 'roof';
       const covering = surfaces.get(roof.materialId, DEFAULT_MATERIALS.flatRoof, 'wall');
@@ -200,9 +236,7 @@ export function buildRoof(floor: Floor, roof: Roof, surfaces: SurfaceMaterials, 
       return group;
     }
   }
-  const bounds = roofBounds(floor, roof);
-  if (!bounds) return null;
-  const base = roofBase(floor);
+  const { bounds, base } = site;
   const alongX = roof.ridge === 'x';
   const l0 = alongX ? bounds.minX : bounds.minY;
   const l1 = alongX ? bounds.maxX : bounds.maxY;
@@ -212,9 +246,14 @@ export function buildRoof(floor: Floor, roof: Roof, surfaces: SurfaceMaterials, 
     alongX
       ? new THREE.Vector3(along * CM, height * CM, across * CM)
       : new THREE.Vector3(across * CM, height * CM, along * CM);
-  const o = Math.max(roof.overhang, 0);
-  const slope = Math.tan((Math.min(Math.max(roof.pitch, 0), 60) * Math.PI) / 180);
-  const thickness = ROOF_THICKNESS / Math.cos(Math.atan(slope));
+  // Overhang at the start and end along the ridge and across it; none where a part leans against the house
+  const overhangs = sideOverhangs(roof, site);
+  const oL0 = alongX ? overhangs.minX : overhangs.minY;
+  const oL1 = alongX ? overhangs.maxX : overhangs.maxY;
+  const oA0 = alongX ? overhangs.minY : overhangs.minX;
+  const oA1 = alongX ? overhangs.maxY : overhangs.maxX;
+  const slope = roof.kind === 'flat' ? 0 : Math.tan((Math.min(Math.max(roof.pitch, 0), 60) * Math.PI) / 180);
+  const thickness = roof.kind === 'flat' ? FLAT_THICKNESS : ROOF_THICKNESS / Math.cos(Math.atan(slope));
 
   const cover = new MeshBuilder(); // group 0: covering (top), group 1: fascia and underside
   const gables = new MeshBuilder();
@@ -222,7 +261,7 @@ export function buildRoof(floor: Floor, roof: Roof, surfaces: SurfaceMaterials, 
 
   /** Solid between a sloped underside and the same surface `thickness` higher, from c0 to c1 across. */
   const slab = (c0: number, c1: number, under: (c: number) => number) => {
-    const corners = (c: number, lift: number) => [point(l0 - o, c, under(c) + lift), point(l1 + o, c, under(c) + lift)];
+    const corners = (c: number, lift: number) => [point(l0 - oL0, c, under(c) + lift), point(l1 + oL1, c, under(c) + lift)];
     const [b0a, b0b] = corners(c0, 0);
     const [b1a, b1b] = corners(c1, 0);
     const [t0a, t0b] = corners(c0, thickness);
@@ -258,8 +297,8 @@ export function buildRoof(floor: Floor, roof: Roof, surfaces: SurfaceMaterials, 
 
   if (roof.kind === 'gable') {
     const mid = (a0 + a1) / 2;
-    slab(a0 - o, mid, (c) => base + (c - a0) * slope);
-    slab(mid, a1 + o, (c) => base + (a1 - c) * slope);
+    slab(a0 - oA0, mid, (c) => base + (c - a0) * slope);
+    slab(mid, a1 + oA1, (c) => base + (a1 - c) * slope);
     const rise = (mid - a0) * slope;
     const triangle: Array<[number, number]> = [[a0, base], [a1, base], [mid, base + rise]];
     gable(triangle, 'start');
@@ -268,7 +307,7 @@ export function buildRoof(floor: Floor, roof: Roof, surfaces: SurfaceMaterials, 
     // High side at the start of the span (smaller coordinate), or at the end when flipped
     const highAtStart = !roof.flipped;
     const under = (c: number) => base + (highAtStart ? a1 - c : c - a0) * slope;
-    slab(a0 - o, a1 + o, under);
+    slab(a0 - oA0, a1 + oA1, under);
     const rise = (a1 - a0) * slope;
     const triangle: Array<[number, number]> = highAtStart
       ? [[a0, base], [a1, base], [a0, base + rise]]
@@ -287,17 +326,23 @@ export function buildRoof(floor: Floor, roof: Roof, surfaces: SurfaceMaterials, 
     gables.addQuad(near, inside);
     gables.addQuad(far, inside);
   } else {
-    // Flat roof: a slab on the walls, with a parapet around the edge when there is no overhang
-    slab(a0 - o, a1 + o, () => base);
-    if (o < 5) {
+    // Flat roof: a slab on the walls, with a parapet around the edge when there is no overhang (not on
+    // sides that lean against the house)
+    slab(a0 - oA0, a1 + oA1, () => base);
+    if (Math.max(roof.overhang, 0) < PARAPET_MAX_OVERHANG) {
       const top = base + FLAT_THICKNESS;
-      const ring: Array<[number, number, number, number]> = [
-        [l0, a0, l1, a0 + PARAPET_WIDTH],
-        [l0, a1 - PARAPET_WIDTH, l1, a1],
-        [l0, a0, l0 + PARAPET_WIDTH, a1],
-        [l1 - PARAPET_WIDTH, a0, l1, a1],
+      const free = (side: 'l0' | 'l1' | 'a0' | 'a1') => {
+        const planSide = { l0: alongX ? 'minX' : 'minY', l1: alongX ? 'maxX' : 'maxY', a0: alongX ? 'minY' : 'minX', a1: alongX ? 'maxY' : 'maxX' }[side];
+        return !site.attached.includes(planSide as RoofSide);
+      };
+      const ring: Array<[number, number, number, number, boolean]> = [
+        [l0, a0, l1, a0 + PARAPET_WIDTH, free('a0')],
+        [l0, a1 - PARAPET_WIDTH, l1, a1, free('a1')],
+        [l0, a0, l0 + PARAPET_WIDTH, a1, free('l0')],
+        [l1 - PARAPET_WIDTH, a0, l1, a1, free('l1')],
       ];
-      for (const [x0, c0, x1, c1] of ring) {
+      for (const [x0, c0, x1, c1, show] of ring) {
+        if (!show) continue;
         const footprint = [point(x0, c0, 0), point(x1, c0, 0), point(x1, c1, 0), point(x0, c1, 0)];
         const low = footprint.map((p) => p.clone().setY(top * CM));
         const high = footprint.map((p) => p.clone().setY((top + PARAPET_HEIGHT) * CM));

@@ -157,7 +157,7 @@ describe('own module and file format 14', () => {
     };
     const read = parseProject(serializeProject(withRacks));
     expect(read.version).toBe(MODEL_VERSION);
-    expect(MODEL_VERSION).toBe(14);
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(14);
     expect(read.floors.find((floor) => floor.id === top.id)!.roof!.solar!.mount).toBe('eastWest');
     const old = JSON.parse(serializeProject(withRacks)) as { version: number; floors: Array<{ roof?: { solar?: { mount?: string } } }> };
     old.version = 13;

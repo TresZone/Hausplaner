@@ -40,6 +40,7 @@ import {
   renameProject as renameProjectCommand,
   setFloorHeight as setFloorHeightCommand,
   rotatePlan as rotatePlanCommand,
+  setAnnexRoof as setAnnexRoofCommand,
   setRoof as setRoofCommand,
   updateSiteAreas,
 } from '../model/projectCommands';
@@ -392,6 +393,12 @@ export function setRoof(services: EditorServices, roof: Roof | null, mergeKey?: 
   services.project.execute(setRoofCommand(services.project.project, floor.id, roof, roof ? 'Dach ändern' : 'Dach entfernen'), {
     mergeKey,
   });
+}
+
+/** Own roof of a part of a floor without a floor above (format 15); null: back to the plain flat roof. */
+export function setAnnexRoof(services: EditorServices, floorId: Id, at: Vec2, roof: Roof | null, mergeKey?: string): void {
+  const annex = roof ? { ...roof, at } : null;
+  services.project.execute(setAnnexRoofCommand(services.project.project, floorId, at, annex), { mergeKey });
 }
 
 /** The lowest floor: the garden is drawn and edited there. */

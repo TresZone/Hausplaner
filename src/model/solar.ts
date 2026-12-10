@@ -1,7 +1,7 @@
 import { pointInPolygon } from '../utils/geometry';
 import { type Vec2, cross, dot, rotate } from '../utils/vec2';
-import { FLAT_THICKNESS, PARAPET_WIDTH, ROOF_THICKNESS, roofBase, roofBounds, roofTurn } from './roofShape';
-import { detectOutlines } from './rooms';
+import { floorRoofSite, sideOverhangs, type RoofSite } from './buildingParts';
+import { FLAT_THICKNESS, PARAPET_WIDTH, ROOF_THICKNESS, roofTurn } from './roofShape';
 import type { Floor, Roof, RoofFaceId, RoofSolar, SolarModule, SolarMount } from './types';
 
 /**
@@ -52,16 +52,20 @@ export interface RoofFace {
   readonly outlines?: readonly (readonly Vec2[])[];
 }
 
-/** The faces of the roof that modules can lie on. */
-export function roofFaces(floor: Floor, roof: Roof): RoofFace[] {
-  const bounds = roofBounds(floor, roof);
-  if (!bounds) return [];
-  const base = roofBase(floor);
+/**
+ * The faces of the roof that modules can lie on. `site`: what the roof covers, by default the whole floor;
+ * a part of it for the roofs of single-storey parts (Floor.annexRoofs, format 15).
+ */
+export function roofFaces(floor: Floor, roof: Roof, site: RoofSite | null = floorRoofSite(floor, roof)): RoofFace[] {
+  if (!site) return [];
+  const { bounds, base } = site;
   const alongX = roof.ridge === 'x';
   const turn = roofTurn(roof);
-  const o = Math.max(roof.overhang, 0);
-  const l0 = (alongX ? bounds.minX : bounds.minY) - o;
-  const l1 = (alongX ? bounds.maxX : bounds.maxY) + o;
+  const overhangs = sideOverhangs(roof, site);
+  const oA0 = alongX ? overhangs.minY : overhangs.minX;
+  const oA1 = alongX ? overhangs.maxY : overhangs.maxX;
+  const l0 = (alongX ? bounds.minX : bounds.minY) - (alongX ? overhangs.minX : overhangs.minY);
+  const l1 = (alongX ? bounds.maxX : bounds.maxY) + (alongX ? overhangs.maxX : overhangs.maxY);
   const a0 = alongX ? bounds.minY : bounds.minX;
   const a1 = alongX ? bounds.maxY : bounds.maxX;
   // Direction "across" (towards larger across coordinates) in the plan
@@ -70,18 +74,18 @@ export function roofFaces(floor: Floor, roof: Roof): RoofFace[] {
   const common = { alongX, turn, l0, l1 };
 
   if (roof.kind === 'flat') {
-    const outlines = detectOutlines(floor.walls);
+    const { outlines } = site;
     return [
       {
         ...common,
         id: 'a',
-        cLow: a0 - o,
-        cHigh: a1 + o,
-        hLow: base + (outlines.length > 0 ? FLAT_THICKNESS : ROOF_THICKNESS),
+        cLow: a0 - oA0,
+        cHigh: a1 + oA1,
+        hLow: base + FLAT_THICKNESS,
         tilt: 0,
-        slopeLength: a1 - a0 + 2 * o,
+        slopeLength: a1 - a0 + oA0 + oA1,
         downslope: flip(acrossPlan),
-        border: o < 5 ? PARAPET_WIDTH : 0,
+        border: Math.max(roof.overhang, 0) < 5 ? PARAPET_WIDTH : 0,
         ...(outlines.length > 0 ? { outlines } : {}),
       },
     ];
@@ -101,13 +105,14 @@ export function roofFaces(floor: Floor, roof: Roof): RoofFace[] {
     downslope,
     border: 0,
   });
-  const eave = base - o * slope;
   if (roof.kind === 'gable') {
     const mid = (a0 + a1) / 2;
-    return [face('a', a0 - o, mid, eave, flip(acrossPlan)), face('b', a1 + o, mid, eave, acrossPlan)];
+    return [face('a', a0 - oA0, mid, base - oA0 * slope, flip(acrossPlan)), face('b', a1 + oA1, mid, base - oA1 * slope, acrossPlan)];
   }
   // Shed: high side at the smaller across coordinate unless flipped
-  return roof.flipped ? [face('a', a0 - o, a1 + o, eave, flip(acrossPlan))] : [face('a', a1 + o, a0 - o, eave, acrossPlan)];
+  return roof.flipped
+    ? [face('a', a0 - oA0, a1 + oA1, base - oA0 * slope, flip(acrossPlan))]
+    : [face('a', a1 + oA1, a0 - oA0, base - oA1 * slope, acrossPlan)];
 }
 
 /** Compass direction (degrees clockwise from north) of a plan direction; `north` is the plan's turn against north. */
@@ -329,10 +334,10 @@ function insideOutlines(face: RoofFace, module: PlacedModule, sizeAlong: number,
 }
 
 /** All modules of a roof with power and yearly yield; `north` = turn of the plan against north (0 = up). */
-export function solarLayout(floor: Floor, roof: Roof, north = 0): SolarLayout {
+export function solarLayout(floor: Floor, roof: Roof, north = 0, site: RoofSite | null = floorRoofSite(floor, roof)): SolarLayout {
   const solar = roof.solar;
   if (!solar) return { faces: [], count: 0, kwp: 0, yearlyKwh: 0 };
-  const faces = roofFaces(floor, roof)
+  const faces = roofFaces(floor, roof, site)
     .filter((face) => solar.faces.includes(face.id))
     .map((face) => layoutFace(face, solar, north));
   return {
@@ -347,8 +352,8 @@ export function solarLayout(floor: Floor, roof: Roof, north = 0): SolarLayout {
  * Faces worth covering when modules are switched on: those looking south, east or west (up to 100° away
  * from south). If none does (a roof facing north), all faces.
  */
-export function goodFaces(floor: Floor, roof: Roof, north = 0): RoofFaceId[] {
-  const faces = roofFaces(floor, roof);
+export function goodFaces(floor: Floor, roof: Roof, north = 0, site: RoofSite | null = floorRoofSite(floor, roof)): RoofFaceId[] {
+  const faces = roofFaces(floor, roof, site);
   const good = faces.filter((face) => {
     if (face.tilt === 0) return true;
     const azimuth = compassAzimuth(face.downslope, north);
@@ -373,8 +378,14 @@ export interface AutoSolar {
  * best yield, upright or lying (whichever gives more), and on flat roofs racks facing south or east-west pairs.
  * Shade from trees, dormers or neighbours is not known to the app. Null: the roof has no faces.
  */
-export function autoSolar(floor: Floor, roof: Roof, north = 0, module: SolarModule = roof.solar?.module ?? DEFAULT_SOLAR.module): AutoSolar | null {
-  const faces = roofFaces(floor, roof);
+export function autoSolar(
+  floor: Floor,
+  roof: Roof,
+  north = 0,
+  module: SolarModule = roof.solar?.module ?? DEFAULT_SOLAR.module,
+  site: RoofSite | null = floorRoofSite(floor, roof),
+): AutoSolar | null {
+  const faces = roofFaces(floor, roof, site);
   if (faces.length === 0) return null;
   const flat = faces.every((face) => face.tilt === 0);
   const share = (face: RoofFace) => yieldFactor(face.tilt, compassAzimuth(face.downslope, north));
@@ -389,7 +400,7 @@ export function autoSolar(floor: Floor, roof: Roof, north = 0, module: SolarModu
     if (!flat) options.push({ ...base, portrait });
     else for (const mount of ['south', 'eastWest'] as const) options.push({ ...base, portrait, mount });
   }
-  const yieldOf = (solar: RoofSolar) => solarLayout(floor, { ...roof, solar }, north).yearlyKwh;
+  const yieldOf = (solar: RoofSolar) => solarLayout(floor, { ...roof, solar }, north, site).yearlyKwh;
   const best = options.reduce((a, b) => (yieldOf(b) > yieldOf(a) + 1e-6 ? b : a));
   return { solar: best, skipped };
 }
