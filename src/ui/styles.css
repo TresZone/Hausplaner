@@ -1396,6 +1396,14 @@ body { background-color: var(--status-bar); }
 .plot-move .icon-button { flex: 1 1 0; min-width: 40px; border-color: var(--border); background: var(--surface-2); }
 .plot-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .plot-actions button { flex: 1 1 auto; gap: 6px; padding: 0 10px; }
+/* A link that looks like a button (downloads from official servers open in the browser) */
+.button-link {
+  display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 6px; min-height: var(--touch);
+  padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--surface);
+  color: inherit; text-decoration: none; transition: background-color 0.15s var(--ease);
+}
+.button-link:hover { background: var(--surface-hover); }
+.button-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .plot-section .plot-sources { margin-top: 8px; }
 :root[data-theme='dark'] .plot-section h3 .icon, :root[data-theme='dark'] .plot-results button > .icon:first-child { color: #f09a4f; }
 .welcome-name .welcome-mode-option { font-size: 14px; font-weight: 400; }
