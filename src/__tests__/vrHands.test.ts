@@ -9,7 +9,7 @@ import {
   HandSwapDetector,
   fingerJoints,
   gripCurl,
-  indexCurl,
+  indexJoints,
   onHead,
   sideOfHead,
   thumbTarget,
@@ -42,6 +42,13 @@ describe('fingers from the touch sensors', () => {
     expect(onTrigger.trigger).toBeCloseTo(0.3);
   });
 
+  it('shows the thumb on B / Y even when the sensor of A / X reports a touch too (Quest test)', () => {
+    expect(readFingers(gamepad({ touched: [4, 5] })).thumb).toBe('secondary');
+    expect(readFingers(gamepad({ touched: [4] })).thumb).toBe('primary');
+    // Pressed A wins over touched B
+    expect(readFingers(gamepad({ touched: [4, 5], pressed: [4] })).thumb).toBe('primary');
+  });
+
   it('prefers the pressed button and counts a pushed stick as touched', () => {
     const pressedA = readFingers(gamepad({ touched: [3, 4], pressed: [4] }));
     expect(pressedA.thumb).toBe('primary');
@@ -68,10 +75,35 @@ describe('fingers from the touch sensors', () => {
     }
   });
 
-  it('points with the index finger off the trigger and bends it onto the trigger', () => {
-    expect(indexCurl(false, 0)).toBeLessThan(0.2);
-    expect(indexCurl(true, 0)).toBeGreaterThan(0.5);
-    expect(indexCurl(true, 1)).toBe(1);
+  it('rests the TIP of the index finger on the trigger, not the middle of the finger (Quest test)', () => {
+    const { trigger, triggerRadius, triggerTravel, handleRadius } = CONTROLLER_LAYOUT;
+    const index = FINGERS[0]!;
+    const touching = index.thickness + triggerRadius;
+    for (const pull of [0, 0.5, 1]) {
+      const joints = indexJoints(1, pull);
+      const center = { x: trigger.x, y: trigger.y + triggerTravel * pull };
+      const distances = joints.map((p) => Math.hypot(p.x - center.x, p.y - center.y));
+      // The tip lies on the trigger ...
+      expect(distances.at(-1)!).toBeCloseTo(touching, 4);
+      // ... and no other joint or bone comes that close: the finger reaches around, it does not lie on it
+      for (const distance of distances.slice(0, -1)) expect(distance).toBeGreaterThan(touching + 0.004);
+      for (let i = 0; i < joints.length - 2; i++) {
+        const a = joints[i]!;
+        const b = joints[i + 1]!;
+        for (let t = 0; t <= 1; t += 0.1) {
+          const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+          expect(Math.hypot(p.x - center.x, p.y - center.y)).toBeGreaterThan(touching - 1e-6);
+          expect(Math.hypot(p.x, p.y)).toBeGreaterThan(handleRadius);
+        }
+      }
+    }
+    // Off the trigger the finger points forward, far in front of it
+    const pointing = indexJoints(0, 0).at(-1)!;
+    expect(pointing.y).toBeLessThan(trigger.y - 0.025);
+    expect(Math.abs(pointing.x)).toBeLessThan(0.035);
+  });
+
+  it('closes the other fingers with the grip', () => {
     expect(gripCurl(1)).toBe(1);
     expect(gripCurl(0)).toBeLessThan(1);
   });

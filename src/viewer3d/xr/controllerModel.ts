@@ -6,7 +6,7 @@ import {
   THUMB_BASE,
   fingerJoints,
   gripCurl,
-  indexCurl,
+  indexJoints,
   mirrorFor,
   onHead,
   thumbMiddle,
@@ -86,8 +86,11 @@ export class ControllerVisual {
   private readonly scale = new THREE.Vector3();
   private readonly from = new THREE.Vector3();
   private readonly to = new THREE.Vector3();
-  /** Smoothed finger pose: curls of the four fingers and the thumb tip. */
-  private curls = [0.08, 0.72, 0.72, 0.72];
+  /** Smoothed finger pose: index on the trigger (0 … 1) and how far it pulls, curls of the other fingers, thumb tip. */
+  private indexOn = 1;
+  private indexPull = 0;
+  private curls = [0.72, 0.72, 0.72];
+  private readonly triggerMesh: THREE.Object3D;
   private thumbTip: Vec3;
 
   constructor(readonly handedness: Handedness) {
@@ -155,9 +158,10 @@ export class ControllerVisual {
     headGroup.add(rest, menu);
 
     // Trigger under the front of the head, grip button on the handle
-    const triggerMesh = this.mesh(new THREE.CapsuleGeometry(0.0065, 0.012, 4, 10).rotateX(0.5), this.glow('trigger', '#3a3e44', color));
+    const triggerMesh = this.mesh(new THREE.CapsuleGeometry(CONTROLLER_LAYOUT.triggerRadius, 0.012, 4, 10).rotateX(Math.PI / 2 - 0.3), this.glow('trigger', '#3a3e44', color));
     triggerMesh.position.copy(new THREE.Vector3().copy(mirror(TRIGGER)));
     this.pressable.set('trigger', triggerMesh);
+    this.triggerMesh = triggerMesh;
     const gripMesh = this.mesh(new THREE.BoxGeometry(0.006, 0.016, 0.032), this.glow('grip', '#3a3e44', color));
     gripMesh.position.copy(new THREE.Vector3().copy(mirror(GRIP)));
     gripMesh.rotation.z = handedness === 'left' ? -0.6 : 0.6;
@@ -246,8 +250,12 @@ export class ControllerVisual {
 
     // Fingers move smoothly towards their new pose
     const follow = 1 - Math.exp(-Math.max(0, dt) * 25);
-    const targets = [indexCurl(state.triggerTouched, state.trigger), ...FINGERS.slice(1).map(() => gripCurl(state.squeeze))];
-    this.curls = this.curls.map((curl, i) => curl + (targets[i]! - curl) * follow);
+    const onTrigger = state.triggerTouched || state.trigger > 0 ? 1 : 0;
+    this.indexOn += (onTrigger - this.indexOn) * follow;
+    this.indexPull += (state.trigger - this.indexPull) * follow;
+    this.curls = this.curls.map((curl) => curl + (gripCurl(state.squeeze) - curl) * follow);
+    // The trigger moves back when pulled
+    this.triggerMesh.position.y = TRIGGER.y + CONTROLLER_LAYOUT.triggerTravel * this.indexPull;
     const tip = thumbTarget(state.thumb, state.thumbPressed);
     this.thumbTip = {
       x: this.thumbTip.x + (tip.x - this.thumbTip.x) * follow,
@@ -286,7 +294,8 @@ export class ControllerVisual {
       this.bones.setMatrixAt(bone++, this.matrix);
     };
     FINGERS.forEach((finger, i) => {
-      const points = fingerJoints(finger, this.curls[i]!).map((p) => ({ x: p.x, y: p.y, z: finger.z }));
+      const plane = i === 0 ? indexJoints(this.indexOn, this.indexPull) : fingerJoints(finger, this.curls[i - 1]!);
+      const points = plane.map((p) => ({ x: p.x, y: p.y, z: finger.z }));
       points.forEach((point, j) => addJoint(point, finger.thickness * (j === points.length - 1 ? 0.92 : 1)));
       for (let j = 0; j < points.length - 1; j++) addBone(points[j]!, points[j + 1]!, finger.thickness * 0.96);
     });
