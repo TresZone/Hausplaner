@@ -18,6 +18,7 @@ import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
 import { MODE_TEXTS, OnlineInfo, PlotSources } from './OnlineInfo';
+import { AerialStep, HeightsStep, nextPlotStep, type PlotStep, StepIndicator } from './PlotWizardSteps';
 
 type Tab = 'address' | 'map' | 'parcel' | 'file';
 
@@ -48,7 +49,8 @@ function startView(project: Project): MapView {
 /**
  * "Grundstück laden": find the real plot by address or by Gemarkung/Flur/Flurstück (online projects only), or
  * open a plot file (works offline too). Offline projects first explain the online mode and ask before
- * switching it on.
+ * switching it on. After the plot is loaded the dialog guides on: the real ground heights, then (online) whether
+ * the aerial photo is shown.
  */
 export function PlotDialog({ onClose }: { onClose: () => void }) {
   const services = useServices();
@@ -69,6 +71,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const [mapView, setMapView] = useState<MapView>(() => startView(services.project.project));
   const [mapQuery, setMapQuery] = useState('');
   const [picked, setPicked] = useState<PlotResult | null>(null);
+  const [step, setStep] = useState<PlotStep>('find');
   const abort = useRef<AbortController | null>(null);
 
   // Closing the dialog cancels a running request
@@ -105,9 +108,17 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const finish = (main: ParcelData, neighbours: readonly ParcelData[]) => {
     applyPlot(services, main, neighbours);
     services.editor.notify(`${main.label} geladen (${formatSquareMeters(areaOf(main))}) – Rückgängig entfernt es wieder.`);
-    onClose();
     // Neighbouring houses and streets follow in the background (a separate undo step)
     void loadTheSurroundings(services);
+    setError(null);
+    next();
+  };
+
+  /** On to the next step of the wizard, or closes it after the last one. */
+  const next = () => {
+    const following = nextPlotStep(step, services.project.project.mode === 'online');
+    if (following) setStep(following);
+    else onClose();
   };
 
   const submitAddress = async (event: FormEvent) => {
@@ -178,7 +189,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
       <div className="export-dialog plot-dialog" role="dialog" aria-modal="true" aria-labelledby="plot-title">
         <div className="export-header">
           <h2 id="plot-title">
-            <Icon name="plot" size={20} /> Grundstück laden
+            <Icon name="plot" size={20} /> {step === 'find' ? 'Grundstück laden' : 'Grundstück einrichten'}
           </h2>
           <button className="icon-button" onClick={onClose} aria-label="Schließen" title="Schließen (Esc)">
             <Icon name="close" />
@@ -186,7 +197,10 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="export-body">
-          {mode === 'online' && (
+          <StepIndicator step={step} online={mode === 'online'} />
+          {step === 'heights' && <HeightsStep services={services} onNext={next} />}
+          {step === 'aerial' && <AerialStep services={services} onDone={next} />}
+          {step === 'find' && mode === 'online' && (
             <div className="segmented plot-tabs" role="tablist" aria-label="Suchen nach">
               {TABS.map((entry) => (
                 <button
@@ -205,7 +219,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {mode === 'offline' && (
+          {step === 'find' && mode === 'offline' && (
             <section className="export-section plot-offline">
               <h3>
                 <Icon name="shield" size={18} /> Dieses Projekt ist offline
@@ -236,7 +250,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
             </section>
           )}
 
-          {mode === 'online' && tab === 'address' && (
+          {step === 'find' && mode === 'online' && tab === 'address' && (
             <section className="export-section">
               <form className="plot-form" onSubmit={(event) => void submitAddress(event)}>
                 <label className="claude-field">
@@ -261,7 +275,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
             </section>
           )}
 
-          {mode === 'online' && tab === 'map' && (
+          {step === 'find' && mode === 'online' && tab === 'map' && (
             <section className="export-section">
               <form className="plot-form" onSubmit={(event) => void submitMapQuery(event)}>
                 <label className="claude-field">
@@ -306,7 +320,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
             </section>
           )}
 
-          {mode === 'online' && tab === 'parcel' && (
+          {step === 'find' && mode === 'online' && tab === 'parcel' && (
             <section className="export-section">
               <form className="plot-form grid" onSubmit={(event) => void submitParcel(event)}>
                 <label className="claude-field">
@@ -341,7 +355,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
             </section>
           )}
 
-          {tab === 'file' && (
+          {step === 'find' && tab === 'file' && (
             <section className="export-section">
               <h3>Grundstücksdatei öffnen</h3>
               <p className="settings-note">
@@ -382,13 +396,13 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
             </p>
           )}
 
-          {mode === 'online' && (
+          {step === 'find' && mode === 'online' && (
             <details className="help plot-help">
               <summary>Was wird gesendet?</summary>
               <OnlineInfo />
             </details>
           )}
-          <PlotSources />
+          {step === 'find' && <PlotSources />}
         </div>
       </div>
     </div>
