@@ -80,6 +80,9 @@ const migrations: Record<number, Migration> = {
   // Version 13 adds an imported terrain model (site.terrain.grid, site.terrain.datum). Optional: older plans
   // keep their height points.
   12: (data) => data,
+  // Version 14 adds racks for solar modules on flat roofs (roof.solar.mount). Optional: older plans keep their
+  // modules lying flat.
+  13: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -430,6 +433,7 @@ function readSolar(value: unknown): { solar?: RoofSolar } {
       },
       portrait: value.portrait !== false,
       margin: clamp(value.margin, DEFAULT_SOLAR.margin, 0, 200),
+      ...(value.mount === 'south' || value.mount === 'eastWest' ? { mount: value.mount } : {}),
     },
   };
 }

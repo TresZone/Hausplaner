@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 13;
+export const MODEL_VERSION = 14;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -95,7 +95,15 @@ export interface RoofSolar {
   readonly portrait: boolean;
   /** Distance of the modules from the roof edges, ridge included (cm). */
   readonly margin: number;
+  /** Flat roofs (format 14): how the modules stand. Missing = lying flat, as before. */
+  readonly mount?: SolarMount;
 }
+
+/**
+ * How solar modules stand on a flat roof: lying flat on it, raised on racks towards south (15°, rows with a
+ * gap against shading) or in east-west pairs (10°, back to back, more modules on the same roof).
+ */
+export type SolarMount = 'flat' | 'south' | 'eastWest';
 
 export type SiteAreaKind =
   | 'lawn'

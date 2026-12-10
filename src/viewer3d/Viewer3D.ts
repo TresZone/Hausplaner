@@ -44,7 +44,7 @@ import { buildFloorRoof, roofBounds, roofRise } from './roofBuilder';
 import { buildSite } from './siteBuilder';
 import { AerialGround } from './aerialGround';
 import { GROUND_OFFSET, type SceneGround, groundGeometry, plinthGeometry, projectOnGround, sceneGround } from './terrainScene';
-import { boxCorners } from '../model/parcels';
+import { boxCorners, northRotation } from '../model/parcels';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
 import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache, applySurfaceTextures } from './textureCache';
@@ -1410,6 +1410,8 @@ export class Viewer3D {
         aboveShown,
         withRoof,
         isActive ? selectionKey : '',
+        // Racks on a flat roof face south: they turn with the north of the plot
+        withRoof && floor.roof?.solar?.mount ? (northRotation(project.site) ?? 0) : '',
       ].join('|');
       const group = this.cachedGroup(`floor:${floor.id}`, key, used, () => {
         const built = buildFloor(
@@ -1433,10 +1435,14 @@ export class Viewer3D {
           },
         );
         if (withRoof) {
-          const roof = buildFloorRoof(floor, above, this.surfaces, this.materials.fascia, {
-            glass: this.materials.solarGlass,
-            frame: this.materials.solarFrame,
-          });
+          const roof = buildFloorRoof(
+            floor,
+            above,
+            this.surfaces,
+            this.materials.fascia,
+            { glass: this.materials.solarGlass, frame: this.materials.solarFrame },
+            northRotation(project.site) ?? 0,
+          );
           if (roof) built.add(roof);
         }
         return built;

@@ -449,7 +449,7 @@ describe('imported terrain in the project (format 13)', () => {
     data.site.terrain = { points: [{ id: 'h', position: { x: 0, y: 0 }, height: -50 }] };
     const old = parseProject(JSON.stringify(data));
     expect(old.version).toBe(MODEL_VERSION);
-    expect(MODEL_VERSION).toBe(13);
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(13);
     expect(old.site.terrain!.points).toHaveLength(1);
   });
 
