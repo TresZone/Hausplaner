@@ -106,6 +106,7 @@ export async function sampleHeights(sources: readonly HeightSource[], box: UtmBo
   const weights = new Float64Array(columns * rows);
   const used: string[] = [];
   let anyTiff = false;
+  let firstProblem = '';
   for (const source of sources) {
     let tiff;
     try {
@@ -114,6 +115,7 @@ export async function sampleHeights(sources: readonly HeightSource[], box: UtmBo
       if (error instanceof GeoTiffError || error instanceof ZipError) {
         // One unreadable file among many tiles is reported only when nothing else fits
         if (sources.length === 1) throw new TerrainImportError(`„${shortName(source.name)}“: ${error.message}`);
+        firstProblem ||= ` Bei „${shortName(source.name)}“: ${error.message}`;
         continue;
       }
       throw error;
@@ -122,7 +124,7 @@ export async function sampleHeights(sources: readonly HeightSource[], box: UtmBo
     const placement = utmPlacement(tiff.placement, source.name);
     if (sampleInto(sums, weights, columns, rows, box, step, placement, await readCover(tiff, placement, box))) used.push(shortName(source.name));
   }
-  if (!anyTiff) throw new TerrainImportError('Keine der Dateien ließ sich als GeoTIFF lesen.');
+  if (!anyTiff) throw new TerrainImportError(`Keine der ${sources.length} Dateien ließ sich als GeoTIFF lesen.${firstProblem}`);
   const heights = new Float32Array(columns * rows);
   for (let i = 0; i < heights.length; i++) heights[i] = weights[i]! > 1e-6 ? sums[i]! / weights[i]! : Number.NaN;
   const covered = heights.reduce((n, h) => (Number.isNaN(h) ? n : n + 1), 0);

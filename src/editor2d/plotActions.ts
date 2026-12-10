@@ -6,6 +6,7 @@ import { createTerrainPoint, raiseHouse, setTerrain } from '../model/projectComm
 import { formatSeaLevel, groundHeightAt, hasTerrain, terrainSurface } from '../model/terrain';
 import { collectSources, rasterHeightAt, sampleHeights, terrainFromRaster } from '../io/terrainImport';
 import { aerialBox } from '../io/online/aerial';
+import { dgmCutoutUrl } from '../io/online/heights';
 import { houseCenter } from '../model/parcels';
 import { OnlineError } from '../io/online/onlineFetch';
 import { polygonCentroid } from '../utils/geometry';
@@ -180,6 +181,17 @@ export function setHouseAboveGround(services: EditorServices, above: number): vo
 export function canImportTerrain(services: EditorServices): boolean {
   const site = services.project.project.site;
   return site.geo !== undefined && mainParcel(site) !== undefined;
+}
+
+/**
+ * Address of the free download of the heights around the plot (terrain model DGM1 of Hessen, the same square
+ * that importTerrainFiles takes), or null without a plot. A link for the user: the app doesn't fetch it itself.
+ */
+export function terrainCutoutUrl(services: EditorServices): string | null {
+  const site = services.project.project.site;
+  const main = mainParcel(site);
+  if (!site.geo || !main) return null;
+  return dgmCutoutUrl(aerialBox(planToUtm(site.geo, polygonCentroid(main.polygon))));
 }
 
 /**
