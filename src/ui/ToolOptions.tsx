@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { OpeningSize } from '../model/factory';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
-import { SITE_TOOL_KINDS } from '../editor2d/renderer';
+import { SITE_KINDS } from '../editor2d/renderer';
+import type { SiteAreaKind } from '../model/types';
 
 const THICKNESS_PRESETS = [11.5, 17.5, 24, 30, 36.5];
 const WALL_HEIGHTS = [220, 250, 265, 275, 300];
@@ -59,11 +60,9 @@ const sizes = (presets: readonly number[], current: number) =>
 export function ToolOptions() {
   const { editor } = useServices();
   const tool = useStore(editor, (s) => s.tool);
-  const snap = useStore(editor, (s) => s.snap);
   const wall = useStore(editor, (s) => s.wallDefaults);
   const door = useStore(editor, (s) => s.doorDefaults);
   const window_ = useStore(editor, (s) => s.windowDefaults);
-  const showDimensions = useStore(editor, (s) => s.showDimensions);
   const siteKind = useStore(editor, (s) => s.siteKind);
 
   const setDoor = (values: Partial<OpeningSize>) => editor.set({ doorDefaults: { ...door, ...values } });
@@ -85,32 +84,55 @@ export function ToolOptions() {
       </>
     );
   } else if (tool === 'site') {
+    const area = SITE_KINDS.find((kind) => kind.id === siteKind);
     toolSettings = (
-      <>
-      <div className="site-kinds" role="radiogroup" aria-label="Was zeichnen">
-        {SITE_TOOL_KINDS.map((kind) => (
-          <button
-            key={kind.id}
-            role="radio"
-            aria-checked={siteKind === kind.id}
-            className={`site-kind${siteKind === kind.id ? ' on' : ''}`}
-            onClick={() => editor.set({ siteKind: kind.id })}
-            title={kind.id === 'hedge' ? 'Hecke entlang einer Linie ziehen: Punkte nacheinander setzen' : kind.id === 'height' ? 'Höhenpunkt setzen: Gelände mit Hang – die Höhe danach im Seitenpanel eintragen' : `${kind.name} zeichnen`}
+      <div className="site-kinds" role="group" aria-label="Was zeichnen">
+        <label className={`choice site-area${area ? ' on' : ''}`} title="Fläche zeichnen: Ecken nacheinander setzen">
+          <span className="swatch" style={{ background: (area ?? SITE_KINDS[0]!).color }} aria-hidden="true" />
+          <span className="site-area-label">Fläche</span>
+          <select
+            value={area ? area.id : ''}
+            onChange={(e) => editor.set({ siteKind: e.target.value as SiteAreaKind })}
+            onFocus={() => !area && editor.set({ siteKind: SITE_KINDS[0]!.id })}
+            aria-label="Art der Fläche"
           >
-            <span className="swatch" style={{ background: kind.color }} aria-hidden="true" />
-            {kind.name}
-          </button>
-        ))}
+            {!area && <option value="">wählen …</option>}
+            {SITE_KINDS.map((kind) => (
+              <option key={kind.id} value={kind.id}>
+                {kind.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          aria-pressed={siteKind === 'hedge'}
+          className={`site-kind${siteKind === 'hedge' ? ' on' : ''}`}
+          onClick={() => editor.set({ siteKind: 'hedge' })}
+          title="Hecke entlang einer Linie ziehen: Punkte nacheinander setzen"
+        >
+          <span className="swatch" style={{ background: '#4a7440' }} aria-hidden="true" />
+          Hecke
+        </button>
+        <button
+          aria-pressed={siteKind === 'height'}
+          className={`site-kind${siteKind === 'height' ? ' on' : ''}`}
+          onClick={() => editor.set({ siteKind: 'height' })}
+          title="Höhenpunkt setzen: Gelände mit Hang – die Höhe danach im Seitenpanel eintragen"
+        >
+          <span className="swatch" style={{ background: '#8d6b3c' }} aria-hidden="true" />
+          <span className="label-long">Höhenpunkt</span>
+          <span className="label-short">Höhe</span>
+        </button>
+        <button
+          className="site-kind"
+          onClick={() => editor.set({ tool: 'furniture', catalogCategory: 'outdoor', placingItemId: null })}
+          title="Bäume, Sträucher, Gartenmöbel und Gartengeräte aus dem Katalog einfügen"
+        >
+          <Icon name="garden" />
+          <span className="label-long">Pflanzen & Möbel</span>
+          <span className="label-short">Pflanzen</span>
+        </button>
       </div>
-      <button
-        className="site-kind"
-        onClick={() => editor.set({ tool: 'furniture', catalogCategory: 'outdoor', placingItemId: null })}
-        title="Bäume, Sträucher, Gartenmöbel und Gartengeräte aus dem Katalog einfügen"
-      >
-        <Icon name="garden" />
-        Pflanzen & Gartenmöbel
-      </button>
-      </>
     );
   } else if (tool === 'window') {
     toolSettings = (
@@ -122,34 +144,97 @@ export function ToolOptions() {
     );
   }
 
+  // Tools without settings get no bar: the plan keeps the room (the magnet sits at the zoom buttons)
+  if (!toolSettings) return null;
   return (
     <div className="tool-options" data-tour="tool-options" role="toolbar" aria-label="Werkzeug-Einstellungen">
       {toolSettings}
-      {toolSettings && <span className="divider" />}
+    </div>
+  );
+}
+
+/**
+ * "Magnet" with its settings in a small menu: on/off, grid, angle steps and the dimensions in the plan. One
+ * button instead of a row of fields, so the bar keeps room for the settings of the tool.
+ */
+export function SnapMenu() {
+  const { editor } = useServices();
+  const snap = useStore(editor, (s) => s.snap);
+  const showDimensions = useStore(editor, (s) => s.showDimensions);
+  const [anchor, setAnchor] = useState<{ bottom: number; right: number } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!anchor) return;
+    const close = (event: Event) => {
+      const target = event.target as Node | null;
+      if (target && (menu.current?.contains(target) || button.current?.contains(target))) return;
+      setAnchor(null);
+    };
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setAnchor(null);
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('resize', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [anchor]);
+
+  const toggleMenu = () => {
+    if (anchor) return setAnchor(null);
+    // Opens to the left of the button, its lower edge level with the button's
+    const rect = button.current?.getBoundingClientRect();
+    if (rect) setAnchor({ bottom: Math.max(8, window.innerHeight - rect.bottom), right: Math.max(8, window.innerWidth - rect.left + 8) });
+  };
+  const summary = snap.enabled
+    ? `${cm(snap.gridSize)} · ${snap.angleStep === 0 ? 'Winkel frei' : `${snap.angleStep}°`}`
+    : 'aus';
+
+  return (
+    <>
       <button
-        className={`toggle${snap.enabled ? ' on' : ''}`}
-        aria-pressed={snap.enabled}
-        onClick={() => editor.set({ snap: { ...snap, enabled: !snap.enabled } })}
-        title="Magnet: Punkte springen auf Raster, Wandenden und Winkel (Shift halten = kurz aus)"
+        ref={button}
+        className={`icon-button snap-button${snap.enabled ? ' on' : ''}`}
+        data-tour="snap"
+        aria-expanded={anchor !== null}
+        aria-haspopup="dialog"
+        aria-label={`Magnet und Maße (${summary})`}
+        onClick={toggleMenu}
+        title={`Magnet: Punkte springen auf Raster, Wandenden und Winkel (${summary}; Shift halten = kurz aus)`}
       >
         <Icon name="magnet" />
-        <span>Magnet</span>
       </button>
-      {snap.enabled && (
-        <>
-          <Choice label="Raster" title="Punkte und Längen springen auf dieses Maß" value={snap.gridSize} options={GRID_SIZES.map((value) => ({ value, label: cm(value) }))} onChange={(gridSize) => editor.set({ snap: { ...snap, gridSize } })} />
-          <Choice label="Winkel" title="Wände springen auf diese Winkelschritte" value={snap.angleStep} options={ANGLE_STEPS} onChange={(angleStep) => editor.set({ snap: { ...snap, angleStep } })} />
-        </>
+      {anchor && (
+        <div ref={menu} className="snap-menu" role="dialog" aria-label="Magnet und Maße" style={{ bottom: anchor.bottom, right: anchor.right }}>
+          <button
+            className={`snap-switch${snap.enabled ? ' on' : ''}`}
+            role="switch"
+            aria-checked={snap.enabled}
+            onClick={() => editor.set({ snap: { ...snap, enabled: !snap.enabled } })}
+          >
+            <Icon name="magnet" />
+            <span>Magnet</span>
+            <span className="switch" aria-hidden="true" />
+          </button>
+          <Choice label="Raster" title="Punkte und Längen springen auf dieses Maß" value={snap.gridSize} options={GRID_SIZES.map((value) => ({ value, label: cm(value) }))} onChange={(gridSize) => editor.set({ snap: { ...snap, gridSize, enabled: true } })} />
+          <Choice label="Winkel" title="Wände springen auf diese Winkelschritte" value={snap.angleStep} options={ANGLE_STEPS} onChange={(angleStep) => editor.set({ snap: { ...snap, angleStep, enabled: true } })} />
+          <button
+            className={`snap-switch${showDimensions ? ' on' : ''}`}
+            role="switch"
+            aria-checked={showDimensions}
+            onClick={() => editor.set({ showDimensions: !showDimensions })}
+            title="Wandlängen im Plan anzeigen"
+          >
+            <Icon name="ruler" />
+            <span>Maße im Plan</span>
+            <span className="switch" aria-hidden="true" />
+          </button>
+          <p className="note">Shift halten schaltet den Magnet kurz aus.</p>
+        </div>
       )}
-      <button
-        className={`toggle${showDimensions ? ' on' : ''}`}
-        aria-pressed={showDimensions}
-        onClick={() => editor.set({ showDimensions: !showDimensions })}
-        title="Wandlängen im Plan anzeigen"
-      >
-        <Icon name="ruler" />
-        <span>Maße</span>
-      </button>
-    </div>
+    </>
   );
 }

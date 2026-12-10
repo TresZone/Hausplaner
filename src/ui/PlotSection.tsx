@@ -20,6 +20,9 @@ import { useStore } from '../utils/store';
 import { Icon, type IconName } from './icons';
 import { NumberField } from './NumberField';
 import { PlotSources } from './OnlineInfo';
+import { InfoNote } from './PanelGroup';
+import { PlanOrientation } from './PlanOrientation';
+import type { Site } from '../model/types';
 
 /** One tap moves the house by this much (cm) or turns it by this much (degrees). */
 const MOVE_STEP = 10;
@@ -41,17 +44,12 @@ export function PlotSection({ services }: { services: EditorServices }) {
   const site = useStore(services.project, (s) => s.project.site);
   const online = useStore(services.project, (s) => s.project.mode === 'online');
   const houseEdit = useStore(services.editor, (s) => s.houseEdit);
-  const showAerial = useStore(services.editor, (s) => s.showAerial);
-  const aerialStatus = useStore(services.editor, (s) => s.aerialStatus);
   const floors = useStore(services.project, (s) => s.project.floors);
   const main = mainParcel(site);
 
   if (!main) {
     return (
-      <section className="plot-section" data-tour="plot">
-        <h3>
-          <Icon name="plot" size={18} /> Grundstück
-        </h3>
+      <div className="plot-section">
         <p className="note">
           {online
             ? 'Lade dein echtes Grundstück per Adresse oder Flurstück (zurzeit nur in Hessen).'
@@ -61,18 +59,14 @@ export function PlotSection({ services }: { services: EditorServices }) {
           <Icon name={online ? 'search' : 'open'} />
           Grundstück laden …
         </button>
-      </section>
+      </div>
     );
   }
 
   const north = site.geo?.rotation ?? null;
-  const hasSurroundings = site.areas.some((area) => area.cadastre);
   const fit = floors.some((floor) => floor.walls.length > 0) ? houseFitText(services) : null;
   return (
-    <section className="plot-section" data-tour="plot">
-      <h3>
-        <Icon name="plot" size={18} /> Grundstück
-      </h3>
+    <div className="plot-section">
       <dl className="facts">
         <dt>Flurstück</dt>
         <dd>{main.number ?? main.label}</dd>
@@ -93,10 +87,6 @@ export function PlotSection({ services }: { services: EditorServices }) {
         <dt>Umfang</dt>
         <dd>{formatMeters(polygonPerimeter(main.polygon))}</dd>
       </dl>
-      <p className="note">
-        Das Grundstück liegt fest. Das Haus setzt du darauf: mit der Maus oder dem Finger ziehen und am runden Griff
-        drehen, automatisch ausrichten lassen oder in kleinen Schritten. Garten, Bäume und Hecken bleiben dabei liegen.
-      </p>
       {fit && <p className="note">{fit}</p>}
       <div className="plot-actions">
         <button className={houseEdit ? 'primary' : undefined} onClick={() => setHouseEdit(services, !houseEdit)} title="Haus mit der Maus oder dem Finger verschieben und am Griff drehen">
@@ -108,6 +98,11 @@ export function PlotSection({ services }: { services: EditorServices }) {
           Automatisch
         </button>
       </div>
+      <InfoNote label="Wie setze ich das Haus aufs Grundstück?">
+        Das Grundstück liegt fest. Das Haus setzt du darauf: „Haus platzieren“ und dann mit der Maus oder dem Finger ziehen und am
+        runden Griff drehen, „Automatisch“ ausrichten lassen oder mit den Pfeilen in kleinen Schritten. Garten, Bäume und Hecken
+        bleiben dabei liegen.
+      </InfoNote>
       <div className="plot-move" role="group" aria-label="Haus verschieben und drehen">
         <button
           className="icon-button"
@@ -146,10 +141,41 @@ export function PlotSection({ services }: { services: EditorServices }) {
             min={-180}
             onCommit={(value) => turnPlanToNorth(services, value - north)}
           />
-          <p className="note">Dreht Grundstück und Haus gemeinsam, zum Beispiel damit das Haus im Plan gerade liegt. Das Haus bleibt dabei an seinem Platz auf dem Grundstück.</p>
+          <InfoNote label="Was heißt „Plan gegen Norden“?">
+            Dreht Grundstück und Haus gemeinsam, zum Beispiel damit das Haus im Plan gerade liegt. Das Haus bleibt dabei an seinem
+            Platz auf dem Grundstück.
+          </InfoNote>
         </>
       )}
-      <h4>Umgebung</h4>
+      <PlanOrientation services={services} />
+      <div className="plot-actions">
+        <button onClick={() => showPlot(services)} title="Den ganzen Plot im Plan zeigen">
+          <Icon name="fit" />
+          Zeigen
+        </button>
+        <button onClick={() => openPlotDialog(services)}>
+          <Icon name="plot" />
+          Anderes …
+        </button>
+        <button className="danger" onClick={() => removeThePlot(services)}>
+          <Icon name="trash" />
+          Entfernen
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** "Umgebung und Luftbild": neighbouring houses and streets from the land registry, and the aerial photo. */
+export function SurroundingsSection({ services }: { services: EditorServices }) {
+  const site = useStore(services.project, (s) => s.project.site);
+  const online = useStore(services.project, (s) => s.project.mode === 'online');
+  const showAerial = useStore(services.editor, (s) => s.showAerial);
+  const aerialStatus = useStore(services.editor, (s) => s.aerialStatus);
+  const hasSurroundings = site.areas.some((area) => area.cadastre);
+  return (
+    <div className="plot-section">
+      <h4>Nachbarhäuser und Straßen</h4>
       <p className="note">
         {online && site.geo
           ? 'Nachbarhäuser als Klötze und Straßen mit Gehweg aus dem Kataster Hessen. '
@@ -193,21 +219,22 @@ export function PlotSection({ services }: { services: EditorServices }) {
           </button>
         </div>
       )}
-      <div className="plot-actions">
-        <button onClick={() => showPlot(services)} title="Den ganzen Plot im Plan zeigen">
-          <Icon name="fit" />
-          Zeigen
-        </button>
-        <button onClick={() => openPlotDialog(services)}>
-          <Icon name="plot" />
-          Anderes …
-        </button>
-        <button className="danger" onClick={() => removeThePlot(services)}>
-          <Icon name="trash" />
-          Entfernen
-        </button>
-      </div>
       {site.geo && <PlotSources />}
-    </section>
+    </div>
   );
+}
+
+/** One line for the closed group "Umgebung und Luftbild". */
+export function surroundingsSummary(site: Site, online: boolean, showAerial: boolean): string {
+  const neighbours = site.areas.filter((area) => area.cadastre && area.kind === 'neighbour').length;
+  const parts = [neighbours > 0 ? `${neighbours} ${neighbours === 1 ? 'Nachbarhaus' : 'Nachbarhäuser'}` : 'keine Nachbarhäuser'];
+  if (online && site.geo) parts.push(showAerial ? 'Luftbild an' : 'Luftbild aus');
+  return parts.join(' · ');
+}
+
+/** One line for the closed group "Grundstück". */
+export function plotSummary(site: Site): string {
+  const main = mainParcel(site);
+  if (!main) return 'Noch nicht geladen';
+  return `${main.number ? `Flurstück ${main.number}` : main.label} · ${formatSquareMeters(parcelArea(main))}`;
 }

@@ -1,4 +1,4 @@
-import { canvasMeasure, drawTextBlock, fitText } from './textLayout';
+import { boxesOverlap, canvasMeasure, drawTextBlock, fitText, keepApart, rotatedLabelBox, type ScreenBox, type TextBlock } from './textLayout';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type TerrainPoint, type Wall } from '../model/types';
 import { type ContourSegment, formatTerrainHeight } from '../model/terrain';
@@ -261,8 +261,11 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   for (const item of placed) drawOpeningSymbol(ctx, view, item.wall, item.opening, item.color, COLORS, input.rooms);
 
   const centroid = centroidOf(input.walls);
+  // Room names come first: wall lengths that would cover them leave out their number
+  const roomLabels = layoutRoomLabels(ctx, view, input);
   if (input.showDimensions) {
-    for (const wall of input.walls) drawWallDimension(ctx, view, wall, centroid, COLORS.dimension, COLORS);
+    const avoid = roomLabels.map((label) => label.box);
+    for (const wall of input.walls) drawWallDimension(ctx, view, wall, centroid, COLORS.dimension, COLORS, avoid);
   }
   const draftWall = walls.find((wall) => wall.id === DRAFT_WALL_ID);
   if (draftWall) drawWallDimension(ctx, view, draftWall, centroid, COLORS.dimensionDraft, COLORS);
@@ -274,7 +277,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   }
   if (preview) drawOpeningDimensions(ctx, view, preview.wall, preview.opening, centroid, COLORS);
 
-  drawRoomLabels(ctx, view, input);
+  drawRoomLabels(ctx, input, roomLabels);
   drawTerrainPoints(ctx, view, input);
 
   drawSiteDraft(ctx, view, input);
@@ -1010,9 +1013,10 @@ function drawWallDimension(
   centroid: Vec2 | null,
   color: string,
   COLORS: PlanPalette,
+  avoid: readonly ScreenBox[] = [],
 ): void {
   const side = outerSide(wall, centroid);
-  drawDimension(ctx, view, wall.start, wall.end, side, (wall.thickness / 2) * view.scale, 18, color, COLORS);
+  drawDimension(ctx, view, wall.start, wall.end, side, (wall.thickness / 2) * view.scale, 18, color, COLORS, avoid);
 }
 
 /** Chain dimension: wall start → opening → wall end, on the inner side of the wall. */
@@ -1049,6 +1053,7 @@ function drawDimension(
   gapPx: number,
   color: string,
   COLORS: PlanPalette,
+  avoid: readonly ScreenBox[] = [],
 ): void {
   const a = worldToScreen(view, worldA);
   const b = worldToScreen(view, worldB);
@@ -1083,7 +1088,7 @@ function drawDimension(
   const mid = scale(add(p1, p2), 0.5);
   let angle = angleOf(direction);
   if (angle > Math.PI / 2 || angle <= -Math.PI / 2) angle += Math.PI;
-  drawLabel(ctx, mid, angle, label, color, screenLength, COLORS);
+  drawLabel(ctx, mid, angle, label, color, screenLength, COLORS, avoid);
 }
 
 // ---------------------------------------------------------------- openings
@@ -1337,25 +1342,53 @@ function screenBounds(view: ViewState, polygon: readonly Vec2[]) {
   return boundsOf(polygon.map((p) => worldToScreen(view, p)));
 }
 
-/** Room name and net area in the middle of each room (hidden when the room is too small on screen). */
-function drawRoomLabels(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
-  const COLORS = input.palette;
+interface RoomLabel {
+  readonly room: Room;
+  /** Middle of the label on screen. */
+  readonly at: Vec2;
+  readonly name: TextBlock | null;
+  readonly area: string;
+  readonly box: ScreenBox;
+}
+
+/**
+ * Where room names and areas go (middle of each room, hidden when the room is too small on screen). Bigger rooms
+ * come first; a label that would cover another room's label is left out.
+ */
+function layoutRoomLabels(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): RoomLabel[] {
+  const labels: Array<RoomLabel & { readonly size: number }> = [];
   for (const room of input.rooms) {
     const bounds = screenBounds(view, room.polygon);
     if (!bounds) continue;
     const screenWidth = bounds.maxX - bounds.minX;
     const screenHeight = bounds.maxY - bounds.minY;
     if (screenWidth < 60 || screenHeight < 34) continue;
-    const p = worldToScreen(view, labelPoint(room.polygon));
+    const at = worldToScreen(view, labelPoint(room.polygon));
     // Long names wrap (and get a little smaller if needed) instead of being squeezed sideways
     const name = fitText(room.name, screenWidth - 8, Math.min(screenHeight - 26, 52), canvasMeasure(ctx, '600'), { size: 13, minSize: 10 });
+    const area = formatSquareMeters(roomAreaSquareMeters(room));
+    ctx.font = '12px system-ui, sans-serif';
+    let width = ctx.measureText(area).width;
+    const measureName = canvasMeasure(ctx, '600');
+    if (name) for (const line of name.lines) width = Math.max(width, measureName(line, name.size));
+    const nameHeight = name ? name.lines.length * name.lineHeight : 0;
+    const box = { minX: at.x - width / 2 - 2, maxX: at.x + width / 2 + 2, minY: at.y - 8 - nameHeight + 4, maxY: at.y + 16 };
+    labels.push({ room, at, name, area, box, size: screenWidth * screenHeight });
+  }
+  return keepApart([...labels].sort((a, b) => b.size - a.size));
+}
+
+/** Room name and net area in the middle of each room. */
+function drawRoomLabels(ctx: CanvasRenderingContext2D, input: RenderInput, labels: readonly RoomLabel[]): void {
+  const COLORS = input.palette;
+  for (const { room, at, name, area } of labels) {
     ctx.fillStyle = input.selectedIds.has(room.id) ? COLORS.wallSelected : COLORS.roomText;
     // The name's last line sits where a one-line name always sat; more lines grow upwards
-    if (name) drawTextBlock(ctx, name, p.x, p.y - 8 - ((name.lines.length - 1) * name.lineHeight) / 2, '600');
+    if (name) drawTextBlock(ctx, name, at.x, at.y - 8 - ((name.lines.length - 1) * name.lineHeight) / 2, '600');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '12px system-ui, sans-serif';
-    ctx.fillText(formatSquareMeters(roomAreaSquareMeters(room)), p.x, p.y + 9);
+    ctx.fillText(area, at.x, at.y + 9);
   }
 }
 
@@ -1367,13 +1400,16 @@ function drawLabel(
   color: string,
   maxWidth = Infinity,
   COLORS: PlanPalette,
+  avoid: readonly ScreenBox[] = [],
 ): void {
   ctx.save();
-  ctx.translate(at.x, at.y);
-  ctx.rotate(angle);
   ctx.font = '12px system-ui, sans-serif';
   const textWidth = ctx.measureText(text).width;
-  if (textWidth + 8 <= maxWidth) {
+  const box = rotatedLabelBox(at, angle, textWidth + 6, 16);
+  const covered = avoid.some((other) => boxesOverlap(other, box));
+  ctx.translate(at.x, at.y);
+  ctx.rotate(angle);
+  if (textWidth + 8 <= maxWidth && !covered) {
     ctx.fillStyle = COLORS.labelBackground;
     ctx.fillRect(-textWidth / 2 - 3, -8, textWidth + 6, 16);
     ctx.fillStyle = color;

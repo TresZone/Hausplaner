@@ -187,3 +187,27 @@ export function resolveStartView(setting: StartView, compact: boolean): ViewMode
   // Small screens start with the plan only; 2D + 3D side by side would be too cramped
   return compact ? '2d' : 'split';
 }
+
+const PANEL_GROUPS_KEY = 'hausplaner.panelGroups';
+/** Which groups of the panel are open ("Geschoss", "Dach", "Grundstück" …); groups not saved use their default. */
+export function panelGroupOpen(id: string, fallback: boolean): boolean {
+  try {
+    const saved: unknown = JSON.parse(read(PANEL_GROUPS_KEY) ?? '{}');
+    const value = saved && typeof saved === 'object' ? (saved as Record<string, unknown>)[id] : undefined;
+    return typeof value === 'boolean' ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function savePanelGroupOpen(id: string, open: boolean): void {
+  let saved: Record<string, boolean> = {};
+  try {
+    const parsed: unknown = JSON.parse(read(PANEL_GROUPS_KEY) ?? '{}');
+    if (parsed && typeof parsed === 'object') saved = { ...(parsed as Record<string, boolean>) };
+  } catch {
+    // Damaged entry: start over
+  }
+  saved[id] = open;
+  write(PANEL_GROUPS_KEY, JSON.stringify(saved));
+}

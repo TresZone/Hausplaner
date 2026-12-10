@@ -112,3 +112,33 @@ export function canvasMeasure(ctx: CanvasRenderingContext2D, weight: string): Me
     return ctx.measureText(text).width;
   };
 }
+
+/** Axis-aligned rectangle on screen (px). */
+export interface ScreenBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+export const boxesOverlap = (a: ScreenBox, b: ScreenBox): boolean =>
+  a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+
+/** Screen rectangle around a label of this size centered at `center` and turned by `angle` (radians). */
+export function rotatedLabelBox(center: { x: number; y: number }, angle: number, width: number, height: number): ScreenBox {
+  const cos = Math.abs(Math.cos(angle));
+  const sin = Math.abs(Math.sin(angle));
+  const halfWidth = (width * cos + height * sin) / 2;
+  const halfHeight = (width * sin + height * cos) / 2;
+  return { minX: center.x - halfWidth, minY: center.y - halfHeight, maxX: center.x + halfWidth, maxY: center.y + halfHeight };
+}
+
+/**
+ * Keeps labels from covering each other: goes through them in order of importance and leaves out every label
+ * whose box overlaps one that is already kept. Returns the kept labels in the given order.
+ */
+export function keepApart<T extends { readonly box: ScreenBox }>(labels: readonly T[]): T[] {
+  const kept: T[] = [];
+  for (const label of labels) if (!kept.some((other) => boxesOverlap(other.box, label.box))) kept.push(label);
+  return kept;
+}
