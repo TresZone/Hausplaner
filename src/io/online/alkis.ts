@@ -173,9 +173,11 @@ export async function findParcelsByAddress(
     // E.g. a server that does not offer the address text: say what still works
     if (error instanceof OnlineError && error.kind === 'server') {
       throw new OnlineError(
-        `OpenStreetMap kennt die Hausnummer ${number} nicht, und das Kataster konnte nicht nach der Adresse durchsucht werden. ` +
-          'Suche bitte über Gemarkung und Flurstück.',
+        `OpenStreetMap kennt die Hausnummer ${number} nicht, und das Kataster konnte nicht nach der Adresse durchsucht werden ` +
+          `(${error.message.replace(/\.$/, '')}). Suche bitte über Gemarkung und Flurstück.`,
         'server',
+        error.status,
+        error,
       );
     }
     throw error;

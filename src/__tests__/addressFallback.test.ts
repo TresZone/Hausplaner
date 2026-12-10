@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { addressSearchUrl, parseAddressResults, wantedHouseNumber } from '../io/online/addressSearch';
 import { ALKIS_WFS, STREET_RADIUS, TOWN_RADIUS, addressMatches, findParcelsByAddress, parcelsByStreetUrl, streetKey } from '../io/online/alkis';
 import { parseParcelsGml } from '../io/online/gml';
-import { ALLOWED_ORIGINS } from '../io/online/onlineFetch';
+import { ALLOWED_ORIGINS, errorReason, isTemporary, OnlineError, statusMessage } from '../io/online/onlineFetch';
 import { searchPlotByAddress, splitAddress } from '../io/online/plotSearch';
 
 /**
@@ -131,10 +131,53 @@ describe('house number missing in OpenStreetMap', () => {
     const fetcher = vi.fn(async (input: string, _init: RequestInit) =>
       input.startsWith('https://nominatim.openstreetmap.org/') ? new Response(osm, { status: 200 }) : new Response('kaputt', { status: 500 }),
     );
-    const result = await searchPlotByAddress('online', 'Musterweg 7, Gießen', { fetcher });
+    const result = await searchPlotByAddress('online', 'Musterweg 7, Gießen', { fetcher, retryDelayMs: 0 });
     expect(result.registryFailed).toBe(true);
     expect(result.parcels).toEqual([]);
     expect(result.missing?.number).toBe('7');
+    // The reason is shown, not only "could not be searched"
+    expect(result.registryError).toBe('Der Server ist gerade gestört (500)');
+    // Tried twice, then no further searches against a server that is down
+    expect(fetcher.mock.calls.filter(([url]) => url.startsWith(ALKIS_WFS))).toHaveLength(2);
+  }, 15_000);
+
+  it('tries the land registry once more when it is busy for a moment', async () => {
+    const osm = JSON.stringify([{ lat: '50.5938', lon: '8.6870', display_name: 'Musterweg, Gießen', address: { road: 'Musterweg' } }]);
+    const registry = collection(member('a', '7', 'Musterweg 7', E0, N0));
+    let registryCalls = 0;
+    const fetcher = vi.fn(async (input: string, _init: RequestInit) => {
+      if (input.startsWith('https://nominatim.openstreetmap.org/')) return new Response(osm, { status: 200 });
+      registryCalls += 1;
+      return registryCalls === 1 ? new Response('busy', { status: 503 }) : new Response(registry, { status: 200 });
+    });
+    const result = await searchPlotByAddress('online', 'Musterweg 7, Gießen', { fetcher, retryDelayMs: 0 });
+    expect(result.parcels.map((parcel) => parcel.number)).toEqual(['7']);
+    expect(result.registryFailed).toBeUndefined();
+    expect(registryCalls).toBe(2);
+  });
+
+  it('does not repeat requests refused for good (e.g. a wrong query)', async () => {
+    const osm = JSON.stringify([{ lat: '50.5938', lon: '8.6870', display_name: 'Musterweg, Gießen', address: { road: 'Musterweg' } }]);
+    let registryCalls = 0;
+    const fetcher = vi.fn(async (input: string, _init: RequestInit) => {
+      if (input.startsWith('https://nominatim.openstreetmap.org/')) return new Response(osm, { status: 200 });
+      registryCalls += 1;
+      return new Response('bad', { status: 400 });
+    });
+    const result = await searchPlotByAddress('online', 'Musterweg 7', { fetcher, retryDelayMs: 0 });
+    expect(result.registryError).toBe('Der Server meldet einen Fehler (400)');
+    // The street search and the search around the street, each once
+    expect(registryCalls).toBe(2);
+  });
+
+  it('explains refused requests in plain words', () => {
+    expect(statusMessage(429)).toMatch(/zu viele Anfragen/);
+    expect(statusMessage(503)).toMatch(/gestört \(503\)/);
+    expect(isTemporary(new OnlineError('x', 'server', 429))).toBe(true);
+    expect(isTemporary(new OnlineError('x', 'server', 404))).toBe(false);
+    expect(isTemporary(new OnlineError('x', 'network'))).toBe(false);
+    const wrapped = new OnlineError('Das Kataster konnte nicht durchsucht werden.', 'server', 503, new OnlineError('Der Server ist gerade gestört (503).', 'server', 503));
+    expect(errorReason(wrapped)).toBe('Der Server ist gerade gestört (503)');
   });
 
   it('splits a typed address into street, house number and town', () => {
@@ -142,6 +185,7 @@ describe('house number missing in OpenStreetMap', () => {
     expect(splitAddress('Am Rain 12a, Gießen')).toEqual({ street: 'Am Rain', number: '12a', place: 'Gießen' });
     expect(splitAddress('Musterstraße 7 A, 35396 Gießen')).toEqual({ street: 'Musterstraße', number: '7a', place: '35396 Gießen' });
     expect(splitAddress('Gießen, Musterweg 7')).toEqual({ street: 'Musterweg', number: '7', place: 'Gießen' });
+    expect(splitAddress('Musterweg 7 , 35396 Gießen')).toEqual({ street: 'Musterweg', number: '7', place: '35396 Gießen' });
     expect(splitAddress('Musterweg 7')).toEqual({ street: 'Musterweg', number: '7', place: '' });
     expect(splitAddress('Musterweg, Gießen')).toBeNull();
     expect(splitAddress('35396 Gießen')).toBeNull();
@@ -174,6 +218,7 @@ describe('house number missing in OpenStreetMap', () => {
 
   it('searches the land registry around the town when OpenStreetMap does not find the address at all', async () => {
     const { fetcher, requests } = fakeServers({ '35396 Gießen': [town] });
+    // (OpenStreetMap knows nothing at all for the full address here)
     const steps: string[] = [];
     const result = await searchPlotByAddress('online', 'Musterweg 7 35396 Gießen', { fetcher, onRegistrySearch: () => steps.push('registry') });
     expect(result.parcels.map((parcel) => parcel.number)).toEqual(['7']);
@@ -197,6 +242,13 @@ describe('house number missing in OpenStreetMap', () => {
     // First the street OpenStreetMap knows (nothing there, it is far away), then the town
     expect(requests.filter((url) => url.startsWith(ALKIS_WFS))).toHaveLength(2);
   }, 10_000);
+
+  it('searches around a place of the first answer without asking the address search again', async () => {
+    const { fetcher, requests } = fakeServers({ 'Musterweg 7 , 35396 Gießen': [town] });
+    const result = await searchPlotByAddress('online', 'Musterweg 7 , 35396 Gießen', { fetcher });
+    expect(result.parcels.map((parcel) => parcel.number)).toEqual(['7']);
+    expect(requests.filter((url) => url.startsWith('https://nominatim.openstreetmap.org/'))).toHaveLength(1);
+  });
 
   it('does not search the land registry when OpenStreetMap knows the house', async () => {
     const house = { lat: '50.5938', lon: '8.6870', display_name: '7, Musterweg, Gießen', address: { road: 'Musterweg', house_number: '7' } };

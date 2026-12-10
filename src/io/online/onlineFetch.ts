@@ -39,8 +39,12 @@ export class OnlineError extends Error {
     message: string,
     /** "blocked": refused by the safety rules; "network": no answer; "server": bad answer. */
     readonly kind: 'blocked' | 'network' | 'server' | 'aborted',
+    /** HTTP status of a refused request (e.g. 429 "too many requests", 503 "unavailable"), if there was one. */
+    readonly status?: number,
+    /** The error this one explains in other words (its message is the technical reason). */
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, cause === undefined ? undefined : { cause });
   }
 }
 
@@ -99,6 +103,26 @@ export function onlineFetchImage(request: OnlineRequest, fetcher: Fetcher = brow
   });
 }
 
+/** Error text for a refused request, with a plain explanation of the common cases. */
+export function statusMessage(status: number): string {
+  if (status === 429) return 'Der Server meldet zu viele Anfragen (429), bitte eine Minute warten.';
+  if (status === 403) return 'Der Server lehnt die Anfrage ab (403).';
+  if (status >= 500) return `Der Server ist gerade gestört (${status}).`;
+  return `Der Server meldet einen Fehler (${status}).`;
+}
+
+/** The technical reason of an error, e.g. "Der Server ist gerade gestört (503)": the innermost message. */
+export function errorReason(error: unknown): string {
+  let current = error;
+  while (current instanceof Error && current.cause instanceof Error) current = current.cause;
+  return current instanceof Error ? current.message.replace(/\.$/, '') : 'unbekannter Fehler';
+}
+
+/** True for errors that often go away on their own: too many requests, server busy or broken for a moment. */
+export function isTemporary(error: unknown): boolean {
+  return error instanceof OnlineError && error.kind === 'server' && error.status !== undefined && (error.status === 429 || error.status >= 500);
+}
+
 /** Image types the app accepts from map servers. */
 const IMAGE_TYPES = ['image/jpeg', 'image/png'];
 
@@ -137,7 +161,7 @@ async function onlineFetch<T>(
     );
   }
   try {
-    if (!response.ok) throw new OnlineError(`Der Server meldet einen Fehler (${response.status}).`, 'server');
+    if (!response.ok) throw new OnlineError(statusMessage(response.status), 'server', response.status);
     const declared = Number(response.headers.get('content-length'));
     if (Number.isFinite(declared) && declared > maxBytes) throw new OnlineError('Die Antwort des Servers ist zu groß.', 'server');
     return await read(response, maxBytes);
