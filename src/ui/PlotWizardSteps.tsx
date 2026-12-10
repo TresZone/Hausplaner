@@ -20,7 +20,7 @@ import { DGM_DOWNLOAD_URL } from './TerrainSection';
 export type PlotStep = 'find' | 'heights' | 'aerial';
 
 const STEP_TITLES: Record<PlotStep, string> = {
-  find: 'Grundstück finden',
+  find: 'Grundstück',
   heights: 'Geländehöhen',
   aerial: 'Luftbild',
 };
