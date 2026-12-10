@@ -7,7 +7,7 @@
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 12, "description": "Formatversion; aktuell 12." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 13, "description": "Formatversion; aktuell 13." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -61,7 +61,21 @@
                   "height": { "type": "number", "description": "Höhe des Geländes in cm über ±0 (Fußboden Erdgeschoss), negativ = tiefer." }
                 }
               }
-            }
+            },
+            "grid": {
+              "type": "object",
+              "description": "Eingelesenes amtliches Höhenmodell (ab Format 13, die App füllt es beim Import einer GeoTIFF-Datei). Wenn vorhanden, gilt es statt der Höhenpunkte. Beim Schreiben von Hand weglassen.",
+              "required": ["origin", "step", "columns", "rows", "heights"],
+              "properties": {
+                "origin": { "$ref": "#/$defs/point", "description": "Mitte der ersten Zelle (Nordwest-Ecke) im Plan." },
+                "angle": { "type": "number", "description": "Drehung des Rasters im Plan in Grad (im Uhrzeigersinn)." },
+                "step": { "type": "number", "exclusiveMinimum": 0, "description": "Abstand der Zellen in cm." },
+                "columns": { "type": "integer", "minimum": 1 },
+                "rows": { "type": "integer", "minimum": 1 },
+                "heights": { "type": "array", "items": { "type": "number" }, "description": "columns × rows Höhen in cm über ±0, Zeile für Zeile von Nord nach Süd, jede von West nach Ost." }
+              }
+            },
+            "datum": { "type": "number", "description": "Höhe von ±0 über Normalhöhennull (NHN) in cm (ab Format 13, nach dem Import eines Höhenmodells)." }
           }
         }
       }

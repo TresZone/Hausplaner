@@ -259,8 +259,10 @@ export function createTerrainPoint(position: Vec2, height: number): TerrainPoint
 }
 
 function withTerrainPoints(project: Project, points: readonly TerrainPoint[]): Site {
-  const { terrain: _terrain, ...site } = project.site;
-  return points.length > 0 ? { ...site, terrain: { points } } : site;
+  const { terrain, ...site } = project.site;
+  // An imported terrain model stays when the last height point goes
+  if (terrain?.grid) return { ...site, terrain: { ...terrain, points } };
+  return points.length > 0 ? { ...site, terrain: { ...(terrain ?? {}), points } } : site;
 }
 
 export function addTerrainPoint(project: Project, point: TerrainPoint): ProjectEditCommand {
@@ -293,18 +295,25 @@ export function deleteTerrainPoints(project: Project, ids: readonly Id[]): Proje
 /** Replaces the whole terrain; undefined: flat ground. */
 export function setTerrain(project: Project, terrain: Terrain | undefined, label: string): ProjectEditCommand {
   const { terrain: _terrain, ...site } = project.site;
-  return editProject(project, label, { site: terrain && terrain.points.length > 0 ? { ...site, terrain } : site });
+  return editProject(project, label, { site: terrain && (terrain.points.length > 0 || terrain.grid) ? { ...site, terrain } : site });
 }
 
 /**
- * Raises the house against the ground by `delta` cm (negative: lowers it): every height point moves down by as
- * much, since heights count from the ground floor.
+ * Raises the house against the ground by `delta` cm (negative: lowers it): every height point and the imported
+ * terrain model move down by as much, since heights count from the ground floor; ±0 then lies higher above sea
+ * level (datum).
  */
 export function raiseHouse(project: Project, delta: number): ProjectEditCommand {
   const terrain = project.site.terrain;
   if (!terrain) return setTerrain(project, undefined, 'Haus anheben');
   const points = terrain.points.map((point) => ({ ...point, height: clampTerrainHeight(point.height - delta) }));
-  return setTerrain(project, { points }, delta >= 0 ? 'Haus anheben' : 'Haus absenken');
+  const grid = terrain.grid ? { ...terrain.grid, heights: terrain.grid.heights.map((h) => clampTerrainHeight(h - delta)) } : undefined;
+  const moved: Terrain = {
+    points,
+    ...(grid ? { grid } : {}),
+    ...(terrain.datum !== undefined ? { datum: terrain.datum + Math.round(delta) } : {}),
+  };
+  return setTerrain(project, moved, delta >= 0 ? 'Haus anheben' : 'Haus absenken');
 }
 
 // ------------------------------------------------------------ turning the whole plan (format 7)

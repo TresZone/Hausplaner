@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 12;
+export const MODEL_VERSION = 13;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -157,7 +157,35 @@ export interface Site {
  */
 export interface Terrain {
   readonly points: readonly TerrainPoint[];
+  /**
+   * Heights of an official terrain model (format 13, imported from a GeoTIFF, e.g. "DGM1" of Hessen). When it is
+   * there, it gives the ground and the height points are not used.
+   */
+  readonly grid?: TerrainGrid;
+  /** Height above sea level ("NHN", cm) of ±0, known after importing a terrain model (format 13). */
+  readonly datum?: number;
 }
+
+/**
+ * A raster of ground heights (format 13): `rows` × `columns` cells of `step` cm, laid into the plan turned by
+ * `angle`. Row 0 is the north edge of the map, column 0 the west edge; along a row the plan point moves by
+ * (step, 0) turned clockwise by `angle`, along a column by (0, step) turned the same way.
+ */
+export interface TerrainGrid {
+  /** Plan position (cm) of the center of the first cell (north-west corner). */
+  readonly origin: Vec2;
+  /** Clockwise turn of the raster in the plan (degrees): the map's rotation against the plan when it was imported. */
+  readonly angle: number;
+  /** Distance between the cell centers (cm). */
+  readonly step: number;
+  readonly columns: number;
+  readonly rows: number;
+  /** Heights above ±0 (cm), row after row from north to south, each row from west to east. */
+  readonly heights: readonly number[];
+}
+
+/** Largest number of cells of an imported terrain raster. */
+export const MAX_TERRAIN_CELLS = 90_000;
 
 /** A known height of the ground at a point of the plan. */
 export interface TerrainPoint {
