@@ -97,6 +97,8 @@ export const VR_HELP_LINES: readonly string[] = [
   'Rechter Stick zur Seite: drehen',
   'Rechter Stick nach vorn: zielen, loslassen: springen',
   'Trigger oder A / X: Tür öffnen / schließen',
+  'Auf Stuhl, Sofa, Bett zeigen + Trigger: hinsetzen',
+  'Sitzend: Trigger oder Stick: aufstehen',
   'B / Y: Hilfe ein- und ausblenden',
 ];
 
@@ -104,7 +106,7 @@ export const VR_HELP_LINES: readonly string[] = [
 export function createHelpCard(): THREE.Mesh {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 400;
+  canvas.height = 512;
   const context = canvas.getContext('2d');
   if (context) {
     context.fillStyle = 'rgba(24, 28, 34, 0.88)';
@@ -121,7 +123,7 @@ export function createHelpCard(): THREE.Mesh {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
-  const card = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.078), material);
+  const card = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1), material);
   card.name = 'vr-help';
   // Above the left hand, tilted towards the eyes
   card.position.set(0.02, 0.07, -0.02);

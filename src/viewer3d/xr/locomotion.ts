@@ -71,6 +71,32 @@ export function moveDirection(stick: Vec2, heading: number): Vec2 {
   return length > 1 ? { x: direction.x / length, y: direction.y / length } : direction;
 }
 
+// ---------------------------------------------------------------- sitting
+
+/**
+ * Real head height (m) counted at least when sitting down: a player who happens to crouch while pressing
+ * the trigger does not end up floating above the seat once they straighten up.
+ */
+const MIN_SITTING_HEAD = 0.9;
+
+/** Where a seat puts the head: plan position (m), view direction (like WalkMode) and eye height (m, world). */
+export interface SeatView {
+  readonly position: Vec2;
+  readonly yaw: number;
+  readonly eyeHeight: number;
+}
+
+/**
+ * Sitting down in VR without crouching for real: turns the play area so the head looks the seat's way,
+ * moves it so the head is above the seat and lowers it so the real head height becomes the seated eye
+ * height. The headset keeps moving the head inside it, so leaning and crouching still work.
+ */
+export function seatedRig(rig: RigPose, headLocal: Vec3, orientation: { x: number; y: number; z: number; w: number }, seat: SeatView): RigPose {
+  const heading = headHeading({ ...rig, yaw: 0 }, orientation);
+  const turned = placeHeadAt({ ...rig, yaw: seat.yaw - heading }, headLocal, seat.position);
+  return { ...turned, y: seat.eyeHeight - Math.max(headLocal.y, MIN_SITTING_HEAD) };
+}
+
 // ---------------------------------------------------------------- teleport
 
 /** Launch speed (m/s) and gravity of the teleport arc: about 7 m far when aimed at 45° from hand height. */

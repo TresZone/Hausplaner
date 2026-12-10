@@ -51,15 +51,19 @@ export function buildSeats(project: Project): WalkSeat[] {
 
 const normalizeYaw = (yaw: number): number => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 
+/** Seats from the floor up to a bar stool count, not those of the floor above or below. */
+const onOwnLevel = (seat: WalkSeat, feet: number): boolean => {
+  const above = seat.height - feet;
+  return above >= 0.1 && above <= 1.1;
+};
+
 /** The seat the player looks at within reach, on their own level (null if none). */
 export function targetSeat(seats: readonly WalkSeat[], position: Vec2, feet: number, yaw: number): WalkSeat | null {
   const forward = { x: -Math.sin(yaw), y: -Math.cos(yaw) };
   let best: WalkSeat | null = null;
   let bestScore = Infinity;
   for (const seat of seats) {
-    // Seats from the floor up to a bar stool, not those of the floor above or below
-    const above = seat.height - feet;
-    if (above < 0.1 || above > 1.1) continue;
+    if (!onOwnLevel(seat, feet)) continue;
     const dx = seat.position.x - position.x;
     const dy = seat.position.y - position.y;
     const distance = Math.hypot(dx, dy);
@@ -75,3 +79,28 @@ export function targetSeat(seats: readonly WalkSeat[], position: Vec2, feet: num
   }
   return best;
 }
+
+/**
+ * The seat of a piece of furniture that a VR controller points at: of the object's seats on the player's
+ * level, the one nearest to where the ray hit it (plan meters). Null if the object has none there.
+ */
+export function seatOfObject(seats: readonly WalkSeat[], objectId: string, hit: Vec2, feet: number): WalkSeat | null {
+  let best: WalkSeat | null = null;
+  let bestDistance = Infinity;
+  for (const seat of seats) {
+    if (seat.objectId !== objectId || !onOwnLevel(seat, feet)) continue;
+    const distance = Math.hypot(seat.position.x - hit.x, seat.position.y - hit.y);
+    if (distance < bestDistance) {
+      best = seat;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/** Same seat (position and height) after the world was built again. */
+export const sameSeat = (a: WalkSeat, b: WalkSeat): boolean =>
+  a.objectId === b.objectId &&
+  Math.abs(a.position.x - b.position.x) < 1e-6 &&
+  Math.abs(a.position.y - b.position.y) < 1e-6 &&
+  Math.abs(a.height - b.height) < 1e-6;
