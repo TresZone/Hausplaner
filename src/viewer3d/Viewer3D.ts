@@ -1520,7 +1520,9 @@ export class Viewer3D {
       this.ground.position.y = GROUND_OFFSET * CM;
     } else {
       const points = [
-        ...(project.site.terrain?.points ?? []).map((point) => point.position),
+        // The terrain points or the imported terrain model (format 13)
+        { x: ground.surface.bounds.minX, y: ground.surface.bounds.minY },
+        { x: ground.surface.bounds.maxX, y: ground.surface.bounds.maxY },
         ...project.floors.flatMap((floor) => floor.walls.flatMap((wall) => [wall.start, wall.end])),
         ...(project.site.parcels ?? []).filter((parcel) => parcel.main).flatMap((parcel) => parcel.polygon),
       ];

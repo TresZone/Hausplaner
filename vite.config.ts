@@ -25,6 +25,8 @@ export default defineConfig(({ mode, command }) => {
     // Relative paths, so the app works in any sub folder (GitHub Pages: user.github.io/repo/)
     base: './',
     // Three.js alone is ~600 kB, so the default 500 kB warning is expected
+    // GeoTIFF test files (src/__tests__/fixtures) are read as assets
+    assetsInclude: ['**/*.tif'],
     build: { outDir: single ? 'dist-single' : 'dist', chunkSizeWarningLimit: 1500 },
     test: { environment: 'node' },
   };

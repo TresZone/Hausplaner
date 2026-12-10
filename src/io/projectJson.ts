@@ -24,8 +24,10 @@ import {
   type Site,
   type SiteArea,
   type SiteAreaKind,
+  MAX_TERRAIN_CELLS,
   TERRAIN_HEIGHT_RANGE,
   type Terrain,
+  type TerrainGrid,
   type Vec2,
   type Wall,
 } from '../model/types';
@@ -75,6 +77,9 @@ const migrations: Record<number, Migration> = {
   10: (data) => data,
   // Version 12 adds the terrain (site.terrain: height points of a slope). Optional: older plans keep flat ground.
   11: (data) => data,
+  // Version 13 adds an imported terrain model (site.terrain.grid, site.terrain.datum). Optional: older plans
+  // keep their height points.
+  12: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -486,7 +491,35 @@ function readTerrain(value: unknown, ids: Set<string>, warnings: string[]): Terr
     return [{ id: uniqueId(entry.id, 'height', ids), position: toPoint(entry.position), height }];
   });
   if (skipped > 0) warnings.push(`Gelände: ${skipped} Höhenpunkt(e) ohne gültige Lage oder Höhe übersprungen.`);
-  return points.length > 0 ? { points } : undefined;
+  const grid = readTerrainGrid(value.grid, warnings);
+  const datum = isFiniteNumber(value.datum) && Math.abs(value.datum) < 1_000_000 ? Math.round(value.datum) : undefined;
+  if (points.length === 0 && !grid) return undefined;
+  return { points, ...(grid ? { grid } : {}), ...(datum !== undefined ? { datum } : {}) };
+}
+
+/** Raster of an imported terrain model (format 13); dropped with a warning when it doesn't fit together. */
+function readTerrainGrid(value: unknown, warnings: string[]): TerrainGrid | undefined {
+  if (value === undefined) return undefined;
+  const fail = () => {
+    warnings.push('Gelände: Das eingelesene Höhenmodell war beschädigt und wurde weggelassen.');
+    return undefined;
+  };
+  if (!isObject(value) || !isPoint(value.origin) || !isFiniteNumber(value.step) || value.step < 1 || value.step > 10_000) return fail();
+  const columns = value.columns;
+  const rows = value.rows;
+  if (!Number.isInteger(columns) || !Number.isInteger(rows) || (columns as number) < 1 || (rows as number) < 1) return fail();
+  const cells = (columns as number) * (rows as number);
+  const heights = value.heights;
+  if (cells > MAX_TERRAIN_CELLS || !Array.isArray(heights) || heights.length !== cells || !heights.every(isFiniteNumber)) return fail();
+  const angle = num(value.angle, 0);
+  return {
+    origin: toPoint(value.origin),
+    angle: ((angle % 360) + 360) % 360,
+    step: value.step,
+    columns: columns as number,
+    rows: rows as number,
+    heights: heights.map((h: number) => Math.min(Math.max(h, TERRAIN_HEIGHT_RANGE[0]), TERRAIN_HEIGHT_RANGE[1])),
+  };
 }
 
 /** Plausible UTM 32N coordinates (m) for Germany and its neighbours. */

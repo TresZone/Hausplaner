@@ -3,7 +3,9 @@ import { mainParcel, type ParcelData, placeParcels, planToUtm, removePlot, setPl
 import { removeSurroundings, setSurroundings, surroundingAreas } from '../model/surroundings';
 import { loadSurroundings, SURROUNDING_RADIUS } from '../io/online/surroundings';
 import { createTerrainPoint, raiseHouse, setTerrain } from '../model/projectCommands';
-import { groundHeightAt, hasTerrain } from '../model/terrain';
+import { formatSeaLevel, groundHeightAt, hasTerrain, terrainSurface } from '../model/terrain';
+import { collectSources, rasterHeightAt, sampleHeights, terrainFromRaster } from '../io/terrainImport';
+import { aerialBox } from '../io/online/aerial';
 import { houseCenter } from '../model/parcels';
 import { OnlineError } from '../io/online/onlineFetch';
 import { polygonCentroid } from '../utils/geometry';
@@ -170,4 +172,53 @@ export function setHouseAboveGround(services: EditorServices, above: number): vo
     return;
   }
   services.project.execute(raiseHouse(project, Math.round(above) - current));
+}
+
+// ------------------------------------------------------------ terrain model from a file (format 13)
+
+/** True when a terrain model can be imported: it needs the plot, which links the plan to the map. */
+export function canImportTerrain(services: EditorServices): boolean {
+  const site = services.project.project.site;
+  return site.geo !== undefined && mainParcel(site) !== undefined;
+}
+
+/**
+ * Takes the ground heights from official terrain model files (GeoTIFF, or ZIP archives of them) for the square
+ * around the plot that the aerial photo covers. The house keeps its height above the ground in its middle.
+ * One undo step; works offline.
+ */
+export async function importTerrainFiles(services: EditorServices, files: readonly File[]): Promise<void> {
+  const before = services.project.project;
+  const geo = before.site.geo;
+  const main = mainParcel(before.site);
+  if (!geo || !main) {
+    services.editor.notify('Erst das Grundstück laden – nur damit weiß die App, wo die Höhen hingehören.', 'error');
+    return;
+  }
+  const end = services.editor.busy.begin();
+  services.editor.notify('Höhenmodell wird gelesen …');
+  try {
+    const box = aerialBox(planToUtm(geo, polygonCentroid(main.polygon)));
+    const { raster, coverage, used } = await sampleHeights(await collectSources(files), box);
+    const project = services.project.project;
+    // Another house was opened or the plot changed meanwhile: the heights would land in the wrong place
+    if (project.id !== before.id || project.site.geo !== geo) return;
+    const middle = houseCenter(project) ?? polygonCentroid(main.polygon);
+    const above = houseAboveGround(services) ?? 0;
+    const datum = Math.round(rasterHeightAt(raster, planToUtm(geo, middle)) * 100) + above;
+    const terrain = terrainFromRaster(geo, raster, datum);
+    services.project.execute(setTerrain(project, terrain, 'Gelände aus Datei laden'));
+    const surface = terrainSurface(terrain);
+    const sea = (height: number) => formatSeaLevel(height + datum);
+    let message = `Gelände übernommen (${used.length === 1 ? used[0] : `${used.length} Dateien`}): ${sea(surface.minHeight)} bis ${sea(surface.maxHeight)}.`;
+    if (coverage < 0.98) {
+      message += ` Die Datei deckt nur ${Math.round(coverage * 100)} % der Umgebung ab, der Rest läuft eben weiter – für mehr die Nachbarkachel dazu wählen.`;
+    }
+    services.editor.notify(message);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unbekannter Fehler';
+    services.editor.notify(`Das Höhenmodell konnte nicht gelesen werden: ${reason}`, 'error');
+  } finally {
+    end();
+  }
 }
