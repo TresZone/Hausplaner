@@ -25,8 +25,12 @@ export const CONTROLLER_LAYOUT = {
   } satisfies Record<ThumbSpot, Vec2>,
   /** Small menu / home button below the buttons. */
   menu: { x: 0.004, y: 0.011 },
-  /** Trigger under the front of the face (the index finger's place). */
-  trigger: { x: 0, y: -0.034, z: -0.047 },
+  /** Trigger under the front of the head, sticking out in front of the handle (the index finger's place). */
+  trigger: { x: 0, y: -0.044, z: -0.047 },
+  /** How far the trigger moves back towards the handle when pulled all the way. */
+  triggerTravel: 0.006,
+  /** Radius of the trigger's rounded front. */
+  triggerRadius: 0.0065,
   /** Grip button on the inner front of the handle (middle finger). */
   grip: { x: -0.015, y: -0.014, z: -0.006 },
   /** Radius of the handle. */
@@ -65,7 +69,7 @@ const wrap = 0.019 + 0.0095;
 
 /** Index, middle, ring and little finger (right hand). The index finger sits at the trigger. */
 export const FINGERS: readonly FingerShape[] = [
-  { z: -0.041, angle: -0.6, radius: wrap, lengths: [0.027, 0.021, 0.019], open: 0.85, thickness: 0.0085 },
+  { z: -0.046, angle: -0.6, radius: wrap, lengths: [0.027, 0.021, 0.019], open: 0.85, thickness: 0.0085 },
   { z: -0.018, angle: -0.6, radius: wrap, lengths: [0.029, 0.022, 0.02], open: 0.45, thickness: 0.0088 },
   { z: 0.004, angle: -0.6, radius: wrap, lengths: [0.027, 0.021, 0.019], open: 0.45, thickness: 0.0083 },
   { z: 0.024, angle: -0.65, radius: wrap - 0.001, lengths: [0.022, 0.017, 0.016], open: 0.45, thickness: 0.0074 },
@@ -100,8 +104,63 @@ export function fingerJoints(finger: FingerShape, curl: number): Vec2[] {
   return points;
 }
 
-/** Curl of the index finger: pointing when it is off the trigger, on it when touched, closed when pulled. */
-export const indexCurl = (touched: boolean, trigger: number): number => (touched || trigger > 0 ? 0.62 + 0.38 * trigger : 0.08);
+/** Joints of a finger from its knuckle: the first bone points along `start`, each next one bends by `bend` (radians, towards −angle). */
+export function fingerChain(knuckle: Vec2, lengths: readonly number[], start: number, bend: number): Vec2[] {
+  const points: Vec2[] = [knuckle];
+  lengths.forEach((length, i) => {
+    const direction = start - i * bend;
+    const last = points[points.length - 1]!;
+    points.push({ x: last.x + Math.cos(direction) * length, y: last.y + Math.sin(direction) * length });
+  });
+  return points;
+}
+
+/**
+ * Start direction and even bend of a finger so that its TIP ends exactly at `target` (if it can reach it):
+ * the more it bends, the shorter its reach, so the bend is found by halving the interval.
+ */
+export function reachWithTip(knuckle: Vec2, lengths: readonly number[], target: Vec2): { start: number; bend: number } {
+  const reach = (bend: number) => {
+    const tip = fingerChain({ x: 0, y: 0 }, lengths, 0, bend).at(-1)!;
+    return { length: Math.hypot(tip.x, tip.y), angle: Math.atan2(tip.y, tip.x) };
+  };
+  const distance = Math.hypot(target.x - knuckle.x, target.y - knuckle.y);
+  let low = 0;
+  let high = 1.5;
+  for (let i = 0; i < 30; i++) {
+    const middle = (low + high) / 2;
+    if (reach(middle).length > distance) low = middle;
+    else high = middle;
+  }
+  const bend = (low + high) / 2;
+  return { start: Math.atan2(target.y - knuckle.y, target.x - knuckle.x) - reach(bend).angle, bend };
+}
+
+/** Index finger pointing forward, nearly straight (while it is off the trigger). */
+const INDEX_POINTING = { start: -1.45, bend: 0.12 };
+
+/** Where the centre of the index fingertip rests on the trigger's front (`pull` 0 … 1 moves it back with the trigger). */
+export function triggerFingertip(pull: number): Vec2 {
+  const { trigger, triggerTravel, triggerRadius } = CONTROLLER_LAYOUT;
+  return { x: trigger.x, y: trigger.y + triggerTravel * pull - triggerRadius - FINGERS[0]!.thickness };
+}
+
+/**
+ * Joints of the index finger (in its plane): `onTrigger` 0 = pointing, 1 = resting on the trigger with the
+ * fingertip on its front, `pull` 0 … 1 = how far the trigger is pulled (the tip follows it back).
+ */
+export function indexJoints(onTrigger: number, pull: number): Vec2[] {
+  const index = FINGERS[0]!;
+  const knuckle = { x: index.radius * Math.cos(index.angle), y: index.radius * Math.sin(index.angle) };
+  const touching = reachWithTip(knuckle, index.lengths, triggerFingertip(pull));
+  const t = Math.min(1, Math.max(0, onTrigger));
+  return fingerChain(
+    knuckle,
+    index.lengths,
+    INDEX_POINTING.start + (touching.start - INDEX_POINTING.start) * t,
+    INDEX_POINTING.bend + (touching.bend - INDEX_POINTING.bend) * t,
+  );
+}
 
 /** Curl of middle, ring and little finger: holding the handle loosely, closed when the grip is squeezed. */
 export const gripCurl = (squeeze: number): number => 0.72 + 0.28 * squeeze;

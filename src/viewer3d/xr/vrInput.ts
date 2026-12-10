@@ -176,10 +176,12 @@ const touched = (gamepad: GamepadLike, index: number): boolean => {
 export function readFingers(gamepad: GamepadLike): FingerState {
   const axes = gamepad.axes;
   const [x, y] = axes.length >= 4 ? [axes[2] ?? 0, axes[3] ?? 0] : [axes[0] ?? 0, axes[1] ?? 0];
+  // B / Y before A / X: on a Quest controller a thumb on B / Y usually touches the sensor of A / X too
+  // (it lies in between), while a thumb on A / X rarely reaches B / Y
   const spots: readonly [ThumbSpot, number][] = [
     ['stick', 3],
-    ['primary', 4],
     ['secondary', 5],
+    ['primary', 4],
     ['rest', 6],
   ];
   const pressedSpot = spots.find(([, index]) => pressed(gamepad, index));
