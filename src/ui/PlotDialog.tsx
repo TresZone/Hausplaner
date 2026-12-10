@@ -19,6 +19,7 @@ import { useServices } from './AppContext';
 import { Icon } from './icons';
 import { MODE_TEXTS, OnlineInfo, PlotSources } from './OnlineInfo';
 import { AerialStep, HeightsStep, nextPlotStep, type PlotStep, StepIndicator } from './PlotWizardSteps';
+import { autoFocusText } from './textFocus';
 
 type Tab = 'address' | 'map' | 'parcel' | 'file';
 
@@ -72,6 +73,8 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const [mapQuery, setMapQuery] = useState('');
   const [picked, setPicked] = useState<PlotResult | null>(null);
   const [step, setStep] = useState<PlotStep>('find');
+  // Phones: no keyboard before the form is seen (it would cover the rest of the dialog), see textFocus.ts
+  const [focusText] = useState(() => autoFocusText());
   const abort = useRef<AbortController | null>(null);
 
   // Closing the dialog cancels a running request
@@ -262,7 +265,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
                     maxLength={200}
                     autoComplete="street-address"
                     enterKeyHint="search"
-                    autoFocus
+                    autoFocus={focusText}
                   />
                 </label>
                 <button type="submit" className="primary" disabled={busy !== null || address.trim().length < 3}>
@@ -270,7 +273,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
                   Suchen
                 </button>
               </form>
-              <p className="settings-note">Die Adresse geht an die Adresssuche von OpenStreetMap, danach lädt die App das Flurstück an dieser Stelle vom Land Hessen. Kennt OpenStreetMap die Hausnummer nicht, sucht die App sie gleich im Kataster Hessen.</p>
+              <p className="settings-note">Die Adresse geht an die Adresssuche von OpenStreetMap, danach lädt die App das Flurstück an dieser Stelle vom Land Hessen. Findet OpenStreetMap die Hausnummer nicht, sucht die App sie gleich im Kataster Hessen, notfalls rund um den Ort.</p>
               {addressSearch && <AddressResults search={addressSearch} onPlace={chooseAddress} onParcel={chooseParcel} />}
             </section>
           )}
@@ -325,7 +328,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
               <form className="plot-form grid" onSubmit={(event) => void submitParcel(event)}>
                 <label className="claude-field">
                   <span>Gemarkung</span>
-                  <input value={district} onChange={(event) => setDistrict(event.target.value)} placeholder="z. B. Wieseck" maxLength={80} autoFocus />
+                  <input value={district} onChange={(event) => setDistrict(event.target.value)} placeholder="z. B. Wieseck" maxLength={80} autoFocus={focusText} />
                 </label>
                 <label className="claude-field">
                   <span>Flur (optional)</span>
