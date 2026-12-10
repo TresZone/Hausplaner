@@ -602,7 +602,7 @@ function PlaceholderFields({ services, objects }: { services: EditorServices; ob
     <>
       <label className="field" title="Text auf dem Platzhalter im Plan, z. B. Wärmepumpe oder Einbauschrank">
         <span>Beschriftung</span>
-        <span className="field-input">
+        <span className="field-input wide">
           <input
             className="text"
             value={label}
@@ -778,7 +778,7 @@ function HouseName({ services }: { services: EditorServices }) {
   return (
     <label className="field" title="Name des Hauses: steht auf dem Startbildschirm und im Dateinamen beim Speichern">
       <span>Haus</span>
-      <span className="field-input">
+      <span className="field-input wide">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -822,7 +822,7 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
     <>
       <label className="field">
         <span>Geschoss</span>
-        <span className="field-input">
+        <span className="field-input wide">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}

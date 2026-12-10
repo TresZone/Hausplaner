@@ -1,5 +1,6 @@
 import { boxesOverlap, canvasMeasure, drawTextBlock, fitText, keepApart, rotatedLabelBox, type ScreenBox, type TextBlock } from './textLayout';
 import { roomAreaSquareMeters } from '../model/rooms';
+import { wallSideRooms } from '../model/surfaces';
 import { type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type TerrainPoint, type Wall } from '../model/types';
 import { type ContourSegment, formatTerrainHeight } from '../model/terrain';
 import { parcelArea } from '../model/parcels';
@@ -159,6 +160,8 @@ export interface RenderInput {
   readonly selectedIds: ReadonlySet<string>;
   readonly hoverId: string | null;
   readonly showDimensions: boolean;
+  /** Inner walls get their length at any zoom (printed plans); otherwise only when zoomed in or selected. */
+  readonly innerDimensions?: boolean;
   readonly gridSize: number;
   readonly draft: DraftWall | null;
   readonly snap: SnapResult | null;
@@ -260,12 +263,18 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   if (input.objectPreview) drawObject(ctx, view, input.objectPreview, COLORS, 'preview');
   for (const item of placed) drawOpeningSymbol(ctx, view, item.wall, item.opening, item.color, COLORS, input.rooms);
 
+  const parcelLabels = drawParcelNames(ctx, view, input);
+
   const centroid = centroidOf(input.walls);
   // Room names come first: wall lengths that would cover them leave out their number
   const roomLabels = layoutRoomLabels(ctx, view, input);
   if (input.showDimensions) {
-    const avoid = roomLabels.map((label) => label.box);
-    for (const wall of input.walls) drawWallDimension(ctx, view, wall, centroid, COLORS.dimension, COLORS, avoid);
+    // Dimension labels also keep clear of each other; outer walls first, the longest first
+    const avoid = [...roomLabels.map((label) => label.box), ...parcelLabels];
+    for (const wall of dimensionedWalls(view, input)) {
+      const box = drawWallDimension(ctx, view, wall, centroid, COLORS.dimension, COLORS, avoid);
+      if (box) avoid.push(box);
+    }
   }
   const draftWall = walls.find((wall) => wall.id === DRAFT_WALL_ID);
   if (draftWall) drawWallDimension(ctx, view, draftWall, centroid, COLORS.dimensionDraft, COLORS);
@@ -436,9 +445,21 @@ function drawParcelLines(ctx: CanvasRenderingContext2D, view: ViewState, input: 
       ctx.stroke();
     }
     if (input.showDimensions) drawParcelSides(ctx, view, runs, signedAreaOf(parcel.polygon) > 0, COLORS);
-    drawParcelName(ctx, view, parcel, COLORS);
   }
   ctx.restore();
+}
+
+/** Name and area of the own plot, drawn over the garden and its furniture so nothing covers it. */
+function drawParcelNames(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): ScreenBox[] {
+  const boxes: ScreenBox[] = [];
+  ctx.save();
+  for (const parcel of input.parcels ?? []) {
+    if (!parcel.main || parcel.polygon.length < 3) continue;
+    const box = drawParcelName(ctx, view, parcel, input.palette);
+    if (box) boxes.push(box);
+  }
+  ctx.restore();
+  return boxes;
 }
 
 /**
@@ -505,9 +526,9 @@ function signedAreaOf(polygon: readonly Vec2[]): number {
 }
 
 /** Name and area just inside the top of the plot (the house usually stands in its middle). */
-function drawParcelName(ctx: CanvasRenderingContext2D, view: ViewState, parcel: Parcel, COLORS: PlanPalette): void {
+function drawParcelName(ctx: CanvasRenderingContext2D, view: ViewState, parcel: Parcel, COLORS: PlanPalette): ScreenBox | null {
   const bounds = boundsOf(parcel.polygon);
-  if (!bounds || (bounds.maxX - bounds.minX) * view.scale < 120) return;
+  if (!bounds || (bounds.maxX - bounds.minX) * view.scale < 120) return null;
   const top = worldToScreen(view, { x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY });
   const text = `${parcel.label} · ${formatSquareMeters(parcelArea(parcel))}`;
   ctx.font = '600 12px system-ui, sans-serif';
@@ -519,6 +540,7 @@ function drawParcelName(ctx: CanvasRenderingContext2D, view: ViewState, parcel: 
   ctx.fillRect(top.x - width / 2, y - 9, width, 18);
   ctx.fillStyle = COLORS.plotLine;
   ctx.fillText(text, top.x, y);
+  return rotatedLabelBox({ x: top.x, y }, 0, width, 18);
 }
 
 /**
@@ -1005,7 +1027,31 @@ function outerSide(wall: Wall, centroid: Vec2 | null): 1 | -1 {
   return toMid.x * normal.x + toMid.y * normal.y < 0 ? -1 : 1;
 }
 
-/** Wall length, placed on the side facing away from the plan's center. */
+/** From this zoom on (px per cm, 1 m = 60 px) inner walls get their length too; before, only when selected. */
+export const INNER_DIMENSION_SCALE = 0.6;
+
+/**
+ * Walls whose length the plan shows: outer walls always, inner walls (rooms on both sides) only when zoomed
+ * in or selected, so their dimension lines do not run through the rooms of a small plan. Outer and long
+ * walls come first, so their labels win where labels would overlap.
+ */
+export function dimensionedWalls(
+  view: Pick<ViewState, 'scale'>,
+  input: Pick<RenderInput, 'walls' | 'rooms' | 'selectedIds' | 'hoverId' | 'innerDimensions'>,
+): Wall[] {
+  const zoomed = input.innerDimensions === true || view.scale >= INNER_DIMENSION_SCALE;
+  const entries = input.walls.map((wall) => {
+    const sides = wallSideRooms(wall, input.rooms);
+    const inner = sides.left !== null && sides.right !== null;
+    return { wall, inner, length: distance(wall.start, wall.end) };
+  });
+  return entries
+    .filter(({ wall, inner }) => !inner || zoomed || input.selectedIds.has(wall.id) || input.hoverId === wall.id)
+    .sort((a, b) => Number(a.inner) - Number(b.inner) || b.length - a.length)
+    .map((entry) => entry.wall);
+}
+
+/** Wall length, placed on the side facing away from the plan's center; returns where its label went. */
 function drawWallDimension(
   ctx: CanvasRenderingContext2D,
   view: ViewState,
@@ -1014,9 +1060,9 @@ function drawWallDimension(
   color: string,
   COLORS: PlanPalette,
   avoid: readonly ScreenBox[] = [],
-): void {
+): ScreenBox | null {
   const side = outerSide(wall, centroid);
-  drawDimension(ctx, view, wall.start, wall.end, side, (wall.thickness / 2) * view.scale, 18, color, COLORS, avoid);
+  return drawDimension(ctx, view, wall.start, wall.end, side, (wall.thickness / 2) * view.scale, 18, color, COLORS, avoid);
 }
 
 /** Chain dimension: wall start → opening → wall end, on the inner side of the wall. */
@@ -1054,11 +1100,11 @@ function drawDimension(
   color: string,
   COLORS: PlanPalette,
   avoid: readonly ScreenBox[] = [],
-): void {
+): ScreenBox | null {
   const a = worldToScreen(view, worldA);
   const b = worldToScreen(view, worldB);
   const screenLength = distance(a, b);
-  if (screenLength < 24) return;
+  if (screenLength < 24) return null;
 
   const direction = normalize(sub(b, a));
   const normal = scale(perp(direction), side);
@@ -1088,7 +1134,7 @@ function drawDimension(
   const mid = scale(add(p1, p2), 0.5);
   let angle = angleOf(direction);
   if (angle > Math.PI / 2 || angle <= -Math.PI / 2) angle += Math.PI;
-  drawLabel(ctx, mid, angle, label, color, screenLength, COLORS, avoid);
+  return drawLabel(ctx, mid, angle, label, color, screenLength, COLORS, avoid);
 }
 
 // ---------------------------------------------------------------- openings
@@ -1401,15 +1447,16 @@ function drawLabel(
   maxWidth = Infinity,
   COLORS: PlanPalette,
   avoid: readonly ScreenBox[] = [],
-): void {
+): ScreenBox | null {
   ctx.save();
   ctx.font = '12px system-ui, sans-serif';
   const textWidth = ctx.measureText(text).width;
   const box = rotatedLabelBox(at, angle, textWidth + 6, 16);
   const covered = avoid.some((other) => boxesOverlap(other, box));
+  const shown = textWidth + 8 <= maxWidth && !covered;
   ctx.translate(at.x, at.y);
   ctx.rotate(angle);
-  if (textWidth + 8 <= maxWidth && !covered) {
+  if (shown) {
     ctx.fillStyle = COLORS.labelBackground;
     ctx.fillRect(-textWidth / 2 - 3, -8, textWidth + 6, 16);
     ctx.fillStyle = color;
@@ -1418,6 +1465,7 @@ function drawLabel(
     ctx.fillText(text, 0, 0.5);
   }
   ctx.restore();
+  return shown ? box : null;
 }
 
 // ---------------------------------------------------------------- handles & snapping

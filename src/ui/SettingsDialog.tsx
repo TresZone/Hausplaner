@@ -9,6 +9,7 @@ import { useServices } from './AppContext';
 import { Icon, type IconName } from './icons';
 import {
   type AppSettings,
+  COMPACT_QUERY,
   LOOK_SENSITIVITY_MAX,
   LOOK_SENSITIVITY_MIN,
   type StartView,
@@ -25,6 +26,7 @@ import {
 import { TOOLS } from './ToolRail';
 import { LayoutSketch } from './LayoutChoice';
 import { LAYOUTS } from './workAreas';
+import { useMediaQuery } from './useMediaQuery';
 
 const STARTUP_OPTIONS: ReadonlyArray<{ value: StartupBehavior; label: string; text: string }> = [
   {
@@ -77,6 +79,8 @@ export function SettingsDialog({
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [theme, setTheme] = useState<ThemeSetting>(loadThemeSetting);
   const [hintsReset, setHintsReset] = useState(false);
+  const phone = useMediaQuery(COMPACT_QUERY);
+  const layoutInfo = LAYOUTS.find((entry) => entry.id === settings.layout);
   const [backupAvailable] = useState(() => loadBackup() !== null);
   const update = useStore(updates, (s) => s.state);
 
@@ -163,7 +167,7 @@ export function SettingsDialog({
 
           <section className="export-section">
             <h3>Ansicht</h3>
-            <Setting title="Anordnung der Werkzeuge" text={LAYOUTS.find((entry) => entry.id === settings.layout)?.text}>
+            <Setting title="Anordnung der Werkzeuge" text={phone ? layoutInfo?.phoneText : layoutInfo?.text}>
               <div className="layout-options small" role="radiogroup" aria-label="Anordnung der Werkzeuge">
                 {LAYOUTS.map((layout) => (
                   <button
@@ -173,7 +177,7 @@ export function SettingsDialog({
                     className={`layout-option${settings.layout === layout.id ? ' active' : ''}`}
                     onClick={() => change({ layout: layout.id })}
                   >
-                    <LayoutSketch layout={layout.id} />
+                    <LayoutSketch layout={layout.id} phone={phone} />
                     <strong>{layout.name}</strong>
                   </button>
                 ))}

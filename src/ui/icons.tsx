@@ -63,6 +63,10 @@ const PATHS = {
   /** The share symbol of iPhone and iPad (box with an arrow up). */
   share: 'M12 3.5v11 M8 7.5l4-4 4 4 M8.5 10.5H6v10h12v-10h-2.5',
   sparkle: 'M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2-5.2-1.8 5.2-1.8z M18.5 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z',
+  /** A seedling: plants for the garden. */
+  sprout: 'M12 21v-9 M12 12c0-3.6-2.6-6-7-6 0 4 2.6 6 7 6z M12 10c0-3 2.1-5.5 6.5-5.5 0 3.8-2.4 5.5-6.5 5.5z M7.5 21h9',
+  /** Hill with an arrow up: heights of the terrain. */
+  terrain: 'M2.5 19.5l5.5-7.5 4 4.5 3-3 6.5 6z M17.5 3.5v6 M15.5 5.5l2-2 2 2',
   pencil: 'M4.5 19.5l1-4.5L16 4.5l3.5 3.5L9 18.5z M13.5 7l3.5 3.5',
   garden: 'M12 21v-6 M12 15c-4 0-6.5-2.5-6.5-6a6.5 6.5 0 0 1 13 0c0 3.5-2.5 6-6.5 6z M3.5 21h17 M9.5 11l2.5 2 2.5-3',
   floors: 'M3.5 9.5L12 4l8.5 5.5L12 15z M3.5 14.5L12 20l8.5-5.5',

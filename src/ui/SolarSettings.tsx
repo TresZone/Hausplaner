@@ -71,8 +71,8 @@ export function SolarSettings({
           Belegt das Dach so, dass es am meisten bringt: Dachflächen nach Süden, Osten und Westen, hochkant oder quer, auf dem Flachdach
           aufgeständert. Danach kannst du alles ändern.
         </p>
-        <button onClick={auto}>
-          <Icon name="sun" />
+        <button className="solar-auto" onClick={auto}>
+          <Icon name="sparkle" />
           Automatisch belegen
         </button>
       </>
@@ -107,7 +107,7 @@ export function SolarSettings({
           );
         })}
       </div>
-      <button onClick={auto} title="Dachflächen, Ausrichtung und Aufbau so wählen, dass es am meisten bringt">
+      <button className="solar-auto" onClick={auto} title="Dachflächen, Ausrichtung und Aufbau so wählen, dass es am meisten bringt">
         <Icon name="sparkle" />
         Automatisch belegen
       </button>
@@ -127,7 +127,7 @@ export function SolarSettings({
           ))}
         </div>
       )}
-      <label className="field">
+      <label className="field stacked">
         <span>Modul</span>
         <select
           value={typeId}

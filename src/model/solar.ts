@@ -11,9 +11,9 @@ import type { Floor, Roof, RoofFaceId, RoofSolar, SolarModule, SolarMount } from
 
 /** Usual module types (size in cm, peak power in watts). */
 export const MODULE_TYPES: ReadonlyArray<{ readonly id: string; readonly name: string; readonly module: SolarModule }> = [
-  { id: 'standard', name: 'Standard · 1,72 × 1,13 m · 430 Wp', module: { length: 172, width: 113, watts: 430 } },
-  { id: 'large', name: 'Groß · 1,96 × 1,13 m · 500 Wp', module: { length: 196, width: 113, watts: 500 } },
-  { id: 'compact', name: 'Kompakt · 1,72 × 1,03 m · 400 Wp', module: { length: 172, width: 103, watts: 400 } },
+  { id: 'standard', name: 'Standard · 430 Wp · 1,72 × 1,13 m', module: { length: 172, width: 113, watts: 430 } },
+  { id: 'large', name: 'Groß · 500 Wp · 1,96 × 1,13 m', module: { length: 196, width: 113, watts: 500 } },
+  { id: 'compact', name: 'Kompakt · 400 Wp · 1,72 × 1,03 m', module: { length: 172, width: 103, watts: 400 } },
 ];
 
 export const DEFAULT_SOLAR: RoofSolar = { faces: ['a', 'b'], module: MODULE_TYPES[0]!.module, portrait: true, margin: 30 };
