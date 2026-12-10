@@ -80,6 +80,8 @@ export function App({ updates }: { updates: UpdateService }) {
   const services = startup.services;
   const [helpRequested, setHelpRequested] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(startup.showWelcome);
+  // "Später" on the update notice: it stays away until the next start (on the welcome screen and after it)
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const [tour, setTour] = useState<TourSession | null>(null);
   const theme = useStore(services.editor, (s) => s.theme);
   const walking = useStore(services.editor, (s) => s.walking);
@@ -172,7 +174,7 @@ export function App({ updates }: { updates: UpdateService }) {
         <StatusBar />
         <Toast />
         <FileReadySheet />
-        <UpdateBanner updates={updates} />
+        {!welcome.present && <UpdateBanner updates={updates} dismissed={updateDismissed} onDismiss={() => setUpdateDismissed(true)} />}
         {welcome.present && (
           <WelcomeDialog
             leaving={welcome.leaving}
@@ -182,6 +184,7 @@ export function App({ updates }: { updates: UpdateService }) {
             onNew={startDrawing}
             onOpen={openFromWelcome}
             onDismiss={closeWelcome}
+            update={<UpdateBanner updates={updates} dismissed={updateDismissed} onDismiss={() => setUpdateDismissed(true)} inline />}
           />
         )}
         {plotDialogOpen && !tour && <PlotDialog onClose={closePlotDialog} />}

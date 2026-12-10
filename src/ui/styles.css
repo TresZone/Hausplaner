@@ -242,6 +242,7 @@ select:hover, input:hover { border-color: var(--muted); }
 .panel-content > button.danger { margin-top: 16px; width: 100%; }
 .panel .error, .sheet .error { color: var(--danger); margin: 10px 0; line-height: 1.4; }
 .note { color: var(--muted); line-height: 1.45; }
+.note a { color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
 .rooms { list-style: none; margin: 0; padding: 0; }
 .rooms li { display: flex; justify-content: space-between; align-items: center; min-height: 40px; font-variant-numeric: tabular-nums; border-radius: var(--radius-small); }
 .rooms li.total { border-top: 1px solid var(--border); margin-top: 6px; font-weight: 600; }
@@ -886,6 +887,27 @@ body { background-color: var(--status-bar); }
   .update-banner-actions button { flex: 1; }
   .update-banner-later { background: var(--surface-2); color: var(--text); }
 }
+/* On the welcome screen: the last row of the welcome card, full width, below the choices */
+.update-banner.inline {
+  position: relative; z-index: 1; top: auto; left: auto; right: auto; transform: none; width: auto; max-width: none;
+  margin-top: auto; box-shadow: none; background: var(--surface-2); border-color: transparent; animation-name: update-in-inline;
+}
+.update-banner.inline .update-banner-icon { background: var(--surface); }
+.update-banner.inline .update-banner-actions { margin-left: auto; }
+@media (max-width: 600px) {
+  /* Phones: one compact row, so the welcome screen still fits without scrolling */
+  /* Stays at the bottom of the screen while the welcome screen scrolls, like a small bar */
+  .welcome > .update-banner.inline {
+    position: sticky; z-index: 2; bottom: 0; flex-wrap: nowrap; padding: 8px 8px 8px 14px;
+    background: var(--surface); border-color: var(--border); box-shadow: var(--shadow);
+  }
+  .update-banner.inline .update-banner-later { background: var(--surface-2); }
+  .update-banner.inline .update-banner-icon, .update-banner.inline .update-banner-text span { display: none; }
+  .update-banner.inline .update-banner-text strong { white-space: normal; }
+  .update-banner.inline .update-banner-actions { flex: none; }
+  .update-banner.inline .update-banner-actions button { flex: none; padding: 0 12px; }
+}
+@keyframes update-in-inline { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes update-in-phone { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 
 /* ------------------------------------------------------------------ "Mit Claude bearbeiten" */
@@ -1000,7 +1022,7 @@ body { background-color: var(--status-bar); }
 @media (max-width: 760px) {
   .welcome-backdrop { place-items: stretch; padding: 0; }
   .welcome {
-    width: 100%; max-height: none; border-radius: 0; border: none; justify-content: center;
+    width: 100%; max-height: none; min-height: 0; height: 100%; border-radius: 0; border: none; justify-content: center; justify-content: safe center;
     padding: max(24px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
   }
 }
