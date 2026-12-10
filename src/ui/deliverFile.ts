@@ -6,8 +6,12 @@ import { downloadBlob, type ExportFile } from '../io/download';
  * silently. There the file is shown in a sheet with "Teilen / Sichern" instead.
  */
 export function prefersShareSheet(): boolean {
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  return ios || window.matchMedia('(pointer: coarse)').matches;
+  return isAppleMobile(navigator) || window.matchMedia('(pointer: coarse)').matches;
+}
+
+/** iPhone or iPad (iPads report themselves as a Mac with a touch screen). */
+export function isAppleMobile(device: { readonly userAgent: string; readonly platform?: string; readonly maxTouchPoints?: number }): boolean {
+  return /iPad|iPhone|iPod/.test(device.userAgent) || (device.platform === 'MacIntel' && (device.maxTouchPoints ?? 0) > 1);
 }
 
 /**

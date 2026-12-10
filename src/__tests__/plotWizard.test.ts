@@ -1,0 +1,85 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { EditorServices } from '../editor2d/actions';
+import { EditorStore } from '../editor2d/editorState';
+import { terrainCutoutUrl } from '../editor2d/plotActions';
+import { createEmptyProject } from '../model/factory';
+import { ProjectStore } from '../model/projectStore';
+import { createSampleProject } from '../model/sampleProject';
+import type { GeoReference, Project } from '../model/types';
+import { isAppleMobile } from '../ui/deliverFile';
+import { AerialStep, HeightsStep, nextPlotStep, plotSteps, StepIndicator } from '../ui/PlotWizardSteps';
+
+function services(project: Project): EditorServices {
+  return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
+}
+
+/** The sample house on a plot that is linked to the map (as after "Grundstück laden"). */
+function withPlot(): Project {
+  const sample = createSampleProject();
+  const geo: GeoReference = { crs: 'EPSG:25832', easting: 478000, northing: 5552100, rotation: 0 };
+  return { ...sample, mode: 'online', site: { ...sample.site, geo } };
+}
+
+const noop = () => {};
+
+describe('guided plot setup ("Grundstück laden" in steps)', () => {
+  it('goes from the plot to the heights and, online, to the aerial photo', () => {
+    expect(plotSteps(true)).toEqual(['find', 'heights', 'aerial']);
+    expect(nextPlotStep('find', true)).toBe('heights');
+    expect(nextPlotStep('heights', true)).toBe('aerial');
+    expect(nextPlotStep('aerial', true)).toBeNull();
+    // Offline projects have no aerial photo: the heights are the last step
+    expect(plotSteps(false)).toEqual(['find', 'heights']);
+    expect(nextPlotStep('heights', false)).toBeNull();
+  });
+
+  it('shows where the user is', () => {
+    const html = renderToStaticMarkup(createElement(StepIndicator, { step: 'heights', online: true }));
+    expect(html).toContain('Schritt 2 von 3');
+    expect(html).toContain('aria-current="step"');
+    expect(html.indexOf('Grundstück finden')).toBeLessThan(html.indexOf('Geländehöhen'));
+    expect(html).toContain('Luftbild');
+    expect(renderToStaticMarkup(createElement(StepIndicator, { step: 'heights', online: false }))).toContain('Schritt 2 von 2');
+  });
+
+  it('offers the height download for the plot, then opening the file', () => {
+    const plot = services(withPlot());
+    const html = renderToStaticMarkup(createElement(HeightsStep, { services: plot, onNext: noop, apple: false }));
+    expect(html).toContain(`href="${terrainCutoutUrl(plot)!.replace(/&/g, '&amp;')}"`);
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('1. Höhen herunterladen');
+    expect(html).toContain('2. Datei öffnen');
+    expect(html).toContain('Ohne Höhen weiter');
+    expect(html).toContain('he_dgm1.tiff');
+    expect(html).not.toContain('So geht es am iPhone');
+  });
+
+  it('explains the way through "Teilen › In Dateien sichern" on iPhone and iPad', () => {
+    const html = renderToStaticMarkup(createElement(HeightsStep, { services: services(withPlot()), onNext: noop, apple: true }));
+    expect(html).toContain('So geht es am iPhone und iPad');
+    expect(html).toContain('In Dateien sichern');
+    expect(html).toContain('Durchsuchen › Downloads');
+  });
+
+  it('says why there is no download without the plot on the map', () => {
+    const html = renderToStaticMarkup(createElement(HeightsStep, { services: services(createEmptyProject()), onNext: noop, apple: false }));
+    expect(html).not.toContain('Höhen herunterladen');
+    expect(html).toContain('Lage des Grundstücks');
+  });
+
+  it('asks whether the aerial photo is shown', () => {
+    const html = renderToStaticMarkup(createElement(AerialStep, { services: services(withPlot()), onDone: noop }));
+    expect(html).toContain('Mit Luftbild');
+    expect(html).toContain('Ohne Luftbild');
+    expect(html).toContain('Panel › Grundstück › Luftbild');
+  });
+
+  it('recognizes iPhones and iPads (also iPads that say they are a Mac)', () => {
+    expect(isAppleMobile({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' })).toBe(true);
+    expect(isAppleMobile({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 })).toBe(true);
+    expect(isAppleMobile({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 0 })).toBe(false);
+    expect(isAppleMobile({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)' })).toBe(false);
+  });
+});

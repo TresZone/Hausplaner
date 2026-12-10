@@ -197,15 +197,15 @@ export function terrainCutoutUrl(services: EditorServices): string | null {
 /**
  * Takes the ground heights from official terrain model files (GeoTIFF, or ZIP archives of them) for the square
  * around the plot that the aerial photo covers. The house keeps its height above the ground in its middle.
- * One undo step; works offline.
+ * One undo step; works offline. Returns the message of success (also shown as a toast), or null.
  */
-export async function importTerrainFiles(services: EditorServices, files: readonly File[]): Promise<void> {
+export async function importTerrainFiles(services: EditorServices, files: readonly File[]): Promise<string | null> {
   const before = services.project.project;
   const geo = before.site.geo;
   const main = mainParcel(before.site);
   if (!geo || !main) {
     services.editor.notify('Erst das Grundstück laden – nur damit weiß die App, wo die Höhen hingehören.', 'error');
-    return;
+    return null;
   }
   const end = services.editor.busy.begin();
   services.editor.notify('Höhenmodell wird gelesen …');
@@ -214,7 +214,7 @@ export async function importTerrainFiles(services: EditorServices, files: readon
     const { raster, coverage, used } = await sampleHeights(await collectSources(files), box);
     const project = services.project.project;
     // Another house was opened or the plot changed meanwhile: the heights would land in the wrong place
-    if (project.id !== before.id || project.site.geo !== geo) return;
+    if (project.id !== before.id || project.site.geo !== geo) return null;
     const middle = houseCenter(project) ?? polygonCentroid(main.polygon);
     const above = houseAboveGround(services) ?? 0;
     const datum = Math.round(rasterHeightAt(raster, planToUtm(geo, middle)) * 100) + above;
@@ -227,9 +227,11 @@ export async function importTerrainFiles(services: EditorServices, files: readon
       message += ` Die Datei deckt nur ${Math.round(coverage * 100)} % der Umgebung ab, der Rest läuft eben weiter – für mehr die Nachbarkachel dazu wählen.`;
     }
     services.editor.notify(message);
+    return message;
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'unbekannter Fehler';
     services.editor.notify(`Das Höhenmodell konnte nicht gelesen werden: ${reason}`, 'error');
+    return null;
   } finally {
     end();
   }
