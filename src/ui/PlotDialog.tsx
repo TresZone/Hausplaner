@@ -422,7 +422,7 @@ function AddressResults({
   onPlace: (place: AddressResult) => void;
   onParcel: (parcel: ParcelData) => void;
 }) {
-  const { places, parcels, missing, registryFailed } = search;
+  const { places, parcels, missing, registryFailed, registryError } = search;
   const items = [
     ...parcels.map((parcel, index) => ({
       key: `parcel-${index}`,
@@ -435,7 +435,8 @@ function AddressResults({
   let empty = 'Keine Adresse in Hessen gefunden. Prüfe die Schreibweise oder suche über das Flurstück.';
   if (missing) {
     empty = registryFailed
-      ? `Zu ${missing.street} ${missing.number} konnte kein Flurstück gesucht werden. Versuch es gleich noch einmal oder suche über das Flurstück.`
+      ? `Zu ${missing.street} ${missing.number} konnte kein Flurstück gesucht werden.${registryError ? ` Grund: ${registryError}.` : ''} ` +
+        'Versuch es gleich noch einmal oder suche über das Flurstück.'
       : `${missing.street} ${missing.number} wurde nicht gefunden. Prüfe die Hausnummer oder suche über das Flurstück.`;
   }
   return (
