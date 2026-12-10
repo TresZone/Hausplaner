@@ -81,7 +81,8 @@ Der Hausplaner läuft komplett in deinem Browser: kein eigener Server, keine Anm
 | --- | --- | --- |
 | OpenStreetMap ([Nominatim](https://nominatim.org)) | Adresse oder Ort finden | der eingegebene Text |
 | Land Hessen, Kataster (www.gds.hessen.de) | Flurstücke, Nachbarhäuser, Straßen | Gemarkung/Flurstück oder ein Kartenausschnitt; fehlt die Hausnummer bei OpenStreetMap, der Straßenname |
-| Land Hessen, Karten (www.gds-srv.hessen.de) | Luftbild und Karte | der gezeigte Kartenausschnitt |
+| Land Hessen, Karten (www.gds-srv.hessen.de) | Luftbild und Karte; amtliche Hausadressen, wenn das Kataster ablehnt | der gezeigte Kartenausschnitt bzw. ein Ausschnitt um die Straße |
+| Land Hessen, Geoportal (www.geoportal.hessen.de) | Flurstücke als Ersatz, wenn das Kataster den Browser ablehnt (403) | ein Kartenausschnitt |
 
 Die Server sehen dabei wie bei jeder Webseite deine IP-Adresse; Grundriss, Möbel und Dateien verlassen das Gerät nie. Eine Sicherheitsregel im Browser (Content Security Policy) blockiert alle anderen Adressen, auch Geräte im Heimnetz. Nur HTTPS, keine Cookies; Antworten werden nur als Daten gelesen. Die Geländehöhen (DGM1) lädst du über einen Link selbst herunter und öffnest sie als Datei. Die amtliche Grenze ersetzt keinen Lageplan vom Vermesser.
 
@@ -160,4 +161,4 @@ npm run build:single   # eine einzelne HTML-Datei in dist-single/
 | Blechdach | [box_profile_metal_sheet](https://polyhaven.com/a/box_profile_metal_sheet) (Amal Kumar) |
 | Natursteinmauer | [stone_wall](https://polyhaven.com/a/stone_wall) (Dario Barresi, Charlotte Baglioni) |
 
-- **Online-Daten:** Flurstücke, Gebäude, Straßen, Luftbilder (DOP20), Karten und Geländemodell DGM1 © Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), [Datenlizenz Deutschland – Zero – 2.0](https://www.govdata.de/dl-de/zero-2-0). Die Testdatei `src/__tests__/fixtures/dgm-wcs.tif` ist ein Ausschnitt daraus. Adresssuche: © [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/); die App hält die [Nutzungsregeln von Nominatim](https://operations.osmfoundation.org/policies/nominatim/) ein.
+- **Online-Daten:** Flurstücke (auch als INSPIRE-Flurstücke über das Geoportal Hessen), Hausadressen, Gebäude, Straßen, Luftbilder (DOP20), Karten und Geländemodell DGM1 © Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), [Datenlizenz Deutschland – Zero – 2.0](https://www.govdata.de/dl-de/zero-2-0). Die Testdatei `src/__tests__/fixtures/dgm-wcs.tif` ist ein Ausschnitt daraus. Adresssuche: © [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/); die App hält die [Nutzungsregeln von Nominatim](https://operations.osmfoundation.org/policies/nominatim/) ein.
