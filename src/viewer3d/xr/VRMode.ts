@@ -31,8 +31,10 @@ import {
   teleportArc,
   turnAroundHead,
 } from './locomotion';
-import { type ControllerState, type VRActions, VRControls, readController } from './vrInput';
-import { TeleportVisual, createControllerModel, createHelpCard, createPointerRay, disposeTree } from './vrScenery';
+import { ControllerVisual, type Handedness } from './controllerModel';
+import { HandSwapDetector, sideOfHead } from './handPose';
+import { type ControllerState, type VRActions, VRControls, readController, readFingers } from './vrInput';
+import { TeleportVisual, createPointerRay, createSwapHint, disposeTree } from './vrScenery';
 
 /** A physical step larger than this (m) in one frame is a jump of the tracking (recentering), not walking. */
 const TRACKING_JUMP = 1.2;
@@ -84,7 +86,12 @@ export class VRMode {
   private readonly controls = new VRControls();
   private readonly hands: Hand[] = [];
   private readonly teleport = new TeleportVisual(70);
-  private readonly helpCard = createHelpCard();
+  /** Controller models with hands and button labels, one per side; each rides on the grip that reports that side. */
+  private readonly visuals: Record<Handedness, ControllerVisual> = { left: new ControllerVisual('left'), right: new ControllerVisual('right') };
+  /** Labels on the buttons (B / Y switches them); on at the start, so newcomers see what is where. */
+  private helpVisible = true;
+  private readonly swapHint = createSwapHint();
+  private readonly swapDetector = new HandSwapDetector();
   private active = false;
   /** The headset reported where the head is at least once in this session. */
   private tracked = false;
@@ -107,15 +114,17 @@ export class VRMode {
       const grip = renderer.xr.getControllerGrip(i);
       const hand: Hand = { ray, grip, handedness: null };
       ray.add(createPointerRay());
-      grip.add(createControllerModel());
       const onConnected = (event: { data?: XRInputSource }) => {
-        hand.handedness = event.data?.handedness ?? null;
-        // The help card rides on the left hand
-        if (hand.handedness === 'left') grip.add(this.helpCard);
+        const handedness = event.data?.handedness ?? null;
+        hand.handedness = handedness;
+        // Hand tracking (no gamepad) shows no controller
+        if (!event.data?.gamepad) return;
+        const side: Handedness = handedness === 'left' ? 'left' : 'right';
+        grip.add(this.visuals[side].group);
       };
       const onDisconnected = () => {
         hand.handedness = null;
-        grip.remove(this.helpCard);
+        for (const visual of Object.values(this.visuals)) grip.remove(visual.group);
       };
       ray.addEventListener('connected', onConnected);
       ray.addEventListener('disconnected', onDisconnected);
@@ -175,7 +184,10 @@ export class VRMode {
     this.rig.add(this.camera);
     for (const hand of this.hands) this.rig.add(hand.ray, hand.grip);
     this.scene.add(this.rig, this.teleport.group);
-    this.helpCard.visible = true;
+    this.setHelpVisible(true);
+    this.swapDetector.reset();
+    this.swapHint.visible = false;
+    this.rig.add(this.swapHint);
     this.applyPose();
     this.active = true;
   }
@@ -232,7 +244,8 @@ export class VRMode {
     }
 
     const actions = this.controls.update(...this.controllerStates(frame));
-    if (actions.toggleHelp) this.helpCard.visible = !this.helpCard.visible;
+    if (actions.toggleHelp) this.setHelpVisible(!this.helpVisible);
+    this.updateHands(frame, dt, head, orientation);
     if (actions.turn !== 0) this.pose = turnAroundHead(this.pose, head, -actions.turn * SNAP_TURN);
 
     // Sitting: walking with the stick or for real gets up again (back where the player stood)
@@ -265,8 +278,43 @@ export class VRMode {
       disposeTree(hand.ray);
       disposeTree(hand.grip);
     }
-    disposeTree(this.helpCard);
+    for (const visual of Object.values(this.visuals)) visual.dispose();
+    disposeTree(this.swapHint);
     this.teleport.dispose();
+  }
+
+  /** True while the labels next to the controller buttons are shown. */
+  get isHelpVisible(): boolean {
+    return this.helpVisible;
+  }
+
+  private setHelpVisible(visible: boolean): void {
+    this.helpVisible = visible;
+    for (const visual of Object.values(this.visuals)) visual.setLabelsVisible(visible);
+  }
+
+  /**
+   * Fingers and lit buttons of both controllers from their touch sensors, and the hint in front of the
+   * eyes while the left controller is held in the right hand (or the other way round).
+   */
+  private updateHands(frame: XRFrame, dt: number, head: Vec3, orientation: DOMPointReadOnly): void {
+    const space = this.renderer.xr.getReferenceSpace();
+    const side: Record<Handedness, number | null> = { left: null, right: null };
+    for (const source of frame.session.inputSources) {
+      if (!source.gamepad || (source.handedness !== 'left' && source.handedness !== 'right')) continue;
+      this.visuals[source.handedness].update(readFingers(source.gamepad), dt);
+      const pose = space && source.gripSpace ? frame.getPose(source.gripSpace, space) : undefined;
+      if (pose) side[source.handedness] = sideOfHead(head, orientation, pose.transform.position);
+    }
+    const swapped = this.swapDetector.update(dt, side.left, side.right);
+    this.swapHint.visible = swapped;
+    if (swapped) {
+      // 70 cm in front of the eyes, a little below, facing them (in the play area, like the head)
+      const turn = new THREE.Quaternion(orientation.x, orientation.y, orientation.z, orientation.w);
+      const offset = new THREE.Vector3(0, -0.12, -0.7).applyQuaternion(turn);
+      this.swapHint.position.set(head.x + offset.x, head.y + offset.y, head.z + offset.z);
+      this.swapHint.quaternion.copy(turn);
+    }
   }
 
   /** Walking for real in the room and with the stick, with collisions, gravity and stairs. */

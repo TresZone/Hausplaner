@@ -90,7 +90,8 @@ Die Server sehen dabei wie bei jeder Webseite deine IP-Adresse; Grundriss, Möbe
 
 - **Am PC (beste Qualität):** Meta-Link-App installieren, dort Quest Link als aktive OpenXR-Laufzeit festlegen, Brille per Kabel oder Air Link verbinden. Dann in Chrome oder Edge die 3D-Ansicht öffnen und auf **VR** klicken. Virtual Desktop geht genauso (VDXR als Laufzeit).
 - **In der Brille:** den Link im Meta Quest Browser öffnen und **VR** tippen.
-- **Steuerung:** linker Stick gehen (drücken = sprinten), rechter Stick drehen oder nach vorn halten zum Teleportieren, Trigger öffnet Türen, B/Y zeigt die Hilfe.
+- **Steuerung:** linker Stick gehen (drücken = sprinten), rechter Stick drehen oder nach vorn halten zum Teleportieren, Trigger öffnet Türen, B/Y blendet die Beschriftung der Tasten ein und aus.
+- **Controller und Hände:** In der Brille siehst du nachgebaute Quest-Controller mit beschrifteten Tasten (X/Y links, A/B rechts), links blau mit „L“, rechts orange mit „R“. Daneben steht, was jede Taste tut. Eine durchsichtige Hand zeigt, wo deine Finger liegen: Daumen auf Stick, Tasten oder Daumenablage, Zeigefinger auf dem Trigger oder ausgestreckt; berührte Tasten leuchten, gedrückte stärker. Hält jemand die Controller in der falschen Hand, erscheint ein Hinweis.
 - **Hinsetzen:** mit dem Controller auf einen Stuhl, ein Sofa, eine Bank oder ein Bett zeigen und Trigger drücken. Die Sicht sinkt auf Sitzhöhe, ohne dass du selbst in die Hocke gehen musst; echtes Bücken und Vorbeugen geht weiterhin. Aufstehen mit Trigger, linkem Stick oder indem du einfach losgehst.
 - Geht nicht in Firefox und Safari am PC. Fehlt der Knopf **VR**, ist meist die OpenXR-Laufzeit nicht auf Link gestellt.
 
