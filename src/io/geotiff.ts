@@ -113,7 +113,7 @@ export function openGeoTiff(buffer: ArrayBuffer): GeoTiff {
   if (![1, 5, 8, 32946].includes(compression)) {
     throw new GeoTiffError(`Die Kompression des TIFF (Nummer ${compression}) wird nicht unterstützt. Möglich sind ohne, LZW und Deflate.`);
   }
-  if (![1, 2, 3].includes(predictor) || (predictor === 2 && format === 3) || (predictor === 3 && format !== 3)) {
+  if (![1, 2, 3].includes(predictor) || (predictor === 2 && bits === 64) || (predictor === 3 && format !== 3)) {
     throw new GeoTiffError(`Der Prädiktor ${predictor} des TIFF wird nicht unterstützt.`);
   }
 
@@ -323,22 +323,28 @@ async function decodeBlock(buffer: ArrayBuffer, layout: Layout, index: number, d
   // After the floating point predictor the bytes are in little endian order
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (decoding.predictor === 2) {
-    // Horizontal differencing: sums of the unsigned values modulo the sample size, then read as signed if needed
-    const unsigned = sampleReader(1, decoding.bits, decoding.little);
-    const range = 2 ** decoding.bits;
-    const signed = decoding.format === 2;
-    for (let r = 0; r < rows; r++) {
-      let sum = 0;
-      for (let c = 0; c < blockWidth; c++) {
-        sum = (sum + unsigned(view, (r * blockWidth + c) * bytesPerSample)) % range;
-        out[r * blockWidth + c] = signed && sum >= range / 2 ? sum - range : sum;
-      }
-    }
-    return out;
+    // Horizontal differencing: running sums of the raw words modulo the sample size, written back in place.
+    // libtiff (and GDAL) apply it to float data too, on the bit patterns of the 32-bit values.
+    for (let r = 0; r < rows; r++) undoHorizontalPredictor(view, r * rowBytes, blockWidth, decoding.bits, decoding.little);
   }
   const read = decoding.predictor === 3 ? sampleReader(3, decoding.bits, true) : decoding.reader;
   for (let i = 0; i < rows * blockWidth; i++) out[i] = read(view, i * bytesPerSample);
   return out;
+}
+
+/** Undoes predictor 2 on one row of `width` samples of `bits` bits that starts at byte `start`. */
+function undoHorizontalPredictor(view: DataView, start: number, width: number, bits: number, little: boolean): void {
+  if (bits === 8) {
+    for (let c = 1, at = start + 1; c < width; c++, at++) view.setUint8(at, (view.getUint8(at) + view.getUint8(at - 1)) & 0xff);
+  } else if (bits === 16) {
+    for (let c = 1, at = start + 2; c < width; c++, at += 2) {
+      view.setUint16(at, (view.getUint16(at, little) + view.getUint16(at - 2, little)) & 0xffff, little);
+    }
+  } else {
+    for (let c = 1, at = start + 4; c < width; c++, at += 4) {
+      view.setUint32(at, (view.getUint32(at, little) + view.getUint32(at - 4, little)) >>> 0, little);
+    }
+  }
 }
 
 /** Undoes predictor 3 on one row: byte differences, then the bytes of each value regrouped (big endian planes). */
