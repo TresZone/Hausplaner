@@ -128,6 +128,16 @@ describe('fingers from the touch sensors', () => {
     expect(aboveFace(thumbTarget(null, false))).toBeGreaterThan(aboveFace(thumbTarget('rest', false)) + 0.01);
   });
 
+  it('puts the stick on the outer side and A / B (X / Y) on the inner side, like the real Quest controller', () => {
+    const { stick, primary, secondary } = CONTROLLER_LAYOUT.thumbSpots;
+    // Right hand: +x points out of the back of the hand (outward); the left controller is mirrored
+    expect(stick.x).toBeGreaterThan(0);
+    expect(primary.x).toBeLessThan(0);
+    expect(secondary.x).toBeLessThan(0);
+    // B / Y above (in front of) A / X
+    expect(secondary.y).toBeLessThan(primary.y);
+  });
+
   it('tilts the face back towards the player', () => {
     const { faceZ } = CONTROLLER_LAYOUT;
     const front = onHead({ x: 0, y: -0.03, z: faceZ });
