@@ -9,6 +9,7 @@ import { Icon, type IconName } from './icons';
 import { SketchBackdrop } from './SketchBackdrop';
 import { SketchWordmark } from './SketchWordmark';
 import { MODE_TEXTS } from './OnlineInfo';
+import { autoFocusText } from './textFocus';
 
 /** Short description of a plan for the welcome screen, e.g. "2 Geschosse · 5 Räume · 71,09 m²". */
 export function planSummary(project: Project): string {
@@ -61,6 +62,8 @@ export function WelcomeDialog({
   const [name, setName] = useState('');
   const [mode, setMode] = useState<ProjectMode>('offline');
   const [opening, setOpening] = useState(false);
+  // Phones: no keyboard before the form is seen (it would cover the choices and buttons), see textFocus.ts
+  const [focusName] = useState(() => autoFocusText());
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -126,7 +129,7 @@ export function WelcomeDialog({
               onChange={(event) => setName(event.target.value)}
               placeholder={`z. B. ${DEFAULT_HOUSE_NAME}`}
               maxLength={60}
-              autoFocus
+              autoFocus={focusName}
               enterKeyHint="go"
             />
             <p>Den Namen kannst du später im Panel ändern, wenn nichts ausgewählt ist.</p>

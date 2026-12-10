@@ -751,6 +751,14 @@ details.help b { color: var(--text); }
   .export-dialog { max-height: calc(100dvh - 16px); border-radius: 16px; border-bottom: 1px solid var(--border); }
 }
 
+/* On-screen keyboard open (keyboardViewport.ts): dialogs and the welcome screen shrink to the part above it,
+   so their buttons can be reached; the form with the focused field is scrolled into view */
+:root.keyboard-open .dialog-backdrop { top: var(--visible-top, 0px); bottom: auto; height: var(--visible-height, 100%); }
+:root.keyboard-open .export-dialog { max-height: calc(var(--visible-height, 100dvh) - 16px); }
+:root.keyboard-open .welcome { max-height: 100%; justify-content: flex-start; }
+/* The update notice must not float over the form's buttons then */
+:root.keyboard-open .welcome > .update-banner.inline { position: relative; }
+
 /* Menus never run off the screen (phones in landscape) */
 .menu-popup { max-height: calc(100dvh - 64px); overflow-y: auto; overscroll-behavior: contain; }
 
@@ -890,13 +898,13 @@ body { background-color: var(--status-bar); }
 /* On the welcome screen: the last row of the welcome card, full width, below the choices */
 .update-banner.inline {
   position: relative; z-index: 1; top: auto; left: auto; right: auto; transform: none; width: auto; max-width: none;
-  margin-top: auto; box-shadow: none; background: var(--surface-2); border-color: transparent; animation-name: update-in-inline;
+  box-shadow: none; background: var(--surface-2); border-color: transparent; animation-name: update-in-inline;
 }
 .update-banner.inline .update-banner-icon { background: var(--surface); }
 .update-banner.inline .update-banner-actions { margin-left: auto; }
 @media (max-width: 600px) {
-  /* Phones: one compact row, so the welcome screen still fits without scrolling */
-  /* Stays at the bottom of the screen while the welcome screen scrolls, like a small bar */
+  /* Phones: one compact row right below "Tutorial starten", so the welcome screen stays centred and fits without
+     scrolling. Only when it does not fit (small phones, landscape) it stays at the bottom like a small bar. */
   .welcome > .update-banner.inline {
     position: sticky; z-index: 2; bottom: 0; flex-wrap: nowrap; padding: 8px 8px 8px 14px;
     background: var(--surface); border-color: var(--border); box-shadow: var(--shadow);

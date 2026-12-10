@@ -5,6 +5,7 @@ import './ui/styles.css';
 import { registerServiceWorker } from './pwa/registerServiceWorker';
 import { applyTheme } from './pwa/themeColor';
 import { createUpdateService } from './pwa/updates';
+import { installKeyboardViewport } from './pwa/keyboardViewport';
 import { installViewportGuard } from './pwa/viewportGuard';
 import { loadTheme } from './ui/preferences';
 
@@ -17,6 +18,8 @@ applyTheme(loadTheme());
 
 // Phones: the page must never stay scrolled (e.g. after rotating the phone), see viewportGuard.ts
 installViewportGuard(window, document);
+// Phones: dialogs shrink above the on-screen keyboard, so their buttons stay reachable, see keyboardViewport.ts
+installKeyboardViewport(window, document);
 
 // Created once per page (not inside React, so StrictMode's double rendering does not create two)
 const updates = createUpdateService();
