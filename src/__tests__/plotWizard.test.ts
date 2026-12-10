@@ -35,6 +35,10 @@ function withPlot(): Project {
 
 const noop = () => {};
 
+// The style sheet is read as text (no Node types in this project, hence the loose typing of the module)
+const fs = (await import(/* @vite-ignore */ `node:${'fs'}`)) as { readFileSync(path: URL, encoding: 'utf8'): string };
+const styles = fs.readFileSync(new URL('../ui/styles.css', import.meta.url), 'utf8');
+
 describe('guided plot setup ("Grundstück laden" in steps)', () => {
   it('goes from the plot to the heights and, online, to the aerial photo', () => {
     expect(plotSteps(true)).toEqual(['find', 'heights', 'aerial']);
@@ -93,11 +97,20 @@ describe('guided plot setup ("Grundstück laden" in steps)', () => {
     expect(parcelQueryText(' Wieseck ', '', '12/4')).toBe('Gemarkung Wieseck · Flurstück 12/4');
   });
 
+  it('gives every step the same room with its name visible, also on phones (bug: squeezed, step 3 over the edge)', () => {
+    const rules = styles.slice(styles.indexOf('.wizard-steps {'), styles.indexOf('.wizard-page {'));
+    expect(rules).toContain('grid-auto-columns: 1fr');
+    expect(rules).not.toMatch(/wizard-label\s*{[^}]*display:\s*none/);
+    expect(rules).toMatch(/\.wizard-dot\s*{[^}]*width:\s*32px/);
+    const html = renderToStaticMarkup(createElement(StepIndicator, { step: 'aerial', online: true }));
+    expect(html.match(/class="wizard-label"/g)).toHaveLength(3);
+  });
+
   it('shows where the user is', () => {
     const html = renderToStaticMarkup(createElement(StepIndicator, { step: 'heights', online: true }));
     expect(html).toContain('Schritt 2 von 3');
     expect(html).toContain('aria-current="step"');
-    expect(html.indexOf('Grundstück finden')).toBeLessThan(html.indexOf('Geländehöhen'));
+    expect(html.indexOf('Grundstück<')).toBeLessThan(html.indexOf('Geländehöhen'));
     expect(html).toContain('Luftbild');
     expect(renderToStaticMarkup(createElement(StepIndicator, { step: 'heights', online: false }))).toContain('Schritt 2 von 2');
   });

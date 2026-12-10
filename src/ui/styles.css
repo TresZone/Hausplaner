@@ -1439,21 +1439,30 @@ body { background-color: var(--status-bar); }
 /* ---------------------------------------------------------------- plot wizard (Grundstück laden in steps) */
 .button-link.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .button-link.primary:hover { background: var(--accent); filter: brightness(1.08); }
-.wizard-steps ol { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.wizard-steps li { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 13px; }
-.wizard-steps li + li::before { content: ''; flex: 0 0 12px; height: 1px; background: var(--border); }
+.wizard-steps { margin: 4px 0 16px; }
+/* Three equal columns: a big dot per step, the name below, lines from dot to dot (filled up to the current step) */
+.wizard-steps ol { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; margin: 0; padding: 0; list-style: none; }
+.wizard-steps li {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 0 4px;
+  color: var(--muted); font-size: 13px; text-align: center;
+}
+.wizard-steps li + li::before {
+  content: ''; position: absolute; top: 15px; left: calc(-50% + 24px); right: calc(50% + 24px); height: 2px;
+  border-radius: 1px; background: var(--border);
+}
+.wizard-steps li.done + li::before { background: var(--accent); }
 .wizard-dot {
-  display: inline-grid; flex: 0 0 auto; place-items: center; width: 24px; height: 24px; border: 1px solid var(--border);
-  border-radius: 50%; font-size: 12px; font-weight: 600;
+  position: relative; display: grid; place-items: center; width: 32px; height: 32px; border: 2px solid var(--border);
+  border-radius: 50%; background: var(--surface); font-size: 14px; font-weight: 700; line-height: 1;
 }
 .wizard-steps li.current { color: var(--text); font-weight: 600; }
-.wizard-steps li.current .wizard-dot { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-.wizard-steps li.done .wizard-dot { border-color: var(--accent); color: var(--accent); }
-.wizard-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 600px) {
-  .wizard-steps li:not(.current) { flex: 0 0 auto; }
-  .wizard-steps li:not(.current) .wizard-label { display: none; }
+.wizard-steps li.current .wizard-dot {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-text);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
 }
+.wizard-steps li.done { color: var(--text); }
+.wizard-steps li.done .wizard-dot { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.wizard-label { max-width: 100%; line-height: 1.3; overflow-wrap: anywhere; }
 .wizard-page { display: flex; flex-direction: column; gap: 12px; }
 .wizard-page h3 { margin: 0; font-size: 17px; letter-spacing: 0; text-transform: none; color: var(--text); }
 .wizard-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
