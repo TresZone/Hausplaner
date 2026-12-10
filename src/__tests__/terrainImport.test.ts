@@ -1,4 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { terrainCutoutUrl } from '../editor2d/plotActions';
+import { EditorStore } from '../editor2d/editorState';
+import { aerialBox } from '../io/online/aerial';
+import { DGM_WCS, dgmCutoutUrl } from '../io/online/heights';
+import { ProjectStore } from '../model/projectStore';
+import { TerrainSection } from '../ui/TerrainSection';
 import { GeoTiffError, lzwDecode, openGeoTiff } from '../io/geotiff';
 import { parseProject, parseProjectWithReport, serializeProject } from '../io/projectJson';
 import { collectSources, rasterHeightAt, sampleHeights, terrainFromRaster, type HeightSource } from '../io/terrainImport';
@@ -12,6 +20,7 @@ import { MODEL_VERSION, type GeoReference, type Project, type Terrain, type Terr
 import { polygonCentroid } from '../utils/geometry';
 import { sceneGround } from '../viewer3d/terrainScene';
 import lzwFixture from './fixtures/dgm-lzw.tif?inline';
+import wcsFixture from './fixtures/dgm-wcs.tif?inline';
 
 // ------------------------------------------------------------ helpers: writing small GeoTIFFs and ZIPs
 
@@ -327,6 +336,13 @@ describe('sampling terrain model files', () => {
     expect(rasterHeightAt(raster, { easting: 478050, northing: 5552030 })).toBeCloseTo(305, 2);
   });
 
+  it('names the reason when none of several files can be read', async () => {
+    const broken = new TextEncoder().encode('not a tiff at all').buffer as ArrayBuffer;
+    await expect(sampleHeights([source('a.tif', broken), source('b.tif', broken)], BOX)).rejects.toThrow(
+      /Keine der 2 Dateien .*Bei „a\.tif“: Die Datei ist kein TIFF-Bild/,
+    );
+  });
+
   it('refuses other coordinate systems with a clear message', async () => {
     const gk = await makeTiff({ width: 10, height: 10, value: () => 100, west: 3478000, north: 5552100, epsg: 31467 });
     await expect(sampleHeights([source('gk.tif', gk)], BOX)).rejects.toThrow(/EPSG:31467/);
@@ -424,5 +440,46 @@ describe('imported terrain in the project (format 13)', () => {
 
   it('writes heights above sea level the German way', () => {
     expect(formatSeaLevel(31_245)).toBe('312,45 m ü. NHN');
+  });
+});
+
+describe('heights around the plot from the land survey office of Hessen (WCS)', () => {
+  it('builds the download address of the square around the plot, with a small margin', () => {
+    const url = new URL(dgmCutoutUrl({ west: 477910, south: 5551990, east: 478090, north: 5552170 }));
+    expect(url.origin + url.pathname).toBe(DGM_WCS);
+    expect(url.searchParams.get('REQUEST')).toBe('GetCoverage');
+    expect(url.searchParams.get('COVERAGEID')).toBe('he_dgm1');
+    expect(url.searchParams.get('FORMAT')).toBe('image/tiff');
+    expect(url.searchParams.getAll('SUBSET')).toEqual(['E(477908,478092)', 'N(5551988,5552172)']);
+  });
+
+  it('offers the download for the square the import takes, only with a plot', () => {
+    const project = linkedProject();
+    const services = { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
+    const box = aerialBox(planToUtm(project.site.geo!, polygonCentroid(mainParcel(project.site)!.polygon)));
+    expect(terrainCutoutUrl(services)).toBe(dgmCutoutUrl(box));
+    const html = renderToStaticMarkup(createElement(TerrainSection, { services }));
+    expect(html).toContain(`href="${dgmCutoutUrl(box).replace(/&/g, '&amp;')}"`);
+    expect(html).toContain('1. Höhen herunterladen');
+    expect(html).toContain('2. Datei öffnen');
+
+    const plain = createEmptyProject();
+    const without = { project: new ProjectStore(plain), editor: new EditorStore(plain.floors[0]!.id) };
+    expect(terrainCutoutUrl(without)).toBeNull();
+    expect(renderToStaticMarkup(createElement(TerrainSection, { services: without }))).toContain('Höhen aus Datei');
+  });
+
+  it('reads the file the service sends (real answer, uncompressed float with nodata)', async () => {
+    const buffer = await (await fetch(wcsFixture)).arrayBuffer();
+    const tiff = openGeoTiff(buffer);
+    expect([tiff.width, tiff.height]).toEqual([184, 184]);
+    expect(tiff.placement.epsg).toBe(25832);
+    expect(tiff.placement.x0).toBeCloseTo(477998.5, 3);
+    const box = { west: 478000, south: 5552000, east: 478180, north: 5552180 };
+    const { raster, coverage } = await sampleHeights([source('he_dgm1.tiff', buffer)], box);
+    expect(coverage).toBe(1);
+    const height = rasterHeightAt(raster, { easting: 478090, northing: 5552090 });
+    expect(height).toBeGreaterThan(50);
+    expect(height).toBeLessThan(1000);
   });
 });

@@ -1,5 +1,12 @@
 import type { EditorServices } from '../editor2d/actions';
-import { canImportTerrain, houseAboveGround, importTerrainFiles, removeTheTerrain, setHouseAboveGround } from '../editor2d/plotActions';
+import {
+  canImportTerrain,
+  houseAboveGround,
+  importTerrainFiles,
+  removeTheTerrain,
+  setHouseAboveGround,
+  terrainCutoutUrl,
+} from '../editor2d/plotActions';
 import { pickTerrainFiles } from '../io/terrainImport';
 import { formatSeaLevel, formatTerrainHeight, hasTerrain, terrainSurface } from '../model/terrain';
 import { formatMeters } from '../utils/format';
@@ -25,6 +32,7 @@ export function TerrainSection({ services }: { services: EditorServices }) {
   const grid = terrain?.grid;
   const datum = terrain?.datum;
   const importable = canImportTerrain(services);
+  const cutout = terrainCutoutUrl(services);
 
   let summary = 'Das Gelände ist eben.';
   if (surface && surface.sloped) {
@@ -53,10 +61,28 @@ export function TerrainSection({ services }: { services: EditorServices }) {
           <p className="note">Wie hoch das Erdgeschoss in der Mitte des Hauses über dem Gelände liegt. Ändern setzt das Haus höher oder tiefer.</p>
         </>
       )}
+      {cutout && (
+        <p className="note">
+          Echte Höhen in zwei Schritten: Erst die Höhen rund um dein Grundstück beim Land Hessen herunterladen (eine kleine Datei),
+          dann hier öffnen.
+        </p>
+      )}
       <div className="plot-actions">
+        {cutout && (
+          <a
+            className="button-link"
+            href={cutout}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Lädt beim Land Hessen die Geländehöhen (DGM1) für 180 × 180 m rund um dein Grundstück als kleine Datei herunter"
+          >
+            <Icon name="download" />
+            1. Höhen herunterladen
+          </a>
+        )}
         <button onClick={() => void importFiles()} disabled={!importable || busy} title="Echte Geländehöhen aus einer GeoTIFF-Datei (z. B. DGM1 Hessen) übernehmen">
           <Icon name="file" />
-          Höhen aus Datei
+          {cutout ? '2. Datei öffnen' : 'Höhen aus Datei'}
         </button>
         {hasTerrain(terrain) && (
           <button className="danger" onClick={() => removeTheTerrain(services)} title="Höhenpunkte und Höhenmodell entfernen: der Boden wird wieder eben">
@@ -65,15 +91,24 @@ export function TerrainSection({ services }: { services: EditorServices }) {
           </button>
         )}
       </div>
-      <p className="note">
-        {importable ? 'Echte Höhen: Beim Land Hessen kostenlos das ' : 'Echte Höhen aus einer Datei gehen, sobald das Grundstück geladen ist. Kostenlos gibt es sie beim Land Hessen: '}
-        <a href={DGM_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
-          Geländemodell DGM1 im Downloadcenter
-        </a>
-        {importable
-          ? ' für die Gemeinde deines Grundstücks herunterladen (ZIP mit GeoTIFF-Dateien) und hier öffnen. Die Datei bleibt auf deinem Gerät.'
-          : ' (ZIP mit GeoTIFF-Dateien, pro Gemeinde).'}
-      </p>
+      {cutout ? (
+        <p className="note">
+          Die Datei landet in deinen Downloads (am iPhone: Dateien › Downloads; zeigt Safari nur ein Bild, über „Teilen › In Dateien
+          sichern“). Statt der kleinen Datei geht auch das ganze{' '}
+          <a href={DGM_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+            Geländemodell DGM1 im Downloadcenter
+          </a>
+          . Die Datei bleibt auf deinem Gerät.
+        </p>
+      ) : (
+        <p className="note">
+          Echte Höhen aus einer Datei gehen, sobald das Grundstück geladen ist. Kostenlos gibt es sie beim Land Hessen:{' '}
+          <a href={DGM_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+            Geländemodell DGM1 im Downloadcenter
+          </a>{' '}
+          (ZIP mit GeoTIFF-Dateien, pro Gemeinde).
+        </p>
+      )}
       {!grid && (
         <p className="note">
           Von Hand geht es im Garten-Werkzeug mit „Höhenpunkt“: Punkte setzen und ihre Höhe eintragen, zum Beispiel an den Ecken des
