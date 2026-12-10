@@ -23,26 +23,30 @@ export function StatusBar() {
   const hedge = useStore(editor, (s) => s.siteKind === 'hedge');
   const heightPoint = useStore(editor, (s) => s.siteKind === 'height');
 
-  const hints: Record<typeof tool, string> = {
+  // Short hint in the bar; the long one with every option shows as tooltip
+  const hints: Record<typeof tool, readonly [string, string]> = {
     wall: draft
-      ? 'Klicken für nächsten Punkt · Länge tippen + Enter · Doppelklick/Rechtsklick/Esc beendet'
-      : 'Klicken, um eine Wand zu beginnen',
-    door: 'Auf eine Wand klicken, um eine Tür einzusetzen · die Tür öffnet zur Seite des Mauszeigers',
-    window: 'Auf eine Wand klicken, um ein Fenster einzusetzen',
-    select: 'Element anklicken · Shift+Klick für Mehrfachauswahl · ziehen zum Verschieben · R dreht Möbel · Shift + rechte Maustaste dreht die Ansicht',
+      ? ['Klick: nächster Punkt · Länge tippen + Enter · Esc beendet', 'Klicken für nächsten Punkt · Länge tippen + Enter · Doppelklick/Rechtsklick/Esc beendet']
+      : ['Klicken, um eine Wand zu beginnen', 'Klicken, um eine Wand zu beginnen'],
+    door: ['Auf eine Wand klicken', 'Auf eine Wand klicken, um eine Tür einzusetzen · die Tür öffnet zur Seite des Mauszeigers'],
+    window: ['Auf eine Wand klicken', 'Auf eine Wand klicken, um ein Fenster einzusetzen'],
+    select: [
+      'Klick wählt aus · ziehen verschiebt',
+      'Element anklicken · Shift+Klick für Mehrfachauswahl · ziehen zum Verschieben · R dreht Möbel · Shift + rechte Maustaste dreht die Ansicht',
+    ],
     site: heightPoint
-      ? 'Klicken setzt einen Höhenpunkt · Höhe im Seitenpanel eintragen (±0 = Fußboden Erdgeschoss) · Punkte mit „Auswählen“ verschieben'
+      ? ['Klick setzt einen Höhenpunkt', 'Klicken setzt einen Höhenpunkt · Höhe im Seitenpanel eintragen (±0 = Fußboden Erdgeschoss) · Punkte mit „Auswählen“ verschieben']
       : hedge
-      ? 'Punkte entlang der Hecke klicken · Doppelklick oder Enter beendet, Klick auf den ersten Punkt schließt den Ring · Esc bricht ab'
-      : 'Punkt für Punkt klicken · Klick auf den ersten Punkt, Doppelklick oder Enter schließt die Fläche · Esc bricht ab',
+      ? ['Punkte entlang der Hecke · Enter beendet', 'Punkte entlang der Hecke klicken · Doppelklick oder Enter beendet, Klick auf den ersten Punkt schließt den Ring · Esc bricht ab']
+      : ['Ecken nacheinander · erster Punkt schließt', 'Punkt für Punkt klicken · Klick auf den ersten Punkt, Doppelklick oder Enter schließt die Fläche · Esc bricht ab'],
     furniture: placing
-      ? 'Klicken legt das Möbelstück ab · an einer Wand dreht es sich passend · Shift = ohne Magnet · Esc bricht ab'
-      : 'Möbelstück im Katalog auswählen',
+      ? ['Klick legt ab · Esc bricht ab', 'Klicken legt das Möbelstück ab · an einer Wand dreht es sich passend · Shift = ohne Magnet · Esc bricht ab']
+      : ['Möbelstück im Katalog wählen', 'Möbelstück im Katalog auswählen'],
     stairs: placing
-      ? 'Klicken legt die Treppe ab · sie reicht genau bis zum Geschoss darüber · Esc bricht ab'
-      : 'Treppe in der Liste auswählen',
+      ? ['Klick legt die Treppe ab', 'Klicken legt die Treppe ab · sie reicht genau bis zum Geschoss darüber · Esc bricht ab']
+      : ['Treppe in der Liste wählen', 'Treppe in der Liste auswählen'],
   };
-  const hint = hints[tool];
+  const [hint, longHint] = hints[tool];
 
   return (
     <footer className="statusbar">
@@ -56,7 +60,9 @@ export function StatusBar() {
         </span>
       )}
       {snapKind !== 'none' && <span className="snap">⌖ {SNAP_LABELS[snapKind]}</span>}
-      <span className="hint">{hint}</span>
+      <span className="hint" title={longHint}>
+        {hint}
+      </span>
       <span className="zoom">1 m = {Math.round(scale * 100)} px</span>
     </footer>
   );

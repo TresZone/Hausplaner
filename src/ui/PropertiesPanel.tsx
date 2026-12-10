@@ -48,6 +48,7 @@ import { FrameColorPicker } from './FrameColorPicker';
 import { StairRailingPicker } from './StairRailingPicker';
 import { StairConfigEditor } from './StairConfigEditor';
 import { PlanOrientation } from './PlanOrientation';
+import { InfoNote, PanelGroup } from './PanelGroup';
 import { NEIGHBOUR_HEIGHT, type Floor, type Opening, type PlacedObject, type Roof, type RoofKind, type Room, type SiteArea, type TerrainPoint, TERRAIN_HEIGHT_RANGE, type Wall } from '../model/types';
 import { DEFAULT_ROOF, MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
@@ -60,8 +61,9 @@ import { useServices } from './AppContext';
 import { Icon } from './icons';
 import { MaterialPicker } from './MaterialPicker';
 import { NumberField } from './NumberField';
-import { PlotSection } from './PlotSection';
-import { TerrainSection } from './TerrainSection';
+import { plotSummary, PlotSection, SurroundingsSection, surroundingsSummary } from './PlotSection';
+import { TerrainSection, terrainSummary } from './TerrainSection';
+import { mainParcel } from '../model/parcels';
 import { SolarSettings } from './SolarSettings';
 
 /** Same value for all items -> that value, otherwise null ("mixed"). */
@@ -183,69 +185,108 @@ export function PropertiesPanel() {
   );
 }
 
+/** One line for the closed group "Geschoss": height, rooms and area. */
+export function floorSummaryLine(floor: Floor): string {
+  const parts = [`${formatMeters(floor.height)} hoch`];
+  if (floor.rooms.length > 0) parts.push(`${floor.rooms.length} ${floor.rooms.length === 1 ? 'Raum' : 'Räume'}`, formatSquareMeters(floorArea(floor)));
+  else if (floor.walls.length > 0) parts.push(`${floor.walls.length} ${floor.walls.length === 1 ? 'Wand' : 'Wände'}`);
+  else parts.push('noch leer');
+  return parts.join(' · ');
+}
+
+/** One line for the closed group "Dach". */
+export function roofSummary(roof: Roof | null | undefined): string {
+  if (!roof) return 'Kein Dach';
+  if (roof.kind === 'flat') return 'Flachdach';
+  return `${roof.kind === 'gable' ? 'Satteldach' : 'Pultdach'}, ${String(roof.pitch).replace('.', ',')}°`;
+}
+
 function FloorSummary({ services }: { services: EditorServices }) {
   const floor = activeFloor(services);
   const totalLength = floor.walls.reduce((sum, wall) => sum + wallLength(wall), 0);
   const project = services.project.project;
+  const site = project.site;
+  const online = project.mode === 'online';
+  const showAerial = useStore(services.editor, (s) => s.showAerial);
   const isTop = floorAbove(project, floor) === undefined;
+  const isGround = groundFloor(project)?.id === floor.id;
+  const hasWalls = project.floors.some((candidate) => candidate.walls.length > 0);
+  const plotLoaded = mainParcel(site) !== undefined;
   return (
     <>
       <h2>{floor.name}</h2>
       <HouseName services={services} />
-      {groundFloor(project)?.id === floor.id && <PlotSection services={services} />}
-      {groundFloor(project)?.id === floor.id && <TerrainSection services={services} />}
-      <FloorSettings services={services} floor={floor} />
-      <dl className="facts">
-        <dt>Wände</dt>
-        <dd>{floor.walls.length}</dd>
-        <dt>Wandlänge gesamt</dt>
-        <dd>{formatMeters(totalLength)}</dd>
-        <dt>Türen / Fenster</dt>
-        <dd>
-          {floor.openings.filter((o) => o.kind === 'door').length} /{' '}
-          {floor.openings.filter((o) => o.kind === 'window').length}
-        </dd>
-        <dt>Möbel</dt>
-        <dd>{floor.objects.length}</dd>
-      </dl>
-      {floor.rooms.length > 0 && (
-        <>
-          <h3>Räume</h3>
-          <ul className="rooms">
-            {floor.rooms.map((room) => (
-              <li key={room.id}>
-                <button className="link" onClick={() => services.editor.set({ tool: 'select', selectedIds: [room.id] })}>
-                  {room.name}
-                </button>
-                <span>{formatSquareMeters(roomAreaSquareMeters(room))}</span>
+      <PanelGroup id="floor" icon="floors" title="Geschoss" summary={floorSummaryLine(floor)} defaultOpen>
+        <FloorSettings services={services} floor={floor} />
+        <dl className="facts">
+          <dt>Wände</dt>
+          <dd>
+            {floor.walls.length} · {formatMeters(totalLength)}
+          </dd>
+          <dt>Türen / Fenster</dt>
+          <dd>
+            {floor.openings.filter((o) => o.kind === 'door').length} /{' '}
+            {floor.openings.filter((o) => o.kind === 'window').length}
+          </dd>
+          <dt>Möbel</dt>
+          <dd>{floor.objects.length}</dd>
+        </dl>
+        {floor.rooms.length > 0 ? (
+          <>
+            <h3>Räume</h3>
+            <ul className="rooms">
+              {floor.rooms.map((room) => (
+                <li key={room.id}>
+                  <button className="link" onClick={() => services.editor.set({ tool: 'select', selectedIds: [room.id] })}>
+                    {room.name}
+                  </button>
+                  <span>{formatSquareMeters(roomAreaSquareMeters(room))}</span>
+                </li>
+              ))}
+              <li className="total">
+                <span>Summe Nettofläche</span>
+                <span>{formatSquareMeters(floorArea(floor))}</span>
               </li>
-            ))}
-            <li className="total">
-              <span>Summe Nettofläche</span>
-              <span>{formatSquareMeters(floorArea(floor))}</span>
-            </li>
-          </ul>
-        </>
+            </ul>
+          </>
+        ) : (
+          <p className="note">Räume erscheinen von selbst, sobald Wände einen Bereich ganz umschließen.</p>
+        )}
+        {floor.walls.length > 0 && (
+          <>
+            <h3>Außen</h3>
+            <FacadeMaterial services={services} />
+            <InfoNote label="Und die Räume innen?">Böden, Wände und Decken einzelner Räume änderst du, wenn du den Raum auswählst.</InfoNote>
+          </>
+        )}
+        {!isTop && (
+          <InfoNote label="Wo ist das Dach?">
+            Das Dach stellst du im obersten Geschoss ein. Teile dieses Geschosses ohne Geschoss darüber (z. B. eine Garage) bekommen in
+            3D von selbst ein Flachdach.
+          </InfoNote>
+        )}
+        {hasWalls && !(isGround && plotLoaded) && <PlanOrientation services={services} />}
+      </PanelGroup>
+      {isTop && (
+        <PanelGroup id="roof" icon="roof" title="Dach" summary={roofSummary(floor.roof)}>
+          <RoofSettings services={services} floor={floor} />
+        </PanelGroup>
       )}
-      {floor.rooms.length === 0 && (
-        <p className="note">Räume erscheinen automatisch, sobald Wände einen Bereich ganz umschließen.</p>
-      )}
-      {floor.walls.length > 0 && (
+      {isGround && (
         <>
-          <h3>Außen</h3>
-          <FacadeMaterial services={services} />
-          <p className="note">Böden, Wände und Decken einzelner Räume änderst du, wenn du den Raum auswählst.</p>
+          <PanelGroup id="plot" icon="plot" title={plotLoaded ? 'Grundstück und Haus platzieren' : 'Grundstück'} summary={plotSummary(site)} defaultOpen={!plotLoaded} tour="plot">
+            <PlotSection services={services} />
+          </PanelGroup>
+          <PanelGroup id="terrain" icon="garden" title="Gelände" summary={terrainSummary(site.terrain)}>
+            <TerrainSection services={services} />
+          </PanelGroup>
+          {plotLoaded && (
+            <PanelGroup id="surroundings" icon="image" title="Umgebung und Luftbild" summary={surroundingsSummary(site, online, showAerial)}>
+              <SurroundingsSection services={services} />
+            </PanelGroup>
+          )}
         </>
       )}
-      {isTop ? (
-        <RoofSettings services={services} floor={floor} />
-      ) : (
-        <p className="note">
-          Das Dach stellst du im obersten Geschoss ein. Teile dieses Geschosses ohne Geschoss darüber (z. B. eine Garage)
-          bekommen in 3D automatisch ein Flachdach.
-        </p>
-      )}
-      {project.floors.some((candidate) => candidate.walls.length > 0) && <PlanOrientation services={services} />}
       <details className="help">
         <summary>Tastenkürzel und Gesten</summary>
         <ul>
@@ -730,10 +771,10 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
         min={MIN_FLOOR_HEIGHT}
         onCommit={(height) => setFloorHeight(services, floor.id, height)}
       />
-      <p className="note">
+      <InfoNote label="Was zählt zur Geschosshöhe?">
         Von Fußboden zu Fußboden, inklusive Decke ({formatMeters(floor.elevation)} über dem Erdboden). Treppen passen sich an.
         Höchstens {formatMeters(MAX_FLOOR_HEIGHT)}.
-      </p>
+      </InfoNote>
       {floors.length > 1 && (
         <div className="floor-actions">
           <div className="floor-move">
@@ -785,7 +826,6 @@ function RoofSettings({ services, floor }: { services: EditorServices; floor: Fl
   };
   return (
     <>
-      <h3>Dach</h3>
       <div className="roof-kinds segmented-grid" role="radiogroup" aria-label="Dachform">
         {ROOF_KINDS.map((option) => {
           const active = (roof?.kind ?? 'none') === option.value;

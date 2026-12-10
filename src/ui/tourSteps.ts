@@ -94,10 +94,10 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: 'tool-options',
     icon: 'magnet',
     title: 'Einstellungen des Werkzeugs',
-    targets: ['tool-options'],
+    targets: ['tool-options', 'snap'],
     tool: 'wall',
     view: 'plan',
-    text: 'Hier stellst du Dicke und Höhe neuer Wände ein. „Magnet“ lässt Punkte am Raster und an anderen Wänden einrasten.',
+    text: 'Hier stellst du Dicke und Höhe neuer Wände ein. Der Magnet bei den Zoom-Knöpfen lässt Punkte am Raster und an anderen Wänden einrasten; ein Tipp darauf öffnet Raster, Winkel und die Maße im Plan.',
   },
   {
     id: 'openings',
@@ -177,7 +177,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'site',
     view: 'plan',
     text: (c) =>
-      `Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Hecken ziehst du mit „Hecke ziehen“, Bäume und Gartenmöbel findest du über „Pflanzen & Gartenmöbel“.`,
+      `Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben bei „Fläche“ wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Hecken ziehst du mit „Hecke“, Bäume und Gartenmöbel findest du über „Pflanzen & Möbel“.`,
   },
   {
     id: 'plot',
@@ -189,7 +189,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     showPlot: true,
     text:
       'Im Online-Modus lädst du dein Grundstück per Adresse oder Flurstück vom Land Hessen; die Grenze erscheint wie die orange Linie hier. ' +
-      'Dieses Beispiel ist erfunden und kommt nicht aus dem Internet. Den Modus wählst du bei „Neue Zeichnung“.',
+      'Danach führt dich die App durch Geländehöhen und Luftbild. Dieses Beispiel ist erfunden und kommt nicht aus dem Internet. Den Modus wählst du bei „Neue Zeichnung“.',
   },
   {
     id: 'view3d',

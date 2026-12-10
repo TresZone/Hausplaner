@@ -58,6 +58,8 @@ const PATHS = {
   lamp: 'M9 18h6 M10 21h4 M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z',
   sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4',
   download: 'M12 4v11 M7.5 10.5L12 15l4.5-4.5 M5 19.5h14',
+  /** Info ("i" in a circle): opens a short explanation. */
+  info: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z M12 11v5.5 M12 7.75h.01',
   /** The share symbol of iPhone and iPad (box with an arrow up). */
   share: 'M12 3.5v11 M8 7.5l4-4 4 4 M8.5 10.5H6v10h12v-10h-2.5',
   sparkle: 'M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2-5.2-1.8 5.2-1.8z M18.5 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z',
