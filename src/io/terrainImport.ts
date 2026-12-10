@@ -132,6 +132,7 @@ export async function sampleHeights(sources: readonly HeightSource[], box: UtmBo
     );
   }
   fillGaps(heights, columns, rows);
+  toMeters(heights);
   return { raster: { west: box.west, north: box.north, step, columns, rows, heights }, coverage: covered / heights.length, used };
 }
 
@@ -203,6 +204,18 @@ function sampleInto(
     }
   }
   return filled;
+}
+
+/**
+ * Heights stored as whole millimeters or centimeters (some offices deliver integer rasters) become meters: no
+ * ground in Germany lies higher than 3 000 m, so a typical height above 10 000 can only be another unit.
+ */
+function toMeters(heights: Float32Array): void {
+  const sorted = Float32Array.from(heights).sort();
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  if (median <= 10_000) return;
+  const factor = median > 100_000 ? 1000 : 100;
+  for (let i = 0; i < heights.length; i++) heights[i] = heights[i]! / factor;
 }
 
 /** Fills empty cells with the height of the nearest filled cell (spreading out ring by ring). */

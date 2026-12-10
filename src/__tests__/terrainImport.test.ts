@@ -321,6 +321,12 @@ describe('sampling terrain model files', () => {
     expect(used).toEqual(['ok.tif']);
   });
 
+  it('reads heights given in millimeters as meters', async () => {
+    const millimeters = await makeTiff({ width: 100, height: 100, value: (c) => slope(478000)(c) * 1000, west: 478000, north: 5552100 });
+    const { raster } = await sampleHeights([source('mm.tif', millimeters)], BOX);
+    expect(rasterHeightAt(raster, { easting: 478050, northing: 5552030 })).toBeCloseTo(305, 2);
+  });
+
   it('refuses other coordinate systems with a clear message', async () => {
     const gk = await makeTiff({ width: 10, height: 10, value: () => 100, west: 3478000, north: 5552100, epsg: 31467 });
     await expect(sampleHeights([source('gk.tif', gk)], BOX)).rejects.toThrow(/EPSG:31467/);
