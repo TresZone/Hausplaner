@@ -4,6 +4,7 @@ import { useStore } from '../utils/store';
 import { DrawBar } from '../ui/DrawBar';
 import { FloorBar } from '../ui/FloorBar';
 import { Icon } from '../ui/icons';
+import { SnapMenu } from '../ui/ToolOptions';
 import { fitView, setViewRotation, zoomBy } from './actions';
 import { angleDelta, snapViewRotation } from './viewport';
 import { EditorController } from './EditorController';
@@ -24,6 +25,7 @@ export function Editor2D() {
     <div className="editor2d" data-tour="plan">
       <canvas ref={canvasRef} tabIndex={0} aria-label="Grundriss-Editor" />
       <div className="zoom-controls">
+        <SnapMenu />
         <ViewCompass />
         <button className="icon-button zoom-step" onClick={() => zoomBy(services, 1.25)} title="Vergrößern (Mausrad)" aria-label="Vergrößern">
           <Icon name="zoomIn" />

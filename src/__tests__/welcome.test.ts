@@ -218,6 +218,8 @@ describe('guided tour', () => {
     const marked = new Set<string>();
     for (const text of Object.values(sources)) {
       for (const match of text.matchAll(/data-tour="([^"]+)"/g)) marked.add(match[1]!);
+      // Panel groups pass their target on (<PanelGroup tour="plot">)
+      for (const match of text.matchAll(/<PanelGroup[^>]*\stour="([^"]+)"/g)) marked.add(match[1]!);
     }
     // Marked with a template in ToolRail.tsx
     for (const tool of TOOLS) marked.add(`tool-${tool.id}`);

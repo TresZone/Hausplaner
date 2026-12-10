@@ -1,16 +1,13 @@
 import { useState } from 'react';
-import { type EditorServices, rotateView, rotateWholePlan } from '../editor2d/actions';
-import { useStore } from '../utils/store';
+import { type EditorServices, rotateWholePlan } from '../editor2d/actions';
 import { Icon } from './icons';
-
-const formatDegrees = (value: number) => `${String(Math.round(value * 10) / 10).replace('.', ',')}°`;
+import { InfoNote } from './PanelGroup';
 
 /**
- * Turning the plan (format 7): the whole house with every floor, the roof and the garden turns in the model,
- * for example to fit it onto the plot. Turning the view only shows the plan from another side.
+ * "Grundriss drehen" (format 7): the whole house with every floor, the roof and the garden turns in the model,
+ * for example to fit it onto the plot. Turning only the view is done at the compass in the plan.
  */
 export function PlanOrientation({ services }: { services: EditorServices }) {
-  const rotation = useStore(services.editor, (s) => s.view.rotation ?? 0);
   const [angle, setAngle] = useState('');
   const turnBy = () => {
     const value = Number(angle.replace(',', '.'));
@@ -18,25 +15,18 @@ export function PlanOrientation({ services }: { services: EditorServices }) {
     setAngle('');
   };
   return (
-    <>
-      <h3>Ausrichtung</h3>
-      <p className="note">
-        <b>Grundriss drehen</b> dreht das ganze Haus mit allen Geschossen, Möbeln, Dach und Garten, zum Beispiel
-        passend zum Grundstück. Das Grundstück bleibt liegen.
-      </p>
-      <div className="button-pair">
-        <button onClick={() => rotateWholePlan(services, -90)} title="Ganzen Grundriss um 90° gegen den Uhrzeigersinn drehen">
+    <div className="plan-orientation">
+      <h4>Grundriss drehen</h4>
+      <div className="plan-turn">
+        <button onClick={() => rotateWholePlan(services, -90)} title="Ganzen Grundriss um 90° gegen den Uhrzeigersinn drehen" aria-label="Grundriss 90° nach links drehen">
           <Icon name="rotateLeft" />
           90°
         </button>
-        <button onClick={() => rotateWholePlan(services, 90)} title="Ganzen Grundriss um 90° im Uhrzeigersinn drehen">
+        <button onClick={() => rotateWholePlan(services, 90)} title="Ganzen Grundriss um 90° im Uhrzeigersinn drehen" aria-label="Grundriss 90° nach rechts drehen">
           <Icon name="rotateRight" />
           90°
         </button>
-      </div>
-      <label className="field" title="Winkel im Uhrzeigersinn, negative Werte drehen gegen den Uhrzeigersinn">
-        <span>Um Winkel drehen</span>
-        <span className="field-input">
+        <span className="field-input plan-turn-angle" title="Winkel im Uhrzeigersinn, negative Werte drehen gegen den Uhrzeigersinn">
           <input
             value={angle}
             inputMode="decimal"
@@ -50,28 +40,15 @@ export function PlanOrientation({ services }: { services: EditorServices }) {
           />
           <em>°</em>
         </span>
-      </label>
-      <button onClick={turnBy} disabled={angle.trim() === ''} title="Grundriss um den eingegebenen Winkel drehen">
-        <Icon name="rotateRight" />
-        Grundriss drehen
-      </button>
-      <p className="note">
-        <b>Ansicht drehen</b> ändert nur, wie der Plan auf dem Bildschirm liegt (jetzt {formatDegrees(rotation)}).
-      </p>
-      <div className="button-row">
-        <button onClick={() => rotateView(services, -90)} title="Ansicht um 90° gegen den Uhrzeigersinn drehen">
-          <Icon name="rotateLeft" />
-          Ansicht
-        </button>
-        <button onClick={() => rotateView(services, 90)} title="Ansicht um 90° im Uhrzeigersinn drehen">
-          <Icon name="rotateRight" />
-          Ansicht
-        </button>
-        <button onClick={() => rotateView(services, null)} disabled={rotation === 0} title="Ansicht wieder gerade stellen">
-          <Icon name="compass" />
-          Gerade
+        <button onClick={turnBy} disabled={angle.trim() === ''} title="Grundriss um den eingegebenen Winkel drehen" aria-label="Grundriss um den Winkel drehen">
+          <Icon name="check" />
         </button>
       </div>
-    </>
+      <InfoNote label="Grundriss oder Ansicht drehen?">
+        „Grundriss drehen“ dreht das ganze Haus mit allen Geschossen, Möbeln, Dach und Garten, zum Beispiel passend zum Grundstück.
+        Das Grundstück bleibt liegen. Nur die Ansicht drehst du am Kompass im Plan: ziehen dreht, ein Klick stellt sie wieder
+        gerade.
+      </InfoNote>
+    </div>
   );
 }
