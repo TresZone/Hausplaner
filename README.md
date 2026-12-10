@@ -24,7 +24,7 @@ Kostenlos · keine Anmeldung · funktioniert offline · auf Wunsch mit deinem ec
 - **Garten und Gelände:** Rasen, Terrasse, Wege, Teich, Hecken, Bäume, Hanglage mit Höhenlinien (Höhenpunkte setzt du unter „Grundstück“ bzw. im Panel bei „Gelände“), Straßen und Nachbarhäuser
 - **3D:** „Planung“ (schlicht) oder „Realistisch“ mit Fotomaterialien, Sonne nach Tageszeit, Lampen und Schatten; Fotomodus
 - **Begehen:** in Ich-Perspektive durchs Haus, Treppen hinauf, Türen öffnen, hinsetzen; auch in VR mit Meta Quest
-- **Echtes Grundstück (Online-Modus, nur Hessen):** Adresse oder Flurstück eingeben, die amtliche Grenze, Nachbarhäuser, Straßen, Luftbild und Geländehöhen kommen in den Plan
+- **Echtes Grundstück (Online-Modus, nur Hessen):** Adresse oder Flurstück eingeben, die amtliche Grenze, Nachbarhäuser, Straßen, Luftbild und Geländehöhen kommen in den Plan. Ein kleiner Assistent führt durch Grundstück, Geländehöhen und Luftbild; jede Seite zeigt deine Eingabe und das gefundene Flurstück zur Bestätigung, der Pfeil oben links geht einen Schritt zurück
 - **Speichern:** automatisch im Browser, als Datei, Export als PNG, PDF oder 3D-Modell (glTF)
 - **Zwei Ansichten:** „Klassisch“ (alle Werkzeuge in einer Leiste) oder „Arbeitsbereiche“ (Bauen, Einrichten, Garten, Grundstück, jeweils nur die passenden Werkzeuge). Die App fragt beim ersten Start (am Handy mit eigenen Skizzen und Texten); umstellen unter Menü › Einstellungen › Ansicht
 - **Leicht einsteigen:** Startbildschirm, Tutorial für jede Ansicht und ein eingerichtetes Beispielhaus (Menü › Beispielhaus laden)

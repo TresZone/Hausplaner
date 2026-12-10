@@ -9,7 +9,18 @@ import { ProjectStore } from '../model/projectStore';
 import { createSampleProject } from '../model/sampleProject';
 import type { GeoReference, Project } from '../model/types';
 import { isAppleMobile } from '../ui/deliverFile';
-import { AerialStep, HeightsStep, nextPlotStep, plotSteps, StepIndicator } from '../ui/PlotWizardSteps';
+import {
+  AerialStep,
+  HeightsStep,
+  nextPlotStep,
+  parcelQueryText,
+  plotSteps,
+  plotSummary,
+  PlotDialogTitle,
+  PlotSummary,
+  previousPlotStep,
+  StepIndicator,
+} from '../ui/PlotWizardSteps';
 
 function services(project: Project): EditorServices {
   return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
@@ -33,6 +44,53 @@ describe('guided plot setup ("Grundstück laden" in steps)', () => {
     // Offline projects have no aerial photo: the heights are the last step
     expect(plotSteps(false)).toEqual(['find', 'heights']);
     expect(nextPlotStep('heights', false)).toBeNull();
+  });
+
+  it('goes back one step at a time, but not before the search (wish: a back arrow after every step)', () => {
+    expect(previousPlotStep('find', true)).toBeNull();
+    expect(previousPlotStep('heights', true)).toBe('find');
+    expect(previousPlotStep('aerial', true)).toBe('heights');
+    expect(previousPlotStep('heights', false)).toBe('find');
+    // The arrow replaces the plot icon in the title from the second step on
+    const first = renderToStaticMarkup(createElement(PlotDialogTitle, { step: 'find', onBack: noop }));
+    expect(first).toContain('Grundstück laden');
+    expect(first).not.toContain('Zurück');
+    for (const step of ['heights', 'aerial'] as const) {
+      const html = renderToStaticMarkup(createElement(PlotDialogTitle, { step, onBack: noop }));
+      expect(html).toContain('aria-label="Zurück zum vorigen Schritt"');
+      expect(html).toContain('Grundstück einrichten');
+    }
+  });
+
+  it('shows the typed address and the parcel found for it on the next pages (wish: confirmation)', () => {
+    const main = {
+      label: 'Flurstück 12/4',
+      district: 'Wieseck',
+      flur: '3',
+      number: '12/4',
+      officialArea: 612,
+      address: 'Musterweg 3',
+      ring: [],
+    };
+    const summary = plotSummary({ main, searched: 'Musterweg 3, Gießen' });
+    expect(summary.searched).toBe('Musterweg 3, Gießen');
+    expect(summary.title).toBe('Gemarkung Wieseck · Flur 3 · Flurstück 12/4');
+    expect(summary.detail).toContain('612');
+    expect(summary.detail).toContain('Lage: Musterweg 3');
+    const html = renderToStaticMarkup(createElement(PlotSummary, { plot: { main, searched: 'Musterweg 3, Gießen' } }));
+    expect(html).toContain('Deine Eingabe');
+    expect(html).toContain('Musterweg 3, Gießen');
+    expect(html).toContain('Gefundenes Grundstück');
+    expect(html).toContain('Gemarkung Wieseck');
+    // Without an official area the outline gives it: 20 × 30 m
+    const ring = [
+      { easting: 0, northing: 0 },
+      { easting: 20, northing: 0 },
+      { easting: 20, northing: 30 },
+      { easting: 0, northing: 30 },
+    ];
+    expect(plotSummary({ main: { label: 'Flurstück 7', ring }, searched: 'x' }).detail).toContain('600');
+    expect(parcelQueryText(' Wieseck ', '', '12/4')).toBe('Gemarkung Wieseck · Flurstück 12/4');
   });
 
   it('shows where the user is', () => {

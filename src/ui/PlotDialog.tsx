@@ -6,19 +6,29 @@ import { searchAddress } from '../io/online/addressSearch';
 import { OnlineError } from '../io/online/onlineFetch';
 import { type PlotAddressSearch, searchPlotByAddress } from '../io/online/plotSearch';
 import { pickParcelFile } from '../io/parcelFile';
-import { mainParcel, type ParcelData, parcelTitle, planToUtm } from '../model/parcels';
+import { mainParcel, type ParcelData, foundParcelArea, parcelTitle, planToUtm } from '../model/parcels';
 import type { Project } from '../model/types';
 import { polygonCentroid } from '../utils/geometry';
 import { HESSEN_VIEW, type MapView } from '../utils/mapView';
 import { MapPicker } from './MapPicker';
 import { formatSquareMeters } from '../utils/format';
-import { polygonArea } from '../utils/geometry';
 import { latLonToUtm32, type Utm } from '../utils/utm';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
 import { MODE_TEXTS, OnlineInfo, PlotSources } from './OnlineInfo';
-import { AerialStep, HeightsStep, nextPlotStep, type PlotStep, StepIndicator } from './PlotWizardSteps';
+import {
+  AerialStep,
+  HeightsStep,
+  type LoadedPlot,
+  nextPlotStep,
+  parcelQueryText,
+  type PlotStep,
+  PlotDialogTitle,
+  PlotSummary,
+  previousPlotStep,
+  StepIndicator,
+} from './PlotWizardSteps';
 import { autoFocusText } from './textFocus';
 
 type Tab = 'address' | 'map' | 'parcel' | 'file';
@@ -31,8 +41,7 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
 ];
 
 /** Area of a found parcel: official value or computed from the outline (m²). */
-const areaOf = (parcel: ParcelData) =>
-  parcel.officialArea ?? polygonArea(parcel.ring.map((p) => ({ x: p.easting, y: p.northing })));
+const areaOf = foundParcelArea;
 
 /** Close enough to see the plots (meters per pixel). */
 const PLOT_ZOOM = 0.35;
@@ -73,10 +82,17 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const [mapQuery, setMapQuery] = useState('');
   const [picked, setPicked] = useState<PlotResult | null>(null);
   const [step, setStep] = useState<PlotStep>('find');
+  // The plot loaded in this dialog, shown for confirmation on the following steps
+  const [loaded, setLoaded] = useState<LoadedPlot | null>(null);
   // Phones: no keyboard before the form is seen (it would cover the rest of the dialog), see textFocus.ts
   const [focusText] = useState(() => autoFocusText());
   const abort = useRef<AbortController | null>(null);
+  const body = useRef<HTMLDivElement>(null);
 
+  // Every step starts at the top (with the confirmation), also when going back on a phone
+  useEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [step]);
   // Closing the dialog cancels a running request
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => {
@@ -108,13 +124,29 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
+  /** What the user typed or did on the current tab, shown again on the following steps. */
+  const searchedText = (): string => {
+    if (tab === 'address') return address.trim();
+    if (tab === 'parcel') return parcelQueryText(district, flur, number);
+    if (tab === 'map') return 'Auf der Karte angetippt';
+    return 'Aus einer Datei geöffnet';
+  };
+
   const finish = (main: ParcelData, neighbours: readonly ParcelData[]) => {
     applyPlot(services, main, neighbours);
+    setLoaded({ main, searched: searchedText() });
     services.editor.notify(`${main.label} geladen (${formatSquareMeters(areaOf(main))}) – Rückgängig entfernt es wieder.`);
     // Neighbouring houses and streets follow in the background (a separate undo step)
     void loadTheSurroundings(services);
     setError(null);
     next();
+  };
+
+  /** One step back; from the first step after the search the loaded plot stays until another one replaces it. */
+  const back = () => {
+    const previous = previousPlotStep(step, services.project.project.mode === 'online');
+    if (previous) setStep(previous);
+    setError(null);
   };
 
   /** On to the next step of the wizard, or closes it after the last one. */
@@ -191,18 +223,26 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
     <div className="dialog-backdrop" onPointerDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className="export-dialog plot-dialog" role="dialog" aria-modal="true" aria-labelledby="plot-title">
         <div className="export-header">
-          <h2 id="plot-title">
-            <Icon name="plot" size={20} /> {step === 'find' ? 'Grundstück laden' : 'Grundstück einrichten'}
-          </h2>
+          <PlotDialogTitle step={step} onBack={back} />
           <button className="icon-button" onClick={onClose} aria-label="Schließen" title="Schließen (Esc)">
             <Icon name="close" />
           </button>
         </div>
 
-        <div className="export-body">
+        <div className="export-body" ref={body}>
           <StepIndicator step={step} online={mode === 'online'} />
+          {step !== 'find' && loaded && <PlotSummary plot={loaded} />}
           {step === 'heights' && <HeightsStep services={services} onNext={next} />}
           {step === 'aerial' && <AerialStep services={services} onDone={next} />}
+          {step === 'find' && loaded && (
+            <div className="plot-loaded">
+              <PlotSummary plot={loaded} />
+              <button className="primary" onClick={next}>
+                Mit diesem Grundstück weiter
+                <Icon name="chevronRight" size={18} />
+              </button>
+            </div>
+          )}
           {step === 'find' && mode === 'online' && (
             <div className="segmented plot-tabs" role="tablist" aria-label="Suchen nach">
               {TABS.map((entry) => (

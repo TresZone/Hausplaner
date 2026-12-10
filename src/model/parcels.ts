@@ -50,6 +50,11 @@ export interface ParcelData {
   readonly ring: readonly Utm[];
 }
 
+/** Area of a found parcel (m²): the official value, otherwise computed from the outline in UTM meters. */
+export function foundParcelArea(parcel: Pick<ParcelData, 'officialArea' | 'ring'>): number {
+  return parcel.officialArea ?? polygonArea(parcel.ring.map((p) => ({ x: p.easting, y: p.northing })));
+}
+
 /** Centroid of a ring in UTM meters. */
 export function ringCentroid(ring: readonly Utm[]): Utm {
   const c = polygonCentroid(ring.map((p) => ({ x: p.easting, y: p.northing })));
