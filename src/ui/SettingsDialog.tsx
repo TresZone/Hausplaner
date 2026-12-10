@@ -16,12 +16,15 @@ import {
   type ThemeSetting,
   loadSettings,
   loadThemeSetting,
+  markLayoutChosen,
   resetHints,
   saveSettings,
   saveTheme,
   systemTheme,
 } from './preferences';
 import { TOOLS } from './ToolRail';
+import { LayoutSketch } from './LayoutChoice';
+import { LAYOUTS } from './workAreas';
 
 const STARTUP_OPTIONS: ReadonlyArray<{ value: StartupBehavior; label: string; text: string }> = [
   {
@@ -91,6 +94,10 @@ export function SettingsDialog({
     saveSettings(next);
     // Settings that also matter right now (the others apply at the next start)
     if (patch.startTool) editor.set({ startTool: patch.startTool });
+    if (patch.layout) {
+      markLayoutChosen();
+      editor.set({ layout: patch.layout });
+    }
     if (patch.lookSensitivity !== undefined) editor.set({ lookSensitivity: patch.lookSensitivity });
   };
 
@@ -151,6 +158,26 @@ export function SettingsDialog({
             </Setting>
             <Setting title="Ansicht beim Start" text="„Automatisch“: am Handy nur der Plan, auf größeren Bildschirmen Plan und 3D nebeneinander.">
               <Choice label="Ansicht beim Start" options={VIEW_OPTIONS} value={settings.startView} onChange={(startView) => change({ startView })} />
+            </Setting>
+          </section>
+
+          <section className="export-section">
+            <h3>Ansicht</h3>
+            <Setting title="Anordnung der Werkzeuge" text={LAYOUTS.find((entry) => entry.id === settings.layout)?.text}>
+              <div className="layout-options small" role="radiogroup" aria-label="Anordnung der Werkzeuge">
+                {LAYOUTS.map((layout) => (
+                  <button
+                    key={layout.id}
+                    role="radio"
+                    aria-checked={settings.layout === layout.id}
+                    className={`layout-option${settings.layout === layout.id ? ' active' : ''}`}
+                    onClick={() => change({ layout: layout.id })}
+                  >
+                    <LayoutSketch layout={layout.id} />
+                    <strong>{layout.name}</strong>
+                  </button>
+                ))}
+              </div>
             </Setting>
           </section>
 

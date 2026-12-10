@@ -29,7 +29,7 @@ describe('settings', () => {
 
   it('reads saved values and replaces unknown ones one by one', () => {
     const settings = parseSettings(JSON.stringify({ version: 2, startTool: 'wall', startup: 'new', startView: 'laser', lookSensitivity: 1.5 }));
-    expect(settings).toEqual({ startTool: 'wall', startup: 'new', startView: 'auto', lookSensitivity: 1.5 });
+    expect(settings).toEqual({ layout: 'classic', startTool: 'wall', startup: 'new', startView: 'auto', lookSensitivity: 1.5 });
   });
 
   it('moves older start settings to the welcome screen ("Nachfragen" and the old default "Weitermachen")', () => {

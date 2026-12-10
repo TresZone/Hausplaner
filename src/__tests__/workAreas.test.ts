@@ -1,0 +1,219 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { groundFloor, type EditorServices } from '../editor2d/actions';
+import { EditorStore } from '../editor2d/editorState';
+import { createEmptyProject } from '../model/factory';
+import { ProjectStore } from '../model/projectStore';
+import { createSampleProject } from '../model/sampleProject';
+import { floorsBottomUp } from '../model/stairs';
+import { AppContext } from '../ui/AppContext';
+import { LayoutChoice } from '../ui/LayoutChoice';
+import { parseSettings } from '../ui/preferences';
+import {
+  applyTourStep,
+  AREA_TOUR_STEPS,
+  beginTour,
+  SELECTED_ROOM_TARGET,
+  stepText,
+  TOUR_STEPS,
+  tourStepsFor,
+} from '../ui/tourSteps';
+import {
+  applyAreaTool,
+  areaOfTool,
+  areaToolActive,
+  areaToolEnabled,
+  areaTools,
+  enterArea,
+  LAYOUTS,
+  WORK_AREAS,
+} from '../ui/workAreas';
+import { PropertiesPanel } from '../ui/PropertiesPanel';
+
+function services(project = createSampleProject(), layout: 'classic' | 'areas' = 'areas'): EditorServices {
+  return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id, { layout }) };
+}
+
+describe('layouts "Klassisch" and "Arbeitsbereiche"', () => {
+  it('have names and a short explanation', () => {
+    expect(LAYOUTS.map((layout) => layout.name)).toEqual(['Klassisch', 'Arbeitsbereiche']);
+    for (const layout of LAYOUTS) expect(layout.text.length).toBeGreaterThan(40);
+  });
+
+  it('is kept in the settings; anything unknown means "Klassisch"', () => {
+    expect(parseSettings(JSON.stringify({ version: 2, layout: 'areas' })).layout).toBe('areas');
+    expect(parseSettings(JSON.stringify({ version: 2, layout: 'tabs' })).layout).toBe('classic');
+    expect(parseSettings(null).layout).toBe('classic');
+  });
+
+  it('asks with a sketch of both', () => {
+    const html = renderToStaticMarkup(createElement(LayoutChoice, { current: 'classic', purpose: 'tour', onChoose: () => {}, onCancel: () => {} }));
+    expect(html).toContain('Wie möchtest du arbeiten?');
+    expect(html).toContain('Klassisch');
+    expect(html).toContain('Arbeitsbereiche');
+    expect(html.match(/<svg class="layout-sketch"/g)).toHaveLength(2);
+    expect(html).toContain('Weiter zur Tour');
+  });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('work areas', () => {
+  it('are build, furnish, garden and plot, each with "Auswählen" first', () => {
+    expect(WORK_AREAS.map((area) => area.label)).toEqual(['Bauen', 'Einrichten', 'Garten', 'Grundstück']);
+    for (const area of WORK_AREAS) expect(areaTools(area.id)[0]!.id).toBe('select');
+    expect(areaTools('build').map((tool) => tool.id)).toEqual(['select', 'wall', 'door', 'window', 'stairs', 'roof']);
+  });
+
+  it('know where each tool belongs, so a key like W brings its area along', () => {
+    expect(areaOfTool('wall', 'garden')).toBe('build');
+    expect(areaOfTool('stairs', 'plot')).toBe('build');
+    expect(areaOfTool('site', 'build')).toBe('garden');
+    expect(areaOfTool('furniture', 'build')).toBe('furnish');
+    // Plants are furniture from the garden: they stay in the garden
+    expect(areaOfTool('furniture', 'garden')).toBe('garden');
+    expect(areaOfTool('select', 'plot')).toBe('plot');
+  });
+
+  it('puts away a tool of another area and shows the ground floor in garden and plot', () => {
+    const app = services();
+    const upper = floorsBottomUp(app.project.project)[1]!;
+    app.editor.set({ activeFloorId: upper.id, tool: 'wall' });
+    enterArea(app, 'garden');
+    const state = app.editor.get();
+    expect(state.workArea).toBe('garden');
+    expect(state.tool).toBe('select');
+    expect(state.activeFloorId).toBe(groundFloor(app.project.project)!.id);
+  });
+
+  it('opens the plot group when entering "Grundstück"', () => {
+    const app = services();
+    enterArea(app, 'plot');
+    expect(app.editor.get().panelFocus).toBe('plot');
+  });
+
+  it('"Dach" shows the top floor with the roof settings and the whole house in 3D', () => {
+    const app = services();
+    app.editor.set({ selectedIds: ['x'] });
+    applyAreaTool(app, 'roof', false);
+    const state = app.editor.get();
+    expect(state.activeFloorId).toBe(floorsBottomUp(app.project.project).at(-1)!.id);
+    expect(state.panelFocus).toBe('roof');
+    expect(state.wholeHouse).toBe(true);
+    expect(state.selectedIds).toEqual([]);
+  });
+
+  it('garden buttons choose what the garden tool draws', () => {
+    const app = services();
+    enterArea(app, 'garden');
+    applyAreaTool(app, 'hedge', false);
+    expect(app.editor.get()).toMatchObject({ tool: 'site', siteKind: 'hedge' });
+    expect(areaToolActive('hedge', app.editor.get())).toBe(true);
+    expect(areaToolActive('site-area', app.editor.get())).toBe(false);
+    applyAreaTool(app, 'site-area', false);
+    expect(app.editor.get().siteKind).toBe('lawn');
+    applyAreaTool(app, 'height', false);
+    expect(app.editor.get().siteKind).toBe('height');
+    applyAreaTool(app, 'plants', false);
+    expect(app.editor.get()).toMatchObject({ tool: 'furniture', catalogCategory: 'outdoor', workArea: 'garden' });
+    expect(areaToolActive('plants', app.editor.get())).toBe(true);
+    applyAreaTool(app, 'plants', false);
+    expect(app.editor.get().tool).toBe('select');
+  });
+
+  it('"Platzieren" needs a plot', () => {
+    expect(areaToolEnabled('house', services(createEmptyProject()))).toBe(false);
+    const app = services();
+    expect(areaToolEnabled('house', app)).toBe(true);
+    applyAreaTool(app, 'house', false);
+    expect(app.editor.get().houseEdit).toBe(true);
+    applyAreaTool(app, 'select', false);
+    expect(app.editor.get().houseEdit).toBe(false);
+  });
+
+  it('the panel shows only what belongs to the area', () => {
+    // Material previews draw on a canvas, which the test runner does not have
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
+    const render = (app: EditorServices) => renderToStaticMarkup(createElement(AppContext.Provider, { value: app }, createElement(PropertiesPanel)));
+    const app = services();
+    enterArea(app, 'furnish');
+    const furnish = render(app);
+    expect(furnish).toContain('Summe Nettofläche');
+    expect(furnish).not.toContain('Geschosshöhe');
+    app.editor.set({ workArea: 'build' });
+    const build = render(app);
+    expect(build).toContain('Geschoss');
+    expect(build).not.toContain('Summe Nettofläche');
+    expect(build).not.toContain('data-group="plot"');
+    enterArea(app, 'plot');
+    expect(render(app)).toContain('data-group="plot"');
+    // "Klassisch" keeps everything in one panel
+    const classic = services(createSampleProject(), 'classic');
+    const all = render(classic);
+    expect(all).toContain('Summe Nettofläche');
+    expect(all).toContain('data-group="plot"');
+  });
+});
+
+describe('tour for "Arbeitsbereiche"', () => {
+  it('is chosen by the layout and explains the areas', () => {
+    expect(tourStepsFor('classic')).toBe(TOUR_STEPS);
+    expect(tourStepsFor('areas')).toBe(AREA_TOUR_STEPS);
+    const ids = AREA_TOUR_STEPS.map((s) => s.id);
+    for (const topic of ['menu', 'views', 'areas', 'wall', 'openings', 'stairs', 'roof', 'floors', 'furniture', 'rooms', 'undo', 'site', 'plot', 'view3d', 'walk', 'save', 'done']) {
+      expect(ids).toContain(topic);
+    }
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).not.toContain('tools');
+    // The classic tour got the roof too
+    expect(TOUR_STEPS.map((s) => s.id)).toContain('roof');
+  });
+
+  it('has a text for mouse and touch, phone and big screen', () => {
+    for (const s of AREA_TOUR_STEPS) {
+      for (const touch of [false, true]) {
+        for (const compact of [false, true]) {
+          const text = stepText(s, { touch, compact });
+          expect(text.length).toBeGreaterThan(40);
+          expect(text).not.toMatch(/undefined|\$\{|Rund 100/);
+        }
+      }
+    }
+  });
+
+  it('only points at parts of the app that are marked for it', () => {
+    const sources = import.meta.glob(['../ui/*.tsx', '../editor2d/*.tsx', '../viewer3d/*.tsx'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    const marked = new Set<string>();
+    for (const text of Object.values(sources)) {
+      for (const match of text.matchAll(/data-tour="([^"]+)"/g)) for (const name of match[1]!.split(' ')) marked.add(name);
+      for (const match of text.matchAll(/<PanelGroup[^>]*\stour="([^"]+)"/g)) marked.add(match[1]!);
+    }
+    // Marked with templates in AreaBar.tsx
+    for (const area of WORK_AREAS) {
+      marked.add(`area-${area.id}`);
+      for (const tool of areaTools(area.id)) marked.add(`tool-${tool.id}`);
+    }
+    marked.add(SELECTED_ROOM_TARGET);
+    for (const s of AREA_TOUR_STEPS) for (const target of s.targets ?? []) expect(marked, `${s.id}: ${target}`).toContain(target);
+  });
+
+  it('switches to the area of each step', () => {
+    const app = services();
+    const session = beginTour(app);
+    expect(session.steps).toBe(AREA_TOUR_STEPS);
+    const step = (id: string) => AREA_TOUR_STEPS.find((s) => s.id === id)!;
+    applyTourStep(app, step('furniture'), false);
+    expect(app.editor.get()).toMatchObject({ workArea: 'furnish', tool: 'furniture' });
+    applyTourStep(app, step('site'), false);
+    expect(app.editor.get()).toMatchObject({ workArea: 'garden', tool: 'site' });
+    applyTourStep(app, step('roof'), false);
+    expect(app.editor.get()).toMatchObject({ workArea: 'build', panelFocus: 'roof' });
+  });
+
+  it('leaves the area alone in "Klassisch"', () => {
+    const app = services(createSampleProject(), 'classic');
+    applyTourStep(app, AREA_TOUR_STEPS.find((s) => s.id === 'site')!, false);
+    expect(app.editor.get().workArea).toBe('build');
+  });
+});

@@ -13,6 +13,7 @@ import { SettingsDialog } from './SettingsDialog';
 import { Icon, type IconName } from './icons';
 import { COMPACT_QUERY, saveTheme } from './preferences';
 import { useMediaQuery } from './useMediaQuery';
+import { AreaTabs } from './AreaBar';
 
 const isEmpty = (services: EditorServices) => services.project.project.floors.every((floor) => floor.walls.length === 0);
 
@@ -67,6 +68,7 @@ export function TopBar({
   const updateReady = useStore(updates, (s) => s.state === 'ready');
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const compact = useMediaQuery(COMPACT_QUERY);
+  const areas = useStore(editor, (s) => s.layout === 'areas');
   const closeExport = useCallback(() => setExportOpen(false), []);
 
   const save = useCallback(() => {
@@ -154,7 +156,12 @@ export function TopBar({
         </button>
       )}
 
-      <div className="segmented" role="tablist" aria-label="Ansicht" data-tour="views">
+      {/* "Arbeitsbereiche" on large screens: the areas in the middle, the views shrink to icons */}
+      {areas && !compact && <div className="spacer" />}
+      {areas && !compact && <AreaTabs placement="top" />}
+      {areas && !compact && <div className="spacer" />}
+
+      <div className={`segmented${areas ? ' icons-only' : ''}`} role="tablist" aria-label="Ansicht" data-tour="views">
         {VIEW_OPTIONS.map((option) => (
           <button
             key={option.mode}
@@ -170,7 +177,7 @@ export function TopBar({
         ))}
       </div>
 
-      <div className="spacer" />
+      {!(areas && !compact) && <div className="spacer" />}
 
       <div className="button-group" data-tour="undo">
         <button className="icon-button" disabled={!canUndo} onClick={() => project.undo()} title={`Rückgängig: ${undoLabel ?? '–'} (Strg+Z)`} aria-label="Rückgängig">

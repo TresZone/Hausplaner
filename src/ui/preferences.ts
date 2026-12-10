@@ -1,4 +1,4 @@
-import { DEFAULT_TOOL, type Theme, type ToolId, type ViewMode } from '../editor2d/editorState';
+import { DEFAULT_TOOL, type Theme, type ToolId, type UiLayout, type ViewMode } from '../editor2d/editorState';
 import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
 
 /** Small user preferences kept in the browser (not part of the project file). */
@@ -58,6 +58,11 @@ const VR_MIRROR_KEY = 'hausplaner.vrMirror';
 /** VR on a PC: show what the headset sees on the monitor too (off unless switched on). */
 export const loadVRMirror = (): boolean => read(VR_MIRROR_KEY) === '1';
 export const saveVRMirror = (on: boolean): void => write(VR_MIRROR_KEY, on ? '1' : '0');
+
+const LAYOUT_CHOSEN_KEY = 'hausplaner.layoutChosen';
+/** Whether the user has picked "Klassisch" or "Arbeitsbereiche" once (asked at the first start and in the tutorial). */
+export const layoutChosen = (): boolean => read(LAYOUT_CHOSEN_KEY) === '1';
+export const markLayoutChosen = (): void => write(LAYOUT_CHOSEN_KEY, '1');
 
 /** Whether the welcome screen was ever shown on this device. */
 export const welcomeSeen = (): boolean => read(WELCOME_KEY) === '1';
@@ -121,6 +126,8 @@ export type StartupBehavior = 'welcome' | 'restore' | 'new';
 export type StartView = 'auto' | ViewMode;
 
 export interface AppSettings {
+  /** Arrangement of the tools: "Klassisch" or "Arbeitsbereiche" (asked once, changeable in the settings). */
+  readonly layout: UiLayout;
   readonly startTool: ToolId;
   readonly startup: StartupBehavior;
   readonly startView: StartView;
@@ -129,6 +136,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  layout: 'classic',
   startTool: DEFAULT_TOOL,
   startup: 'welcome',
   startView: 'auto',
@@ -161,6 +169,7 @@ export function parseSettings(text: string | null): AppSettings {
     ? Math.min(LOOK_SENSITIVITY_MAX, Math.max(LOOK_SENSITIVITY_MIN, data.lookSensitivity))
     : DEFAULT_SETTINGS.lookSensitivity;
   return {
+    layout: pick(data.layout, ['classic', 'areas'] as const, DEFAULT_SETTINGS.layout),
     startTool: pick(data.startTool, TOOL_IDS, DEFAULT_SETTINGS.startTool),
     startup: migrateStartup(data.startup, data.version),
     startView: pick(data.startView, ['auto', '2d', 'split', '3d'] as const, DEFAULT_SETTINGS.startView),

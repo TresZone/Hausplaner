@@ -16,7 +16,10 @@ export function SidePanel() {
   const { editor } = useServices();
   const compact = useMediaQuery(COMPACT_QUERY);
   const selectionTitle = useSelectionTitle();
+  // "Arbeitsbereiche" on large screens: the furniture catalog of "Einrichten" sits on the left, this panel keeps the selection
+  const catalogLeft = useStore(editor, (s) => s.layout === 'areas' && s.workArea === 'furnish') && !compact;
   const catalog = useStore(editor, (s) => (s.tool === 'furniture' || s.tool === 'stairs' ? s.tool : null));
+  const panelFocus = useStore(editor, (s) => s.panelFocus);
   const showCatalog = catalog !== null;
   const [expanded, setExpanded] = useState(false);
   // The catalog opens the sheet; leaving the furniture tool closes it again
@@ -27,13 +30,19 @@ export function SidePanel() {
     if (catalog) setExpanded(true);
   }, [catalog]);
 
-  const content = catalog ? <CatalogPanel kind={catalog} onInserted={() => setExpanded(false)} /> : <PropertiesPanel />;
+  // A button asked for a group of the panel ("Dach"): on phones the sheet opens to show it
+  useEffect(() => {
+    if (panelFocus && compact) setExpanded(true);
+  }, [panelFocus, compact]);
+
+  const showsCatalog = catalog !== null && !(catalog === 'furniture' && catalogLeft);
+  const content = showsCatalog && catalog ? <CatalogPanel kind={catalog} onInserted={() => setExpanded(false)} /> : <PropertiesPanel />;
   const catalogTitle = catalog === 'stairs' ? 'Treppen' : 'Möbel';
-  const title = catalog ? catalogTitle : selectionTitle;
+  const title = showsCatalog ? catalogTitle : selectionTitle;
 
   if (!compact) {
     return (
-      <aside className="panel" data-tour="panel" aria-label={catalog ? catalogTitle : 'Eigenschaften'}>
+      <aside className="panel" data-tour="panel" aria-label={showsCatalog ? catalogTitle : 'Eigenschaften'}>
         {content}
       </aside>
     );

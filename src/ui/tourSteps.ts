@@ -1,10 +1,11 @@
 import { DEFAULT_HOUSE_NAME, loadSample, newNamedProject, type EditorServices } from '../editor2d/actions';
-import type { ToolId, ViewMode } from '../editor2d/editorState';
+import type { ToolId, UiLayout, ViewMode, WorkArea } from '../editor2d/editorState';
 import { hasContent } from '../io/autosave';
 import { showPlot } from '../editor2d/plotActions';
 import { worldToScreen } from '../editor2d/viewport';
 import { floorsBottomUp as floorsBottomUpOf } from '../model/stairs';
 import type { IconName } from './icons';
+import { enterArea } from './workAreas';
 
 /**
  * The guided tour ("Tutorial"): a list of steps that each point at one part of the app (marked with
@@ -38,6 +39,10 @@ export interface TourStep {
   readonly selectRoom?: boolean;
   /** Switch to the ground floor with nothing selected and zoom to the plot, so plan and panel show it ("Grundstück"). */
   readonly showPlot?: boolean;
+  /** Switch to the top floor with nothing selected and open the roof settings in the panel. */
+  readonly showRoof?: boolean;
+  /** Layout "Arbeitsbereiche": the work area the step talks about. */
+  readonly area?: WorkArea;
 }
 
 const click = (c: TourContext) => (c.touch ? 'Tippe' : 'Klicke');
@@ -45,13 +50,24 @@ const tap = (c: TourContext) => (c.touch ? 'tippst' : 'klickst');
 /** Phones: where a building tool is hidden ("Bauen" › …); big screens show it highlighted in the rail. */
 const inBuild = (c: TourContext, name: string) => (c.compact ? `Unter „Bauen“ › „${name}“. ` : '');
 
+const ROOF_STEP: TourStep = {
+  id: 'roof',
+  icon: 'roof',
+  title: 'Dach und Solar',
+  targets: ['roof', 'panel'],
+  tool: 'select',
+  view: 'plan',
+  showRoof: true,
+  text: 'Das Dach gehört zum obersten Geschoss: Satteldach, Pultdach oder Flachdach, Neigung und Ziegel. Darunter belegst du die Dachflächen mit Solarmodulen und siehst den Ertrag.',
+};
+
 /** Short texts on purpose: on small phones the card has to fit beside the part it explains. */
 export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'intro',
     icon: 'sample',
     title: 'Willkommen zur Tour',
-    text: 'In 21 kurzen Schritten lernst du alles Wichtige kennen. Die Tour bleibt offen, während du etwas ausprobierst. Aufhören kannst du jederzeit mit dem ×.',
+    text: 'In ein paar Minuten lernst du alles Wichtige kennen. Die Tour bleibt offen, während du etwas ausprobierst. Aufhören kannst du jederzeit mit dem ×.',
   },
   {
     id: 'menu',
@@ -157,6 +173,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     text: (c) =>
       `${inBuild(c, 'Treppe')}Gerade, L-Form oder Wendeltreppe wählen und in den Plan setzen. Die Deckenöffnung entsteht von selbst, das Geländer wählst du im Panel.`,
   },
+  ROOF_STEP,
   {
     id: 'furniture',
     icon: 'sofa',
@@ -166,8 +183,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     view: 'plan',
     text: (c) =>
       c.touch
-        ? 'Rund 100 Möbel bis hin zum Auto. Antippen setzt ein Möbel in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
-        : 'Rund 100 Möbel bis hin zum Auto. Wählen, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
+        ? 'Rund 125 Möbel bis hin zum Auto. Antippen setzt ein Möbel in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
+        : 'Rund 125 Möbel bis hin zum Auto. Wählen, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
   },
   {
     id: 'site',
@@ -177,7 +194,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'site',
     view: 'plan',
     text: (c) =>
-      `Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben bei „Fläche“ wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Hecken ziehst du mit „Hecke“, Bäume und Gartenmöbel findest du über „Pflanzen & Möbel“.`,
+      `Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben bei „Fläche“ wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Hecken ziehst du mit „Hecke“, Bäume und Gartenmöbel findest du über „Pflanzen & Möbel“, ein Hang entsteht aus Höhenpunkten.`,
   },
   {
     id: 'plot',
@@ -239,15 +256,131 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: 'done',
     icon: 'check',
     title: 'Geschafft!',
-    text: 'Jetzt kennst du das Wichtigste. Die Tour findest du jederzeit wieder unter Menü › Einstellungen. Viel Spaß beim Planen!',
+    text: 'Jetzt kennst du das Wichtigste. Tour und Ansicht (Klassisch oder Arbeitsbereiche) findest du jederzeit unter Menü › Einstellungen. Viel Spaß beim Planen!',
   },
 ];
+
+const shared = (id: string): TourStep => {
+  const found = TOUR_STEPS.find((entry) => entry.id === id);
+  if (!found) throw new Error(`Tour step ${id} missing`);
+  return found;
+};
+
+/**
+ * The tour for the layout "Arbeitsbereiche": the same app, explained area by area (Bauen, Einrichten, Garten,
+ * Grundstück). Steps that look the same in both layouts (menu, views, 3D …) are shared.
+ */
+export const AREA_TOUR_STEPS: readonly TourStep[] = [
+  shared('intro'),
+  shared('menu'),
+  shared('views'),
+  {
+    id: 'areas',
+    icon: 'select',
+    title: 'Vier Arbeitsbereiche',
+    targets: ['areas'],
+    view: 'plan',
+    area: 'build',
+    text: (c) =>
+      `Bauen, Einrichten, Garten und Grundstück. Jeder Bereich zeigt nur seine Werkzeuge${c.compact ? ' oben im Plan' : ' links'} und im Panel nur, was dazugehört. Gewechselt wird mit einem ${c.touch ? 'Tipp' : 'Klick'}.`,
+  },
+  {
+    id: 'wall',
+    icon: 'wall',
+    title: 'Bauen: Wände',
+    targets: ['tool-wall'],
+    tool: 'wall',
+    view: 'plan',
+    area: 'build',
+    text: (c) =>
+      `${click(c)} die Ecken nacheinander, ein ${c.touch ? 'Tipp' : 'Klick'} auf den ersten Punkt schließt den Raum. ` +
+      `Beenden mit „Fertig“${c.touch ? ' oder langem Drücken' : ', Doppelklick oder Rechtsklick'}.`,
+  },
+  { ...shared('tool-options'), area: 'build' },
+  {
+    id: 'openings',
+    icon: 'door',
+    title: 'Bauen: Türen und Fenster',
+    targets: ['tool-door'],
+    tool: 'door',
+    view: 'plan',
+    area: 'build',
+    text: (c) => `${click(c)} auf eine Wand: Die Tür öffnet zu der Seite, auf der du ${tap(c)}. Fenster gehen genauso, die Größe wählst du oben.`,
+  },
+  {
+    id: 'stairs',
+    icon: 'stairs',
+    title: 'Bauen: Treppen',
+    targets: ['tool-stairs', 'panel'],
+    tool: 'stairs',
+    view: 'plan',
+    area: 'build',
+    text: 'Gerade, L-Form oder Wendeltreppe wählen und in den Plan setzen. Die Deckenöffnung entsteht von selbst, das Geländer wählst du im Panel.',
+  },
+  { ...ROOF_STEP, targets: ['roof', 'tool-roof', 'panel'], area: 'build', text: '„Dach“ zeigt das oberste Geschoss mit den Einstellungen fürs Dach: Form, Neigung und Ziegel. Darunter belegst du die Dachflächen mit Solarmodulen und siehst den Ertrag.' },
+  { ...shared('floors'), area: 'build' },
+  {
+    id: 'furniture',
+    icon: 'sofa',
+    title: 'Einrichten: Möbel',
+    targets: ['catalog', 'panel', 'tool-furniture'],
+    tool: 'furniture',
+    view: 'plan',
+    area: 'furnish',
+    text: (c) =>
+      c.touch
+        ? 'Rund 125 Möbel bis hin zum Auto. Antippen setzt ein Möbel in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
+        : 'Rund 125 Möbel bis hin zum Auto, links immer griffbereit. Wählen, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
+  },
+  {
+    id: 'rooms',
+    icon: 'palette',
+    title: 'Einrichten: Böden und Farben',
+    targets: ['panel'],
+    tool: 'select',
+    view: 'plan',
+    area: 'furnish',
+    selectRoom: true,
+    text: (c) =>
+      `Räume entstehen von selbst, sobald Wände eine Fläche umschließen. ${click(c)} einen Raum an: Hier wählst du Name, Boden, Wände und Decke.${c.compact ? ' Antippen klappt das Panel auf.' : ''}`,
+  },
+  shared('undo'),
+  {
+    id: 'site',
+    icon: 'garden',
+    title: 'Garten',
+    targets: ['area-tools', 'toolrail'],
+    tool: 'site',
+    view: 'plan',
+    area: 'garden',
+    text: (c) =>
+      `„Fläche“ zeichnet Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben wählen und die Ecken ${c.touch ? 'antippen' : 'anklicken'}. Dazu gibt es Hecken, Pflanzen und Gartenmöbel und Höhenpunkte für einen Hang.`,
+  },
+  {
+    ...shared('plot'),
+    area: 'plot',
+    text:
+      'Unter „Grundstück“ lädst du im Online-Modus dein Grundstück per Adresse oder Flurstück vom Land Hessen, platzierst das Haus darauf und holst Umgebung und Luftbild. ' +
+      'Dieses Beispiel ist erfunden und kommt nicht aus dem Internet.',
+  },
+  shared('view3d'),
+  shared('realistic'),
+  shared('walk'),
+  shared('photo'),
+  shared('save'),
+  shared('done'),
+];
+
+/** The tour that fits the layout the user works with. */
+export const tourStepsFor = (layout: UiLayout): readonly TourStep[] => (layout === 'areas' ? AREA_TOUR_STEPS : TOUR_STEPS);
 
 export const stepText = (step: TourStep, context: TourContext): string =>
   typeof step.text === 'function' ? step.text(context) : step.text;
 
 /** What the tour changed and has to put back at the end. */
 export interface TourSession {
+  /** The steps of this tour (they depend on the layout). */
+  readonly steps: readonly TourStep[];
   /** The plan was empty and the sample house was opened for the tour. */
   readonly loadedSample: boolean;
   readonly previousTool: ToolId;
@@ -256,10 +389,10 @@ export interface TourSession {
 
 /** Starts the tour: an empty plan is replaced by the sample house, so there is something to see. */
 export function beginTour(services: EditorServices): TourSession {
-  const { tool, viewMode } = services.editor.get();
+  const { tool, viewMode, layout } = services.editor.get();
   const loadedSample = !hasContent(services.project.project);
   if (loadedSample) loadSample(services);
-  return { loadedSample, previousTool: tool, previousView: viewMode };
+  return { steps: tourStepsFor(layout), loadedSample, previousTool: tool, previousView: viewMode };
 }
 
 /** View that shows what a step needs, starting from the current one (keeps it when it already fits). */
@@ -273,12 +406,19 @@ export function viewForStep(need: TourStep['view'], current: ViewMode, compact: 
 /** Switches tool, view and selection for a step. */
 export function applyTourStep(services: EditorServices, step: TourStep, compact: boolean): void {
   const { editor, project } = services;
+  // "Arbeitsbereiche": first the area, so its tools are on screen
+  if (step.area && editor.get().layout === 'areas') enterArea(services, step.area);
   const state = editor.get();
   const patch: Parameters<typeof editor.set>[0] = {};
   if (step.tool && state.tool !== step.tool) Object.assign(patch, { tool: step.tool, placingItemId: null });
   const view = viewForStep(step.view, state.viewMode, compact);
   if (view !== state.viewMode) Object.assign(patch, { viewMode: view });
-  if (step.showPlot) {
+  if (step.showRoof) {
+    const top = floorsBottomUpOf(project.project).at(-1);
+    if (top && state.activeFloorId !== top.id) Object.assign(patch, { activeFloorId: top.id });
+    if (state.selectedIds.length > 0) Object.assign(patch, { selectedIds: [] });
+    Object.assign(patch, { panelFocus: 'roof' });
+  } else if (step.showPlot) {
     const ground = floorsBottomUpOf(project.project)[0];
     if (ground && state.activeFloorId !== ground.id) Object.assign(patch, { activeFloorId: ground.id });
     if (state.selectedIds.length > 0) Object.assign(patch, { selectedIds: [] });
