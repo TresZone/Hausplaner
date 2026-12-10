@@ -56,10 +56,10 @@ export function controllerLabels(handedness: Handedness): ControllerLabel[] {
       : { title: 'Rechter Stick', text: 'zur Seite: drehen · vor: Teleport' };
   return [
     { title: handedness === 'left' ? 'LINKS (L)' : 'RECHTS (R)', text: 'diese Hand', at: { x: 0.0, y: 0.015, z: -0.175 }, anchor: { x: 0, y: 0.005, z: -0.075 } },
-    { ...stick, at: { x: -0.1, y: -0.03, z: -0.12 }, anchor: onFace('stick') },
-    { title: letters.primary, text: 'Tür · hinsetzen · aufstehen', at: { x: 0.11, y: 0.02, z: -0.085 }, anchor: onFace('primary') },
-    { title: letters.secondary, text: 'Beschriftung ein / aus', at: { x: 0.1, y: -0.035, z: -0.14 }, anchor: onFace('secondary') },
-    { title: 'Trigger (Zeigefinger)', text: 'Tür · hinsetzen · aufstehen', at: { x: -0.09, y: -0.08, z: -0.035 }, anchor: TRIGGER },
+    { ...stick, at: { x: 0.1, y: -0.03, z: -0.12 }, anchor: onFace('stick') },
+    { title: letters.primary, text: 'Tür · hinsetzen · aufstehen', at: { x: -0.11, y: 0.02, z: -0.085 }, anchor: onFace('primary') },
+    { title: letters.secondary, text: 'Beschriftung ein / aus', at: { x: -0.1, y: -0.035, z: -0.14 }, anchor: onFace('secondary') },
+    { title: 'Trigger (Zeigefinger)', text: 'Tür · hinsetzen · aufstehen', at: { x: 0.09, y: -0.08, z: -0.035 }, anchor: TRIGGER },
   ].map((label) => ({ ...label, at: mirrorFor(handedness, label.at), anchor: mirrorFor(handedness, label.anchor) }));
 }
 

@@ -16,15 +16,18 @@ export const CONTROLLER_LAYOUT = {
   headTilt: 0.55,
   /** Height of the face with stick and buttons (along −z, before the tilt). */
   faceZ: -0.066,
-  /** Spots on the face (x, y) where the thumb rests. */
+  /**
+   * Spots on the face (x, y) where the thumb rests. Like on the real Quest controller the stick sits on the
+   * outer side (+x, the back of the hand) and A / B (X / Y) on the inner side, towards the other hand.
+   */
   thumbSpots: {
-    stick: { x: -0.011, y: -0.02 },
-    primary: { x: 0.012, y: -0.004 },
-    secondary: { x: 0.018, y: -0.022 },
-    rest: { x: -0.012, y: 0.006 },
+    stick: { x: 0.011, y: -0.02 },
+    primary: { x: -0.012, y: -0.004 },
+    secondary: { x: -0.018, y: -0.022 },
+    rest: { x: 0.012, y: 0.006 },
   } satisfies Record<ThumbSpot, Vec2>,
   /** Small menu / home button below the buttons. */
-  menu: { x: 0.004, y: 0.011 },
+  menu: { x: -0.004, y: 0.011 },
   /** Trigger under the front of the head, sticking out in front of the handle (the index finger's place). */
   trigger: { x: 0, y: -0.044, z: -0.047 },
   /** How far the trigger moves back towards the handle when pulled all the way. */
