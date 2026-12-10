@@ -48,6 +48,7 @@ import { boxCorners } from '../model/parcels';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
 import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache, applySurfaceTextures } from './textureCache';
+import { variationFor } from './antiTiling';
 import { type WalkStatus, WalkMode } from './walk/WalkMode';
 import { DoorStates, ensureDoorStart } from './walk/doors';
 import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyMovingDoor } from './doors';
@@ -1235,8 +1236,8 @@ export class Viewer3D {
     }
     this.lighting.updateSunShadowBias();
     this.textures.anisotropy = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
-    // Hiding the photo repeats costs extra texture reads: phones and the lowest level only get the soft patches
-    this.textures.variation = this.qualityLevel === 'low' || (this.lowMemoryDevice && this.qualityLevel !== 'high') ? 'light' : 'full';
+    // Hiding the photo repeats costs extra texture reads: only the lowest level gets just the soft patches
+    this.textures.variation = variationFor(this.qualityLevel);
     // Phones and tablets keep the small photos: their browsers reload the page when graphics memory runs short.
     // Taking a photo keeps the size of the quality level, so the photo does not wait for other files.
     this.surfaces.configure(this.mode, profile.textureSize, this.lowMemoryDevice ? 512 : QUALITY_PROFILES[this.qualityLevel].photoSize);

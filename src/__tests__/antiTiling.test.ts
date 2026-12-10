@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { findSurfaceMaterial } from '../catalog/materials';
 import { PHOTO_TEXTURES, type PhotoFamily, photoFamilyOf, photoRepeat } from '../catalog/photoTextures';
-import { type AntiTilingLook, antiTilingKey, antiTilingShader, applyAntiTiling } from '../viewer3d/antiTiling';
+import { type AntiTilingLook, antiTilingKey, antiTilingShader, applyAntiTiling, variationFor } from '../viewer3d/antiTiling';
 import { photoLook } from '../viewer3d/textureCache';
 
 const lawn: AntiTilingLook = { tiling: 'free', textureSize: 2, repeatSize: 2, patches: 0.16, dry: 0.45, level: 'full' };
@@ -94,5 +94,13 @@ describe('anti-tiling of the photo textures', () => {
 
     applyAntiTiling(material, null);
     expect(material.customProgramCacheKey()).toBe('');
+  });
+});
+
+describe('anti-tiling on phones', () => {
+  it('hides the repeats on every level but the lowest (a phone lawn showed the photo grid every 2–3 m)', () => {
+    expect(variationFor('high')).toBe('full');
+    expect(variationFor('medium')).toBe('full');
+    expect(variationFor('low')).toBe('light');
   });
 });

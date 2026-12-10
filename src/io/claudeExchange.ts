@@ -1,8 +1,9 @@
 import { CATALOG, CATEGORIES } from '../catalog/catalog';
 import { DOOR_FINISHES, DOOR_STYLES, FRAME_COLORS } from '../catalog/doors';
+import { STAIR_CONSTRUCTIONS } from '../catalog/stairs';
 import { SURFACE_MATERIALS } from '../catalog/materials';
 import type { Command } from '../model/commands';
-import { MODEL_VERSION, type Project } from '../model/types';
+import { MODEL_VERSION, type Project, STAIR_RAILING_STYLES } from '../model/types';
 import { type ParsedProject, ProjectFormatError, readProjectData, serializeProject } from './projectJson';
 
 /**
@@ -44,8 +45,13 @@ export function formatSummary(): string {
     '  Was es im Katalog nicht gibt (Wärmepumpe, Zählerschrank, Einbauschrank …): "catalogId":"placeholder" mit "label" (Text), optional "color" ("#rrggbb"); Grundmaß 100×100×100, scale = Größe in Metern.',
     '  Treppen sind Möbel (Kategorie Treppen) und gehen von vorne (unterste Stufe, +y) nach hinten (−y) nach oben; sie stehen im unteren Stockwerk.',
     '  Treppen aus echten Plänen als "catalogId":"stair-custom" mit "stair":{"shape":"straight"|"l"|"u","turn":"left"|"right","width" (Laufbreite),"risers" (Steigungen),"tread" (Auftritt),"landingAfter" (Steigungen vor dem Podest; gerade: 0 = ohne),"landingDepth" (gerade: Podestlänge, U: Podesttiefe),"gap" (U: Treppenauge)}; bei stair-custom kein "scale" (Grundfläche nur über die Maße, z. B. U: Breite = 2 × width + gap), Katalogtreppen nicht stauchen.',
-    '- Dach (nur oberstes Stockwerk): {"kind":"gable"|"shed"|"flat","pitch" (Grad),"overhang" (cm),"ridge":"x"|"y"}. Flachdach folgt dem Umriss; eingeschossige Teile ohne Geschoss darüber bekommen automatisch ein Flachdach.',
-    '- Garten und Umgebung (site.areas[]): {"id","kind":"lawn"|"terrace"|"paving"|"gravel"|"bed"|"water"|"road"|"sidewalk"|"neighbour","polygon":[Punkte]}; Nachbarhaus optional "height" in cm.',
+    `  Treppen optional: "railing" (${STAIR_RAILING_STYLES.join('|')}; Geländer an freien Seiten und um das Treppenloch) und "construction" (${STAIR_CONSTRUCTIONS.join('|')}: massiv, schwebende Stufen, mit Abstellraum).`,
+    '  Lampen optional "brightness" (0–3, 1 = normal). Hecken, offene Regale und Sichtschutz wachsen beim Strecken mit: eine 6 m lange Hecke ist "hedge" mit scale.x = 3.',
+    '- Dach (nur oberstes Stockwerk): {"kind":"gable"|"shed"|"flat","pitch" (Grad),"overhang" (cm),"ridge":"x"|"y"}, optional "flipped" (Pultdach: hohe Seite gegenüber), "materialId" (Eindeckung). Flachdach folgt dem Umriss; eingeschossige Teile ohne Geschoss darüber bekommen automatisch ein Flachdach.',
+    '  Solarmodule optional: "solar":{"faces":["a"] oder ["a","b"] (Dachflächen),"module":{"length":172,"width":113,"watts":430},"portrait":true,"margin":30}; die App belegt die Flächen selbst.',
+    '- Garten und Umgebung (site.areas[]): {"id","kind":"lawn"|"terrace"|"paving"|"gravel"|"bed"|"water"|"road"|"sidewalk"|"neighbour","polygon":[Punkte]}; Nachbarhaus optional "height" in cm. Bäume und Gartenmöbel sind Möbel im Erdgeschoss.',
+    '- Hanggelände optional: "site":{"terrain":{"points":[{"id","position":{"x","y"},"height" (cm über dem Fußboden EG, negativ = tiefer)}]}}; ohne terrain ist das Gelände eben.',
+    '- Grundstück, Lage und amtliche Höhen ("mode", site.parcels, site.geo, site.terrain.grid) erzeugt die App selbst: beim Schreiben weglassen bzw. aus dem aktuellen Plan unverändert übernehmen.',
     '- Wandfarben: "materialLeftId"/"materialRightId" an der Wand (links = Seite, auf die die Wandrichtung um +90° gedreht zeigt; bei einer Wand von links nach rechts ist das UNTEN).',
     '',
     'Möbel-Katalog (catalogId (Name, Breite×Tiefe×Höhe in cm)):',

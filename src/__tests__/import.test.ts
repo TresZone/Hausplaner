@@ -8,7 +8,9 @@ import { parseProject, parseProjectWithReport, ProjectFormatError, serializeProj
 import { createEmptyProject } from '../model/factory';
 import { ProjectStore } from '../model/projectStore';
 import { createSampleProject } from '../model/sampleProject';
-import { MODEL_VERSION } from '../model/types';
+import { MODEL_VERSION, STAIR_RAILING_STYLES } from '../model/types';
+import { DOOR_STYLES } from '../catalog/doors';
+import { STAIR_CONSTRUCTIONS } from '../catalog/stairs';
 
 // Files in docs/ that a foreign tool (or a Claude chat) uses to write plans (read as plain text)
 import example from '../../docs/beispiel-plan.hausplan.json?raw';
@@ -111,6 +113,33 @@ describe('editing with Claude via the clipboard', () => {
     expect(prompt).toContain('```json');
     // The plan inside the prompt is the real file and can be read back
     expect(parsePastedProject(prompt).project).toEqual(sample);
+  });
+
+  it('covers every feature a hand-written plan may use, in the prompt and in docs/PLAN-FORMAT.md', () => {
+    // Written as code in the description: `railing`, "railing", `mirrored: true`, site.terrain.points
+    const mentioned = (name: string) => new RegExp(`[\`".]${name.replace(/-/g, '\\-')}[\`":]`);
+    // Fields of the model that Claude may write (all others are written by the app itself)
+    const fields = [
+      'elevation', 'height', 'thickness', 'materialLeftId', 'materialRightId', 'wallId', 'offset', 'sillHeight',
+      'swingFlipped', 'hingeFlipped', 'doorStyle', 'doorFinish', 'frameInside', 'frameOutside', 'floorMaterialId',
+      'ceilingMaterialId', 'catalogId', 'rotation', 'scale', 'mirrored', 'label', 'color', 'brightness', 'railing',
+      'stair', 'construction', 'landingAfter', 'landingDepth', 'gap', 'roof', 'pitch', 'overhang', 'ridge', 'flipped',
+      'materialId', 'solar', 'terrain', 'points',
+    ];
+    const prompt = buildClaudePrompt(null, '');
+    for (const field of fields) {
+      expect(prompt, field).toContain(`"${field}"`);
+      expect(formatDescription, field).toMatch(mentioned(field));
+    }
+    const values = [
+      ...DOOR_STYLES.map((style) => style.id), ...STAIR_RAILING_STYLES, ...STAIR_CONSTRUCTIONS,
+      'gable', 'shed', 'flat', 'lawn', 'terrace', 'paving', 'gravel', 'bed', 'water', 'road', 'sidewalk', 'neighbour',
+      'straight', 'placeholder', 'stair-custom',
+    ];
+    for (const value of values) {
+      expect(prompt, value).toContain(value);
+      expect(formatDescription, value).toMatch(mentioned(value));
+    }
   });
 
   it('asks for a new plan when the current one is not included', () => {
