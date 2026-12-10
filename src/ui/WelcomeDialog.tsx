@@ -37,6 +37,7 @@ export function WelcomeDialog({
   onNew,
   onOpen,
   onDismiss,
+  update,
 }: {
   /** The plan that is open behind the welcome screen (the last one, restored). */
   project: Project;
@@ -50,6 +51,8 @@ export function WelcomeDialog({
   onOpen: () => Promise<boolean>;
   /** Esc on the first start: just close (the plan stays empty). */
   onDismiss: () => void;
+  /** Notice of a new version, shown at the bottom of the card (nothing when there is none). */
+  update?: ReactNode;
 }) {
   // The screen keeps showing the plan it opened with, also while it fades out after "Neue Zeichnung"
   const [project] = useState(currentProject);
@@ -205,6 +208,7 @@ export function WelcomeDialog({
             Tutorial starten
           </button>
         )}
+        {update}
       </div>
     </div>
   );

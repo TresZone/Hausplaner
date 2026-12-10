@@ -7,6 +7,10 @@ import { useStore } from '../utils/store';
 import { Icon } from './icons';
 import { NumberField } from './NumberField';
 
+/** Download center of the land survey office of Hessen, folder of the terrain model DGM1 (opens in a new tab). */
+export const DGM_DOWNLOAD_URL =
+  'https://gds.hessen.de/INTERSHOP/web/WFS/HLBG-Geodaten-Site/de_DE/-/EUR/ViewDownloadcenter-Start?path=3D-Daten/Digitales%20Gel%C3%A4ndemodell%20(DGM1)';
+
 /**
  * "Gelände" in the panel of the ground floor (nothing selected, format 12): flat ground, a slope from height
  * points or the heights of an official terrain model (format 13), and how high the house stands above it.
@@ -62,9 +66,13 @@ export function TerrainSection({ services }: { services: EditorServices }) {
         )}
       </div>
       <p className="note">
+        {importable ? 'Echte Höhen: Beim Land Hessen kostenlos das ' : 'Echte Höhen aus einer Datei gehen, sobald das Grundstück geladen ist. Kostenlos gibt es sie beim Land Hessen: '}
+        <a href={DGM_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+          Geländemodell DGM1 im Downloadcenter
+        </a>
         {importable
-          ? 'Echte Höhen: Beim Land Hessen kostenlos die DGM1-Kachel deines Grundstücks als GeoTIFF herunterladen (Geodaten online, gds.hessen.de › Downloadcenter › 3D-Daten › DGM1) und hier öffnen, auch als ZIP. Die Datei bleibt auf deinem Gerät.'
-          : 'Echte Höhen aus einer Datei (DGM1 Hessen) gehen, sobald das Grundstück geladen ist.'}
+          ? ' für die Gemeinde deines Grundstücks herunterladen (ZIP mit GeoTIFF-Dateien) und hier öffnen. Die Datei bleibt auf deinem Gerät.'
+          : ' (ZIP mit GeoTIFF-Dateien, pro Gemeinde).'}
       </p>
       {!grid && (
         <p className="note">
