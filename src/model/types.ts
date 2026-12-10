@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 11;
+export const MODEL_VERSION = 12;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -145,7 +145,30 @@ export interface Site {
   readonly geo?: GeoReference;
   /** Land parcels ("Flurstücke") around the house (format 6): the own plot and its neighbours. */
   readonly parcels?: readonly Parcel[];
+  /** Shape of the ground (format 12): height points of a slope. Missing or without points: flat ground. */
+  readonly terrain?: Terrain;
 }
+
+/**
+ * The ground around the house (format 12), described by height points ("Höhenpunkte"). Between the points the
+ * ground runs in straight slopes (a triangle net, as surveyors draw it, see model/terrain.ts); beyond the outer
+ * points it keeps the height of the nearest edge. All heights refer to ±0 = finished floor of the ground floor
+ * (the level of the floors with elevation 0), so the house itself never moves.
+ */
+export interface Terrain {
+  readonly points: readonly TerrainPoint[];
+}
+
+/** A known height of the ground at a point of the plan. */
+export interface TerrainPoint {
+  readonly id: Id;
+  readonly position: Vec2;
+  /** Height of the ground above ±0 (cm); negative: below the ground floor. */
+  readonly height: number;
+}
+
+/** Lowest and highest height of a terrain point (cm): 50 m below and above the ground floor. */
+export const TERRAIN_HEIGHT_RANGE = [-5000, 5000] as const;
 
 /**
  * Link between the plan and the official coordinate system ETRS89 / UTM zone 32N (EPSG:25832, meters),

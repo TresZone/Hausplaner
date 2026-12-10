@@ -27,6 +27,7 @@ import {
   setRoof,
   setNeighbourHeight,
   setSiteAreaKind,
+  setTerrainHeight,
   setLampBrightness,
   setObjectProperties,
   setOpeningProperties,
@@ -47,7 +48,7 @@ import { FrameColorPicker } from './FrameColorPicker';
 import { StairRailingPicker } from './StairRailingPicker';
 import { StairConfigEditor } from './StairConfigEditor';
 import { PlanOrientation } from './PlanOrientation';
-import { NEIGHBOUR_HEIGHT, type Floor, type Opening, type PlacedObject, type Roof, type RoofKind, type Room, type SiteArea, type Wall } from '../model/types';
+import { NEIGHBOUR_HEIGHT, type Floor, type Opening, type PlacedObject, type Roof, type RoofKind, type Room, type SiteArea, type TerrainPoint, TERRAIN_HEIGHT_RANGE, type Wall } from '../model/types';
 import { DEFAULT_ROOF, MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
 import { SITE_KINDS, siteKindInfo } from '../editor2d/renderer';
@@ -60,6 +61,7 @@ import { Icon } from './icons';
 import { MaterialPicker } from './MaterialPicker';
 import { NumberField } from './NumberField';
 import { PlotSection } from './PlotSection';
+import { TerrainSection } from './TerrainSection';
 import { SolarSettings } from './SolarSettings';
 
 /** Same value for all items -> that value, otherwise null ("mixed"). */
@@ -128,6 +130,7 @@ export function useSelectionTitle(): string {
   const count = selectionCount(selection);
   if (count === 0) return `${floor.name} · ${formatSquareMeters(floorArea(floor))}`;
   if (count === 1 && siteAreas[0]) return siteKindInfo(siteAreas[0].kind).name;
+  if (count === selection.terrainPoints.length) return count === 1 ? 'Höhenpunkt' : `${count} Höhenpunkte`;
   if (count === 1 && objects[0]) return objectItem(objects[0]).name;
   if (count === 1 && rooms[0]) return rooms[0].name;
   if (count === 1 && walls[0]) return 'Wand';
@@ -160,6 +163,8 @@ export function PropertiesPanel() {
     content = <ObjectProperties services={services} objects={selection.objects} />;
   else if (selection.siteAreas.length === count)
     content = <SiteAreaProperties services={services} areas={selection.siteAreas} />;
+  else if (selection.terrainPoints.length === count)
+    content = <TerrainPointProperties services={services} points={selection.terrainPoints} />;
   else if (selection.rooms.length === 1 && count === 1 && selection.rooms[0])
     content = <RoomProperties services={services} room={selection.rooms[0]} />;
   else content = <h2>{count} Elemente</h2>;
@@ -188,6 +193,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
       <h2>{floor.name}</h2>
       <HouseName services={services} />
       {groundFloor(project)?.id === floor.id && <PlotSection services={services} />}
+      {groundFloor(project)?.id === floor.id && <TerrainSection services={services} />}
       <FloorSettings services={services} floor={floor} />
       <dl className="facts">
         <dt>Wände</dt>
@@ -915,6 +921,28 @@ function SiteAreaProperties({ services, areas }: { services: EditorServices; are
         ))}
       </div>
       <p className="note">Fläche verschieben: ziehen. Ecken: an den Punkten ziehen.</p>
+    </>
+  );
+}
+
+/** Height points of the terrain (format 12): their height above ±0. */
+function TerrainPointProperties({ services, points }: { services: EditorServices; points: readonly TerrainPoint[] }) {
+  const ids = points.map((point) => point.id);
+  return (
+    <>
+      <h2>{points.length === 1 ? 'Höhenpunkt' : `${points.length} Höhenpunkte`}</h2>
+      <NumberField
+        label="Höhe über ±0"
+        value={common(points, (point) => point.height)}
+        unit="cm"
+        min={TERRAIN_HEIGHT_RANGE[0]}
+        onCommit={(height) => setTerrainHeight(services, ids, height)}
+      />
+      <p className="note">
+        ±0 ist der Fußboden im Erdgeschoss. Liegt das Gelände hier tiefer, gib eine negative Zahl ein (z. B. −80 für 80 cm tiefer).
+        Zwischen den Höhenpunkten verläuft das Gelände gerade; ein einzelner Punkt hebt oder senkt das ganze Gelände.
+      </p>
+      <p className="note">Verschieben: ziehen. Weitere Punkte setzt du im Garten-Werkzeug unter „Höhenpunkt“.</p>
     </>
   );
 }

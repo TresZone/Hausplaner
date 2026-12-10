@@ -5,7 +5,8 @@ import { addOpening, addWalls, movePoints, updateObjects, updateOpenings, type O
 import { createOpening, createWall } from '../model/factory';
 import { canPlaceOpening, clampOffset } from '../model/openings';
 import { samePoint } from '../model/queries';
-import type { Floor, Id, Opening, OpeningKind, PlacedObject, SiteArea, Wall } from '../model/types';
+import type { Floor, Id, Opening, OpeningKind, PlacedObject, SiteArea, TerrainPoint, Wall } from '../model/types';
+import { terrainContours } from '../model/terrain';
 import { floorBelow, stairCutouts, stairRailings } from '../model/stairs';
 import { pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { degToRad, roundToStep } from '../utils/math';
@@ -23,10 +24,12 @@ import {
   activeFloor,
   addHedgeLine,
   addSiteArea,
+  addTerrainPoint,
   deleteSelection,
   groundFloor,
   moveSiteAreaPoint,
   moveSiteAreas,
+  moveTerrainPoints,
   duplicateObjects,
   fitView,
   placeCatalogItem,
@@ -69,6 +72,7 @@ type PressTarget =
   | { readonly type: 'room'; readonly id: Id }
   | { readonly type: 'site'; readonly id: Id }
   | { readonly type: 'siteCorner'; readonly id: Id; readonly index: number }
+  | { readonly type: 'height'; readonly id: Id }
   | { readonly type: 'empty' };
 
 type Interaction =
@@ -140,7 +144,8 @@ type Interaction =
       readonly floor: Floor;
     }
   | { readonly kind: 'dragSite'; readonly mergeKey: string; readonly startWorld: Vec2; readonly areas: readonly SiteArea[] }
-  | { readonly kind: 'dragSiteCorner'; readonly mergeKey: string; readonly area: SiteArea; readonly index: number };
+  | { readonly kind: 'dragSiteCorner'; readonly mergeKey: string; readonly area: SiteArea; readonly index: number }
+  | { readonly kind: 'dragHeight'; readonly mergeKey: string; readonly startWorld: Vec2; readonly points: readonly TerrainPoint[] };
 
 const PREVIEW_OBJECT_ID = '__preview__';
 /** Smallest size (cm) furniture can be shrunk to by dragging a corner. */
@@ -434,6 +439,22 @@ export class EditorController {
     return null;
   }
 
+  /** Height point of the terrain under the cursor (format 12). */
+  private terrainPointAt(world: Vec2): TerrainPoint | null {
+    if (!this.siteVisible) return null;
+    const points = this.services.project.project.site.terrain?.points ?? [];
+    let best: TerrainPoint | null = null;
+    let bestDistance = this.pickTolerance * 1.5;
+    for (const point of points) {
+      const d = distance(world, point.position);
+      if (d <= bestDistance) {
+        best = point;
+        bestDistance = d;
+      }
+    }
+    return best;
+  }
+
   /** The single selected garden area. */
   private selectedSiteArea(): SiteArea | null {
     if (this.state.tool !== 'select' || this.state.selectedIds.length !== 1 || !this.siteVisible) return null;
@@ -450,6 +471,8 @@ export class EditorController {
       const index = area.polygon.findIndex((corner) => distance(world, corner) <= this.pickTolerance);
       if (index >= 0) return { type: 'siteCorner', id: area.id, index };
     }
+    const height = this.terrainPointAt(world);
+    if (height) return { type: 'height', id: height.id };
     const handle = this.handleAt(world);
     if (handle) return { type: 'handle', ...handle };
     const opening = this.openingAt(world);
@@ -554,7 +577,8 @@ export class EditorController {
       this.interaction.kind === 'dragWalls' ||
       this.interaction.kind === 'dragOpening' ||
       this.interaction.kind === 'dragObjects' ||
-      this.interaction.kind === 'dragSite'
+      this.interaction.kind === 'dragSite' ||
+      this.interaction.kind === 'dragHeight'
     )
       cursor = 'move';
     else if (this.interaction.kind === 'rotateObject') cursor = 'grabbing';
@@ -745,6 +769,9 @@ export class EditorController {
       case 'dragSiteCorner':
         this.updateSiteCornerDrag(interaction, this.toWorld(screen));
         return;
+      case 'dragHeight':
+        this.updateHeightDrag(interaction, this.toWorld(screen));
+        return;
       case 'idle':
         this.updateHover(screen);
     }
@@ -917,7 +944,8 @@ export class EditorController {
         target.type === 'wall' ||
         target.type === 'room' ||
         target.type === 'object' ||
-        target.type === 'site'
+        target.type === 'site' ||
+        target.type === 'height'
           ? target.id
           : null;
       if (target.type === 'siteCorner') {
@@ -951,7 +979,8 @@ export class EditorController {
       target.type === 'opening' ||
       target.type === 'room' ||
       target.type === 'object' ||
-      target.type === 'site'
+      target.type === 'site' ||
+      target.type === 'height'
     ) {
       if (additive) {
         const next = selectedIds.includes(target.id)
@@ -1045,6 +1074,14 @@ export class EditorController {
       const area = this.services.project.project.site.areas.find((candidate) => candidate.id === target.id);
       if (!area) return;
       this.interaction = { kind: 'dragSiteCorner', mergeKey, area, index: target.index };
+    } else if (target.type === 'height') {
+      let selected = this.state.selectedIds;
+      if (!selected.includes(target.id)) {
+        selected = [target.id];
+        this.services.editor.set({ selectedIds: selected });
+      }
+      const points = (this.services.project.project.site.terrain?.points ?? []).filter((point) => selected.includes(point.id));
+      this.interaction = { kind: 'dragHeight', mergeKey, startWorld: this.toWorld(press.start), points };
     } else {
       this.interaction = { kind: 'idle' }; // box selection may follow in a later phase
     }
@@ -1120,6 +1157,20 @@ export class EditorController {
     moveSiteAreas(this.services, drag.areas, delta, drag.mergeKey);
   }
 
+  /** Moves the selected height points; the dragged one snaps to the grid. */
+  private updateHeightDrag(drag: Extract<Interaction, { kind: 'dragHeight' }>, world: Vec2): void {
+    const reference = drag.points[0]?.position;
+    if (!reference) return;
+    const moved = add(reference, sub(world, drag.startWorld));
+    const delta = sub(this.snap(moved).point, reference);
+    this.publishStatus(world, 'none');
+    if (Math.abs(delta.x) < 1e-9 && Math.abs(delta.y) < 1e-9) {
+      this.services.project.cancelMerge(drag.mergeKey);
+      return;
+    }
+    moveTerrainPoints(this.services, drag.points, delta, drag.mergeKey);
+  }
+
   private updateSiteCornerDrag(drag: Extract<Interaction, { kind: 'dragSiteCorner' }>, world: Vec2): void {
     const snapped = this.snap(world);
     this.preview = snapped;
@@ -1173,11 +1224,19 @@ export class EditorController {
 
   /** Garden tool: hedges are drawn as a line (2 points are enough), areas need 3 corners. */
   private get siteMinPoints(): number {
+    if (this.state.siteKind === 'height') return 1;
     return this.state.siteKind === 'hedge' ? 2 : 3;
   }
 
   /** Garden tool: adds a corner; clicking the first corner again closes the area (or the hedge ring). */
   private addSitePoint(point: Vec2): void {
+    if (this.state.siteKind === 'height') {
+      // A height point is set with one click; its height is entered in the panel
+      const created = addTerrainPoint(this.services, point);
+      this.services.editor.set({ selectedIds: [created.id] });
+      this.services.editor.notify('Höhenpunkt gesetzt – Höhe im Seitenpanel eintragen');
+      return;
+    }
     const first = this.siteDraft[0];
     if (first && this.siteDraft.length >= 3 && distance(point, first) <= Math.max(this.pickTolerance, 1)) {
       this.finishSiteArea(true);
@@ -1195,7 +1254,7 @@ export class EditorController {
       this.siteDraft = [];
       this.services.editor.set({ siteDraftPoints: 0, selectedIds: hedges.map((hedge) => hedge.id) });
       if (hedges.length > 0) this.services.editor.notify(hedges.length === 1 ? 'Hecke gezogen' : `${hedges.length} Heckenstücke gezogen`);
-    } else if (this.state.siteKind !== 'hedge' && this.siteDraft.length >= 3) {
+    } else if (this.state.siteKind !== 'hedge' && this.state.siteKind !== 'height' && this.siteDraft.length >= 3) {
       const area = addSiteArea(this.services, this.state.siteKind, this.siteDraft);
       this.services.editor.notify('Fläche angelegt');
       this.siteDraft = [];
@@ -1513,6 +1572,8 @@ export class EditorController {
       railings: stairRailings(below, floor),
       siteAreas: siteSelected ? project.site.areas : [],
       parcels: siteSelected ? (project.site.parcels ?? []) : [],
+      terrainPoints: siteSelected ? (project.site.terrain?.points ?? []) : [],
+      contours: siteSelected && project.site.terrain ? terrainContours(project.site.terrain) : [],
       aerial: siteSelected ? aerialPlanImage(project, state.aerial) : null,
       north: project.site.geo ? project.site.geo.rotation : null,
       siteDraft:

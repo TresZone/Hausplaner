@@ -21,6 +21,7 @@ export function StatusBar() {
   const tool = useStore(editor, (s) => s.tool);
   const placing = useStore(editor, (s) => s.placingItemId !== null);
   const hedge = useStore(editor, (s) => s.siteKind === 'hedge');
+  const heightPoint = useStore(editor, (s) => s.siteKind === 'height');
 
   const hints: Record<typeof tool, string> = {
     wall: draft
@@ -29,7 +30,9 @@ export function StatusBar() {
     door: 'Auf eine Wand klicken, um eine Tür einzusetzen · die Tür öffnet zur Seite des Mauszeigers',
     window: 'Auf eine Wand klicken, um ein Fenster einzusetzen',
     select: 'Element anklicken · Shift+Klick für Mehrfachauswahl · ziehen zum Verschieben · R dreht Möbel · Shift + rechte Maustaste dreht die Ansicht',
-    site: hedge
+    site: heightPoint
+      ? 'Klicken setzt einen Höhenpunkt · Höhe im Seitenpanel eintragen (±0 = Fußboden Erdgeschoss) · Punkte mit „Auswählen“ verschieben'
+      : hedge
       ? 'Punkte entlang der Hecke klicken · Doppelklick oder Enter beendet, Klick auf den ersten Punkt schließt den Ring · Esc bricht ab'
       : 'Punkt für Punkt klicken · Klick auf den ersten Punkt, Doppelklick oder Enter schließt die Fläche · Esc bricht ab',
     furniture: placing

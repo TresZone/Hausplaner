@@ -9,6 +9,7 @@ import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines'
 import { pointInPolygon, projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../../utils/vec2';
 import { wallPieces } from '../wallPieces';
+import { type SceneGround, groundRange, sceneGround } from '../terrainScene';
 import { DOOR_OPEN_ANGLE, type DoorLayout, doorLayout, doorLeafFootprint, garageDoorClearance } from '../../catalog/doors';
 
 /**
@@ -69,6 +70,8 @@ export interface WalkWorld {
   readonly surfaces: readonly WalkSurface[];
   /** Door leaves: they block the way depending on how far they are open (see doorObstacle). */
   readonly doors: readonly WalkDoor[];
+  /** Height of the sloped ground (m) at a point (m); missing: flat ground at 0 (format 12). */
+  readonly ground?: (p: Vec2) => number;
 }
 
 const toMeters = (polygon: readonly Vec2[]): Vec2[] => polygon.map((p) => ({ x: p.x / 100, y: p.y / 100 }));
@@ -101,8 +104,10 @@ export function buildWorld(project: Project): WalkWorld {
     const outlines = computeWallOutlines(floor.walls);
     for (const outline of outlines.values()) surfaces.push({ polygon: toMeters(outline), height, holes: [] });
   }
-  obstacles.push(...siteObstacles(project.site.areas));
-  return { obstacles, surfaces, doors };
+  const ground = sceneGround(project);
+  obstacles.push(...siteObstacles(project.site.areas, ground));
+  if (!ground) return { obstacles, surfaces, doors };
+  return { obstacles, surfaces, doors, ground: (p) => ground.heightAt({ x: p.x * 100, y: p.y * 100 }) / 100 };
 }
 
 /** Raised garden areas (m above the ground): decks and sidewalks are stepped onto, house blocks stop the player. */
@@ -113,15 +118,24 @@ const SITE_TOPS: Partial<Record<SiteArea['kind'], number>> = { terrace: 0.06, si
  * solid blocks. Concave outlines (an L-shaped house, a sidewalk around a corner) are split into triangles,
  * because obstacles must be convex.
  */
-export function siteObstacles(areas: readonly SiteArea[]): Obstacle[] {
+export function siteObstacles(areas: readonly SiteArea[], ground: SceneGround | null = null): Obstacle[] {
   const obstacles: Obstacle[] = [];
   for (const area of areas) {
     if (area.polygon.length < 3) continue;
     const neighbour = area.kind === 'neighbour';
-    const top = neighbour ? (area.height ?? NEIGHBOUR_HEIGHT) / 100 : SITE_TOPS[area.kind];
+    let top = neighbour ? (area.height ?? NEIGHBOUR_HEIGHT) / 100 : SITE_TOPS[area.kind];
     if (top === undefined) continue;
+    let bottom = 0;
+    if (ground) {
+      // On a slope (format 12) sidewalks follow the ground: you walk on it. Terraces stay level at the highest
+      // ground under them; houses stand on the lowest (see siteBuilder.ts)
+      if (area.kind === 'sidewalk') continue;
+      const range = groundRange(area.polygon, ground.heightAt);
+      bottom = range.min / 100;
+      top = neighbour ? range.middle / 100 + top : range.max / 100 + top;
+    }
     for (const piece of convexPieces(toMeters(area.polygon))) {
-      obstacles.push(neighbour ? { polygon: piece, bottom: 0, top } : { polygon: piece, bottom: 0, top, walkable: true });
+      obstacles.push(neighbour ? { polygon: piece, bottom, top } : { polygon: piece, bottom, top, walkable: true });
     }
   }
   return obstacles;
@@ -359,7 +373,7 @@ export function worldGround(world: WalkWorld): GroundHeight {
   const foot = PLAYER.radius * 0.8;
   return (p, feet) => {
     const reach = feet + PLAYER.stepHeight;
-    let ground = 0;
+    let ground = world.ground ? world.ground(p) : 0;
     for (const surface of world.surfaces) {
       if (surface.height <= ground || surface.height > reach) continue;
       if (!touches(p, foot, surface.polygon)) continue;

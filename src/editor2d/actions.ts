@@ -32,6 +32,10 @@ import {
   deleteFloor,
   moveFloor,
   deleteSiteAreas,
+  addTerrainPoint as addTerrainPointCommand,
+  createTerrainPoint,
+  deleteTerrainPoints,
+  updateTerrainPoints,
   renameFloor as renameFloorCommand,
   renameProject as renameProjectCommand,
   setFloorHeight as setFloorHeightCommand,
@@ -45,7 +49,8 @@ import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
 import { wallSideRooms, type WallSide } from '../model/surfaces';
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Floor, Id, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, Wall } from '../model/types';
+import type { Floor, Id, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, TerrainPoint, Wall } from '../model/types';
+import { groundHeightAt } from '../model/terrain';
 import { boundsOf, pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
 import { roundToStep } from '../utils/math';
@@ -73,6 +78,8 @@ export interface Selection {
   readonly objects: readonly PlacedObject[];
   /** Garden areas (they belong to the project, not to a floor). */
   readonly siteAreas: readonly SiteArea[];
+  /** Height points of the terrain (format 12, also belong to the project). */
+  readonly terrainPoints: readonly TerrainPoint[];
 }
 
 export function resolveSelection(floor: Floor, ids: readonly Id[], site?: Site): Selection {
@@ -83,12 +90,18 @@ export function resolveSelection(floor: Floor, ids: readonly Id[], site?: Site):
     rooms: floor.rooms.filter((room) => set.has(room.id)),
     objects: floor.objects.filter((object) => set.has(object.id)),
     siteAreas: site ? site.areas.filter((area) => set.has(area.id)) : [],
+    terrainPoints: site?.terrain ? site.terrain.points.filter((point) => set.has(point.id)) : [],
   };
 }
 
 /** Number of selected elements of all kinds. */
 export const selectionCount = (selection: Selection): number =>
-  selection.walls.length + selection.openings.length + selection.rooms.length + selection.objects.length + selection.siteAreas.length;
+  selection.walls.length +
+  selection.openings.length +
+  selection.rooms.length +
+  selection.objects.length +
+  selection.siteAreas.length +
+  selection.terrainPoints.length;
 
 /** Zooms so that all walls of the active floor are visible. */
 export function fitView(services: EditorServices): void {
@@ -129,6 +142,8 @@ export function deleteSelection(services: EditorServices): void {
   const project = services.project.project;
   const areas = project.site.areas.filter((area) => ids.includes(area.id)).map((area) => area.id);
   if (areas.length > 0) services.project.execute(deleteSiteAreas(project, areas));
+  const heights = (services.project.project.site.terrain?.points ?? []).filter((point) => ids.includes(point.id)).map((point) => point.id);
+  if (heights.length > 0) services.project.execute(deleteTerrainPoints(services.project.project, heights));
   services.editor.set({ selectedIds: [] });
 }
 
@@ -480,6 +495,31 @@ export function moveSiteAreaPoint(services: EditorServices, area: SiteArea, inde
   services.project.execute(updateSiteAreas(services.project.project, new Map([[area.id, { polygon }]]), 'Ecke verschieben'), {
     mergeKey,
   });
+}
+
+// ------------------------------------------------------------ terrain (format 12)
+
+/**
+ * Garden tool, mode "Höhenpunkt": sets a height point. It starts with the height the ground has there now, so
+ * setting a point changes nothing until its height is entered.
+ */
+export function addTerrainPoint(services: EditorServices, position: Vec2): TerrainPoint {
+  const project = services.project.project;
+  const point = createTerrainPoint(position, groundHeightAt(project.site.terrain, position));
+  services.project.execute(addTerrainPointCommand(project, point));
+  return point;
+}
+
+/** Height (cm above ±0) of the given height points. */
+export function setTerrainHeight(services: EditorServices, ids: readonly Id[], height: number): void {
+  const changes = new Map(ids.map((id) => [id, { height }] as const));
+  services.project.execute(updateTerrainPoints(services.project.project, changes, 'Höhe ändern'));
+}
+
+/** Moves height points (dragging); mergeKey makes one drag a single undo step. */
+export function moveTerrainPoints(services: EditorServices, originals: readonly TerrainPoint[], delta: Vec2, mergeKey: string): void {
+  const changes = new Map(originals.map((point) => [point.id, { position: add(point.position, delta) }] as const));
+  services.project.execute(updateTerrainPoints(services.project.project, changes, 'Höhenpunkt verschieben'), { mergeKey });
 }
 
 /** Total net floor area of all rooms on the floor (m²). */
