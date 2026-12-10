@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SurfaceMaterial } from '../catalog/materials';
-import { type PhotoFamily, type PhotoSize, PHOTO_TEXTURES, photoFamilyOf, photoRoughness, photoTint, photoUrl } from '../catalog/photoTextures';
+import { type PhotoFamily, type PhotoSize, PHOTO_TEXTURES, photoFamilyOf, photoRepeat, photoRoughness, photoTint, photoUrl } from '../catalog/photoTextures';
+import { type AntiTilingLook, applyAntiTiling, type VariationLevel } from './antiTiling';
 import { generateTexturePixels, type TextureSpec } from '../catalog/texturePixels';
 
 /** Color, normal and roughness texture of one material. */
@@ -19,7 +20,34 @@ export interface SurfaceLook {
   readonly tint: readonly [number, number, number] | null;
   readonly roughness: number;
   readonly size: number;
+  /** Photos: how their repeats are hidden (see antiTiling.ts); null for generated textures. */
+  readonly antiTiling: AntiTilingLook | null;
 }
+
+/** Strength of the large soft patches per photo, and the share of dry spots on lawns (see antiTiling.ts). */
+const PATCHES: Readonly<Record<PhotoFamily, number>> = {
+  grass: 0.16,
+  asphalt: 0.08,
+  paving: 0.08,
+  sidewalk: 0.08,
+  gravel: 0.08,
+  soil: 0.1,
+  plaster: 0.05,
+  brick: 0.06,
+  brickGrey: 0.06,
+  concrete: 0.07,
+  woodFloor: 0.04,
+  cladding: 0.06,
+  decking: 0.06,
+  roofTiles: 0.08,
+  roofTilesGrey: 0.08,
+  paint: 0.03,
+  tiles: 0.03,
+  marble: 0.03,
+  carpet: 0.04,
+  metalRoof: 0.04,
+  stoneWall: 0.06,
+};
 
 /** Called with the textures of a surface and how to show them: first a placeholder, then the real ones. */
 export type SurfaceListener = (set: TextureSet, look: SurfaceLook) => void;
@@ -31,11 +59,28 @@ interface PhotoEntry {
 }
 
 /** Look of the generated textures (the color map carries the color). */
-export const generatedLook = (surface: SurfaceMaterial): SurfaceLook => ({ tint: null, roughness: 1, size: surface.repeat });
+export const generatedLook = (surface: SurfaceMaterial): SurfaceLook => ({ tint: null, roughness: 1, size: surface.repeat, antiTiling: null });
 
-/** Look of a material with the photo of its family. */
-export function photoLook(surface: SurfaceMaterial, family: PhotoFamily): SurfaceLook {
-  return { tint: photoTint(family, surface.color), roughness: photoRoughness(family, surface.roughness), size: PHOTO_TEXTURES[family].size };
+/**
+ * Look of a material with the photo of its family. The textures repeat by the photo's own size (they are shared
+ * by all materials of the family); a material with another size (60 cm tiles from a photo of 30 cm tiles) is
+ * scaled in the shader.
+ */
+export function photoLook(surface: SurfaceMaterial, family: PhotoFamily, level: VariationLevel = 'full'): SurfaceLook {
+  const photo = PHOTO_TEXTURES[family];
+  return {
+    tint: photoTint(family, surface.color),
+    roughness: photoRoughness(family, surface.roughness),
+    size: photo.size,
+    antiTiling: {
+      tiling: photo.tiling,
+      textureSize: photo.size,
+      repeatSize: photoRepeat(surface.id) ?? photo.size,
+      patches: PATCHES[family],
+      dry: family === 'grass' ? 0.45 : 0,
+      level,
+    },
+  };
 }
 
 /** Called with the placeholder textures right away and again with the finished ones. */
@@ -104,6 +149,8 @@ export class TextureCache {
   private loadingPhotos = 0;
   private disposed = false;
   anisotropy = 4;
+  /** How much of the anti-tiling the photos get (see antiTiling.ts): all of it, or only the soft patches. */
+  variation: VariationLevel = 'full';
   /** Use the photo textures where a material has one (see catalog/photoTextures.ts). */
   photosEnabled = photosPossible();
 
@@ -132,7 +179,7 @@ export class TextureCache {
       void this.loadPhoto(created, family, photoSize);
     }
     if (entry.state === 'ready' && entry.set) {
-      apply(entry.set, photoLook(surface, family));
+      apply(entry.set, photoLook(surface, family, this.variation));
     } else if (entry.state === 'failed') {
       this.use(surface, size, owner, (set) => apply(set, generatedLook(surface)));
     } else {
@@ -170,7 +217,7 @@ export class TextureCache {
       }
       entry.set = { map: map!, normalMap: normalMap!, roughnessMap: roughnessMap! };
       entry.state = 'ready';
-      for (const listener of entry.waiting) listener.apply(entry.set, photoLook(listener.surface, family));
+      for (const listener of entry.waiting) listener.apply(entry.set, photoLook(listener.surface, family, this.variation));
     } catch {
       // Not reachable (offline before the first use, single HTML file): the generated textures instead
       entry.state = 'failed';
@@ -276,4 +323,5 @@ export function applySurfaceTextures(material: THREE.MeshStandardMaterial, set: 
   material.roughness = look.tint ? look.roughness : 1;
   const repeat = 1 / look.size;
   for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(repeat, repeat);
+  applyAntiTiling(material, look.antiTiling);
 }

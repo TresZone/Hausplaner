@@ -200,6 +200,7 @@ Für `materialLeftId`/`materialRightId` (Wände), `floorMaterialId`/`ceilingMate
 | `brick-light` | Klinker hell | plaster |
 | `concrete` | Sichtbeton | plaster |
 | `marble` | Marmor | plaster |
+| `stone-wall` | Natursteinmauer | plaster |
 | `oak-parquet` | Eiche Parkett | wood |
 | `oak-light` | Eiche hell | wood |
 | `walnut` | Nussbaum | wood |

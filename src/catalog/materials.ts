@@ -69,6 +69,7 @@ export const SURFACE_MATERIALS: readonly SurfaceMaterial[] = [
   { id: 'brick-light', name: 'Klinker hell', group: 'plaster', pattern: 'brick', color: '#d9c7a6', accent: '#8e8a82', roughness: 0.9, repeat: 1.2 },
   { id: 'concrete', name: 'Sichtbeton', group: 'plaster', pattern: 'concrete', color: '#a8a7a2', roughness: 0.85, repeat: 2.5 },
   { id: 'marble', name: 'Marmor', group: 'plaster', pattern: 'marble', color: '#ecebe8', accent: '#8f9296', roughness: 0.2, repeat: 1.6 },
+  { id: 'stone-wall', name: 'Natursteinmauer', group: 'plaster', pattern: 'brick', color: '#988974', accent: '#6f6252', roughness: 0.9, repeat: 1.2 },
   // Wood
   { id: 'oak-parquet', name: 'Eiche Parkett', group: 'wood', pattern: 'wood', color: '#c9a57a', accent: '#8d6a45', roughness: 0.45, repeat: 1.6 },
   { id: 'oak-light', name: 'Eiche hell', group: 'wood', pattern: 'wood', color: '#dcc4a0', accent: '#a88a63', roughness: 0.5, repeat: 1.6 },

@@ -32,10 +32,13 @@ describe('photo textures', () => {
     expect(withPhoto.length).toBeGreaterThanOrEqual(20);
     expect(photoFamilyOf('grass')).toBe('grass');
     expect(photoFamilyOf('garden-asphalt')).toBe('asphalt');
-    // Paints, tiles and carpets keep their generated textures
-    expect(photoFamilyOf('paint-white')).toBeUndefined();
-    expect(photoFamilyOf('tiles-white')).toBeUndefined();
-    expect(photoFamilyOf('carpet-grey')).toBeUndefined();
+    // Since the package "Texturen" every surface material has a photo: paints, tiles, carpet, marble, metal roof
+    expect([...ids].filter((id) => !photoFamilyOf(id))).toEqual([]);
+    expect(photoFamilyOf('paint-white')).toBe('paint');
+    expect(photoFamilyOf('tiles-white')).toBe('tiles');
+    expect(photoFamilyOf('carpet-grey')).toBe('carpet');
+    expect(photoFamilyOf('roof-metal')).toBe('metalRoof');
+    expect(photoFamilyOf('stone-wall')).toBe('stoneWall');
     // Every family is used by some material, and every photo has its source and size noted
     for (const family of FAMILIES) {
       expect([...ids].some((id) => photoFamilyOf(id) === family), family).toBe(true);
@@ -135,8 +138,9 @@ describe('texture cache with photos', () => {
     });
     cache.photosEnabled = true;
     const first = record();
-    cache.useSurface(paint, 64, 512, {}, first.apply);
-    expect(first.calls[0]!.look).toEqual({ tint: null, roughness: 1, size: paint.repeat });
+    const custom = { ...paint, id: 'not-in-the-catalog' };
+    cache.useSurface(custom, 64, 512, {}, first.apply);
+    expect(first.calls[0]!.look).toEqual({ tint: null, roughness: 1, size: custom.repeat, antiTiling: null });
     cache.photosEnabled = false;
     const second = record();
     cache.useSurface(plaster, 64, 512, {}, second.apply);
