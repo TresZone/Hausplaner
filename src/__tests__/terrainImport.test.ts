@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { terrainCutoutUrl } from '../editor2d/plotActions';
+import { importTerrainFiles, terrainCutoutUrl } from '../editor2d/plotActions';
 import { EditorStore } from '../editor2d/editorState';
 import { aerialBox } from '../io/online/aerial';
 import { DGM_WCS, dgmCutoutUrl } from '../io/online/heights';
@@ -496,5 +496,17 @@ describe('heights around the plot from the land survey office of Hessen (WCS)', 
     const height = rasterHeightAt(raster, { easting: 478090, northing: 5552090 });
     expect(height).toBeGreaterThan(50);
     expect(height).toBeLessThan(1000);
+  });
+
+  it('tells the caller whether the heights were taken (the plot setup shows it)', async () => {
+    const project = linkedProject();
+    const services = { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
+    const box = aerialBox(planToUtm(project.site.geo!, polygonCentroid(mainParcel(project.site)!.polygon)));
+    const tiff = await makeTiff({ width: 190, height: 190, value: slope(box.west - 5), west: box.west - 5, north: box.north + 5 });
+    const message = await importTerrainFiles(services, [new File([tiff], 'he_dgm1.tiff')]);
+    expect(message).toMatch(/^Gelände übernommen \(he_dgm1\.tiff\)/);
+    expect(services.project.project.site.terrain?.grid).toBeDefined();
+    expect(await importTerrainFiles(services, [new File(['kein tiff'], 'x.tif')])).toBeNull();
+    expect(services.editor.get().toast?.kind).toBe('error');
   });
 });
