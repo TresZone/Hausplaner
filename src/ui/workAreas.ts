@@ -48,8 +48,8 @@ export interface AreaInfo {
 export const WORK_AREAS: readonly AreaInfo[] = [
   { id: 'build', icon: 'wall', label: 'Bauen', title: 'Bauen: Wände, Türen, Fenster, Treppen und Dach' },
   { id: 'furnish', icon: 'sofa', label: 'Einrichten', title: 'Einrichten: Möbel, Böden, Wand- und Deckenfarben' },
-  { id: 'garden', icon: 'garden', label: 'Garten', title: 'Garten: Rasen, Wege, Terrasse, Hecken, Pflanzen und Gelände' },
-  { id: 'plot', icon: 'plot', label: 'Grundstück', title: 'Grundstück: laden, Haus platzieren, Umgebung und Luftbild' },
+  { id: 'garden', icon: 'garden', label: 'Garten', title: 'Garten: Rasen, Wege, Terrasse, Hecken und Pflanzen' },
+  { id: 'plot', icon: 'plot', label: 'Grundstück', title: 'Grundstück: laden, Haus platzieren, Gelände mit Höhen, Umgebung und Luftbild' },
 ];
 
 export const areaInfo = (area: WorkArea): AreaInfo => WORK_AREAS.find((entry) => entry.id === area) ?? WORK_AREAS[0]!;
@@ -94,12 +94,13 @@ const AREA_TOOLS: Record<WorkArea, readonly AreaTool[]> = {
     { id: 'site-area', icon: 'garden', label: 'Fläche', title: 'Rasen, Terrasse, Weg, Kies, Beet oder Wasser zeichnen (G)' },
     { id: 'hedge', icon: 'pencil', label: 'Hecke', title: 'Hecke entlang einer Linie ziehen' },
     { id: 'plants', icon: 'sprout', label: 'Pflanzen', title: 'Bäume, Sträucher, Gartenmöbel und Gartengeräte einfügen' },
-    { id: 'height', icon: 'terrain', label: 'Höhe', title: 'Höhenpunkt setzen: Gelände mit Hang' },
   ],
   plot: [
     SELECT,
     { id: 'plot-search', icon: 'search', label: 'Suchen', title: 'Grundstück per Adresse, Flurstück oder Karte laden' },
     { id: 'house', icon: 'rotateRight', label: 'Platzieren', title: 'Haus auf dem Grundstück verschieben und drehen' },
+    // The ground's heights belong to the plot (like the official terrain model), not to the garden
+    { id: 'height', icon: 'terrain', label: 'Höhe', title: 'Höhenpunkt setzen: Gelände mit Hang' },
   ],
 };
 
@@ -192,8 +193,11 @@ export function applyAreaTool(services: EditorServices, id: AreaToolId, compact:
   }
 }
 
-/** Area a tool belongs to; "Auswählen" belongs to every area, furniture also to the garden (plants). */
-export function areaOfTool(tool: ToolId, current: WorkArea): WorkArea {
+/**
+ * Area a tool belongs to; "Auswählen" belongs to every area, furniture also to the garden (plants), the garden
+ * tool with height points to the plot.
+ */
+export function areaOfTool(tool: ToolId, current: WorkArea, siteKind?: SiteToolKind): WorkArea {
   switch (tool) {
     case 'wall':
     case 'door':
@@ -201,7 +205,7 @@ export function areaOfTool(tool: ToolId, current: WorkArea): WorkArea {
     case 'stairs':
       return 'build';
     case 'site':
-      return 'garden';
+      return siteKind === 'height' ? 'plot' : 'garden';
     case 'furniture':
       return current === 'garden' ? 'garden' : 'furnish';
     default:
@@ -224,7 +228,7 @@ export function enterArea(services: EditorServices, area: WorkArea): void {
   const state = editor.get();
   if (state.workArea === area) return;
   if (state.houseEdit) setHouseEdit(services, false);
-  const keepTool = areaOfTool(state.tool, area) === area;
+  const keepTool = areaOfTool(state.tool, area, state.siteKind) === area;
   const ground = groundFloor(project.project);
   const toGround = (area === 'garden' || area === 'plot') && ground && ground.id !== state.activeFloorId;
   const focus = AREA_FOCUS[area];

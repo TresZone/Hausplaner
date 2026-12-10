@@ -21,7 +21,7 @@ Kostenlos · keine Anmeldung · funktioniert offline · auf Wunsch mit deinem ec
 - **Zeichnen:** Wände, Türen (auch Haustür, Schiebetür, Hebeschiebetür, Garagentor) und Fenster mit Rahmenfarben, Räume mit m², mehrere Stockwerke, Treppen nach Maß mit Geländer, Dach (Sattel-, Pult-, Flachdach) mit Solarmodulen und Ertrag; „Automatisch belegen“ füllt die sonnigen Dachflächen mit Randabstand, eigene Module mit Maßen und Watt, auf dem Flachdach liegend oder aufgeständert (Süd 15° oder Ost-West 10°)
 - **Anbauten:** Ein Gebäudeteil, über dem kein weiteres Geschoss steht (z. B. eine eingeschossige Einliegerwohnung neben dem zweigeschossigen Haus), bekommt ein eigenes Dach: schlichtes Flachdach, Pult-, Sattel- oder Flachdach mit Attika, ohne Überstand zur Hauswand hin, und ebenfalls mit Solarmodulen. Einstellen im Panel des unteren Geschosses unter „Dach des Anbaus“
 - **Einrichten:** rund 125 Möbel und Gegenstände von Wohnen bis Garage & Auto, Platzhalter für alles andere, Farben und Materialien für jede Fläche
-- **Garten und Gelände:** Rasen, Terrasse, Wege, Teich, Hecken, Bäume, Hanglage mit Höhenlinien, Straßen und Nachbarhäuser
+- **Garten und Gelände:** Rasen, Terrasse, Wege, Teich, Hecken, Bäume, Hanglage mit Höhenlinien (Höhenpunkte setzt du unter „Grundstück“ bzw. im Panel bei „Gelände“), Straßen und Nachbarhäuser
 - **3D:** „Planung“ (schlicht) oder „Realistisch“ mit Fotomaterialien, Sonne nach Tageszeit, Lampen und Schatten; Fotomodus
 - **Begehen:** in Ich-Perspektive durchs Haus, Treppen hinauf, Türen öffnen, hinsetzen; auch in VR mit Meta Quest
 - **Echtes Grundstück (Online-Modus, nur Hessen):** Adresse oder Flurstück eingeben, die amtliche Grenze, Nachbarhäuser, Straßen, Luftbild und Geländehöhen kommen in den Plan

@@ -44,11 +44,14 @@ export const saveTheme = (theme: ThemeSetting): void => write(THEME_KEY, theme);
 /** Forgets which tool tips were shown, so each one appears again the next time its tool is chosen. */
 export const resetHints = (): void => write(HINTS_KEY, '');
 
-export function hintSeen(tool: ToolId): boolean {
+/** Tools and "height" (the garden tool with height points, which has its own hint). */
+export type HintId = ToolId | 'height';
+
+export function hintSeen(tool: HintId): boolean {
   return (read(HINTS_KEY) ?? '').split(',').includes(tool);
 }
 
-export function markHintSeen(tool: ToolId): void {
+export function markHintSeen(tool: HintId): void {
   const seen = new Set((read(HINTS_KEY) ?? '').split(',').filter(Boolean));
   seen.add(tool);
   write(HINTS_KEY, [...seen].join(','));
