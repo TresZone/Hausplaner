@@ -31,8 +31,10 @@ import {
   teleportArc,
   turnAroundHead,
 } from './locomotion';
-import { type ControllerState, type VRActions, VRControls, readController } from './vrInput';
-import { TeleportVisual, createControllerModel, createHelpCard, createPointerRay, disposeTree } from './vrScenery';
+import { ControllerVisual, type Handedness } from './controllerModel';
+import { HandSwapDetector, sideOfHead } from './handPose';
+import { type ControllerState, type VRActions, VRControls, readController, readFingers } from './vrInput';
+import { ActionHint, TeleportVisual, type TriggerHint, createPointerRay, createSwapHint, disposeTree } from './vrScenery';
 
 /** A physical step larger than this (m) in one frame is a jump of the tracking (recentering), not walking. */
 const TRACKING_JUMP = 1.2;
@@ -42,6 +44,8 @@ const DOOR_POINT_REACH = 3;
 const SEAT_POINT_REACH = 3;
 /** Sitting: the head moved this far (m) away from the seat for real, so the player got up and walks. */
 const SEAT_LEAVE_DISTANCE = 0.8;
+/** Seconds between two looks at what the trigger would do (pointing rays cost a little each time). */
+const HINT_INTERVAL = 0.1;
 /** Stick walking and sprinting speed in VR (m/s). */
 export const VR_SPEEDS = { walk: PLAYER.vrWalkSpeed, run: PLAYER.vrRunSpeed } as const;
 
@@ -54,6 +58,12 @@ export type FurniturePicker = (
   direction: THREE.Vector3,
   maxDistance: number,
 ) => { readonly objectId: string; readonly point: THREE.Vector3 } | null;
+
+/** What the trigger (or A / X) does right now, and with which hand's ray it was found. */
+type TriggerAction =
+  | { readonly kind: 'door'; readonly id: string; readonly hand: XRHandedness | null }
+  | { readonly kind: 'stand' }
+  | { readonly kind: 'sit'; readonly seat: WalkSeat; readonly hand: XRHandedness };
 
 interface Hand {
   readonly ray: THREE.XRTargetRaySpace;
@@ -84,7 +94,16 @@ export class VRMode {
   private readonly controls = new VRControls();
   private readonly hands: Hand[] = [];
   private readonly teleport = new TeleportVisual(70);
-  private readonly helpCard = createHelpCard();
+  /** Controller models with hands and button labels, one per side; each rides on the grip that reports that side. */
+  private readonly visuals: Record<Handedness, ControllerVisual> = { left: new ControllerVisual('left'), right: new ControllerVisual('right') };
+  /** Labels on the buttons (B / Y switches them); on at the start, so newcomers see what is where. */
+  private helpVisible = true;
+  private readonly swapHint = createSwapHint();
+  private readonly swapDetector = new HandSwapDetector();
+  /** Small hint low in the view: what the trigger would do now. */
+  private readonly actionHint = new ActionHint();
+  /** Seconds until the hint is looked at again. */
+  private hintCountdown = 0;
   private active = false;
   /** The headset reported where the head is at least once in this session. */
   private tracked = false;
@@ -107,15 +126,17 @@ export class VRMode {
       const grip = renderer.xr.getControllerGrip(i);
       const hand: Hand = { ray, grip, handedness: null };
       ray.add(createPointerRay());
-      grip.add(createControllerModel());
       const onConnected = (event: { data?: XRInputSource }) => {
-        hand.handedness = event.data?.handedness ?? null;
-        // The help card rides on the left hand
-        if (hand.handedness === 'left') grip.add(this.helpCard);
+        const handedness = event.data?.handedness ?? null;
+        hand.handedness = handedness;
+        // Hand tracking (no gamepad) shows no controller
+        if (!event.data?.gamepad) return;
+        const side: Handedness = handedness === 'left' ? 'left' : 'right';
+        grip.add(this.visuals[side].group);
       };
       const onDisconnected = () => {
         hand.handedness = null;
-        grip.remove(this.helpCard);
+        for (const visual of Object.values(this.visuals)) grip.remove(visual.group);
       };
       ray.addEventListener('connected', onConnected);
       ray.addEventListener('disconnected', onDisconnected);
@@ -175,7 +196,12 @@ export class VRMode {
     this.rig.add(this.camera);
     for (const hand of this.hands) this.rig.add(hand.ray, hand.grip);
     this.scene.add(this.rig, this.teleport.group);
-    this.helpCard.visible = true;
+    this.setHelpVisible(true);
+    this.swapDetector.reset();
+    this.swapHint.visible = false;
+    this.rig.add(this.swapHint, this.actionHint.mesh);
+    this.actionHint.show(null);
+    this.hintCountdown = 0;
     this.applyPose();
     this.active = true;
   }
@@ -232,7 +258,8 @@ export class VRMode {
     }
 
     const actions = this.controls.update(...this.controllerStates(frame));
-    if (actions.toggleHelp) this.helpCard.visible = !this.helpCard.visible;
+    if (actions.toggleHelp) this.setHelpVisible(!this.helpVisible);
+    this.updateHands(frame, dt, head, orientation);
     if (actions.turn !== 0) this.pose = turnAroundHead(this.pose, head, -actions.turn * SNAP_TURN);
 
     // Sitting: walking with the stick or for real gets up again (back where the player stood)
@@ -255,6 +282,49 @@ export class VRMode {
     if (actions.door) {
       this.interact(frame, head, orientation);
       this.applyPose();
+      // The door's state or the seat changed: show the new hint right away
+      this.hintCountdown = 0;
+    }
+    this.updateActionHint(frame, dt, head, orientation);
+  }
+
+  /** The hint currently shown low in the view (null: none). */
+  get triggerHint(): TriggerHint | null {
+    return this.actionHint.current;
+  }
+
+  /**
+   * Shows what the trigger would do now (open or close a door, sit down, get up) low in the view, and
+   * colours the pointing ray that found it. Looked at ten times a second; follows the head every frame.
+   */
+  private updateActionHint(frame: XRFrame, dt: number, head: Vec3, orientation: DOMPointReadOnly): void {
+    this.hintCountdown -= dt;
+    if (this.hintCountdown <= 0) {
+      this.hintCountdown = HINT_INTERVAL;
+      const action = this.triggerAction(frame, orientation);
+      const hint: TriggerHint | null = !action
+        ? null
+        : action.kind === 'door'
+          ? this.doorStates.isOpen(action.id)
+            ? 'close'
+            : 'open'
+          : action.kind;
+      this.actionHint.show(hint);
+      const pointing = action && action.kind !== 'stand' ? action.hand : null;
+      for (const hand of this.hands) {
+        const ray = hand.ray.getObjectByName('vr-pointer') as THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial> | undefined;
+        if (!ray) continue;
+        const active = pointing !== null && hand.handedness === pointing;
+        ray.material.color.set(active ? '#4fa3ff' : '#ffffff');
+        ray.material.opacity = active ? 0.9 : 0.35;
+      }
+    }
+    if (this.actionHint.current) {
+      // 65 cm ahead and a little low in the view, facing the eyes, small enough to not be in the way
+      const turn = new THREE.Quaternion(orientation.x, orientation.y, orientation.z, orientation.w);
+      const offset = new THREE.Vector3(0, -0.2, -0.65).applyQuaternion(turn);
+      this.actionHint.mesh.position.set(head.x + offset.x, head.y + offset.y, head.z + offset.z);
+      this.actionHint.mesh.quaternion.copy(turn);
     }
   }
 
@@ -265,8 +335,44 @@ export class VRMode {
       disposeTree(hand.ray);
       disposeTree(hand.grip);
     }
-    disposeTree(this.helpCard);
+    for (const visual of Object.values(this.visuals)) visual.dispose();
+    disposeTree(this.swapHint);
+    this.actionHint.dispose();
     this.teleport.dispose();
+  }
+
+  /** True while the labels next to the controller buttons are shown. */
+  get isHelpVisible(): boolean {
+    return this.helpVisible;
+  }
+
+  private setHelpVisible(visible: boolean): void {
+    this.helpVisible = visible;
+    for (const visual of Object.values(this.visuals)) visual.setLabelsVisible(visible);
+  }
+
+  /**
+   * Fingers and lit buttons of both controllers from their touch sensors, and the hint in front of the
+   * eyes while the left controller is held in the right hand (or the other way round).
+   */
+  private updateHands(frame: XRFrame, dt: number, head: Vec3, orientation: DOMPointReadOnly): void {
+    const space = this.renderer.xr.getReferenceSpace();
+    const side: Record<Handedness, number | null> = { left: null, right: null };
+    for (const source of frame.session.inputSources) {
+      if (!source.gamepad || (source.handedness !== 'left' && source.handedness !== 'right')) continue;
+      this.visuals[source.handedness].update(readFingers(source.gamepad), dt);
+      const pose = space && source.gripSpace ? frame.getPose(source.gripSpace, space) : undefined;
+      if (pose) side[source.handedness] = sideOfHead(head, orientation, pose.transform.position);
+    }
+    const swapped = this.swapDetector.update(dt, side.left, side.right);
+    this.swapHint.visible = swapped;
+    if (swapped) {
+      // 70 cm in front of the eyes, a little below, facing them (in the play area, like the head)
+      const turn = new THREE.Quaternion(orientation.x, orientation.y, orientation.z, orientation.w);
+      const offset = new THREE.Vector3(0, -0.12, -0.7).applyQuaternion(turn);
+      this.swapHint.position.set(head.x + offset.x, head.y + offset.y, head.z + offset.z);
+      this.swapHint.quaternion.copy(turn);
+    }
   }
 
   /** Walking for real in the room and with the stick, with collisions, gravity and stairs. */
@@ -310,38 +416,39 @@ export class VRMode {
   }
 
   /**
-   * Trigger or A / X: the door a controller points at opens or closes. Else, sitting, the player gets up;
-   * standing, they sit down on the chair, sofa or bed they point at, or open the door in front of them.
+   * What the trigger or A / X does now: the door a controller points at opens or closes. Else, sitting,
+   * the player gets up; standing, they sit down on the chair, sofa or bed they point at, or open the door
+   * in front of them. The hint in the view uses the same answer, so it always tells the truth.
    */
-  private interact(frame: XRFrame, head: Vec3, orientation: DOMPointReadOnly): void {
+  private triggerAction(frame: XRFrame, orientation: DOMPointReadOnly): TriggerAction | null {
     const rays = (['right', 'left'] as const).flatMap((handedness) => {
       const hand = this.handPose(frame, handedness);
       if (!hand) return [];
       const origin = new THREE.Vector3(hand.origin.x, hand.origin.y, hand.origin.z);
       const direction = new THREE.Vector3(hand.direction.x, hand.direction.y, hand.direction.z).normalize();
-      return [{ origin, direction }];
+      return [{ handedness, origin, direction }];
     });
-    for (const { origin, direction } of rays) {
+    for (const { handedness, origin, direction } of rays) {
       const id = this.pickDoor(origin, direction, DOOR_POINT_REACH);
-      if (id) {
-        this.doorStates.toggle(id);
-        return;
-      }
+      if (id) return { kind: 'door', id, hand: handedness };
     }
-    if (this.sitting) {
-      this.standUp(head);
-      return;
-    }
-    for (const { origin, direction } of rays) {
+    if (this.sitting) return { kind: 'stand' };
+    for (const { handedness, origin, direction } of rays) {
       const hit = this.pickFurniture(origin, direction, SEAT_POINT_REACH);
       const seat = hit ? seatOfObject(this.seats, hit.objectId, { x: hit.point.x, y: hit.point.z }, this.body.feet) : null;
-      if (seat) {
-        this.sitDown(seat, head, orientation);
-        return;
-      }
+      if (seat) return { kind: 'sit', seat, hand: handedness };
     }
     const door = targetDoor(this.doors, this.doorStates, this.body.position, this.body.feet, headHeading(this.pose, orientation));
-    if (door) this.doorStates.toggle(door.layout.openingId);
+    return door ? { kind: 'door', id: door.layout.openingId, hand: null } : null;
+  }
+
+  /** Trigger or A / X pressed: does what triggerAction says. */
+  private interact(frame: XRFrame, head: Vec3, orientation: DOMPointReadOnly): void {
+    const action = this.triggerAction(frame, orientation);
+    if (!action) return;
+    if (action.kind === 'door') this.doorStates.toggle(action.id);
+    else if (action.kind === 'stand') this.standUp(head);
+    else this.sitDown(action.seat, head, orientation);
   }
 
   /** Sits down: head above the seat, looking the seat's way, the play area lowered to seated eye height. */

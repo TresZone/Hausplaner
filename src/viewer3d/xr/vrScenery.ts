@@ -1,30 +1,12 @@
 import * as THREE from 'three';
 
 /**
- * Things only seen in VR: simple controller models (made of basic shapes, no files from the internet),
- * a pointer ray, the teleport arc with its landing ring, and a small help card on the left hand.
+ * Things only seen in VR: a pointer ray, the teleport arc with its landing ring and the hint for swapped
+ * controllers (the controllers themselves are in controllerModel.ts).
  */
 
 const VALID_COLOR = new THREE.Color('#4fa3ff');
 const INVALID_COLOR = new THREE.Color('#e35d5d');
-
-/** Hand-held controller: a rounded handle with a ring, about the size of a Quest controller. */
-export function createControllerModel(): THREE.Group {
-  const group = new THREE.Group();
-  group.name = 'vr-controller';
-  const body = new THREE.MeshStandardMaterial({ color: '#2b2e33', roughness: 0.55, metalness: 0.1 });
-  const accent = new THREE.MeshStandardMaterial({ color: '#4fa3ff', roughness: 0.4, emissive: '#1d4f86', emissiveIntensity: 0.6 });
-  const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.075, 6, 16), body);
-  // The grip leans forward like a real controller
-  handle.rotation.x = -0.45;
-  handle.position.set(0, -0.012, 0.035);
-  group.add(handle);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 8, 32), accent);
-  ring.rotation.x = Math.PI / 2 - 0.35;
-  ring.position.set(0, 0.012, -0.03);
-  group.add(ring);
-  return group;
-}
 
 /** Thin ray from the controller's pointing direction (helps aiming at doors). */
 export function createPointerRay(): THREE.Line {
@@ -99,36 +81,116 @@ export const VR_HELP_LINES: readonly string[] = [
   'Trigger oder A / X: Tür öffnen / schließen',
   'Auf Stuhl, Sofa, Bett zeigen + Trigger: hinsetzen',
   'Sitzend: Trigger oder Stick: aufstehen',
-  'B / Y: Hilfe ein- und ausblenden',
+  'B / Y: Beschriftung der Tasten ein- und ausblenden',
+  'In der Brille: blauer Controller (L) links, oranger (R) rechts',
 ];
 
-/** Small card with the controls, drawn into a texture (system font, nothing loaded). */
-export function createHelpCard(): THREE.Mesh {
+/**
+ * Hint in front of the eyes when the controllers are held in the wrong hands (L belongs in the left hand).
+ * Drawn into a texture with the system font, nothing loaded.
+ */
+export function createSwapHint(): THREE.Mesh {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 512;
+  canvas.height = 256;
   const context = canvas.getContext('2d');
   if (context) {
-    context.fillStyle = 'rgba(24, 28, 34, 0.88)';
+    context.fillStyle = 'rgba(24, 28, 34, 0.92)';
     context.beginPath();
-    context.roundRect(0, 0, canvas.width, canvas.height, 36);
+    context.roundRect(0, 0, canvas.width, canvas.height, 40);
     context.fill();
-    context.fillStyle = '#4fa3ff';
-    context.font = '600 46px system-ui, sans-serif';
-    context.fillText('Hausplaner VR', 44, 74);
+    context.fillStyle = '#ffcf5a';
+    context.font = '600 56px system-ui, sans-serif';
+    context.fillText('Controller vertauscht?', 48, 96);
     context.fillStyle = '#f2f4f7';
-    context.font = '36px system-ui, sans-serif';
-    VR_HELP_LINES.forEach((line, i) => context.fillText(line, 44, 140 + i * 56));
+    context.font = '42px system-ui, sans-serif';
+    context.fillText(SWAP_HINT_TEXT, 48, 184, 928);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
-  const card = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1), material);
-  card.name = 'vr-help';
-  // Above the left hand, tilted towards the eyes
-  card.position.set(0.02, 0.07, -0.02);
-  card.rotation.x = -0.6;
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+  const card = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.12), material);
+  card.name = 'vr-swap-hint';
+  card.renderOrder = 12;
+  card.visible = false;
   return card;
+}
+
+/** Second line of the swap hint. */
+export const SWAP_HINT_TEXT = 'Blau mit L in die linke Hand, Orange mit R in die rechte.';
+
+/** What pressing the trigger (or A / X) would do now. */
+export type TriggerHint = 'open' | 'close' | 'sit' | 'stand';
+
+/** Text of the small hint low in the view (German, like the app). */
+export const TRIGGER_HINT_TEXT: Record<TriggerHint, string> = {
+  open: 'Trigger: Tür öffnen',
+  close: 'Trigger: Tür schließen',
+  sit: 'Trigger: hinsetzen',
+  stand: 'Trigger: aufstehen',
+};
+
+/**
+ * Small hint low in the field of view saying what the trigger would do right now (door, seat, getting
+ * up). One texture per text, drawn once with the system font.
+ */
+export class ActionHint {
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly textures = new Map<TriggerHint, THREE.CanvasTexture>();
+  private shown: TriggerHint | null = null;
+
+  constructor() {
+    for (const [hint, text] of Object.entries(TRIGGER_HINT_TEXT) as [TriggerHint, string][]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 112;
+      const context = canvas.getContext('2d');
+      if (context) {
+        context.fillStyle = 'rgba(24, 28, 34, 0.82)';
+        context.beginPath();
+        context.roundRect(0, 0, canvas.width, canvas.height, 56);
+        context.fill();
+        context.fillStyle = '#4fa3ff';
+        context.beginPath();
+        context.arc(56, 56, 14, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = '#f2f4f7';
+        context.font = '600 46px system-ui, sans-serif';
+        context.textBaseline = 'middle';
+        context.fillText(text, 92, 58, 520);
+      }
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      this.textures.set(hint, texture);
+    }
+    const material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.0315), material);
+    this.mesh.name = 'vr-action-hint';
+    this.mesh.renderOrder = 12;
+    this.mesh.visible = false;
+  }
+
+  /** The hint shown now (null: none). */
+  get current(): TriggerHint | null {
+    return this.shown;
+  }
+
+  show(hint: TriggerHint | null): void {
+    this.shown = hint;
+    this.mesh.visible = hint !== null;
+    if (!hint) return;
+    const texture = this.textures.get(hint)!;
+    if (this.mesh.material.map !== texture) {
+      this.mesh.material.map = texture;
+      this.mesh.material.needsUpdate = true;
+    }
+  }
+
+  dispose(): void {
+    for (const texture of this.textures.values()) texture.dispose();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
 }
 
 /** Frees geometries, materials and textures of everything below `root`. */

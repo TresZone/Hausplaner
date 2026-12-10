@@ -31,7 +31,7 @@ export interface ControllerState {
 /** The parts of the WebXR Gamepad this needs. */
 export interface GamepadLike {
   readonly axes: readonly number[];
-  readonly buttons: readonly { readonly pressed: boolean; readonly value?: number }[];
+  readonly buttons: readonly { readonly pressed: boolean; readonly value?: number; readonly touched?: boolean }[];
 }
 
 const pressed = (gamepad: GamepadLike, index: number, threshold = 0.5): boolean => {
@@ -130,4 +130,69 @@ export class VRControls {
     this.doorHeld = false;
     this.helpHeld = false;
   }
+}
+
+// ---------------------------------------------------------------- fingers
+
+/** Where the thumb rests on the controller's face (from the touch sensors). */
+export type ThumbSpot = 'stick' | 'primary' | 'secondary' | 'rest';
+
+/**
+ * What the fingers do on one controller: Quest Touch controllers sense a finger resting on the trigger,
+ * the stick, A / B (X / Y) and the thumb rest even before anything is pressed. The grip has no sensor,
+ * only how far it is squeezed.
+ */
+export interface FingerState {
+  /** How far the trigger is pulled (0 … 1). */
+  readonly trigger: number;
+  /** The index finger lies on the trigger (else it points). */
+  readonly triggerTouched: boolean;
+  /** How far the grip is squeezed (0 … 1). */
+  readonly squeeze: number;
+  /** Where the thumb lies, or null if it is lifted. */
+  readonly thumb: ThumbSpot | null;
+  /** The thumb presses its button or the stick down. */
+  readonly thumbPressed: boolean;
+  /** Stick deflection without dead zone (x = right, y = forward), to tilt the stick of the model. */
+  readonly stick: Vec2;
+}
+
+const buttonValue = (gamepad: GamepadLike, index: number): number => {
+  const button = gamepad.buttons[index];
+  if (!button) return 0;
+  return Math.max(button.pressed ? 1 : 0, Math.min(1, Math.max(0, button.value ?? 0)));
+};
+
+/** A button counts as touched when its sensor says so, or when it is pressed (controllers without sensors). */
+const touched = (gamepad: GamepadLike, index: number): boolean => {
+  const button = gamepad.buttons[index];
+  return !!button && (!!button.touched || button.pressed || (button.value ?? 0) > 0.05);
+};
+
+/**
+ * Reads the fingers from an "xr-standard" gamepad: 0 trigger, 1 grip, 3 stick, 4 A / X, 5 B / Y and on
+ * Quest controllers 6 the thumb rest. A pressed button wins over one only touched.
+ */
+export function readFingers(gamepad: GamepadLike): FingerState {
+  const axes = gamepad.axes;
+  const [x, y] = axes.length >= 4 ? [axes[2] ?? 0, axes[3] ?? 0] : [axes[0] ?? 0, axes[1] ?? 0];
+  const spots: readonly [ThumbSpot, number][] = [
+    ['stick', 3],
+    ['primary', 4],
+    ['secondary', 5],
+    ['rest', 6],
+  ];
+  const pressedSpot = spots.find(([, index]) => pressed(gamepad, index));
+  // Pushing the stick without its sensor reporting a touch still means the thumb is on it
+  const stickMoved = Math.hypot(x, y) > STICK_DEADZONE;
+  const touchedSpot = spots.find(([spot, index]) => touched(gamepad, index) || (spot === 'stick' && stickMoved));
+  const spot = pressedSpot ?? touchedSpot;
+  return {
+    trigger: buttonValue(gamepad, 0),
+    triggerTouched: touched(gamepad, 0),
+    squeeze: buttonValue(gamepad, 1),
+    thumb: spot ? spot[0] : null,
+    thumbPressed: !!pressedSpot,
+    stick: { x: Math.max(-1, Math.min(1, x)), y: Math.max(-1, Math.min(1, -y)) },
+  };
 }

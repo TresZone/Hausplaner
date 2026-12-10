@@ -10,7 +10,7 @@ import { PLAYER } from '../viewer3d/walk/physics';
 import { SEATED_EYE_HEIGHT, buildSeats, seatOfObject } from '../viewer3d/walk/seats';
 import { rigToWorld, seatedRig } from '../viewer3d/xr/locomotion';
 import { type FurniturePicker, VRMode } from '../viewer3d/xr/VRMode';
-import { VR_HELP_LINES } from '../viewer3d/xr/vrScenery';
+import { TRIGGER_HINT_TEXT, VR_HELP_LINES } from '../viewer3d/xr/vrScenery';
 
 /** A room of 6 × 6 m (walls 24 cm, plan 0…600 cm) with the given furniture. */
 function roomWith(objects: PlacedObject[]): Project {
@@ -177,9 +177,51 @@ describe('sitting down in VR without crouching', () => {
     expect(vr.viewerPosition().y).toBeCloseTo(PLAYER.eyeHeight, 5);
   });
 
+  it('tells in a small hint what the trigger would do before it is pressed', () => {
+    let aimed: PlacedObject | null = null;
+    const { vr } = start(() => aimed);
+    const idleFrames = (count = 10) => {
+      for (let i = 0; i < count; i++) vr.update(1 / 72, fakeFrame(standingHead, [idleRight]));
+    };
+    idleFrames();
+    expect(vr.triggerHint).toBeNull();
+    aimed = chair;
+    idleFrames();
+    expect(vr.triggerHint).toBe('sit');
+    // Pointing at a table: nothing to do
+    aimed = table;
+    idleFrames();
+    expect(vr.triggerHint).toBeNull();
+    aimed = chair;
+    idleFrames();
+    press(vr);
+    idleFrames(2);
+    expect(vr.isSitting).toBe(true);
+    expect(vr.triggerHint).toBe('stand');
+    // The hint stays low in the view, in front of the eyes
+    const hint = vr.rig.getObjectByName('vr-action-hint')!;
+    expect(hint.visible).toBe(true);
+    expect(hint.position.y).toBeLessThan(standingHead.y);
+    expect(hint.position.z).toBeLessThan(standingHead.z - 0.3);
+  });
+
+  it('says whether the door pointed at opens or closes, and changes right after pressing', () => {
+    const project = roomWith([]);
+    const doors = new DoorStates();
+    const vr = new VRMode(fakeRenderer(), new THREE.Scene(), new THREE.PerspectiveCamera(), doors, () => 'door-1', () => null);
+    vr.start(project, project.floors[0]!);
+    for (let i = 0; i < 10; i++) vr.update(1 / 72, fakeFrame(standingHead, [idleRight]));
+    // Doors start open, as drawn in the plan
+    expect(vr.triggerHint).toBe('close');
+    vr.update(1 / 72, fakeFrame(standingHead, [trigger]));
+    expect(doors.isOpen('door-1')).toBe(false);
+    expect(vr.triggerHint).toBe('open');
+  });
+
   it('explains sitting on the help card', () => {
     expect(VR_HELP_LINES.join(' ')).toMatch(/hinsetzen/);
     expect(VR_HELP_LINES.join(' ')).toMatch(/aufstehen/);
+    expect(Object.values(TRIGGER_HINT_TEXT)).toEqual(['Trigger: Tür öffnen', 'Trigger: Tür schließen', 'Trigger: hinsetzen', 'Trigger: aufstehen']);
   });
 });
 

@@ -250,6 +250,8 @@ export class Viewer3D {
   private lampFocus: THREE.Vector3 | null = null;
   private qualitySetting: QualitySetting | null = null;
   private content: THREE.Group | null = null;
+  /** Furniture meshes of `content`, collected once per rebuild (VR looks at them ten times a second). */
+  private furnitureMeshes: THREE.Object3D[] | null = null;
   /**
    * Built floors and garden, reused while their inputs stay the same: editing one floor only rebuilds that
    * floor. `cacheVersion` changes with the look and quality (the materials are recreated then).
@@ -924,11 +926,14 @@ export class Viewer3D {
   /** The first piece of furniture the ray hits on any floor shown (VR: sitting down), with the hit point. */
   private furnitureAt(raycaster: THREE.Raycaster, maxDistance: number): { objectId: Id; point: THREE.Vector3 } | null {
     if (!this.content) return null;
-    const meshes: THREE.Object3D[] = [];
-    this.content.traverse((object) => {
-      if (object.userData[OBJECT_IDS]) meshes.push(object);
-    });
-    const hit = raycaster.intersectObjects(meshes, false)[0];
+    if (!this.furnitureMeshes) {
+      const meshes: THREE.Object3D[] = [];
+      this.content.traverse((object) => {
+        if (object.userData[OBJECT_IDS]) meshes.push(object);
+      });
+      this.furnitureMeshes = meshes;
+    }
+    const hit = raycaster.intersectObjects(this.furnitureMeshes, false)[0];
     if (!hit || hit.distance > maxDistance || hit.instanceId === undefined) return null;
     const objectId = (hit.object.userData[OBJECT_IDS] as Id[])[hit.instanceId];
     return objectId ? { objectId, point: hit.point } : null;
@@ -1502,6 +1507,7 @@ export class Viewer3D {
       this.groupCache.delete(name);
     }
     this.content = content;
+    this.furnitureMeshes = null;
     this.scene.add(this.content);
     this.doorPivots = [];
     this.garageDoors = [];
