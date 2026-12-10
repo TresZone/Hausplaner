@@ -147,7 +147,8 @@ export function WelcomeDialog({
               {mode === 'online' && (
                 <p className="welcome-mode-note">
                   Gesendet wird nur, wonach du suchst: die Adresse an die Adresssuche von OpenStreetMap, Flurstücksangaben an das Land
-                  Hessen. Umstellen kannst du das später im Menü.
+                  Hessen. Danach führt dich die App Schritt für Schritt: Grundstück, Geländehöhen, Luftbild. Umstellen kannst du das später
+                  im Menü.
                 </p>
               )}
             </fieldset>

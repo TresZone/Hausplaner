@@ -1412,3 +1412,36 @@ body { background-color: var(--status-bar); }
   .welcome:has(.welcome-name) .welcome-features,
   .welcome:has(.welcome-name) .welcome-hero p { display: none; }
 }
+
+/* ---------------------------------------------------------------- plot wizard (Grundstück laden in steps) */
+.button-link.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.button-link.primary:hover { background: var(--accent); filter: brightness(1.08); }
+.wizard-steps ol { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wizard-steps li { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 13px; }
+.wizard-steps li + li::before { content: ''; flex: 0 0 12px; height: 1px; background: var(--border); }
+.wizard-dot {
+  display: inline-grid; flex: 0 0 auto; place-items: center; width: 24px; height: 24px; border: 1px solid var(--border);
+  border-radius: 50%; font-size: 12px; font-weight: 600;
+}
+.wizard-steps li.current { color: var(--text); font-weight: 600; }
+.wizard-steps li.current .wizard-dot { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.wizard-steps li.done .wizard-dot { border-color: var(--accent); color: var(--accent); }
+.wizard-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) {
+  .wizard-steps li:not(.current) { flex: 0 0 auto; }
+  .wizard-steps li:not(.current) .wizard-label { display: none; }
+}
+.wizard-page { display: flex; flex-direction: column; gap: 12px; }
+.wizard-page h3 { margin: 0; font-size: 17px; letter-spacing: 0; text-transform: none; color: var(--text); }
+.wizard-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.wizard-actions li { display: flex; flex: 1 1 200px; }
+.wizard-actions li > * { flex: 1 1 auto; }
+.wizard-hint {
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--surface-2);
+  font-size: 13px; line-height: 1.5;
+}
+.wizard-hint ol { margin: 6px 0 0; padding-left: 20px; }
+.wizard-hint li + li { margin-top: 4px; }
+.inline-icon { display: inline-flex; vertical-align: -3px; }
+.wizard-choices { display: flex; flex-direction: column; gap: 8px; }
+.wizard-footer { margin-top: 4px; }
