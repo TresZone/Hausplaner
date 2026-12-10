@@ -120,11 +120,24 @@ export function addressMatches(lagebezeichnung: string, street: string, number: 
 }
 
 /**
- * Parcels near a point whose official address contains the street name (filter on "lagebeztxt", the address
- * text of the ALKIS product). Used when OpenStreetMap knows the street but not the house number.
+ * Search radius (m) around a town or postcode when OpenStreetMap does not know the street at all (or only one of
+ * the same name elsewhere): wide enough for the villages of a municipality.
  */
-export function parcelsByStreetUrl(center: Utm, street: string, radius = STREET_RADIUS): string {
-  const like = streetStem(street).replace(/[\\*?]/g, (char) => `\\${char}`);
+export const TOWN_RADIUS = 6000;
+
+/** The digits a house number starts with ("7a" → "7"), for the server-side filter; empty if there are none. */
+const houseNumberDigits = (number: string) => /^\d+/.exec(number.trim())?.[0] ?? '';
+
+/**
+ * Parcels near a point whose official address contains the street name (filter on "lagebeztxt", the address
+ * text of the ALKIS product). Used when OpenStreetMap knows the street but not the house number. With `number`
+ * the text must also contain the digits of the house number after the street, which keeps the answer small when
+ * a whole municipality is searched.
+ */
+export function parcelsByStreetUrl(center: Utm, street: string, radius = STREET_RADIUS, number?: string): string {
+  const escape = (text: string) => text.replace(/[\\*?]/g, (char) => `\\${char}`);
+  const digits = number ? houseNumberDigits(number) : '';
+  const like = escape(streetStem(street)) + (digits ? `*${digits}` : '');
   const box = [center.easting - radius, center.northing - radius, center.easting + radius, center.northing + radius].map(round);
   const filter =
     `<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:ave="${AVE_NAMESPACE}" xmlns:gml="http://www.opengis.net/gml/3.2">` +
@@ -148,11 +161,14 @@ export async function findParcelsByAddress(
   center: Utm,
   street: string,
   number: string,
-  options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
+  options: { signal?: AbortSignal; fetcher?: Fetcher; radius?: number } = {},
 ): Promise<ParcelData[]> {
+  const radius = options.radius ?? STREET_RADIUS;
+  // A wide search (a whole municipality) also filters by the house number on the server
+  const url = parcelsByStreetUrl(center, street, radius, radius > STREET_RADIUS ? number : undefined);
   let parcels: ParcelData[];
   try {
-    parcels = await fetchParcels(mode, parcelsByStreetUrl(center, street), options.signal, options.fetcher);
+    parcels = await fetchParcels(mode, url, options.signal, options.fetcher);
   } catch (error) {
     // E.g. a server that does not offer the address text: say what still works
     if (error instanceof OnlineError && error.kind === 'server') {
