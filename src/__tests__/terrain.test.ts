@@ -97,7 +97,7 @@ describe('terrain in the file and in commands', () => {
     old.version = 11;
     const opened = parseProject(JSON.stringify(old));
     expect(opened.version).toBe(MODEL_VERSION);
-    expect(MODEL_VERSION).toBe(12);
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(12);
     expect(opened.site.terrain).toBeUndefined();
     const saved = withTerrain(empty, SLOPE);
     const again = parseProject(serializeProject(saved));

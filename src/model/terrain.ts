@@ -1,4 +1,4 @@
-import type { Terrain, TerrainPoint, Vec2 } from './types';
+import type { Terrain, TerrainGrid, TerrainPoint, Vec2 } from './types';
 
 /**
  * Height of the ground from the height points of the terrain (format 12).
@@ -8,6 +8,9 @@ import type { Terrain, TerrainPoint, Vec2 } from './types';
  * corners of its triangle. Beyond the outer points the ground keeps the height of the nearest outer edge, so it
  * levels out instead of rising or falling forever. One point lifts or lowers the whole ground; two points make
  * an even slope between them.
+ *
+ * An imported terrain model (format 13, a raster of heights from a GeoTIFF) replaces the points: between the
+ * cell centers the height is interpolated, beyond the raster it keeps the height of the nearest edge.
  *
  * All heights in cm above ±0 (finished floor of the ground floor); plan coordinates in cm.
  */
@@ -44,7 +47,7 @@ interface Spot {
 
 /** True when the terrain describes anything else than the default flat ground at ±0. */
 export function hasTerrain(terrain: Terrain | undefined): terrain is Terrain {
-  return terrain !== undefined && terrain.points.length > 0;
+  return terrain !== undefined && (terrain.points.length > 0 || terrain.grid !== undefined);
 }
 
 const surfaces = new WeakMap<Terrain, TerrainSurface>();
@@ -53,7 +56,7 @@ const surfaces = new WeakMap<Terrain, TerrainSurface>();
 export function terrainSurface(terrain: Terrain): TerrainSurface {
   let surface = surfaces.get(terrain);
   if (!surface) {
-    surface = buildSurface(terrain.points);
+    surface = terrain.grid ? gridSurface(terrain.grid) : buildSurface(terrain.points);
     surfaces.set(terrain, surface);
   }
   return surface;
@@ -62,6 +65,60 @@ export function terrainSurface(terrain: Terrain): TerrainSurface {
 /** Height of the ground (cm above ±0) at a point; 0 without terrain. */
 export function groundHeightAt(terrain: Terrain | undefined, point: Vec2): number {
   return hasTerrain(terrain) ? terrainSurface(terrain).heightAt(point) : 0;
+}
+
+/** Plan position (cm) of a spot of the raster given in cells (column, row; may be fractional). */
+export function gridToPlan(grid: TerrainGrid, column: number, row: number): Vec2 {
+  const turn = (grid.angle * Math.PI) / 180;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  const u = column * grid.step;
+  const v = row * grid.step;
+  return { x: grid.origin.x + u * cos - v * sin, y: grid.origin.y + u * sin + v * cos };
+}
+
+/** Raster cells (column, row; fractional) of a plan point (cm). */
+export function planToGrid(grid: TerrainGrid, point: Vec2): { readonly column: number; readonly row: number } {
+  const turn = (grid.angle * Math.PI) / 180;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  const dx = point.x - grid.origin.x;
+  const dy = point.y - grid.origin.y;
+  return { column: (dx * cos + dy * sin) / grid.step, row: (-dx * sin + dy * cos) / grid.step };
+}
+
+function gridSurface(grid: TerrainGrid): TerrainSurface {
+  const { columns, rows, heights } = grid;
+  let minHeight = Infinity;
+  let maxHeight = -Infinity;
+  for (const h of heights) {
+    if (h < minHeight) minHeight = h;
+    if (h > maxHeight) maxHeight = h;
+  }
+  const corners = [gridToPlan(grid, 0, 0), gridToPlan(grid, columns - 1, 0), gridToPlan(grid, 0, rows - 1), gridToPlan(grid, columns - 1, rows - 1)];
+  const bounds: Bounds = {
+    minX: Math.min(...corners.map((c) => c.x)),
+    minY: Math.min(...corners.map((c) => c.y)),
+    maxX: Math.max(...corners.map((c) => c.x)),
+    maxY: Math.max(...corners.map((c) => c.y)),
+  };
+  const at = (column: number, row: number) => heights[row * columns + column]!;
+  const heightAt = (point: Vec2): number => {
+    const cell = planToGrid(grid, point);
+    // Beyond the raster: the height of the nearest edge
+    const c = Math.min(Math.max(cell.column, 0), columns - 1);
+    const r = Math.min(Math.max(cell.row, 0), rows - 1);
+    const c0 = Math.min(Math.floor(c), Math.max(columns - 2, 0));
+    const r0 = Math.min(Math.floor(r), Math.max(rows - 2, 0));
+    const c1 = Math.min(c0 + 1, columns - 1);
+    const r1 = Math.min(r0 + 1, rows - 1);
+    const fc = c - c0;
+    const fr = r - r0;
+    const top = at(c0, r0) * (1 - fc) + at(c1, r0) * fc;
+    const bottom = at(c0, r1) * (1 - fc) + at(c1, r1) * fc;
+    return top * (1 - fr) + bottom * fr;
+  };
+  return { sloped: maxHeight - minHeight > 0.01, minHeight, maxHeight, bounds, triangles: [], heightAt };
 }
 
 function mergeSpots(points: readonly TerrainPoint[]): Spot[] {
@@ -374,4 +431,10 @@ export function formatTerrainHeight(height: number): string {
   if (Math.abs(meters) < 0.005) return '±0,00 m';
   const text = Math.abs(meters).toFixed(2).replace('.', ',');
   return `${meters > 0 ? '+' : '−'}${text} m`;
+}
+
+/** A height above sea level (cm) as "312,45 m ü. NHN". */
+export function formatSeaLevel(height: number): string {
+  const meters = Math.round(height) / 100;
+  return `${meters.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })} m ü. NHN`;
 }
