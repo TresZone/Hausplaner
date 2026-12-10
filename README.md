@@ -92,6 +92,7 @@ Die Server sehen dabei wie bei jeder Webseite deine IP-Adresse; Grundriss, Möbe
 - **In der Brille:** den Link im Meta Quest Browser öffnen und **VR** tippen.
 - **Steuerung:** linker Stick gehen (drücken = sprinten), rechter Stick drehen oder nach vorn halten zum Teleportieren, Trigger öffnet Türen, B/Y blendet die Beschriftung der Tasten ein und aus.
 - **Controller und Hände:** In der Brille siehst du nachgebaute Quest-Controller mit beschrifteten Tasten (X/Y links, A/B rechts), links blau mit „L“, rechts orange mit „R“. Daneben steht, was jede Taste tut. Eine durchsichtige Hand zeigt, wo deine Finger liegen: Daumen auf Stick, Tasten oder Daumenablage, Zeigefinger auf dem Trigger oder ausgestreckt; berührte Tasten leuchten, gedrückte stärker. Hält jemand die Controller in der falschen Hand, erscheint ein Hinweis.
+- **Hinweis im Blickfeld:** Zeigst du auf eine Tür oder einen Sitzplatz, steht klein unten im Blick, was der Trigger jetzt tut („Trigger: Tür öffnen“, „hinsetzen“, „aufstehen“); der Zeigestrahl wird dabei blau.
 - **Hinsetzen:** mit dem Controller auf einen Stuhl, ein Sofa, eine Bank oder ein Bett zeigen und Trigger drücken. Die Sicht sinkt auf Sitzhöhe, ohne dass du selbst in die Hocke gehen musst; echtes Bücken und Vorbeugen geht weiterhin. Aufstehen mit Trigger, linkem Stick oder indem du einfach losgehst.
 - Geht nicht in Firefox und Safari am PC. Fehlt der Knopf **VR**, ist meist die OpenXR-Laufzeit nicht auf Link gestellt.
 
