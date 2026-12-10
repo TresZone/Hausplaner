@@ -21,7 +21,7 @@ export interface PlotAddressSearch {
   readonly missing?: { readonly street: string; readonly number: string };
   /** The land registry could not be searched (e.g. server error); the other results are still there. */
   readonly registryFailed?: boolean;
-  /** Why it could not be searched, e.g. "Der Server ist gerade gestört (503)". */
+  /** Why it could not be searched, e.g. "Das Kataster Hessen ist gerade gestört (503)". */
   readonly registryError?: string;
 }
 

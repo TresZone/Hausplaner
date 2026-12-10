@@ -435,8 +435,8 @@ function AddressResults({
   let empty = 'Keine Adresse in Hessen gefunden. Prüfe die Schreibweise oder suche über das Flurstück.';
   if (missing) {
     empty = registryFailed
-      ? `Zu ${missing.street} ${missing.number} konnte kein Flurstück gesucht werden.${registryError ? ` Grund: ${registryError}.` : ''} ` +
-        'Versuch es gleich noch einmal oder suche über das Flurstück.'
+      ? `Zu ${missing.street} ${missing.number} konnte kein Flurstück gesucht werden. ` +
+        (registryError ? `${registryError}.` : 'Versuch es gleich noch einmal.')
       : `${missing.street} ${missing.number} wurde nicht gefunden. Prüfe die Hausnummer oder suche über das Flurstück.`;
   }
   return (
