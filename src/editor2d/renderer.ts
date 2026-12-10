@@ -1,6 +1,7 @@
 import { canvasMeasure, drawTextBlock, fitText } from './textLayout';
 import { roomAreaSquareMeters } from '../model/rooms';
-import { type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type Wall } from '../model/types';
+import { type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type TerrainPoint, type Wall } from '../model/types';
+import { type ContourSegment, formatTerrainHeight } from '../model/terrain';
 import { parcelArea } from '../model/parcels';
 import { type BoundaryRun, arcLabel, boundaryRuns } from '../model/boundaryRuns';
 import { neighbourHeightText } from '../model/surroundings';
@@ -45,6 +46,7 @@ export const PLAN_PALETTES = {
     plotLine: '#c8641e',
     plotFill: 'rgba(200, 100, 30, 0.05)',
     neighbourLine: '#a7a196',
+    contour: '#8d6b3c',
   },
   dark: {
     background: '#1b1d21',
@@ -72,6 +74,7 @@ export const PLAN_PALETTES = {
     plotLine: '#f09a4f',
     plotFill: 'rgba(240, 154, 79, 0.06)',
     neighbourLine: '#5d626b',
+    contour: '#c4a477',
   },
 } as const;
 
@@ -107,6 +110,7 @@ export const siteKindInfo = (kind: SiteAreaKind) => SITE_KINDS.find((entry) => e
 export const SITE_TOOL_KINDS: ReadonlyArray<{ readonly id: SiteToolKind; readonly name: string; readonly color: string }> = [
   ...SITE_KINDS,
   { id: 'hedge', name: 'Hecke ziehen', color: '#4a7440' },
+  { id: 'height', name: 'Höhenpunkt', color: '#8d6b3c' },
 ];
 
 /** Width of a hedge line while drawing it (cm): the depth of the hedge. */
@@ -137,6 +141,10 @@ export interface RenderInput {
   /** Direction of north (clockwise degrees from up) for the north arrow; null/missing: no arrow. */
   readonly north?: number | null;
   readonly siteDraft: SiteDraft | null;
+  /** Height points of the ground (only on the ground floor, format 12). */
+  readonly terrainPoints?: readonly TerrainPoint[];
+  /** Contour lines of the ground (only on the ground floor, format 12). */
+  readonly contours?: readonly ContourSegment[];
   /** Canvas size in CSS pixels. */
   readonly width: number;
   readonly height: number;
@@ -207,6 +215,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   if (input.aerial) drawPlanImage(ctx, view, input.aerial, COLORS.background === PLAN_PALETTES.dark.background ? 0.7 : 0.9);
   drawParcelAreas(ctx, view, input);
   drawSite(ctx, view, input);
+  drawContours(ctx, view, input);
   drawParcelLines(ctx, view, input);
   drawLowerFloor(ctx, view, input);
 
@@ -266,6 +275,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   if (preview) drawOpeningDimensions(ctx, view, preview.wall, preview.opening, centroid, COLORS);
 
   drawRoomLabels(ctx, view, input);
+  drawTerrainPoints(ctx, view, input);
 
   drawSiteDraft(ctx, view, input);
   if (input.houseFrame) drawHouseFrame(ctx, view, input.houseFrame, input);
@@ -617,9 +627,104 @@ function hatch(ctx: CanvasRenderingContext2D, view: ViewState, polygon: readonly
   ctx.restore();
 }
 
+// ---------------------------------------------------------------- terrain (format 12)
+
+/** Contour lines: thin, whole meters a little stronger, each whole meter labeled once near the middle. */
+function drawContours(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  const contours = input.contours ?? [];
+  if (contours.length === 0) return;
+  ctx.save();
+  ctx.strokeStyle = input.palette.contour;
+  for (const major of [false, true]) {
+    ctx.beginPath();
+    for (const segment of contours) {
+      if (segment.major !== major) continue;
+      const a = worldToScreen(view, segment.a);
+      const b = worldToScreen(view, segment.b);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.globalAlpha = major ? 0.85 : 0.5;
+    ctx.lineWidth = major ? 1.4 : 0.8;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // One label per whole meter: on the piece of the line nearest to the middle of the screen
+  const middle = { x: input.width / 2, y: input.height / 2 };
+  const best = new Map<number, { point: Vec2; angle: number; distance: number }>();
+  for (const segment of contours) {
+    if (!segment.major) continue;
+    const a = worldToScreen(view, segment.a);
+    const b = worldToScreen(view, segment.b);
+    const point = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (point.x < 20 || point.y < 20 || point.x > input.width - 20 || point.y > input.height - 20) continue;
+    const d = distance(point, middle);
+    const known = best.get(segment.height);
+    if (!known || d < known.distance) {
+      let angle = Math.atan2(b.y - a.y, b.x - a.x);
+      if (angle > Math.PI / 2) angle -= Math.PI;
+      if (angle < -Math.PI / 2) angle += Math.PI;
+      best.set(segment.height, { point, angle, distance: d });
+    }
+  }
+  ctx.font = '10px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const [height, label] of best) {
+    const text = formatTerrainHeight(height);
+    ctx.save();
+    ctx.translate(label.point.x, label.point.y);
+    ctx.rotate(label.angle);
+    const w = ctx.measureText(text).width + 6;
+    ctx.fillStyle = input.palette.labelBackground;
+    ctx.fillRect(-w / 2, -7, w, 14);
+    ctx.fillStyle = input.palette.contour;
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** Height points: a small cross in a circle and the height next to it. */
+function drawTerrainPoints(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
+  const points = input.terrainPoints ?? [];
+  if (points.length === 0) return;
+  ctx.save();
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  for (const point of points) {
+    const s = worldToScreen(view, point.position);
+    if (s.x < -60 || s.y < -20 || s.x > input.width + 60 || s.y > input.height + 20) continue;
+    const selected = input.selectedIds.has(point.id);
+    const color = selected ? input.palette.wallSelected : point.id === input.hoverId ? input.palette.wallHover : input.palette.contour;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, selected ? 7 : 6, 0, Math.PI * 2);
+    ctx.fillStyle = input.palette.handle;
+    ctx.fill();
+    ctx.lineWidth = selected ? 2.5 : 1.5;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(s.x - 4, s.y);
+    ctx.lineTo(s.x + 4, s.y);
+    ctx.moveTo(s.x, s.y - 4);
+    ctx.lineTo(s.x, s.y + 4);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    const text = formatTerrainHeight(point.height);
+    const w = ctx.measureText(text).width + 6;
+    ctx.fillStyle = input.palette.labelBackground;
+    ctx.fillRect(s.x + 9, s.y - 8, w, 16);
+    ctx.fillStyle = color;
+    ctx.fillText(text, s.x + 12, s.y);
+  }
+  ctx.restore();
+}
+
 function drawSiteDraft(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
   const draft = input.siteDraft;
-  if (!draft) return;
+  if (!draft || draft.kind === 'height') return;
   const points = draft.cursor ? [...draft.points, draft.cursor] : [...draft.points];
   if (points.length === 0) return;
   if (draft.kind === 'hedge') {

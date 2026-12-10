@@ -9,7 +9,7 @@ import { createId } from './ids';
 import { detectRooms, reconcileRooms } from './rooms';
 import { wallSideRooms } from './surfaces';
 import { isStair } from './stairs';
-import type { Floor, Id, Project, Roof, Site, SiteArea, SiteAreaKind, Vec2, Wall } from './types';
+import { TERRAIN_HEIGHT_RANGE, type Floor, type Id, type Project, type Roof, type Site, type SiteArea, type SiteAreaKind, type Terrain, type TerrainPoint, type Vec2, type Wall } from './types';
 
 /** The parts of the project that floor and garden commands change. */
 export interface ProjectContent {
@@ -246,6 +246,65 @@ export function deleteSiteAreas(project: Project, ids: readonly Id[]): ProjectEd
   return editProject(project, 'Fläche löschen', {
     site: { ...project.site, areas: project.site.areas.filter((area) => !set.has(area.id)) },
   });
+}
+
+// ------------------------------------------------------------ terrain (format 12)
+
+/** Height within TERRAIN_HEIGHT_RANGE, rounded to whole cm. */
+export const clampTerrainHeight = (height: number): number =>
+  Math.round(Math.min(Math.max(height, TERRAIN_HEIGHT_RANGE[0]), TERRAIN_HEIGHT_RANGE[1]));
+
+export function createTerrainPoint(position: Vec2, height: number): TerrainPoint {
+  return { id: createId('height'), position, height: clampTerrainHeight(height) };
+}
+
+function withTerrainPoints(project: Project, points: readonly TerrainPoint[]): Site {
+  const { terrain: _terrain, ...site } = project.site;
+  return points.length > 0 ? { ...site, terrain: { points } } : site;
+}
+
+export function addTerrainPoint(project: Project, point: TerrainPoint): ProjectEditCommand {
+  return editProject(project, 'Höhenpunkt setzen', { site: withTerrainPoints(project, [...(project.site.terrain?.points ?? []), point]) });
+}
+
+export function updateTerrainPoints(
+  project: Project,
+  changes: ReadonlyMap<Id, { readonly position?: Vec2; readonly height?: number }>,
+  label: string,
+): ProjectEditCommand {
+  const points = (project.site.terrain?.points ?? []).map((point) => {
+    const change = changes.get(point.id);
+    if (!change) return point;
+    return {
+      ...point,
+      ...(change.position ? { position: change.position } : {}),
+      ...(change.height !== undefined ? { height: clampTerrainHeight(change.height) } : {}),
+    };
+  });
+  return editProject(project, label, { site: withTerrainPoints(project, points) });
+}
+
+export function deleteTerrainPoints(project: Project, ids: readonly Id[]): ProjectEditCommand {
+  const set = new Set(ids);
+  const points = (project.site.terrain?.points ?? []).filter((point) => !set.has(point.id));
+  return editProject(project, ids.length === 1 ? 'Höhenpunkt löschen' : 'Höhenpunkte löschen', { site: withTerrainPoints(project, points) });
+}
+
+/** Replaces the whole terrain; undefined: flat ground. */
+export function setTerrain(project: Project, terrain: Terrain | undefined, label: string): ProjectEditCommand {
+  const { terrain: _terrain, ...site } = project.site;
+  return editProject(project, label, { site: terrain && terrain.points.length > 0 ? { ...site, terrain } : site });
+}
+
+/**
+ * Raises the house against the ground by `delta` cm (negative: lowers it): every height point moves down by as
+ * much, since heights count from the ground floor.
+ */
+export function raiseHouse(project: Project, delta: number): ProjectEditCommand {
+  const terrain = project.site.terrain;
+  if (!terrain) return setTerrain(project, undefined, 'Haus anheben');
+  const points = terrain.points.map((point) => ({ ...point, height: clampTerrainHeight(point.height - delta) }));
+  return setTerrain(project, { points }, delta >= 0 ? 'Haus anheben' : 'Haus absenken');
 }
 
 // ------------------------------------------------------------ turning the whole plan (format 7)

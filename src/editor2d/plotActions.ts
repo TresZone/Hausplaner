@@ -2,6 +2,9 @@ import { autoPlaceHouse, houseFit, placeHouse, turnPlanAndPlot } from '../model/
 import { mainParcel, type ParcelData, placeParcels, planToUtm, removePlot, setPlot, setProjectMode } from '../model/parcels';
 import { removeSurroundings, setSurroundings, surroundingAreas } from '../model/surroundings';
 import { loadSurroundings, SURROUNDING_RADIUS } from '../io/online/surroundings';
+import { createTerrainPoint, raiseHouse, setTerrain } from '../model/projectCommands';
+import { groundHeightAt, hasTerrain } from '../model/terrain';
+import { houseCenter } from '../model/parcels';
 import { OnlineError } from '../io/online/onlineFetch';
 import { polygonCentroid } from '../utils/geometry';
 import { formatMeters } from '../utils/format';
@@ -136,4 +139,35 @@ export function removeTheSurroundings(services: EditorServices): void {
   if (!project.site.areas.some((area) => area.cadastre)) return;
   services.project.execute(removeSurroundings(project));
   services.editor.notify('Umgebung entfernt (selbst gezeichnete Flächen bleiben)');
+}
+
+// ------------------------------------------------------------ terrain (format 12)
+
+/** Removes the terrain: the ground is flat again. */
+export function removeTheTerrain(services: EditorServices): void {
+  if (!hasTerrain(services.project.project.site.terrain)) return;
+  services.project.execute(setTerrain(services.project.project, undefined, 'Gelände entfernen'));
+  services.editor.notify('Gelände entfernt – der Boden ist wieder eben.');
+}
+
+/** How high the ground floor lies above the ground in the middle of the house (cm), or null without a house. */
+export function houseAboveGround(services: EditorServices): number | null {
+  const project = services.project.project;
+  const middle = houseCenter(project);
+  if (!middle) return null;
+  return -Math.round(groundHeightAt(project.site.terrain, middle));
+}
+
+/** Sets how high the ground floor lies above the ground in the middle of the house (cm): moves the terrain. */
+export function setHouseAboveGround(services: EditorServices, above: number): void {
+  const current = houseAboveGround(services);
+  const project = services.project.project;
+  const middle = houseCenter(project);
+  if (current === null || !middle || Math.round(above) === current) return;
+  if (!hasTerrain(project.site.terrain)) {
+    // Flat ground without height points: one point lowers (or raises) the whole ground
+    services.project.execute(setTerrain(project, { points: [createTerrainPoint(middle, -Math.round(above))] }, 'Haus anheben'));
+    return;
+  }
+  services.project.execute(raiseHouse(project, Math.round(above) - current));
 }

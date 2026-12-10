@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { type EditorServices, activeFloor, snapObjectTo } from '../editor2d/actions';
 import { updateObjects } from '../model/commands';
-import { type Floor, type Id, SURROUNDING_KINDS } from '../model/types';
+import { type Floor, type Id, type Project, SURROUNDING_KINDS } from '../model/types';
 import type { Vec2 } from '../utils/vec2';
 import { FurnitureLibrary, OBJECT_IDS } from './furniture';
 import { boundsOf, type Bounds } from '../utils/geometry';
@@ -43,6 +43,7 @@ import { PAINT_FRAMES } from '../utils/busy';
 import { buildFloorRoof, roofBounds, roofRise } from './roofBuilder';
 import { buildSite } from './siteBuilder';
 import { AerialGround } from './aerialGround';
+import { GROUND_OFFSET, type SceneGround, groundGeometry, plinthGeometry, projectOnGround, sceneGround } from './terrainScene';
 import { boxCorners } from '../model/parcels';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
 import { SurfaceMaterials } from './surfaceMaterials';
@@ -212,6 +213,10 @@ export class Viewer3D {
   private readonly materials: Materials;
   private readonly lighting: SceneLighting;
   private readonly ground: THREE.Mesh;
+  /** The flat ground plane (no terrain); the sloped ground replaces it while the project has a terrain. */
+  private readonly flatGround: THREE.BufferGeometry;
+  /** What the current ground mesh was built from (terrain, house footprint). */
+  private groundKey = '';
   /** Aerial photo of the real plot on the ground (online projects, switch "Luftbild"). */
   private readonly aerialGround = new AerialGround();
   private readonly textures: TextureCache;
@@ -352,9 +357,10 @@ export class Viewer3D {
     // Texture coordinates in meters, like the garden areas: the lawn and the ground share one grass texture
     const uv = groundGeometry.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * GROUND_SIZE, uv.getY(i) * GROUND_SIZE);
+    this.flatGround = groundGeometry;
     this.ground = new THREE.Mesh(groundGeometry, this.materials.ground);
     this.ground.rotation.x = -Math.PI / 2;
-    this.ground.position.y = -0.03; // a little below the room floors to avoid flickering
+    this.ground.position.y = GROUND_OFFSET * CM; // a little below the room floors to avoid flickering
     this.ground.receiveShadow = true;
     this.scene.add(this.ground);
     this.scene.add(this.aerialGround.mesh);
@@ -481,7 +487,8 @@ export class Viewer3D {
     this.lighting.dispose();
     this.post?.dispose();
     this.realisticGround?.dispose();
-    this.ground.geometry.dispose();
+    if (this.ground.geometry !== this.flatGround) this.ground.geometry.dispose();
+    this.flatGround.dispose();
     this.aerialGround.dispose();
     disposeMaterials(this.materials);
     this.renderer.dispose();
@@ -491,7 +498,7 @@ export class Viewer3D {
   /** Starts the first-person walk (touch = joystick and swipe instead of mouse and keyboard). */
   startWalk(touch: boolean): void {
     if (this.needsRebuild) this.rebuild();
-    this.walk.start(this.services.project.project, activeFloor(this.services), touch, this.services.editor.get().walkSpot);
+    this.walk.start(projectOnGround(this.services.project.project), activeFloor(this.services), touch, this.services.editor.get().walkSpot);
     this.timer.update();
     // Walking shows the whole house (all floors and the roof)
     this.markSlowUpdate();
@@ -558,7 +565,7 @@ export class Viewer3D {
     this.vrError = null;
     this.vrWatchdog = setInterval(() => this.checkVRFrames(), VR_WATCHDOG_INTERVAL_MS);
     // The player's place first: the lamps nearest to it get the lights
-    this.vr.start(this.services.project.project, activeFloor(this.services));
+    this.vr.start(projectOnGround(this.services.project.project), activeFloor(this.services));
     this.applyQuality();
     // The house is built and its shaders compiled over the next frames, behind a loading screen
     this.needsRebuild = true;
@@ -1178,7 +1185,7 @@ export class Viewer3D {
     const aerial = this.services.editor.get().aerial;
     const geo = project.site.geo;
     const corners = aerial && geo && project.mode === 'online' ? boxCorners(geo, aerial.box) : null;
-    this.aerialGround.update(aerial, corners, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    this.aerialGround.update(aerial, corners, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), undefined, sceneGround(project));
     this.shadowsDirty = true;
     this.requestRender();
   }
@@ -1363,8 +1370,12 @@ export class Viewer3D {
     this.lampShadowsDirty = true;
     this.needsRebuild = false;
     if (this.content) this.scene.remove(this.content);
-    const project = this.services.project.project;
-    const active = activeFloor(this.services);
+    // The project as shown: garden furniture stands on the slope (see terrainScene.ts)
+    const model = this.services.project.project;
+    const project = projectOnGround(model);
+    const ground = sceneGround(model);
+    const modelActive = activeFloor(this.services);
+    const active = project.floors.find((floor) => floor.id === modelActive.id) ?? modelActive;
     const { selectedIds, wholeHouse } = this.services.editor.get();
     const selected = new Set(selectedIds);
     const selectionKey = selectedIds.join(',');
@@ -1432,16 +1443,26 @@ export class Viewer3D {
       if (isActive) this.activeContent = group;
       content.add(group);
     }
-    const siteKey = `${this.cacheVersion}|${refId(project.site)}|${selectionKey}`;
+    const groundKey = this.updateGround(model, ground);
+    const siteKey = `${this.cacheVersion}|${refId(project.site)}|${selectionKey}|${groundKey}`;
     content.add(
       this.cachedGroup('site', siteKey, used, () =>
-        buildSite(project.site, this.surfaces, this.materials.water, selected, this.materials.siteSelected, {
-          boundary: this.materials.plotBoundary,
-          stone: this.materials.boundaryStone,
-          neighbour: this.materials.neighbourBoundary,
-        }),
+        buildSite(
+          project.site,
+          this.surfaces,
+          this.materials.water,
+          selected,
+          this.materials.siteSelected,
+          {
+            boundary: this.materials.plotBoundary,
+            stone: this.materials.boundaryStone,
+            neighbour: this.materials.neighbourBoundary,
+          },
+          ground,
+        ),
       ),
     );
+    if (ground) content.add(this.cachedGroup('plinth', `${this.cacheVersion}|${groundKey}`, used, () => this.buildPlinths(ground)));
     // Floors that are no longer shown (or were deleted) are freed
     for (const [name, entry] of this.groupCache) {
       if (used.has(name)) continue;
@@ -1479,6 +1500,60 @@ export class Viewer3D {
       this.fittedProjectId = project.id;
       this.resetCamera();
     }
+  }
+
+  /**
+   * The ground: flat, or following the terrain (format 12). Rebuilt only when the terrain or the footprint of the
+   * floors on the ground changes. Returns the key it was built for.
+   */
+  private updateGround(project: Project, ground: SceneGround | null): string {
+    const onGround = floorsBottomUp(project).filter((floor) => floor.elevation <= 0);
+    const key = ground
+      ? [refId(project.site.terrain), refId(project.site.parcels), ...onGround.map((floor) => `${floor.elevation}:${refId(floor.walls)}:${refId(floor.rooms)}`)].join('|')
+      : '';
+    if (key === this.groundKey) return key;
+    this.groundKey = key;
+    if (this.ground.geometry !== this.flatGround) this.ground.geometry.dispose();
+    if (!ground) {
+      this.ground.geometry = this.flatGround;
+      this.ground.rotation.x = -Math.PI / 2;
+      this.ground.position.y = GROUND_OFFSET * CM;
+    } else {
+      const points = [
+        ...(project.site.terrain?.points ?? []).map((point) => point.position),
+        ...project.floors.flatMap((floor) => floor.walls.flatMap((wall) => [wall.start, wall.end])),
+        ...(project.site.parcels ?? []).filter((parcel) => parcel.main).flatMap((parcel) => parcel.polygon),
+      ];
+      const bounds = boundsOf(points) ?? { minX: -500, minY: -500, maxX: 500, maxY: 500 };
+      const margin = 1000;
+      this.ground.geometry = groundGeometry(ground, {
+        minX: bounds.minX - margin,
+        minY: bounds.minY - margin,
+        maxX: bounds.maxX + margin,
+        maxY: bounds.maxY + margin,
+      });
+      this.ground.rotation.x = 0;
+      this.ground.position.y = 0;
+    }
+    this.updateAerialGround();
+    return key;
+  }
+
+  /** Plinths under the walls of the floors on the ground, where the ground falls away (format 12). */
+  private buildPlinths(ground: SceneGround): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'plinths';
+    const material = this.surfaces.get('concrete', 'concrete', 'wall');
+    for (const footprint of ground.footprints) {
+      const geometry = plinthGeometry(footprint, ground);
+      if (!geometry) continue;
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = `plinth:${footprint.floor.id}`;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    return group;
   }
 
   /** Where the viewer is (walk, VR) or looks at (orbit camera), in world meters. */

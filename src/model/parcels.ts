@@ -148,6 +148,8 @@ export function movePlot(project: Project, offset: Vec2, degrees: number, label 
   const turn = toRad(degrees);
   const move = (p: Vec2): Vec2 => roundPoint(add(add(rotate(sub(p, center), turn), center), offset));
   const parcels = site.parcels.map((parcel) => ({ ...parcel, polygon: parcel.polygon.map(move) }));
+  // The ground belongs to the plot: its height points move with it (format 12)
+  const terrain = site.terrain ? { points: site.terrain.points.map((point) => ({ ...point, position: move(point.position) })) } : undefined;
   let geo = site.geo;
   if (geo) {
     const rotation = (((geo.rotation + degrees) % 360) + 360) % 360;
@@ -156,7 +158,7 @@ export function movePlot(project: Project, offset: Vec2, degrees: number, label 
     const w = rotate(t, -toRad(rotation));
     geo = { ...geo, easting: geo.easting - w.x / 100, northing: geo.northing + w.y / 100, rotation };
   }
-  return editSite(project, label, { ...site, parcels, ...(geo ? { geo } : {}) });
+  return editSite(project, label, { ...site, parcels, ...(geo ? { geo } : {}), ...(terrain ? { terrain } : {}) });
 }
 
 /** Switches a project between offline and online (an undoable step like every change). */
