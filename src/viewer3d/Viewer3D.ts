@@ -1228,6 +1228,8 @@ export class Viewer3D {
     }
     this.lighting.updateSunShadowBias();
     this.textures.anisotropy = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
+    // Hiding the photo repeats costs extra texture reads: phones and the lowest level only get the soft patches
+    this.textures.variation = this.qualityLevel === 'low' || (this.lowMemoryDevice && this.qualityLevel !== 'high') ? 'light' : 'full';
     // Phones and tablets keep the small photos: their browsers reload the page when graphics memory runs short.
     // Taking a photo keeps the size of the quality level, so the photo does not wait for other files.
     this.surfaces.configure(this.mode, profile.textureSize, this.lowMemoryDevice ? 512 : QUALITY_PROFILES[this.qualityLevel].photoSize);
