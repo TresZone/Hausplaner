@@ -21,6 +21,7 @@ import { polygonCentroid } from '../utils/geometry';
 import { sceneGround } from '../viewer3d/terrainScene';
 import lzwFixture from './fixtures/dgm-lzw.tif?inline';
 import wcsFixture from './fixtures/dgm-wcs.tif?inline';
+import predictorFixture from './fixtures/dgm-predictor2.tif?inline';
 
 // ------------------------------------------------------------ helpers: writing small GeoTIFFs and ZIPs
 
@@ -224,6 +225,20 @@ describe('GeoTIFF reader', () => {
     let sum = 0;
     for (const v of values) if (!Number.isNaN(v)) sum += v;
     expect(sum).toBeCloseTo(3224286.176422119, 1);
+  });
+
+  it('reads float heights with the horizontal predictor (2), as in the DGM1 download of Hessen', async () => {
+    // Written with integer differencing of the float bit patterns (libtiff/GDAL), checked against libtiff
+    const tiff = openGeoTiff(await (await fetch(predictorFixture)).arrayBuffer());
+    expect([tiff.width, tiff.height]).toEqual([60, 40]);
+    expect(tiff.noData).toBe(-9999);
+    const values = await tiff.readWindow(0, 0, 60, 40);
+    const expected = (c: number, r: number) => Math.fround(250 + 0.1 * c - 0.05 * r + 0.001 * c * r);
+    expect(values[0]).toBeCloseTo(250, 4);
+    expect(values[1]).toBeCloseTo(expected(1, 0), 4);
+    expect(values[39 * 60 + 59]).toBeCloseTo(expected(59, 39), 3);
+    expect(values[20 * 60 + 33]).toBeCloseTo(expected(33, 20), 3);
+    expect(Number.isNaN(values[5 * 60 + 7]!)).toBe(true);
   });
 
   it('reads a window across strips and outside the image', async () => {
