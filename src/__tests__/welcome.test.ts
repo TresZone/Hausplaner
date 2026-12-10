@@ -32,6 +32,8 @@ import {
 } from '../ui/tourSteps';
 import { motionDuration, prefersReducedMotion } from '../ui/motion';
 import { planSummary, WelcomeDialog } from '../ui/WelcomeDialog';
+import { UpdateBanner } from '../ui/UpdateBanner';
+import { DGM_DOWNLOAD_URL, TerrainSection } from '../ui/TerrainSection';
 
 function services(project = createEmptyProject()): EditorServices {
   return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
@@ -476,5 +478,45 @@ describe('animations', () => {
     vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: query.includes('reduce') }) });
     expect(prefersReducedMotion()).toBe(true);
     expect(motionDuration(200)).toBe(0);
+  });
+});
+
+describe('new version notice on the welcome screen', () => {
+  const readyUpdates = () => {
+    const updates = new UpdateService({ container: null, reload: () => undefined, isOnline: () => true, now: () => 0 });
+    updates.set({ state: 'ready' });
+    return updates;
+  };
+  const render = (dismissed: boolean) =>
+    renderToStaticMarkup(
+      createElement(WelcomeDialog, {
+        project: createEmptyProject(),
+        onContinue: () => undefined,
+        onTutorial: () => undefined,
+        onNew: () => undefined,
+        onOpen: () => Promise.resolve(false),
+        onDismiss: () => undefined,
+        update: createElement(UpdateBanner, { updates: readyUpdates(), dismissed, onDismiss: () => undefined, inline: true }),
+      }),
+    );
+
+  it('sits at the bottom of the welcome card, below the logo and the choices', () => {
+    const html = render(false);
+    expect(html).toContain('update-banner inline');
+    expect(html.indexOf('Neue Version verfügbar')).toBeGreaterThan(html.indexOf('Datei laden'));
+    expect(html.indexOf('Neue Version verfügbar')).toBeGreaterThan(html.indexOf('welcome-logo'));
+  });
+
+  it('stays away after "Später"', () => {
+    expect(render(true)).not.toContain('Neue Version');
+  });
+});
+
+describe('download link for the terrain model', () => {
+  it('links the download center of Hessen from the panel section "Gelände"', () => {
+    const html = renderToStaticMarkup(createElement(TerrainSection, { services: services(createSampleProject()) }));
+    expect(html).toContain(`href="${DGM_DOWNLOAD_URL.replace(/&/g, '&amp;')}"`);
+    expect(html).toContain('target="_blank"');
+    expect(DGM_DOWNLOAD_URL).toMatch(/^https:\/\/gds\.hessen\.de\/.*DGM1/);
   });
 });
