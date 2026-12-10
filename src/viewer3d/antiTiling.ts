@@ -20,6 +20,15 @@ import type { PhotoTiling } from '../catalog/photoTextures';
 
 export type VariationLevel = 'full' | 'light';
 
+/**
+ * How much of the anti-tiling a quality level gets. Phones get all of it from "medium" on: with only the soft
+ * patches a lawn on the phone showed the photo's grid every 2–3 m. Only the lowest level (chosen by hand, or by
+ * the automatic quality when frames get slow) keeps the cheaper patches.
+ */
+export function variationFor(quality: 'low' | 'medium' | 'high'): VariationLevel {
+  return quality === 'low' ? 'light' : 'full';
+}
+
 export interface AntiTilingLook {
   readonly tiling: PhotoTiling;
   /** Size of one repeat of the photo's textures as set on the textures (m). */
