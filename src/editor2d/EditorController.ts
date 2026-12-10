@@ -46,6 +46,7 @@ import { HOUSE_HANDLE_RADIUS, type HouseFrame, type OpeningPreview, PLAN_PALETTE
 import { setHouseEdit } from './plotActions';
 import { type SnapResult, snapPoint } from './snapping';
 import { angleDelta, panBy, rotateViewAt, screenToWorld, snapViewRotation, viewRotation, worldToScreen, zoomAt } from './viewport';
+import { isTypingTarget } from '../utils/typing';
 
 const ARROW_DIRECTIONS: Readonly<Record<string, Vec2>> = {
   ArrowLeft: { x: -1, y: 0 },
@@ -1431,8 +1432,7 @@ export class EditorController {
   // ------------------------------------------------------------ keyboard
 
   private onKeyDown(event: KeyboardEvent): void {
-    const target = event.target as HTMLElement | null;
-    if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    if (isTypingTarget(event.target)) return;
     if (this.state.walking) return; // keys belong to the 3D walk mode
 
     if (event.key === 'Shift' && !this.shiftPressed) {

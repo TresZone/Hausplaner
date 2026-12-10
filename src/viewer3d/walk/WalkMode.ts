@@ -18,6 +18,7 @@ import {
   worldGround,
 } from './physics';
 import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, targetSeat } from './seats';
+import { isTypingTarget } from '../../utils/typing';
 
 /** What the UI needs to know to show the right overlay. */
 export interface WalkStatus {
@@ -156,6 +157,8 @@ export class WalkMode {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!this.active) return;
+      // Typing in a dialog opened during the walk (e.g. an address): no moving, jumping or eaten spaces
+      if (isTypingTarget(event.target)) return;
       this.keys.add(event.code);
       // Arrow keys would otherwise scroll a panel or move the focus to another button
       if (event.code.startsWith('Arrow')) event.preventDefault();

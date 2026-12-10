@@ -3,7 +3,9 @@ import type { EditorServices } from '../editor2d/actions';
 import { setShowAerial } from '../editor2d/aerialLoader';
 import { importTerrainFiles, terrainCutoutUrl } from '../editor2d/plotActions';
 import { pickTerrainFiles } from '../io/terrainImport';
+import { type ParcelData, foundParcelArea, parcelTitle } from '../model/parcels';
 import { hasTerrain } from '../model/terrain';
+import { formatSquareMeters } from '../utils/format';
 import { useStore } from '../utils/store';
 import { isAppleMobile } from './deliverFile';
 import { Icon } from './icons';
@@ -32,6 +34,73 @@ export function plotSteps(online: boolean): readonly PlotStep[] {
 export function nextPlotStep(step: PlotStep, online: boolean): PlotStep | null {
   const steps = plotSteps(online);
   return steps[steps.indexOf(step) + 1] ?? null;
+}
+
+/** The step before `step`, or null on the first one (the back arrow is hidden there). */
+export function previousPlotStep(step: PlotStep, online: boolean): PlotStep | null {
+  const steps = plotSteps(online);
+  const index = steps.indexOf(step);
+  return index > 0 ? (steps[index - 1] ?? null) : null;
+}
+
+/** The plot loaded in this wizard and what the user typed or did to find it. */
+export interface LoadedPlot {
+  readonly main: ParcelData;
+  /** "Musterweg 3, Gießen", "Gemarkung Wieseck · Flur 3 · Flurstück 12/4", "Auf der Karte angetippt" … */
+  readonly searched: string;
+}
+
+/** The lines of the confirmation box: what was searched, which parcel was found, its size and official address. */
+export function plotSummary(plot: LoadedPlot): { searched: string; title: string; detail: string } {
+  const { main } = plot;
+  const detail = [formatSquareMeters(foundParcelArea(main)), main.address ? `Lage: ${main.address}` : null].filter(Boolean).join(' · ');
+  return { searched: plot.searched, title: parcelTitle(main), detail };
+}
+
+/** What the parcel search form asked for, e.g. "Gemarkung Wieseck · Flur 3 · Flurstück 12/4". */
+export function parcelQueryText(district: string, flur: string, number: string): string {
+  return parcelTitle({ label: '', district: district.trim(), flur: flur.trim(), number: number.trim() });
+}
+
+/** Confirmation on the steps after the search: the typed address and the parcel that was found for it. */
+export function PlotSummary({ plot }: { plot: LoadedPlot }) {
+  const { searched, title, detail } = plotSummary(plot);
+  return (
+    <div className="plot-summary" role="status">
+      <Icon name="check" size={18} />
+      <dl>
+        <dt>Deine Eingabe</dt>
+        <dd>{searched}</dd>
+        <dt>Gefundenes Grundstück</dt>
+        <dd>
+          <b>{title}</b>
+          <em>{detail}</em>
+        </dd>
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * Title of the dialog: on the first step with the plot icon, on the following ones with a back arrow in its place.
+ * The arrow sits in the header so it stays in view on phones, where the steps scroll.
+ */
+export function PlotDialogTitle({ step, onBack }: { step: PlotStep; onBack: () => void }) {
+  if (step === 'find') {
+    return (
+      <h2 id="plot-title">
+        <Icon name="plot" size={20} /> Grundstück laden
+      </h2>
+    );
+  }
+  return (
+    <div className="plot-title">
+      <button className="icon-button" onClick={onBack} aria-label="Zurück zum vorigen Schritt" title="Zurück">
+        <Icon name="chevronLeft" />
+      </button>
+      <h2 id="plot-title">Grundstück einrichten</h2>
+    </div>
+  );
 }
 
 /** "Schritt 2 von 3 · Geländehöhen" with a dot per step. */
