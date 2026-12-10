@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { ToolId } from '../editor2d/editorState';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon, type IconName } from './icons';
-import { hintSeen, markHintSeen } from './preferences';
+import { type HintId, hintSeen, markHintSeen } from './preferences';
 
-const HINTS: Record<ToolId, { icon: IconName; title: string; text: string }> = {
+export const HINTS: Record<HintId, { icon: IconName; title: string; text: string }> = {
   wall: {
     icon: 'wall',
     title: 'Wände zeichnen',
@@ -31,6 +30,11 @@ const HINTS: Record<ToolId, { icon: IconName; title: string; text: string }> = {
     title: 'Garten gestalten',
     text: 'Wähle oben bei „Fläche“ die Art (Rasen, Terrasse, Weg, Kies, Beet, Wasser …) und tippe die Ecken nacheinander. Ein Tipp auf den ersten Punkt oder „Fertig“ schließt die Fläche. Mit „Hecke“ setzt du Punkte entlang der Hecke, sie wächst passend mit. Bäume, Sträucher und Gartenmöbel gibt es über „Pflanzen & Möbel“. Der Garten gehört zum Erdgeschoss.',
   },
+  height: {
+    icon: 'terrain',
+    title: 'Höhenpunkte setzen',
+    text: 'Tippe auf Stellen, deren Höhe du kennst, zum Beispiel die Ecken des Grundstücks und die Straße (aus dem Lageplan oder vom Vermesser). Die Höhe trägst du danach im Panel ein: ±0 ist der Fußboden im Erdgeschoss, tiefer liegt das Gelände bei negativen Zahlen. Zwischen den Punkten entsteht der Hang.',
+  },
   stairs: {
     icon: 'stairs',
     title: 'Treppe einsetzen',
@@ -46,7 +50,8 @@ const HINTS: Record<ToolId, { icon: IconName; title: string; text: string }> = {
 /** Short explanation the first time a tool is used (can be shown again with the help button). */
 export function ToolHint({ forceOpen, onClose }: { forceOpen: boolean; onClose: () => void }) {
   const { editor } = useServices();
-  const tool = useStore(editor, (s) => s.tool);
+  // Height points get their own hint, they are not about drawing the garden
+  const tool = useStore(editor, (s): HintId => (s.tool === 'site' && s.siteKind === 'height' ? 'height' : s.tool));
   const [visible, setVisible] = useState(() => !hintSeen(tool));
 
   useEffect(() => setVisible(!hintSeen(tool)), [tool]);

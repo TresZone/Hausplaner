@@ -14,6 +14,9 @@ import { useStore } from '../utils/store';
 import { Icon } from './icons';
 import { NumberField } from './NumberField';
 import { InfoNote } from './PanelGroup';
+import { COMPACT_QUERY } from './preferences';
+import { useMediaQuery } from './useMediaQuery';
+import { applyAreaTool } from './workAreas';
 import type { Terrain } from '../model/types';
 
 /** Download center of the land survey office of Hessen, folder of the terrain model DGM1 (opens in a new tab). */
@@ -34,6 +37,9 @@ export function TerrainSection({ services }: { services: EditorServices }) {
   const datum = terrain?.datum;
   const importable = canImportTerrain(services);
   const cutout = terrainCutoutUrl(services);
+  const compact = useMediaQuery(COMPACT_QUERY);
+  const areas = useStore(services.editor, (s) => s.layout === 'areas');
+  const heightTool = useStore(services.editor, (s) => s.tool === 'site' && s.siteKind === 'height');
 
   const summary = terrainSummary(terrain);
 
@@ -59,6 +65,17 @@ export function TerrainSection({ services }: { services: EditorServices }) {
         </>
       )}
       <div className="plot-actions">
+        {!grid && (
+          <button
+            className={heightTool ? 'active' : undefined}
+            aria-pressed={heightTool}
+            onClick={() => applyAreaTool(services, 'height', compact)}
+            title="Höhenpunkte im Plan setzen, danach ihre Höhe eintragen"
+          >
+            <Icon name="terrain" />
+            Höhenpunkt setzen
+          </button>
+        )}
         {cutout && (
           <a
             className="button-link"
@@ -103,8 +120,8 @@ export function TerrainSection({ services }: { services: EditorServices }) {
       )}
       {!grid && (
         <InfoNote label="Höhen von Hand setzen">
-          Im Garten-Werkzeug mit „Höhenpunkt“: Punkte setzen und ihre Höhe eintragen, zum Beispiel an den Ecken des Grundstücks und
-          an der Straße (Höhen aus dem Lageplan oder vom Vermesser).
+          Mit „Höhenpunkt setzen“{areas ? ' (oder „Höhe“ oben)' : ''}: Punkte in den Plan setzen und ihre Höhe eintragen, zum Beispiel
+          an den Ecken des Grundstücks und an der Straße (Höhen aus dem Lageplan oder vom Vermesser).
         </InfoNote>
       )}
     </div>

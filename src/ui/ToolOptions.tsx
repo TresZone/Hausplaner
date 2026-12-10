@@ -64,6 +64,8 @@ export function ToolOptions() {
   const door = useStore(editor, (s) => s.doorDefaults);
   const window_ = useStore(editor, (s) => s.windowDefaults);
   const siteKind = useStore(editor, (s) => s.siteKind);
+  // "Arbeitsbereiche": height points belong to the plot area, so the garden's bar leaves them out
+  const areas = useStore(editor, (s) => s.layout === 'areas');
 
   const setDoor = (values: Partial<OpeningSize>) => editor.set({ doorDefaults: { ...door, ...values } });
   const setWindow = (values: Partial<OpeningSize>) => editor.set({ windowDefaults: { ...window_, ...values } });
@@ -83,7 +85,7 @@ export function ToolOptions() {
         <Choice label="Höhe" title="Höhe der Türöffnung" value={door.height} options={sizes(DOOR_HEIGHTS, door.height)} onChange={(height) => setDoor({ height })} />
       </>
     );
-  } else if (tool === 'site') {
+  } else if (tool === 'site' && !(areas && siteKind === 'height')) {
     const area = SITE_KINDS.find((kind) => kind.id === siteKind);
     toolSettings = (
       <div className="site-kinds" role="group" aria-label="Was zeichnen">
@@ -113,16 +115,18 @@ export function ToolOptions() {
           <span className="swatch" style={{ background: '#4a7440' }} aria-hidden="true" />
           Hecke
         </button>
-        <button
-          aria-pressed={siteKind === 'height'}
-          className={`site-kind${siteKind === 'height' ? ' on' : ''}`}
-          onClick={() => editor.set({ siteKind: 'height' })}
-          title="Höhenpunkt setzen: Gelände mit Hang – die Höhe danach im Seitenpanel eintragen"
-        >
-          <span className="swatch" style={{ background: '#8d6b3c' }} aria-hidden="true" />
-          <span className="label-long">Höhenpunkt</span>
-          <span className="label-short">Höhe</span>
-        </button>
+        {!areas && (
+          <button
+            aria-pressed={siteKind === 'height'}
+            className={`site-kind${siteKind === 'height' ? ' on' : ''}`}
+            onClick={() => editor.set({ siteKind: 'height' })}
+            title="Höhenpunkt setzen: Gelände mit Hang – die Höhe danach im Seitenpanel eintragen"
+          >
+            <span className="swatch" style={{ background: '#8d6b3c' }} aria-hidden="true" />
+            <span className="label-long">Höhenpunkt</span>
+            <span className="label-short">Höhe</span>
+          </button>
+        )}
         <button
           className="site-kind"
           onClick={() => editor.set({ tool: 'furniture', catalogCategory: 'outdoor', placingItemId: null })}

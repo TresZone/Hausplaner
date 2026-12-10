@@ -1418,6 +1418,7 @@ body { background-color: var(--status-bar); }
 .plot-move .icon-button { flex: 1 1 0; min-width: 40px; border-color: var(--border); background: var(--surface-2); }
 .plot-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .plot-actions button { flex: 1 1 auto; gap: 6px; padding: 0 10px; }
+.plot-actions button.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
 /* A link that looks like a button (downloads from official servers open in the browser) */
 .button-link {
   display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 6px; min-height: var(--touch);

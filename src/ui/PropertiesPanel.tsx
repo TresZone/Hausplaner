@@ -249,7 +249,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
     </PanelGroup>
   );
   const terrainGroup = (
-    <PanelGroup id="terrain" icon="garden" title="Gelände" summary={terrainSummary(site.terrain)} defaultOpen={area === 'garden'}>
+    <PanelGroup id="terrain" icon="terrain" title="Gelände" summary={terrainSummary(site.terrain)}>
       <TerrainSection services={services} />
     </PanelGroup>
   );
@@ -334,10 +334,9 @@ function FloorSummary({ services }: { services: EditorServices }) {
         (isGround ? (
           <>
             <p className="note">
-              Wähle oben, was du zeichnen willst: Flächen wie Rasen oder Terrasse, Hecken, Pflanzen und Gartenmöbel oder Höhenpunkte für
-              ein Gelände mit Hang.
+              Wähle oben, was du zeichnen willst: Flächen wie Rasen oder Terrasse, Hecken oder Pflanzen und Gartenmöbel. Ein Gelände mit
+              Hang stellst du unter „Grundstück“ ein.
             </p>
-            {terrainGroup}
           </>
         ) : (
           notOnGround
@@ -953,6 +952,7 @@ function SiteAreaProperties({ services, areas }: { services: EditorServices; are
 /** Height points of the terrain (format 12): their height above ±0. */
 function TerrainPointProperties({ services, points }: { services: EditorServices; points: readonly TerrainPoint[] }) {
   const ids = points.map((point) => point.id);
+  const areas = useStore(services.editor, (s) => s.layout === 'areas');
   return (
     <>
       <h2>{points.length === 1 ? 'Höhenpunkt' : `${points.length} Höhenpunkte`}</h2>
@@ -967,7 +967,7 @@ function TerrainPointProperties({ services, points }: { services: EditorServices
         ±0 ist der Fußboden im Erdgeschoss. Liegt das Gelände hier tiefer, gib eine negative Zahl ein (z. B. −80 für 80 cm tiefer).
         Zwischen den Höhenpunkten verläuft das Gelände gerade; ein einzelner Punkt hebt oder senkt das ganze Gelände.
       </p>
-      <p className="note">Verschieben: ziehen. Weitere Punkte setzt du im Garten-Werkzeug unter „Höhenpunkt“.</p>
+      <p className="note">Verschieben: ziehen. Weitere Punkte setzt du {areas ? 'unter „Grundstück“ mit „Höhe“' : 'im Garten-Werkzeug unter „Höhenpunkt“'}.</p>
     </>
   );
 }

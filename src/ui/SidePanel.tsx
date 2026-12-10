@@ -30,6 +30,12 @@ export function SidePanel() {
     if (catalog) setExpanded(true);
   }, [catalog]);
 
+  // A drawing tool chosen in the panel ("Höhenpunkt setzen"): on phones the sheet makes room for the plan
+  const drawing = useStore(editor, (s) => s.tool === 'wall' || s.tool === 'door' || s.tool === 'window' || s.tool === 'site');
+  useEffect(() => {
+    if (drawing && compact) setExpanded(false);
+  }, [drawing, compact]);
+
   // A button asked for a group of the panel ("Dach"): on phones the sheet opens to show it
   useEffect(() => {
     if (panelFocus && compact) setExpanded(true);

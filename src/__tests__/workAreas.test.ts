@@ -30,6 +30,8 @@ import {
   WORK_AREAS,
 } from '../ui/workAreas';
 import { PropertiesPanel } from '../ui/PropertiesPanel';
+import { TerrainSection } from '../ui/TerrainSection';
+import { HINTS } from '../ui/ToolHint';
 
 function services(project = createSampleProject(), layout: 'classic' | 'areas' = 'areas'): EditorServices {
   return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id, { layout }) };
@@ -215,5 +217,61 @@ describe('tour for "Arbeitsbereiche"', () => {
     const app = services(createSampleProject(), 'classic');
     applyTourStep(app, AREA_TOUR_STEPS.find((s) => s.id === 'site')!, false);
     expect(app.editor.get().workArea).toBe('build');
+  });
+});
+
+describe('height points belong to the plot (Philipp: "Höhenpunkte unter Grundstück, nicht bei Garten")', () => {
+  it('"Höhe" sits in the plot area, no longer in the garden', () => {
+    expect(areaTools('garden').map((tool) => tool.id)).not.toContain('height');
+    expect(areaTools('plot').map((tool) => tool.id)).toEqual(['select', 'plot-search', 'house', 'height']);
+  });
+
+  it('the garden tool with height points belongs to the plot, with areas still to the garden', () => {
+    expect(areaOfTool('site', 'build', 'height')).toBe('plot');
+    expect(areaOfTool('site', 'plot', 'lawn')).toBe('garden');
+    expect(areaOfTool('site', 'build')).toBe('garden');
+  });
+
+  it('"Höhe" keeps the plot area; the garden puts the height tool away', () => {
+    const app = services();
+    enterArea(app, 'plot');
+    applyAreaTool(app, 'height', false);
+    expect(app.editor.get()).toMatchObject({ tool: 'site', siteKind: 'height', workArea: 'plot' });
+    expect(areaToolActive('height', app.editor.get())).toBe(true);
+    enterArea(app, 'garden');
+    expect(app.editor.get().tool).toBe('select');
+  });
+
+  it('the garden step of the tour draws areas even when height points were chosen before', () => {
+    const app = services();
+    app.editor.set({ siteKind: 'height' });
+    applyTourStep(app, AREA_TOUR_STEPS.find((s) => s.id === 'site')!, false);
+    expect(app.editor.get()).toMatchObject({ workArea: 'garden', tool: 'site', siteKind: 'lawn' });
+  });
+
+  it('the panel shows the ground under the plot, not in the garden, with a button for height points', () => {
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
+    const render = (app: EditorServices) => renderToStaticMarkup(createElement(AppContext.Provider, { value: app }, createElement(PropertiesPanel)));
+    const app = services();
+    enterArea(app, 'garden');
+    const garden = render(app);
+    expect(garden).not.toContain('data-group="terrain"');
+    expect(garden).toContain('unter „Grundstück“');
+    enterArea(app, 'plot');
+    expect(render(app)).toContain('data-group="terrain"');
+    // "Klassisch" has no plot tool: the button in "Gelände" sets height points there too
+    const classic = services(createSampleProject(), 'classic');
+    const section = renderToStaticMarkup(createElement(TerrainSection, { services: classic }));
+    expect(section).toContain('Höhenpunkt setzen');
+    applyAreaTool(classic, 'height', false);
+    expect(classic.editor.get()).toMatchObject({ tool: 'site', siteKind: 'height' });
+  });
+});
+
+describe('hint for height points', () => {
+  it('has its own text instead of the one about drawing the garden', () => {
+    expect(HINTS.height.title).toBe('Höhenpunkte setzen');
+    expect(HINTS.height.text).toContain('±0');
+    expect(HINTS.site.text).not.toContain('Höhenpunkt');
   });
 });

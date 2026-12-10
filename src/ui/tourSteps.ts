@@ -354,13 +354,13 @@ export const AREA_TOUR_STEPS: readonly TourStep[] = [
     view: 'plan',
     area: 'garden',
     text: (c) =>
-      `„Fläche“ zeichnet Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben wählen und die Ecken ${c.touch ? 'antippen' : 'anklicken'}. Dazu gibt es Hecken, Pflanzen und Gartenmöbel und Höhenpunkte für einen Hang.`,
+      `„Fläche“ zeichnet Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben wählen und die Ecken ${c.touch ? 'antippen' : 'anklicken'}. Dazu gibt es Hecken, Pflanzen und Gartenmöbel. Höhenpunkte für einen Hang setzt du unter „Grundstück“.`,
   },
   {
     ...shared('plot'),
     area: 'plot',
     text:
-      'Unter „Grundstück“ lädst du im Online-Modus dein Grundstück per Adresse oder Flurstück vom Land Hessen, platzierst das Haus darauf und holst Umgebung und Luftbild. ' +
+      'Unter „Grundstück“ lädst du im Online-Modus dein Grundstück per Adresse oder Flurstück vom Land Hessen, platzierst das Haus darauf und holst Umgebung und Luftbild. Mit „Höhe“ setzt du Höhenpunkte für ein Gelände mit Hang. ' +
       'Dieses Beispiel ist erfunden und kommt nicht aus dem Internet.',
   },
   shared('view3d'),
@@ -411,6 +411,8 @@ export function applyTourStep(services: EditorServices, step: TourStep, compact:
   const state = editor.get();
   const patch: Parameters<typeof editor.set>[0] = {};
   if (step.tool && state.tool !== step.tool) Object.assign(patch, { tool: step.tool, placingItemId: null });
+  // The garden step draws areas: height points left over from before would take the tool to the plot
+  if (step.tool === 'site' && state.siteKind === 'height') Object.assign(patch, { siteKind: 'lawn' });
   const view = viewForStep(step.view, state.viewMode, compact);
   if (view !== state.viewMode) Object.assign(patch, { viewMode: view });
   if (step.showRoof) {
