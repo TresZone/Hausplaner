@@ -15,13 +15,16 @@ import { FileReadySheet } from './FileReadySheet';
 import { useEntrance, useExitTransition, WELCOME_EXIT_MS } from './motion';
 import {
   COMPACT_QUERY,
+  layoutChosen,
   loadSettings,
+  markLayoutChosen,
   loadTheme,
   loadThemeSetting,
   loadViewPreferences,
   markHintSeen,
   markWelcomeSeen,
   resolveStartView,
+  saveSettings,
   saveViewPreferences,
   shouldShowWelcome,
   systemTheme,
@@ -35,12 +38,17 @@ import { ToolOptions } from './ToolOptions';
 import { ToolRail } from './ToolRail';
 import { openFile, TopBar } from './TopBar';
 import { Tour, type TourResult } from './Tour';
-import { beginTour, endTour, TOUR_STEPS, type TourSession } from './tourSteps';
+import { beginTour, endTour, type TourSession } from './tourSteps';
 import { UpdateBanner } from './UpdateBanner';
 import { WelcomeDialog } from './WelcomeDialog';
 import { PlotDialog } from './PlotDialog';
 import { startAerialLoader } from '../editor2d/aerialLoader';
 import type { ProjectMode } from '../model/types';
+import type { UiLayout } from '../editor2d/editorState';
+import { AreaRail, AreaStrip, AreaTabs } from './AreaBar';
+import { LayoutChoice } from './LayoutChoice';
+import { useMediaQuery } from './useMediaQuery';
+import { areaOfTool } from './workAreas';
 
 interface Startup {
   readonly services: EditorServices;
@@ -67,6 +75,7 @@ function createStartup(): Startup {
         theme: loadTheme(),
         viewMode: resolveStartView(settings.startView, compact),
         startTool: settings.startTool,
+        layout: settings.layout,
         lookSensitivity: settings.lookSensitivity,
         ...loadViewPreferences(),
       }),
@@ -83,6 +92,12 @@ export function App({ updates }: { updates: UpdateService }) {
   // "Später" on the update notice: it stays away until the next start (on the welcome screen and after it)
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [tour, setTour] = useState<TourSession | null>(null);
+  // "Wie möchtest du arbeiten?": before the tutorial, and once for everyone who has not chosen yet
+  const [layoutAsk, setLayoutAsk] = useState<'tour' | 'start' | null>(null);
+  const [layoutAsked, setLayoutAsked] = useState(layoutChosen);
+  const layout = useStore(services.editor, (s) => s.layout);
+  const compact = useMediaQuery(COMPACT_QUERY);
+  const areaClass = useStore(services.editor, (s) => s.workArea);
   const theme = useStore(services.editor, (s) => s.theme);
   const walking = useStore(services.editor, (s) => s.walking);
   const plotDialogOpen = useStore(services.editor, (s) => s.plotDialogOpen);
@@ -119,10 +134,58 @@ export function App({ updates }: { updates: UpdateService }) {
     markWelcomeSeen();
     setWelcomeOpen(false);
   }, []);
+  // The tutorial first asks how the user wants to work, then explains that layout
   const startTour = useCallback(() => {
     closeWelcome();
-    setTour(beginTour(services));
-  }, [closeWelcome, services]);
+    setLayoutAsk('tour');
+  }, [closeWelcome]);
+  const chooseLayout = useCallback(
+    (chosen: UiLayout) => {
+      saveSettings({ ...loadSettings(), layout: chosen });
+      markLayoutChosen();
+      setLayoutAsked(true);
+      services.editor.set({ layout: chosen });
+      if (layoutAsk === 'tour') setTour(beginTour(services));
+      setLayoutAsk(null);
+    },
+    [layoutAsk, services],
+  );
+  const cancelLayout = useCallback(() => {
+    // Closing the question at the first start keeps "Klassisch"; it is not asked again (the settings have it)
+    if (layoutAsk === 'start') markLayoutChosen();
+    setLayoutAsked(true);
+    setLayoutAsk(null);
+  }, [layoutAsk]);
+  // Ask once at the first start, as soon as the welcome screen is gone
+  useEffect(() => {
+    if (!layoutAsked && !welcomeOpen && !tour && layoutAsk === null) setLayoutAsk('start');
+  }, [layoutAsked, welcomeOpen, tour, layoutAsk]);
+  // "Arbeitsbereiche": a tool chosen by its key (W, T, G …) brings its area along
+  useEffect(
+    () =>
+      services.editor.subscribe(() => {
+        const { layout: current, tool, workArea } = services.editor.get();
+        if (current !== 'areas') return;
+        const area = areaOfTool(tool, workArea);
+        if (area !== workArea) services.editor.set({ workArea: area });
+      }),
+    [services],
+  );
+  // A panel group that was asked for but is not on screen must not open by surprise later
+  useEffect(() => {
+    let timer = 0;
+    const unsubscribe = services.editor.subscribe(() => {
+      if (services.editor.get().panelFocus === null || timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        if (services.editor.get().panelFocus !== null) services.editor.set({ panelFocus: null });
+      }, 1500);
+    });
+    return () => {
+      unsubscribe();
+      window.clearTimeout(timer);
+    };
+  }, [services]);
   const startDrawing = useCallback(
     (name: string, mode: ProjectMode) => {
       // The last plan stays restorable ("Einstellungen › Vorherigen Grundriss wiederherstellen")
@@ -151,7 +214,7 @@ export function App({ updates }: { updates: UpdateService }) {
       if (!tour) return;
       endTour(services, tour, emptyPlan);
       // Tools the tour already explained: their first-use tips would only repeat it
-      for (const step of TOUR_STEPS.slice(0, reachedStep + 1)) if (step.tool) markHintSeen(step.tool);
+      for (const step of tour.steps.slice(0, reachedStep + 1)) if (step.tool) markHintSeen(step.tool);
       if (emptyPlan) services.editor.notify('Leerer Plan – viel Spaß beim Zeichnen!');
       else if (tour.loadedSample) services.editor.notify('Das Beispielhaus bleibt offen. Einen leeren Plan gibt es im Menü unter „Neues Projekt“.');
       setTour(null);
@@ -164,10 +227,12 @@ export function App({ updates }: { updates: UpdateService }) {
 
   return (
     <AppContext.Provider value={services}>
-      <div className={`app${walking ? ' walking' : ''}${tour ? ' touring' : ''}${entering ? ' entering' : ''}`}>
+      <div
+        className={`app layout-${layout}${layout === 'areas' ? ` area-${areaClass}` : ''}${layout === 'areas' && !compact && areaClass === 'furnish' ? ' catalog-left' : ''}${walking ? ' walking' : ''}${tour ? ' touring' : ''}${entering ? ' entering' : ''}`}
+      >
         <TopBar onHelp={() => setHelpRequested(true)} onStartTour={startTour} updates={updates} />
-        <ToolRail />
-        <Workspace services={services}>
+        {layout === 'classic' ? <ToolRail /> : compact ? <AreaTabs placement="bottom" /> : <AreaRail />}
+        <Workspace services={services} compact={compact}>
           {!tour && !welcomeOpen && <ToolHint forceOpen={helpRequested} onClose={() => setHelpRequested(false)} />}
         </Workspace>
         <SidePanel />
@@ -189,18 +254,21 @@ export function App({ updates }: { updates: UpdateService }) {
         )}
         {plotDialogOpen && !tour && <PlotDialog onClose={closePlotDialog} />}
         {tour && <Tour session={tour} onClose={finishTour} />}
+        {layoutAsk && <LayoutChoice current={layout} purpose={layoutAsk} onChoose={chooseLayout} onCancel={cancelLayout} />}
       </div>
     </AppContext.Provider>
   );
 }
 
-function Workspace({ services, children }: { services: EditorServices; children: React.ReactNode }) {
+function Workspace({ services, compact, children }: { services: EditorServices; compact: boolean; children: React.ReactNode }) {
   const viewMode = useStore(services.editor, (s) => s.viewMode);
   const tool = useStore(services.editor, (s) => s.tool);
+  const areaStrip = useStore(services.editor, (s) => s.layout === 'areas') && compact;
   // The 2D editor stays mounted (hidden in 3D mode) so keyboard shortcuts like Ctrl+Z keep working.
   return (
     <main className={`workspace view-${viewMode}`}>
       {/* Keyed by tool: the options of a new tool slide in (styles.css, "motion") */}
+      {areaStrip && <AreaStrip />}
       {viewMode !== '3d' && <ToolOptions key={tool} />}
       <div className="views">
         <BusyBar busy={services.editor.busy} />

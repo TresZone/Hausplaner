@@ -1522,3 +1522,73 @@ body { background-color: var(--status-bar); }
   .site-area select { max-width: 5.5em; padding: 0 2px; }
   .tool-options .site-kind { padding: 0 8px; }
 }
+
+/* ------------------------------------------------------------------ layout "Arbeitsbereiche" */
+.area-tabs { flex: none; }
+.area-tabs button { gap: 8px; padding: 0 14px; font-weight: 500; }
+.area-tabs button.active { color: var(--accent); font-weight: 600; }
+.segmented.icons-only .label { display: none; }
+.segmented.icons-only button { padding: 0 10px; }
+@media (max-width: 1180px) {
+  .layout-areas .save-button .label, .layout-areas .online-badge .label { display: none; }
+  .area-tabs button { padding: 0 10px; }
+}
+@media (max-width: 940px) {
+  .layout-areas .brand-name { display: none; }
+}
+/* Tools of the area on the left (large screens) */
+.area-rail button:disabled { opacity: 0.45; }
+.app.catalog-left { grid-template-columns: 320px minmax(0, 1fr) 300px; }
+.area-rail { grid-area: rail; }
+.area-rail.furnish {
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.area-rail-tools { display: flex; gap: 6px; padding: 10px 12px 6px; flex: none; }
+.area-rail-tools button { flex: 1; height: 44px; gap: 8px; font-size: 14px; color: var(--muted); background: transparent; }
+.area-rail-tools button.active { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.area-rail.furnish .panel-content { padding: 4px 14px 14px; }
+.app.walking .area-rail { display: none; }
+.app.walking.catalog-left { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.area-rail.furnish > [data-tour='catalog'] { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* Phones: the tools of the area as a row at the top of the plan */
+.area-strip {
+  flex: none; display: flex; gap: 4px; padding: 4px 6px; overflow-x: auto; scrollbar-width: none;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.area-strip::-webkit-scrollbar { display: none; }
+.area-strip button {
+  flex: 1 0 auto; min-width: 56px; min-height: var(--touch); flex-direction: column; gap: 2px; padding: 4px 6px;
+  border: none; background: transparent; color: var(--muted); font-size: 11px; border-radius: var(--radius);
+}
+.area-strip button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.area-strip button:disabled { opacity: 0.45; }
+
+/* "Wie möchtest du arbeiten?" and the choice in the settings */
+.layout-choice { width: min(640px, calc(100vw - 24px)); }
+.layout-intro { margin: 0 0 14px; color: var(--muted); }
+.layout-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.layout-option {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; height: auto; padding: 10px; text-align: left;
+  border: 2px solid var(--border); border-radius: var(--radius); background: var(--surface); white-space: normal;
+}
+.layout-option strong { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 15px; }
+.layout-option span { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.layout-option.active { border-color: var(--accent); background: var(--accent-soft); }
+.layout-option.active strong { color: var(--accent); }
+.layout-options.small .layout-option { padding: 8px; }
+.layout-options.small .layout-option strong { font-size: 14px; }
+.layout-sketch { width: 100%; height: auto; display: block; }
+.layout-sketch .sk-frame { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
+.layout-sketch .sk-bar { fill: var(--surface-2); }
+.layout-sketch .sk-soft { fill: var(--border); }
+.layout-sketch .sk-accent { fill: var(--accent); }
+.layout-sketch .sk-plan { fill: var(--surface); }
+.layout-sketch .sk-wall { fill: none; stroke: var(--muted); stroke-width: 2.5; }
+.layout-choice .export-footer { display: flex; justify-content: flex-end; padding: 0 18px 16px; }
+@media (max-width: 520px) {
+  .layout-options { gap: 8px; }
+  .layout-option { padding: 8px; }
+  .layout-option strong { font-size: 14px; }
+  .layout-option span { font-size: 12px; }
+}

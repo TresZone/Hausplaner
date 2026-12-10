@@ -124,7 +124,7 @@ describe('editing with Claude via the clipboard', () => {
       'swingFlipped', 'hingeFlipped', 'doorStyle', 'doorFinish', 'frameInside', 'frameOutside', 'floorMaterialId',
       'ceilingMaterialId', 'catalogId', 'rotation', 'scale', 'mirrored', 'label', 'color', 'brightness', 'railing',
       'stair', 'construction', 'landingAfter', 'landingDepth', 'gap', 'roof', 'pitch', 'overhang', 'ridge', 'flipped',
-      'materialId', 'solar', 'terrain', 'points',
+      'materialId', 'solar', 'mount', 'terrain', 'points',
     ];
     const prompt = buildClaudePrompt(null, '');
     for (const field of fields) {
@@ -134,7 +134,7 @@ describe('editing with Claude via the clipboard', () => {
     const values = [
       ...DOOR_STYLES.map((style) => style.id), ...STAIR_RAILING_STYLES, ...STAIR_CONSTRUCTIONS,
       'gable', 'shed', 'flat', 'lawn', 'terrace', 'paving', 'gravel', 'bed', 'water', 'road', 'sidewalk', 'neighbour',
-      'straight', 'placeholder', 'stair-custom',
+      'straight', 'placeholder', 'stair-custom', 'south', 'eastWest',
     ];
     for (const value of values) {
       expect(prompt, value).toContain(value);

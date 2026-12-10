@@ -1,4 +1,7 @@
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
+import type { EditorStore } from '../editor2d/editorState';
+import { useStore } from '../utils/store';
+import { AppContext } from './AppContext';
 import { Icon, type IconName } from './icons';
 import { panelGroupOpen, savePanelGroupOpen } from './preferences';
 
@@ -28,12 +31,20 @@ export function PanelGroup({
 }) {
   const [open, setOpen] = useState(() => panelGroupOpen(id, defaultOpen));
   const bodyId = useId();
+  const services = useContext(AppContext);
+  const ref = useRef<HTMLElement>(null);
+  // A button elsewhere asked for this group ("Dach", the area "Grundstück"): open it and bring it into view
+  const reveal = () => {
+    setOpen(true);
+    savePanelGroupOpen(id, true);
+    requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  };
   const toggle = () => {
     setOpen(!open);
     savePanelGroupOpen(id, !open);
   };
   return (
-    <section className={`panel-group${open ? ' open' : ''}`} data-group={id} {...(tour ? { 'data-tour': tour } : {})}>
+    <section ref={ref} className={`panel-group${open ? ' open' : ''}`} data-group={id} {...(tour ? { 'data-tour': tour } : {})}>
       <button className="panel-group-header" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
         <span className="panel-group-icon">
           <Icon name={icon} size={18} />
@@ -44,6 +55,7 @@ export function PanelGroup({
         </span>
         <Icon name="chevronDown" size={18} />
       </button>
+      {services && <FocusWatch editor={services.editor} id={id} onFocus={reveal} />}
       {open && (
         <div className="panel-group-body" id={bodyId}>
           {children}
@@ -51,6 +63,19 @@ export function PanelGroup({
       )}
     </section>
   );
+}
+
+/** Opens its group when the editor asks for it (`panelFocus`), then clears the request. */
+function FocusWatch({ editor, id, onFocus }: { editor: EditorStore; id: string; onFocus: () => void }) {
+  const focused = useStore(editor, (s) => s.panelFocus === id);
+  const latest = useRef(onFocus);
+  latest.current = onFocus;
+  useEffect(() => {
+    if (!focused) return;
+    latest.current();
+    editor.set({ panelFocus: null });
+  }, [focused, editor]);
+  return null;
 }
 
 /** A short hint behind an (i) button, instead of a paragraph that is always there. */

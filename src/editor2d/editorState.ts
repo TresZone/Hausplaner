@@ -25,6 +25,16 @@ export const isCatalogTool = (tool: ToolId): boolean => tool === 'furniture' || 
  */
 export const DEFAULT_TOOL: ToolId = 'select';
 
+/**
+ * How the tools are arranged ("Ansicht" in the settings): "classic" shows all tools in one bar and everything
+ * in the panel; "areas" splits the app into four work areas (build, furnish, garden, plot), each with only
+ * its own tools and panel. Both work on the same plan; only the arrangement differs.
+ */
+export type UiLayout = 'classic' | 'areas';
+
+/** The four work areas of the layout "areas". */
+export type WorkArea = 'build' | 'furnish' | 'garden' | 'plot';
+
 /** Which views are visible: only the plan, plan and 3D side by side, or only 3D. */
 export type ViewMode = '2d' | 'split' | '3d';
 
@@ -65,6 +75,15 @@ export interface DraftInfo {
 /** Editor/UI state. Not part of the project model and therefore not saved or undoable. */
 export interface EditorState {
   readonly tool: ToolId;
+  /** Arrangement of tools and panel (see UiLayout). */
+  readonly layout: UiLayout;
+  /** Active work area in the layout "areas" (kept in "classic" too, so switching back finds it). */
+  readonly workArea: WorkArea;
+  /**
+   * A group of the panel that should open and come into view (e.g. "roof" from the button "Dach");
+   * the group clears it once it has done so.
+   */
+  readonly panelFocus: string | null;
   /** Tool that is active at start and after a project is replaced (chosen in the settings). */
   readonly startTool: ToolId;
   /** Speed of looking around with mouse / touchpad / finger while walking (1 = normal). */
@@ -155,6 +174,7 @@ export type EditorRequest =
 
 export interface EditorStoreOptions {
   readonly startTool?: ToolId;
+  readonly layout?: UiLayout;
   readonly lookSensitivity?: number;
   readonly theme?: Theme;
   readonly viewMode?: ViewMode;
@@ -174,6 +194,9 @@ export class EditorStore extends Store<EditorState> {
   constructor(activeFloorId: Id, options: EditorStoreOptions = {}) {
     super({
       tool: options.startTool ?? DEFAULT_TOOL,
+      layout: options.layout ?? 'classic',
+      workArea: 'build',
+      panelFocus: null,
       startTool: options.startTool ?? DEFAULT_TOOL,
       lookSensitivity: options.lookSensitivity ?? 1,
       viewMode: options.viewMode ?? 'split',

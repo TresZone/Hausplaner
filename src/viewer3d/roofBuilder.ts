@@ -32,11 +32,13 @@ export function buildFloorRoof(
   surfaces: SurfaceMaterials,
   fascia: THREE.Material,
   solar?: SolarMaterials,
+  /** Turn of the plan against north (degrees): racks on flat roofs face south. */
+  north = 0,
 ): THREE.Group | null {
   if (above) return buildUncoveredRoofs(floor, above, surfaces);
   if (!floor.roof) return null;
   const roof = buildRoof(floor, floor.roof, surfaces, fascia);
-  const modules = solar && floor.roof.solar ? buildSolarModules(floor, floor.roof, solar) : null;
+  const modules = solar && floor.roof.solar ? buildSolarModules(floor, floor.roof, solar, north) : null;
   if (!modules) return roof;
   const group = new THREE.Group();
   group.name = 'roof-and-solar';

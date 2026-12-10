@@ -1,13 +1,33 @@
 import { type EditorServices, setRoof } from '../editor2d/actions';
 import { northRotation } from '../model/parcels';
-import { DEFAULT_SOLAR, MODULE_TYPES, compassName, goodFaces, roofFaces, solarLayout } from '../model/solar';
-import type { Floor, Roof, RoofFaceId, RoofSolar } from '../model/types';
+import { useState } from 'react';
+import { MODULE_TYPES, RACK_TILT, autoSolar, compassName, roofFaces, solarLayout } from '../model/solar';
+import type { Floor, Roof, RoofFaceId, RoofSolar, SolarMount } from '../model/types';
 import { useStore } from '../utils/store';
 import { Icon } from './icons';
 import { NumberField } from './NumberField';
 
 const kwhFormat = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
 const kwpFormat = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+const percent = (share: number) => `${Math.round(share * 100)} %`;
+
+const MOUNTS: ReadonlyArray<{ id: SolarMount; label: string; title: string }> = [
+  { id: 'flat', label: 'Liegend', title: 'Flach auf dem Dach: am wenigsten Aufbau, etwas weniger Ertrag' },
+  { id: 'south', label: 'Süd', title: `Nach Süden aufgeständert (${RACK_TILT.south}°), Reihen mit Abstand gegen Schatten` },
+  { id: 'eastWest', label: 'Ost-West', title: `Paarweise nach Osten und Westen (${RACK_TILT.eastWest}°), passt mehr Module aufs Dach` },
+];
+
+/** "Automatisch belegen": the layout that brings the most, with a message what was left free and why. */
+export function applyAutoSolar(services: EditorServices, floor: Floor, roof: Roof, north: number): void {
+  const result = autoSolar(floor, roof, north);
+  if (!result) return;
+  setRoof(services, { ...roof, solar: result.solar });
+  const layout = solarLayout(floor, { ...roof, solar: result.solar }, north);
+  const free = result.skipped.map((face) => `${face.name} (nur ${percent(face.share)})`).join(', ');
+  services.editor.notify(
+    `${layout.count} Module, ${kwpFormat.format(layout.kwp)} kWp${free ? `. Frei gelassen: ${free}` : ''}`,
+  );
+}
 
 /**
  * Solar modules on the roof of the top floor (format 10): which faces are covered, module type, upright or
@@ -18,15 +38,20 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
   const north = northRotation(site);
   const solar = roof.solar;
   const update = (values: Partial<RoofSolar>) => solar && setRoof(services, { ...roof, solar: { ...solar, ...values } });
+  const [customOpen, setCustomOpen] = useState(false);
+  const auto = () => applyAutoSolar(services, floor, roof, north ?? 0);
 
   if (!solar) {
     return (
       <>
         <h3>Solar</h3>
-        <p className="note">Belegt das Dach mit Solarmodulen und schätzt Leistung und Ertrag nach Ausrichtung und Neigung.</p>
-        <button onClick={() => setRoof(services, { ...roof, solar: { ...DEFAULT_SOLAR, faces: goodFaces(floor, roof, north ?? 0) } })}>
+        <p className="note">
+          Belegt das Dach so, dass es am meisten bringt: Dachflächen nach Süden, Osten und Westen, hochkant oder quer, auf dem Flachdach
+          aufgeständert. Danach kannst du alles ändern.
+        </p>
+        <button onClick={auto}>
           <Icon name="sun" />
-          Module aufs Dach
+          Automatisch belegen
         </button>
       </>
     );
@@ -34,7 +59,10 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
 
   const layout = solarLayout(floor, roof, north ?? 0);
   const faces = roofFaces(floor, roof);
-  const typeId = MODULE_TYPES.find((type) => type.module.length === solar.module.length && type.module.width === solar.module.width && type.module.watts === solar.module.watts)?.id ?? 'custom';
+  const presetId = MODULE_TYPES.find((type) => type.module.length === solar.module.length && type.module.width === solar.module.width && type.module.watts === solar.module.watts)?.id;
+  const typeId = customOpen || !presetId ? 'custom' : presetId;
+  const flat = faces.every((face) => face.tilt === 0);
+  const mount = solar.mount ?? 'flat';
   const toggleFace = (id: RoofFaceId) => {
     const next = solar.faces.includes(id) ? solar.faces.filter((face) => face !== id) : [...solar.faces, id];
     if (next.length === 0) {
@@ -57,12 +85,33 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
           );
         })}
       </div>
+      <button onClick={auto} title="Dachflächen, Ausrichtung und Aufbau so wählen, dass es am meisten bringt">
+        <Icon name="sparkle" />
+        Automatisch belegen
+      </button>
+      {flat && (
+        <div className="segmented settings-choice solar-mounts" role="radiogroup" aria-label="Aufbau auf dem Flachdach">
+          {MOUNTS.map((option) => (
+            <button
+              key={option.id}
+              role="radio"
+              aria-checked={mount === option.id}
+              className={mount === option.id ? 'active' : undefined}
+              onClick={() => update({ mount: option.id })}
+              title={option.title}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
       <label className="field">
         <span>Modul</span>
         <select
           value={typeId}
           onChange={(event) => {
             const type = MODULE_TYPES.find((item) => item.id === event.target.value);
+            setCustomOpen(!type);
             if (type) update({ module: type.module });
           }}
         >
@@ -71,9 +120,16 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
               {type.name}
             </option>
           ))}
-          {typeId === 'custom' && <option value="custom">Eigenes Modul</option>}
+          <option value="custom">Eigenes Modul …</option>
         </select>
       </label>
+      {typeId === 'custom' && (
+        <div className="solar-custom">
+          <NumberField label="Länge" value={solar.module.length} unit="cm" min={50} onCommit={(length) => update({ module: { ...solar.module, length: Math.min(length, 300) } })} />
+          <NumberField label="Breite" value={solar.module.width} unit="cm" min={50} onCommit={(width) => update({ module: { ...solar.module, width: Math.min(width, 200) } })} />
+          <NumberField label="Leistung" value={solar.module.watts} unit="Wp" min={10} onCommit={(watts) => update({ module: { ...solar.module, watts: Math.min(watts, 1000) } })} />
+        </div>
+      )}
       <div className="button-pair">
         <button className={solar.portrait ? 'active' : undefined} aria-pressed={solar.portrait} onClick={() => update({ portrait: true })}>
           Hochkant
@@ -93,6 +149,7 @@ export function SolarSettings({ services, floor, roof }: { services: EditorServi
       </dl>
       <p className="note">
         Schätzung für Hessen nach Ausrichtung und Neigung, ohne Schatten von Bäumen, Gauben oder Nachbarhäusern.{' '}
+        {flat && mount !== 'flat' && `Aufgeständert mit ${RACK_TILT[mount]}°${mount === 'south' ? ', Reihenabstand 3 × Aufbauhöhe gegen Schatten' : ', paarweise Rücken an Rücken'}. `}
         {north === null ? 'Ohne geladenes Grundstück gilt: oben im Plan ist Norden.' : 'Die Nordrichtung kommt vom Grundstück.'}
       </p>
       <button

@@ -7,7 +7,6 @@ import {
   type Rect,
   type TourSession,
   SELECTED_ROOM_TARGET,
-  TOUR_STEPS,
   applyTourStep,
   highlightFrame,
   type Insets,
@@ -78,8 +77,9 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
   const textRef = useRef<HTMLParagraphElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
-  const step = TOUR_STEPS[index]!;
-  const last = index === TOUR_STEPS.length - 1;
+  const steps = session.steps;
+  const step = steps[index]!;
+  const last = index === steps.length - 1;
 
   // Show what the step talks about (tool, view, a selected room)
   useEffect(() => applyTourStep(services, step, compact), [services, step, compact]);
@@ -119,7 +119,7 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
   }, [step, services]);
 
   const context = { touch, compact };
-  const progress = ((index + 1) / TOUR_STEPS.length) * 100;
+  const progress = ((index + 1) / steps.length) * 100;
 
   return (
     <div className="tour">
@@ -154,7 +154,7 @@ export function Tour({ session, onClose }: { session: TourSession; onClose: (res
           </span>
           <div className="tour-heading">
             <span className="tour-count">
-              Schritt {index + 1} von {TOUR_STEPS.length}
+              Schritt {index + 1} von {steps.length}
             </span>
             <h2 id="tour-title">{step.title}</h2>
           </div>

@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 13` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 14` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 13,
+  "version": 14,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -159,7 +159,7 @@ Faustregel für bequeme Treppen: Stufenhöhe 15–20 cm und `2 × Stufenhöhe + 
 "roof": { "kind": "gable", "pitch": 35, "overhang": 50, "ridge": "x" }
 ```
 
-`kind`: `gable` (Satteldach), `shed` (Pultdach), `flat` (Flachdach). `pitch`: Neigung in Grad (0–60). `overhang`: Dachüberstand in cm. `ridge`: First entlang `x` (links–rechts) oder `y` (oben–unten). Optional `flipped` (Pultdach: hohe Seite gegenüber), `materialId` und `angle` (ab Format 7: Drehung des Dachs in Grad im Uhrzeigersinn; setzt die App selbst, wenn der Grundriss schräg gedreht wird – beim Schreiben von Hand weglassen). Ab Format 10 optional `solar` für Solarmodule: `faces` (`a` = erste bzw. einzige Dachfläche, `b` = zweite Fläche des Satteldachs; bei First entlang `x` ist `a` die im Plan obere Fläche, bei First entlang `y` die linke; beim Pultdach liegt die hohe Seite oben bzw. links, mit `flipped` gegenüber), `module` (`length`, `width` in cm, `watts`; Standard 172 × 113 cm, 430 Wp), `portrait` (hochkant, Standard `true`) und `margin` (Randabstand in cm, Standard 30). Die App belegt die Flächen selbst mit so vielen Modulen, wie passen.
+`kind`: `gable` (Satteldach), `shed` (Pultdach), `flat` (Flachdach). `pitch`: Neigung in Grad (0–60). `overhang`: Dachüberstand in cm. `ridge`: First entlang `x` (links–rechts) oder `y` (oben–unten). Optional `flipped` (Pultdach: hohe Seite gegenüber), `materialId` und `angle` (ab Format 7: Drehung des Dachs in Grad im Uhrzeigersinn; setzt die App selbst, wenn der Grundriss schräg gedreht wird – beim Schreiben von Hand weglassen). Ab Format 10 optional `solar` für Solarmodule: `faces` (`a` = erste bzw. einzige Dachfläche, `b` = zweite Fläche des Satteldachs; bei First entlang `x` ist `a` die im Plan obere Fläche, bei First entlang `y` die linke; beim Pultdach liegt die hohe Seite oben bzw. links, mit `flipped` gegenüber), `module` (`length`, `width` in cm, `watts`; Standard 172 × 113 cm, 430 Wp), `portrait` (hochkant, Standard `true`) und `margin` (Randabstand in cm, Standard 30). Ab Format 14 beim Flachdach optional `mount`: `flat` (liegend, Standard), `south` (nach Süden aufgeständert, 15°, Reihen mit Abstand) oder `eastWest` (paarweise nach Osten und Westen, 10°). Die App belegt die Flächen selbst mit so vielen Modulen, wie passen; ein eigenes Modul ist einfach eine eigene Größe und Leistung in `module`.
 
 So baut die App das Dach:
 - Das Dach gehört **nur ins oberste Geschoss**.

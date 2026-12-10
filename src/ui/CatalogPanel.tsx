@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { CATALOG, CATEGORIES } from '../catalog/catalog';
 import type { CatalogItem } from '../catalog/types';
 import { placeCatalogItem } from '../editor2d/actions';
+import { isCatalogTool } from '../editor2d/editorState';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
@@ -42,7 +43,9 @@ export function CatalogPanel({ kind = 'furniture', onInserted }: { kind?: 'furni
       editor.notify(`${item.name} eingefügt – zum Verschieben ziehen`);
       onInserted?.();
     } else {
-      editor.set({ placingItemId: placingItemId === item.id ? null : item.id });
+      // "Arbeitsbereiche": the catalog stays open beside the plan, so choosing an item also takes up the tool
+      const tool = isCatalogTool(editor.get().tool) ? {} : { tool: 'furniture' as const };
+      editor.set({ ...tool, placingItemId: placingItemId === item.id ? null : item.id });
     }
   };
 

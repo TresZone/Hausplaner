@@ -2,7 +2,7 @@ import { pointInPolygon } from '../utils/geometry';
 import { type Vec2, cross, dot, rotate } from '../utils/vec2';
 import { FLAT_THICKNESS, PARAPET_WIDTH, ROOF_THICKNESS, roofBase, roofBounds, roofTurn } from './roofShape';
 import { detectOutlines } from './rooms';
-import type { Floor, Roof, RoofFaceId, RoofSolar, SolarModule } from './types';
+import type { Floor, Roof, RoofFaceId, RoofSolar, SolarModule, SolarMount } from './types';
 
 /**
  * Solar modules on the roof (format 10): which roof faces there are, how many modules fit on each in a regular
@@ -150,14 +150,30 @@ export interface PlacedModule {
   /** Middle along the ridge (frame cm) and distance up the slope from the low edge (cm). */
   readonly along: number;
   readonly up: number;
+  /**
+   * Modules on racks (flat roofs): the side the module looks to, along the rack axis of the face (+1 or -1).
+   * Its low edge is on that side.
+   */
+  readonly facing?: 1 | -1;
+}
+
+/** Racks of a flat roof (format 14): slope of the modules and the axis of the face they slope along. */
+export interface RackLayout {
+  readonly tilt: number;
+  readonly axis: 'along' | 'up';
 }
 
 export interface FaceLayout {
   readonly face: RoofFace;
   readonly modules: readonly PlacedModule[];
-  /** Size of one module along the ridge and up the slope (cm). */
+  /**
+   * Size of one module along the ridge and up the slope (cm). On racks the size along the rack axis is the
+   * module's own (sloped) length; it takes less room on the roof (cos of the rack tilt).
+   */
   readonly sizeAlong: number;
   readonly sizeUp: number;
+  /** Modules on racks (flat roofs with mount "south" or "eastWest"). */
+  readonly rack?: RackLayout;
   readonly kwp: number;
   /** Compass direction the face looks to (degrees from north). */
   readonly azimuth: number;
@@ -180,8 +196,104 @@ export function facePoint(face: RoofFace, along: number, up: number): Vec2 {
 /** Height of a point `up` the slope (top of the covering, relative to the floor, cm). */
 export const faceHeight = (face: RoofFace, up: number): number => face.hLow + up * Math.sin((face.tilt * Math.PI) / 180);
 
+/** Slope of modules on racks (degrees): south-facing rows 15°, east-west pairs 10° (usual values). */
+export const RACK_TILT: Record<Exclude<SolarMount, 'flat'>, number> = { south: 15, eastWest: 10 };
+/** Free space between rows facing south: 3 × the height of the raised edge (rule of thumb against winter shade). */
+export const ROW_GAP_FACTOR = 3;
+/** Walkway between east-west pairs (cm). */
+export const PAIR_GAP = 30;
+/** Height of the rack foot under the low edge of a module on a flat roof (cm). */
+export const RACK_FOOT = 10;
+
+/** Plan direction of the "along" and "up" axes of a face. */
+export function faceAxes(face: RoofFace): { along: Vec2; up: Vec2 } {
+  const along = rotate(face.alongX ? { x: 1, y: 0 } : { x: 0, y: 1 }, face.turn);
+  const across = rotate(face.alongX ? { x: 0, y: 1 } : { x: 1, y: 0 }, face.turn);
+  const sign = Math.sign(face.cHigh - face.cLow) || 1;
+  return { along, up: { x: across.x * sign, y: across.y * sign } };
+}
+
+/** Turn away from a compass direction (0 … 180°). */
+const awayFrom = (azimuth: number, target: number) => Math.abs(((azimuth - target + 540) % 360) - 180);
+
+/**
+ * Racks on a flat roof: which axis of the face the modules slope along. South rows look to the side closest to
+ * south; east-west pairs use the axis closest to east and west. `facing` +1/-1 for the south side.
+ */
+export function rackAxis(face: RoofFace, mount: Exclude<SolarMount, 'flat'>, north: number): { axis: 'along' | 'up'; facing: 1 | -1 } {
+  const axes = faceAxes(face);
+  let best = { axis: 'up' as 'along' | 'up', facing: 1 as 1 | -1, score: Infinity };
+  for (const axis of ['along', 'up'] as const) {
+    for (const facing of [1, -1] as const) {
+      const dir = axes[axis];
+      const azimuth = compassAzimuth({ x: dir.x * facing, y: dir.y * facing }, north);
+      const score = mount === 'south' ? awayFrom(azimuth, 180) : Math.min(awayFrom(azimuth, 90), awayFrom(azimuth, 270));
+      if (score < best.score - 1e-6) best = { axis, facing, score };
+    }
+  }
+  return { axis: best.axis, facing: best.facing };
+}
+
+/** Modules on racks on a flat roof: rows facing south or east-west pairs, as many as fit. */
+function layoutRacks(face: RoofFace, solar: RoofSolar, north: number, mount: Exclude<SolarMount, 'flat'>): FaceLayout {
+  const tilt = RACK_TILT[mount];
+  const { axis, facing } = rackAxis(face, mount, north);
+  const rad = (tilt * Math.PI) / 180;
+  // "depth": the module's side that slopes; "row": its side along the row
+  const depth = solar.portrait ? solar.module.length : solar.module.width;
+  const rowSize = solar.portrait ? solar.module.width : solar.module.length;
+  const footprint = depth * Math.cos(rad);
+  const raised = depth * Math.sin(rad);
+  const margin = Math.max(solar.margin, 0) + face.border;
+  const rowRoom = axis === 'up' ? face.l1 - face.l0 : face.slopeLength;
+  const depthRoom = axis === 'up' ? face.slopeLength : face.l1 - face.l0;
+  const columns = Math.max(0, Math.floor((rowRoom - 2 * margin + MODULE_GAP) / (rowSize + MODULE_GAP)));
+  const gap = mount === 'south' ? Math.max(ROW_GAP_FACTOR * raised, 30) : PAIR_GAP;
+  const unit = mount === 'south' ? footprint : 2 * footprint;
+  const rows = Math.max(0, Math.floor((depthRoom - 2 * margin + gap) / (unit + gap)));
+  const rowMiddle = axis === 'up' ? (face.l0 + face.l1) / 2 : face.slopeLength / 2;
+  const depthMiddle = axis === 'up' ? face.slopeLength / 2 : (face.l0 + face.l1) / 2;
+  const firstColumn = rowMiddle - ((columns - 1) * (rowSize + MODULE_GAP)) / 2;
+  const used = rows * unit + Math.max(0, rows - 1) * gap;
+  const depthStart = depthMiddle - used / 2;
+  // Module middles along the rack axis, with the side each one looks to
+  const slots: { at: number; facing: 1 | -1 }[] = [];
+  for (let row = 0; row < rows; row++) {
+    const start = depthStart + row * (unit + gap);
+    if (mount === 'south') slots.push({ at: start + footprint / 2, facing });
+    else {
+      slots.push({ at: start + footprint / 2, facing: -1 });
+      slots.push({ at: start + footprint * 1.5, facing: 1 });
+    }
+  }
+  const sizeAlong = axis === 'up' ? rowSize : depth;
+  const sizeUp = axis === 'up' ? depth : rowSize;
+  const plainAlong = axis === 'up' ? rowSize : footprint;
+  const plainUp = axis === 'up' ? footprint : rowSize;
+  const modules: PlacedModule[] = [];
+  const axes = faceAxes(face);
+  let yearlyKwh = 0;
+  for (const slot of slots) {
+    const dir = axes[axis];
+    const azimuth = compassAzimuth({ x: dir.x * slot.facing, y: dir.y * slot.facing }, north);
+    const factor = yieldFactor(tilt, azimuth);
+    for (let column = 0; column < columns; column++) {
+      const c = firstColumn + column * (rowSize + MODULE_GAP);
+      const module = axis === 'up' ? { along: c, up: slot.at, facing: slot.facing } : { along: slot.at, up: c, facing: slot.facing };
+      if (face.outlines && !insideOutlines(face, module, plainAlong, plainUp, margin)) continue;
+      modules.push(module);
+      yearlyKwh += (solar.module.watts / 1000) * BASE_YIELD * factor;
+    }
+  }
+  const southDir = axes[axis];
+  const azimuth = compassAzimuth({ x: southDir.x * facing, y: southDir.y * facing }, north);
+  const kwp = (modules.length * solar.module.watts) / 1000;
+  return { face, modules, sizeAlong, sizeUp, rack: { tilt, axis }, kwp, azimuth, yearlyKwh };
+}
+
 /** As many modules as fit on a face, in a grid centered on it, `margin` away from every edge. */
 export function layoutFace(face: RoofFace, solar: RoofSolar, north: number): FaceLayout {
+  if (face.tilt === 0 && solar.mount && solar.mount !== 'flat') return layoutRacks(face, solar, north, solar.mount);
   const sizeAlong = solar.portrait ? solar.module.width : solar.module.length;
   const sizeUp = solar.portrait ? solar.module.length : solar.module.width;
   const margin = Math.max(solar.margin, 0) + face.border;
@@ -243,4 +355,41 @@ export function goodFaces(floor: Floor, roof: Roof, north = 0): RoofFaceId[] {
     return Math.abs(((azimuth - 180 + 540) % 360) - 180) <= 100;
   });
   return (good.length > 0 ? good : faces).map((face) => face.id);
+}
+
+/** "Automatisch belegen" leaves a face free below this share of the best yield (e.g. the north side of a steep roof). */
+export const MIN_FACE_YIELD = 0.7;
+/** Distance from the roof edges used by "Automatisch belegen" (cm): usual 30–50 cm, more on flat roofs (wind). */
+export const AUTO_MARGIN = { pitched: 30, flat: 50 } as const;
+
+export interface AutoSolar {
+  readonly solar: RoofSolar;
+  /** Faces left free, with their share of the best yield (for the message). */
+  readonly skipped: ReadonlyArray<{ readonly name: string; readonly share: number }>;
+}
+
+/**
+ * Lays modules out the way that brings the most: faces looking south, east or west with at least 70 % of the
+ * best yield, upright or lying (whichever gives more), and on flat roofs racks facing south or east-west pairs.
+ * Shade from trees, dormers or neighbours is not known to the app. Null: the roof has no faces.
+ */
+export function autoSolar(floor: Floor, roof: Roof, north = 0, module: SolarModule = roof.solar?.module ?? DEFAULT_SOLAR.module): AutoSolar | null {
+  const faces = roofFaces(floor, roof);
+  if (faces.length === 0) return null;
+  const flat = faces.every((face) => face.tilt === 0);
+  const share = (face: RoofFace) => yieldFactor(face.tilt, compassAzimuth(face.downslope, north));
+  let chosen = flat ? faces : faces.filter((face) => share(face) >= MIN_FACE_YIELD);
+  if (chosen.length === 0) chosen = [[...faces].sort((a, b) => share(b) - share(a))[0]!];
+  const skipped = faces
+    .filter((face) => !chosen.includes(face))
+    .map((face) => ({ name: `${compassName(compassAzimuth(face.downslope, north))}seite`, share: share(face) }));
+  const base = { faces: chosen.map((face) => face.id), module, margin: flat ? AUTO_MARGIN.flat : AUTO_MARGIN.pitched };
+  const options: RoofSolar[] = [];
+  for (const portrait of [true, false]) {
+    if (!flat) options.push({ ...base, portrait });
+    else for (const mount of ['south', 'eastWest'] as const) options.push({ ...base, portrait, mount });
+  }
+  const yieldOf = (solar: RoofSolar) => solarLayout(floor, { ...roof, solar }, north).yearlyKwh;
+  const best = options.reduce((a, b) => (yieldOf(b) > yieldOf(a) + 1e-6 ? b : a));
+  return { solar: best, skipped };
 }

@@ -130,6 +130,9 @@ export function useSelectionTitle(): string {
   const selection = resolveSelection(floor, selectedIds, services.project.project.site);
   const { walls, openings, rooms, objects, siteAreas } = selection;
   const count = selectionCount(selection);
+  const area = useStore(services.editor, (s) => (s.layout === 'areas' ? s.workArea : null));
+  if (count === 0 && area === 'garden') return 'Garten';
+  if (count === 0 && area === 'plot') return 'Grundstück';
   if (count === 0) return `${floor.name} · ${formatSquareMeters(floorArea(floor))}`;
   if (count === 1 && siteAreas[0]) return siteKindInfo(siteAreas[0].kind).name;
   if (count === selection.terrainPoints.length) return count === 1 ? 'Höhenpunkt' : `${count} Höhenpunkte`;
@@ -208,98 +211,155 @@ function FloorSummary({ services }: { services: EditorServices }) {
   const site = project.site;
   const online = project.mode === 'online';
   const showAerial = useStore(services.editor, (s) => s.showAerial);
+  // "Arbeitsbereiche": each area shows only its own part of the panel; "Klassisch" shows everything
+  const area = useStore(services.editor, (s) => (s.layout === 'areas' ? s.workArea : null));
   const isTop = floorAbove(project, floor) === undefined;
   const isGround = groundFloor(project)?.id === floor.id;
   const hasWalls = project.floors.some((candidate) => candidate.walls.length > 0);
   const plotLoaded = mainParcel(site) !== undefined;
+  const show = (part: 'build' | 'furnish' | 'garden' | 'plot') => area === null || area === part;
+
+  const rooms =
+    floor.rooms.length > 0 ? (
+      <>
+        <h3>Räume</h3>
+        <ul className="rooms">
+          {floor.rooms.map((room) => (
+            <li key={room.id}>
+              <button className="link" onClick={() => services.editor.set({ tool: 'select', selectedIds: [room.id] })}>
+                {room.name}
+              </button>
+              <span>{formatSquareMeters(roomAreaSquareMeters(room))}</span>
+            </li>
+          ))}
+          <li className="total">
+            <span>Summe Nettofläche</span>
+            <span>{formatSquareMeters(floorArea(floor))}</span>
+          </li>
+        </ul>
+      </>
+    ) : (
+      <p className="note">Räume erscheinen von selbst, sobald Wände einen Bereich ganz umschließen.</p>
+    );
+
+  const plotGroups = (
+    <PanelGroup id="plot" icon="plot" title={plotLoaded ? 'Grundstück und Haus platzieren' : 'Grundstück'} summary={plotSummary(site)} defaultOpen={!plotLoaded} tour="plot">
+      <PlotSection services={services} />
+    </PanelGroup>
+  );
+  const terrainGroup = (
+    <PanelGroup id="terrain" icon="garden" title="Gelände" summary={terrainSummary(site.terrain)} defaultOpen={area === 'garden'}>
+      <TerrainSection services={services} />
+    </PanelGroup>
+  );
+  const surroundingsGroup = plotLoaded && (
+    <PanelGroup id="surroundings" icon="image" title="Umgebung und Luftbild" summary={surroundingsSummary(site, online, showAerial)}>
+      <SurroundingsSection services={services} />
+    </PanelGroup>
+  );
+  const notOnGround = !isGround && (
+    <p className="note">Garten und Grundstück gehören zum Erdgeschoss. Wechsle dafür ins Erdgeschoss.</p>
+  );
+
   return (
     <>
-      <h2>{floor.name}</h2>
-      <HouseName services={services} />
-      <PanelGroup id="floor" icon="floors" title="Geschoss" summary={floorSummaryLine(floor)} defaultOpen>
-        <FloorSettings services={services} floor={floor} />
-        <dl className="facts">
-          <dt>Wände</dt>
-          <dd>
-            {floor.walls.length} · {formatMeters(totalLength)}
-          </dd>
-          <dt>Türen / Fenster</dt>
-          <dd>
-            {floor.openings.filter((o) => o.kind === 'door').length} /{' '}
-            {floor.openings.filter((o) => o.kind === 'window').length}
-          </dd>
-          <dt>Möbel</dt>
-          <dd>{floor.objects.length}</dd>
-        </dl>
-        {floor.rooms.length > 0 ? (
-          <>
-            <h3>Räume</h3>
-            <ul className="rooms">
-              {floor.rooms.map((room) => (
-                <li key={room.id}>
-                  <button className="link" onClick={() => services.editor.set({ tool: 'select', selectedIds: [room.id] })}>
-                    {room.name}
-                  </button>
-                  <span>{formatSquareMeters(roomAreaSquareMeters(room))}</span>
-                </li>
-              ))}
-              <li className="total">
-                <span>Summe Nettofläche</span>
-                <span>{formatSquareMeters(floorArea(floor))}</span>
-              </li>
-            </ul>
-          </>
-        ) : (
-          <p className="note">Räume erscheinen von selbst, sobald Wände einen Bereich ganz umschließen.</p>
-        )}
-        {floor.walls.length > 0 && (
-          <>
-            <h3>Außen</h3>
-            <FacadeMaterial services={services} />
-            <InfoNote label="Und die Räume innen?">Böden, Wände und Decken einzelner Räume änderst du, wenn du den Raum auswählst.</InfoNote>
-          </>
-        )}
-        {!isTop && (
-          <InfoNote label="Wo ist das Dach?">
-            Das Dach stellst du im obersten Geschoss ein. Teile dieses Geschosses ohne Geschoss darüber (z. B. eine Garage) bekommen in
-            3D von selbst ein Flachdach.
-          </InfoNote>
-        )}
-        {hasWalls && !(isGround && plotLoaded) && <PlanOrientation services={services} />}
-      </PanelGroup>
-      {isTop && (
-        <PanelGroup id="roof" icon="roof" title="Dach" summary={roofSummary(floor.roof)}>
+      <h2>{area === 'garden' ? 'Garten' : area === 'plot' ? 'Grundstück' : floor.name}</h2>
+      {show('build') && <HouseName services={services} />}
+      {show('build') && (
+        <PanelGroup id="floor" icon="floors" title="Geschoss" summary={floorSummaryLine(floor)} defaultOpen>
+          <FloorSettings services={services} floor={floor} />
+          <dl className="facts">
+            <dt>Wände</dt>
+            <dd>
+              {floor.walls.length} · {formatMeters(totalLength)}
+            </dd>
+            <dt>Türen / Fenster</dt>
+            <dd>
+              {floor.openings.filter((o) => o.kind === 'door').length} /{' '}
+              {floor.openings.filter((o) => o.kind === 'window').length}
+            </dd>
+            <dt>Möbel</dt>
+            <dd>{floor.objects.length}</dd>
+          </dl>
+          {area === null && rooms}
+          {floor.walls.length > 0 && (
+            <>
+              <h3>Außen</h3>
+              <FacadeMaterial services={services} />
+              <InfoNote label="Und die Räume innen?">
+                {area === null
+                  ? 'Böden, Wände und Decken einzelner Räume änderst du, wenn du den Raum auswählst.'
+                  : 'Böden, Wände und Decken der Räume stellst du unter „Einrichten“ ein: dort den Raum antippen.'}
+              </InfoNote>
+            </>
+          )}
+          {!isTop && (
+            <InfoNote label="Wo ist das Dach?">
+              Das Dach stellst du im obersten Geschoss ein. Teile dieses Geschosses ohne Geschoss darüber (z. B. eine Garage) bekommen in
+              3D von selbst ein Flachdach.
+            </InfoNote>
+          )}
+          {hasWalls && !(isGround && plotLoaded) && <PlanOrientation services={services} />}
+        </PanelGroup>
+      )}
+      {show('build') && isTop && (
+        <PanelGroup id="roof" icon="roof" title="Dach" summary={roofSummary(floor.roof)} tour="roof">
           <RoofSettings services={services} floor={floor} />
         </PanelGroup>
       )}
-      {isGround && (
+      {area === 'furnish' && (
         <>
-          <PanelGroup id="plot" icon="plot" title={plotLoaded ? 'Grundstück und Haus platzieren' : 'Grundstück'} summary={plotSummary(site)} defaultOpen={!plotLoaded} tour="plot">
-            <PlotSection services={services} />
-          </PanelGroup>
-          <PanelGroup id="terrain" icon="garden" title="Gelände" summary={terrainSummary(site.terrain)}>
-            <TerrainSection services={services} />
-          </PanelGroup>
-          {plotLoaded && (
-            <PanelGroup id="surroundings" icon="image" title="Umgebung und Luftbild" summary={surroundingsSummary(site, online, showAerial)}>
-              <SurroundingsSection services={services} />
-            </PanelGroup>
-          )}
+          {rooms}
+          <p className="note">
+            Tippe einen Raum an, um Boden, Wände und Decke zu ändern. Möbel holst du aus dem Katalog, danach verschieben, drehen und in der
+            Größe ändern.
+          </p>
         </>
       )}
-      <details className="help">
-        <summary>Tastenkürzel und Gesten</summary>
-        <ul>
-          <li><b>V</b> Auswählen · <b>W</b> Wand · <b>T</b> Tür · <b>N</b> Fenster · <b>M</b> Möbel · <b>G</b> Garten</li>
-          <li><b>R</b> Möbel um 90° drehen · <b>X</b> spiegeln · <b>Strg+D</b> duplizieren</li>
-          <li>Beim Zeichnen Länge in cm tippen + <b>Enter</b></li>
-          <li><b>Shift</b> halten: Magnet kurz aus</li>
-          <li><b>Entf</b> löschen · <b>Strg+Z</b> / <b>Strg+Y</b></li>
-          <li><b>Strg+S</b> speichern · <b>Strg+O</b> öffnen · <b>F</b> ganzen Plan zeigen</li>
-          <li>Mausrad zoomen · rechte Maustaste oder <b>Leertaste</b> + ziehen verschiebt</li>
-          <li>Touch: zwei Finger zoomen und verschieben · lange drücken beendet die Wand</li>
-        </ul>
-      </details>
+      {area === 'garden' &&
+        (isGround ? (
+          <>
+            <p className="note">
+              Wähle oben, was du zeichnen willst: Flächen wie Rasen oder Terrasse, Hecken, Pflanzen und Gartenmöbel oder Höhenpunkte für
+              ein Gelände mit Hang.
+            </p>
+            {terrainGroup}
+          </>
+        ) : (
+          notOnGround
+        ))}
+      {area === 'plot' &&
+        (isGround ? (
+          <>
+            {plotGroups}
+            {terrainGroup}
+            {surroundingsGroup}
+          </>
+        ) : (
+          notOnGround
+        ))}
+      {area === null && isGround && (
+        <>
+          {plotGroups}
+          {terrainGroup}
+          {surroundingsGroup}
+        </>
+      )}
+      {area !== 'plot' && area !== 'furnish' && (
+        <details className="help">
+          <summary>Tastenkürzel und Gesten</summary>
+          <ul>
+            <li><b>V</b> Auswählen · <b>W</b> Wand · <b>T</b> Tür · <b>N</b> Fenster · <b>S</b> Treppe · <b>M</b> Möbel · <b>G</b> Garten</li>
+            <li><b>R</b> Möbel um 90° drehen · <b>X</b> spiegeln · <b>Strg+D</b> duplizieren</li>
+            <li>Beim Zeichnen Länge in cm tippen + <b>Enter</b></li>
+            <li><b>Shift</b> halten: Magnet kurz aus</li>
+            <li><b>Entf</b> löschen · <b>Strg+Z</b> / <b>Strg+Y</b></li>
+            <li><b>Strg+S</b> speichern · <b>Strg+O</b> öffnen · <b>F</b> ganzen Plan zeigen</li>
+            <li>Mausrad zoomen · rechte Maustaste oder <b>Leertaste</b> + ziehen verschiebt</li>
+            <li>Touch: zwei Finger zoomen und verschieben · lange drücken beendet die Wand</li>
+          </ul>
+        </details>
+      )}
     </>
   );
 }

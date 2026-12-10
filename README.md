@@ -18,14 +18,15 @@ Kostenlos · keine Anmeldung · funktioniert offline · auf Wunsch mit deinem ec
 
 ## Was kann der Hausplaner?
 
-- **Zeichnen:** Wände, Türen (auch Haustür, Schiebetür, Hebeschiebetür, Garagentor) und Fenster mit Rahmenfarben, Räume mit m², mehrere Stockwerke, Treppen nach Maß mit Geländer, Dach (Sattel-, Pult-, Flachdach) mit Solarmodulen und Ertrag
+- **Zeichnen:** Wände, Türen (auch Haustür, Schiebetür, Hebeschiebetür, Garagentor) und Fenster mit Rahmenfarben, Räume mit m², mehrere Stockwerke, Treppen nach Maß mit Geländer, Dach (Sattel-, Pult-, Flachdach) mit Solarmodulen und Ertrag; „Automatisch belegen“ füllt die sonnigen Dachflächen mit Randabstand, eigene Module mit Maßen und Watt, auf dem Flachdach liegend oder aufgeständert (Süd 15° oder Ost-West 10°)
 - **Einrichten:** rund 125 Möbel und Gegenstände von Wohnen bis Garage & Auto, Platzhalter für alles andere, Farben und Materialien für jede Fläche
 - **Garten und Gelände:** Rasen, Terrasse, Wege, Teich, Hecken, Bäume, Hanglage mit Höhenlinien, Straßen und Nachbarhäuser
 - **3D:** „Planung“ (schlicht) oder „Realistisch“ mit Fotomaterialien, Sonne nach Tageszeit, Lampen und Schatten; Fotomodus
 - **Begehen:** in Ich-Perspektive durchs Haus, Treppen hinauf, Türen öffnen, hinsetzen; auch in VR mit Meta Quest
 - **Echtes Grundstück (Online-Modus, nur Hessen):** Adresse oder Flurstück eingeben, die amtliche Grenze, Nachbarhäuser, Straßen, Luftbild und Geländehöhen kommen in den Plan
 - **Speichern:** automatisch im Browser, als Datei, Export als PNG, PDF oder 3D-Modell (glTF)
-- **Leicht einsteigen:** Startbildschirm, Tutorial in 21 Schritten und ein eingerichtetes Beispielhaus (Menü › Beispielhaus laden)
+- **Zwei Ansichten:** „Klassisch“ (alle Werkzeuge in einer Leiste) oder „Arbeitsbereiche“ (Bauen, Einrichten, Garten, Grundstück, jeweils nur die passenden Werkzeuge). Die App fragt beim ersten Start; umstellen unter Menü › Einstellungen
+- **Leicht einsteigen:** Startbildschirm, Tutorial für jede Ansicht und ein eingerichtetes Beispielhaus (Menü › Beispielhaus laden)
 
 <table>
   <tr>
@@ -115,7 +116,7 @@ npm run build:single   # eine einzelne HTML-Datei in dist-single/
 
 - **Veröffentlichung:** Jeder Push auf `main` wird von `.github/workflows/deploy.yml` getestet, gebaut und auf GitHub Pages veröffentlicht. Der Service Worker bekommt bei jedem Build einen neuen Cache-Namen; `securityPolicyPlugin.ts` setzt die Content Security Policy aus der Server-Liste in `src/io/online/onlineFetch.ts`.
 - **Stand:** Alle geplanten Bausteine sind fertig (Grundriss, Stockwerke, Treppen, Dach, Garten und Gelände, Möbel, beide 3D-Darstellungen, Begehen, VR, Export, Web-App, Online-Modus). Jetzt geht es um Verbesserungen und neue Wünsche.
-- **Grundsätze:** Ein Datenmodell ist die einzige Wahrheit, Plan und 3D werden daraus erzeugt. Jede Änderung ist ein Befehl (Rückgängig/Wiederholen). Dateien haben eine Versionsnummer (zurzeit **13**), ältere werden beim Öffnen umgewandelt. Einheit Zentimeter, x nach rechts, y nach unten.
+- **Grundsätze:** Ein Datenmodell ist die einzige Wahrheit, Plan und 3D werden daraus erzeugt. Jede Änderung ist ein Befehl (Rückgängig/Wiederholen). Dateien haben eine Versionsnummer (zurzeit **14**), ältere werden beim Öffnen umgewandelt. Einheit Zentimeter, x nach rechts, y nach unten.
 
 | Ordner | Inhalt |
 | --- | --- |
@@ -123,7 +124,7 @@ npm run build:single   # eine einzelne HTML-Datei in dist-single/
 | `src/editor2d` | 2D-Editor: Ansicht, Einrasten, Zeichnen, Grundstück und Luftbild im Plan |
 | `src/viewer3d` | 3D-Szene, Licht, Materialien und Texturen, Türen, Gelände; `walk/` Begehen, `xr/` VR |
 | `src/catalog` | Möbel aus Grundformen, Türen, Treppen, Materialien, Texturen |
-| `src/ui` | React-Oberfläche: Leisten, Panel, Dialoge, Startbildschirm, Tutorial |
+| `src/ui` | React-Oberfläche: Leisten, Arbeitsbereiche, Panel, Dialoge, Startbildschirm, Ansichtswahl, Tutorial |
 | `src/io` | Speichern/Laden, Export, Austausch mit Claude, GeoTIFF/ZIP; `online/` alle Internetzugriffe |
 | `src/pwa` | Web-App: Service Worker, Updates, Bildschirm und Bildschirmtastatur am Handy |
 | `src/utils` | Mathematik, Formatierung, Store, Umrechnung in Kartenkoordinaten |
