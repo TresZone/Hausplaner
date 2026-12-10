@@ -1,4 +1,5 @@
 import { objectItem } from '../catalog/objectItem';
+import { terrainContours } from '../model/terrain';
 import { floorArea, groundFloor } from '../editor2d/actions';
 import { PLAN_PALETTES, type PlanImage, renderPlan, type PlanPalette } from '../editor2d/renderer';
 import type { ViewState } from '../editor2d/viewport';
@@ -123,6 +124,8 @@ function renderSheet(
     railings: stairRailings(below, floor),
     siteAreas: withGarden ? project.site.areas : [],
     parcels: withGarden ? (project.site.parcels ?? []) : [],
+    terrainPoints: withGarden ? (project.site.terrain?.points ?? []) : [],
+    contours: withGarden && project.site.terrain ? terrainContours(project.site.terrain) : [],
     aerial: groundFloor(project)?.id === floor.id ? (content.aerial ?? null) : null,
     siteDraft: null,
     width,

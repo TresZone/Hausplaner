@@ -95,7 +95,7 @@ export function ToolOptions() {
             aria-checked={siteKind === kind.id}
             className={`site-kind${siteKind === kind.id ? ' on' : ''}`}
             onClick={() => editor.set({ siteKind: kind.id })}
-            title={kind.id === 'hedge' ? 'Hecke entlang einer Linie ziehen: Punkte nacheinander setzen' : `${kind.name} zeichnen`}
+            title={kind.id === 'hedge' ? 'Hecke entlang einer Linie ziehen: Punkte nacheinander setzen' : kind.id === 'height' ? 'Höhenpunkt setzen: Gelände mit Hang – die Höhe danach im Seitenpanel eintragen' : `${kind.name} zeichnen`}
           >
             <span className="swatch" style={{ background: kind.color }} aria-hidden="true" />
             {kind.name}
