@@ -12,7 +12,7 @@ const TOP = 4;
 const PLINTH = 10;
 
 /** Worktop of width w and depth d (front edge at y = d / 2) centered at x. */
-const worktop = (x: number, w: number, d = 60): Part => box(x, 0, BASE, w, d, TOP, C.stone);
+const worktop = (x: number, w: number, d = 60): Part => box(x, 0, BASE, w, d, TOP, C.stone, { role: 'worktop' });
 
 /** Base unit with drawers or doors; the fronts end 2 cm behind the worktop edge. */
 function baseUnit(x: number, w: number, rows: readonly number[], columns = 1): Part[] {
@@ -24,10 +24,11 @@ function sinkUnit(x: number, w = 80): Part[] {
   const side = (w - 50) / 2;
   return [
     ...shift(cabinet(w, 58, BASE, C.white, C.offWhite, { rows: [BASE - PLINTH], columns: 2, plinth: PLINTH }), x, -1, 0),
-    box(x, -26, BASE, w, 8, TOP, C.stone),
-    box(x, 26, BASE, w, 8, TOP, C.stone),
-    box(x - 25 - side / 2, 0, BASE, side, 44, TOP, C.stone),
-    box(x + 25 + side / 2, 0, BASE, side, 44, TOP, C.stone),
+    // Worktop around the cut-out
+    box(x, -26, BASE, w, 8, TOP, C.stone, { role: 'worktop' }),
+    box(x, 26, BASE, w, 8, TOP, C.stone, { role: 'worktop' }),
+    box(x - 25 - side / 2, 0, BASE, side, 44, TOP, C.stone, { role: 'worktop' }),
+    box(x + 25 + side / 2, 0, BASE, side, 44, TOP, C.stone, { role: 'worktop' }),
     prism(x, 0, 70, 50, 44, 20.4, C.metal, { radius: 2, hollow: { rim: 3, depth: 19, radius: 5, taper: 1, bottomRadius: 3 } }),
     cyl(x, 0, 71.4, 6, 6, 0.3, C.chrome),
     cyl(x, -26, 90, 5.5, 5.5, 2, C.chrome),
@@ -72,7 +73,7 @@ export function wallTable({ width: w, depth: d, height: h }: FitSize, folded: bo
 /** Oven with a glass window below a ceramic hob. */
 function stoveUnit(x: number): Part[] {
   return [
-    box(x, -5, 0, 58, 46, PLINTH, C.darkGrey),
+    box(x, -5, 0, 58, 46, PLINTH, C.darkGrey, { role: 'plinth' }),
     box(x, -2, PLINTH, 60, 56, BASE - PLINTH, C.blackMetal),
     box(x, 26.5, 12, 59, 1, 63.6, C.metal),
     box(x, 27.2, 22, 44, 0.6, 36, C.darkGlass),
@@ -141,6 +142,68 @@ function downdraftUnit(x: number, w = 80): Part[] {
   ];
 }
 
+/** Gap between neighbouring fronts (cm). */
+const FRONT_GAP = 0.4;
+
+/**
+ * L-shaped corner base unit (Eckunterschrank) for the back-left corner: one leg along the back wall, one
+ * along the left wall, both as deep as the other base units. The two fronts meet at the inner corner and
+ * open together as a folding door (Falttür), behind it there is room for a carousel. The worktop and the
+ * plinth run around the corner and join the units next to it (see kitchenRuns.ts). Mirror it for the
+ * right-hand corner.
+ */
+export function cornerBaseUnit({ width: w, depth: d, height: h }: FitSize): Part[] {
+  const leg = Math.max(20, Math.min(60, w - 10, d - 10));
+  const left = -w / 2;
+  const back = -d / 2;
+  const body = h - TOP;
+  // Like the straight units: fronts 4 cm behind the worktop edge, plinth 9 cm behind the fronts
+  const frontFace = leg - 4;
+  const plinthDepth = leg - 13;
+  const doorZ = PLINTH + FRONT_GAP;
+  const doorH = body - PLINTH - FRONT_GAP * 2;
+  const backDoorW = w / 2 - FRONT_GAP - (left + frontFace - 2);
+  const sideDoorD = d / 2 - FRONT_GAP - (back + frontFace + FRONT_GAP);
+  return [
+    // Plinth along both walls
+    box(0, back + 1 + plinthDepth / 2, 0, w - 2, plinthDepth, PLINTH, C.darkGrey, { role: 'plinth' }),
+    box(left + 1 + plinthDepth / 2, (back + 1 + plinthDepth + d / 2 - 1) / 2, 0, plinthDepth, d / 2 - 1 - (back + 1 + plinthDepth), PLINTH, C.darkGrey, {
+      role: 'plinth',
+    }),
+    // Carcass: both legs, the fronts overlap it a little
+    box(0, back + (frontFace - 1.95) / 2, PLINTH, w, frontFace - 1.95, body - PLINTH, C.white),
+    box(left + (frontFace - 1.95) / 2, (back + frontFace - 2 + d / 2) / 2, PLINTH, frontFace - 1.95, d / 2 - (back + frontFace - 2), body - PLINTH, C.white),
+    // Folding door: one front along each leg, meeting at the inner corner
+    box(w / 2 - FRONT_GAP - backDoorW / 2, back + frontFace - 1, doorZ, backDoorW, 2, doorH, C.offWhite),
+    box(left + frontFace - 1, back + frontFace + FRONT_GAP + sideDoorD / 2, doorZ, 2, sideDoorD, doorH, C.offWhite),
+    barHandleV(w / 2 - 6, back + frontFace, body - 22, Math.min(30, doorH * 0.4)),
+    // Worktop around the corner
+    box(0, back + leg / 2, body, w, leg, TOP, C.stone, { role: 'worktop' }),
+    box(left + leg / 2, (back + leg + d / 2) / 2, body, leg, d / 2 - back - leg, TOP, C.stone, { role: 'worktop' }),
+  ];
+}
+
+/**
+ * L-shaped corner wall cabinet (Eck-Oberschrank) for the back-left corner, as deep as the other wall
+ * cabinets, with a folding door at the inner corner and the handle at the bottom.
+ */
+export function cornerWallUnit({ width: w, depth: d, height: h }: FitSize): Part[] {
+  const leg = Math.max(15, Math.min(35, w - 10, d - 10));
+  const left = -w / 2;
+  const back = -d / 2;
+  const carcass = leg - 2;
+  const doorH = h - FRONT_GAP * 2;
+  const backDoorW = w / 2 - FRONT_GAP - (left + carcass);
+  const sideDoorD = d / 2 - FRONT_GAP - (back + leg + FRONT_GAP);
+  return [
+    box(0, back + (carcass + 0.05) / 2, 0, w, carcass + 0.05, h, C.white),
+    box(left + (carcass + 0.05) / 2, (back + carcass + d / 2) / 2, 0, carcass + 0.05, d / 2 - back - carcass, h, C.white),
+    box(w / 2 - FRONT_GAP - backDoorW / 2, back + carcass + 1, FRONT_GAP, backDoorW, 2, doorH, C.offWhite),
+    box(left + carcass + 1, back + leg + FRONT_GAP + sideDoorD / 2, FRONT_GAP, 2, sideDoorD, doorH, C.offWhite),
+    barHandleV(w / 2 - 6, back + leg, 16, Math.min(20, doorH * 0.3)),
+  ];
+}
+
 /**
  * Kitchen island without an overhang: cabinets with drawers on the front, a closed back and a worktop
  * flush with the body. It adapts to its size: one column of drawers about every 60 cm.
@@ -154,7 +217,7 @@ function flushIsland({ width: w, depth: d, height: h }: FitSize): Part[] {
     ...shift(cabinet(w, d, body, C.white, C.offWhite, { rows, columns, plinth: PLINTH, handle: 'none' }), 0, 0, 0),
     // Closed back and sides (the plinth is recessed all around)
     box(0, -d / 2 + 1, PLINTH, w, 2, drawers, C.white),
-    box(0, 0, body, w, d, TOP, C.stone),
+    box(0, 0, body, w, d, TOP, C.stone, { role: 'worktop' }),
   ];
 }
 
@@ -169,7 +232,7 @@ export const KITCHEN_ITEMS: CatalogItem[] = [
     againstWall: true,
   }),
   item('tall-oven', 'Hochschrank mit Backofen', 'kitchen', [60, 60, 220], [
-    box(0, -5, 0, 58, 50, PLINTH, C.darkGrey),
+    box(0, -5, 0, 58, 50, PLINTH, C.darkGrey, { role: 'plinth' }),
     box(0, -2, PLINTH, 60, 56, 210, C.white),
     box(0, 27, PLINTH + 0.4, 59.2, 2, 59.2, C.offWhite),
     barHandle(0, 28, 60, 30),
@@ -192,23 +255,12 @@ export const KITCHEN_ITEMS: CatalogItem[] = [
   item('kitchen-island', 'Kücheninsel', 'kitchen', [180, 90, 92], [
     // Cabinets on the kitchen side, overhang for bar stools on the other
     ...shift(cabinet(160, 60, 88, C.white, C.offWhite, { rows: [62, 16], columns: 4, plinth: PLINTH }), 0, 15, 0),
-    box(0, 0, 88, 180, 90, TOP, C.stone),
+    box(0, 0, 88, 180, 90, TOP, C.stone, { role: 'worktop' }),
   ]),
-  item('kitchen-corner', 'Eckunterschrank', 'kitchen', [110, 110, 90], [
-    // L-shaped: along the back wall and down the left wall; doors on the inside
-    ...shift(cabinet(50, 58, BASE, C.white, C.offWhite, { rows: [60, 16], plinth: PLINTH }), 30, -26, 0),
-    box(-25, -26, PLINTH, 60, 58, BASE - PLINTH, C.white),
-    ...shift(cabinet(50, 58, BASE, C.white, C.offWhite, { rows: [60, 16], plinth: PLINTH }), 0, 0, 0).map((p) => ({
-      ...p,
-      // turn the unit by 90°: it faces right, along the left wall
-      x: -26 + p.y,
-      y: 30 + p.x,
-      w: p.d,
-      d: p.w,
-    })),
-    box(0, -25, BASE, 110, 60, TOP, C.stone),
-    box(-25, 30, BASE, 60, 50, TOP, C.stone),
-  ], { againstWall: true }),
+  fittedItem('kitchen-corner', 'Eckunterschrank, groß', 'kitchen', [110, 110, 90], cornerBaseUnit, {
+    againstWall: true,
+    keywords: ['Eckschrank', 'Ecke', 'L-Form', 'Falttür', 'Karussell'],
+  }),
   item('kitchen-row', 'Küchenzeile, komplett', 'kitchen', [300, 65, 220], [
     // Fridge | sink | dishwasher | stove | drawers, wall cabinets and hood above
     ...fridgeUnit(-120, 65),
@@ -284,4 +336,13 @@ export const KITCHEN_ITEMS: CatalogItem[] = [
     barHandle(0, 33, 60, 60),
     box(-30, 33.15, 155, 10, 0.3, 5, C.screen),
   ], { againstWall: true, keywords: ['Kühlschrank', 'Side by Side', 'amerikanisch', 'Doppeltür', 'Kühl-Gefrier-Kombination'] }),
+  fittedItem('kitchen-corner-carousel', 'Eckunterschrank mit Karussell', 'kitchen', [90, 90, 90], cornerBaseUnit, {
+    againstWall: true,
+    keywords: ['Eckschrank', 'Ecke', 'L-Form', 'Falttür', 'Drehboden', 'Unterschrank'],
+  }),
+  fittedItem('wall-cabinet-corner', 'Eck-Oberschrank', 'kitchen', [65, 65, 70], cornerWallUnit, {
+    againstWall: true,
+    elevation: 145,
+    keywords: ['Eckschrank', 'Ecke', 'Hängeschrank', 'Hängeschrank Ecke', 'L-Form', 'Falttür', 'Oberschrank'],
+  }),
 ];
