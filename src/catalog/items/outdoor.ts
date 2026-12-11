@@ -35,6 +35,15 @@ export function hedgeParts({ width: w, depth: d, height: h }: FitSize): Part[] {
 const wheel = (x: number, y: number, diameter: number, width: number, color: string = C.black): Part =>
   disc(x, y, diameter / 2, diameter, width, color, { rotation: 90 });
 
+/** Frame of the wheelbarrow (cm): wheel axle at the front, handle grips at the back, legs in between. */
+export const WHEELBARROW = { wheelY: 52, axleZ: 19, gripY: -70, gripZ: 62, legY: -38, tubZ: 38 } as const;
+
+/** Height of the middle of the wheelbarrow's handles at `y` (they run straight from the axle to the grips). */
+export function wheelbarrowHandleZ(y: number): number {
+  const { wheelY, axleZ, gripY, gripZ } = WHEELBARROW;
+  return axleZ + ((y - wheelY) * (gripZ - axleZ)) / (gripY - wheelY);
+}
+
 export const OUTDOOR_ITEMS: CatalogItem[] = [
   item('garden-table', 'Gartentisch', 'outdoor', [150, 90, 74], [
     ...[[-68, -38], [68, -38], [-68, 38], [68, 38]].map(([x, y]) => box(x!, y!, 0, 5, 5, 70, C.darkGrey)),
@@ -183,13 +192,24 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     cyl(0, 2, 26.5, 7, 7, 2, '#c43b30'),
   ]),
   item('wheelbarrow', 'Schubkarre', 'outdoor', [65, 145, 70], [
-    wheel(0, 52, 38, 9),
+    wheel(0, WHEELBARROW.wheelY, 38, 9),
+    // Axle through the wheel hub out to both handles, so the wheel sits in the frame
+    disc(0, WHEELBARROW.wheelY, WHEELBARROW.axleZ, 3, 47, C.blackMetal, { rotation: 90 }),
     ...[-1, 1].flatMap((side) => [
-      beam(side * 22, 52, 19, -70, 62, 3, 3, C.blackMetal),
-      box(side * 22, -38, 0, 3, 3, 44, C.blackMetal),
+      beam(side * 22, WHEELBARROW.wheelY, WHEELBARROW.axleZ, WHEELBARROW.gripY, WHEELBARROW.gripZ, 3, 3, C.blackMetal),
+      // Rubber grips at the back end of the handles
+      beam(side * 22, -57, wheelbarrowHandleZ(-57), WHEELBARROW.gripY, WHEELBARROW.gripZ, 4.2, 4.2, C.black, { radius: 1.5 }),
+      // Legs reach up into the handles (they used to end a few centimeters below them)
+      box(side * 22, WHEELBARROW.legY, 0, 3, 3, wheelbarrowHandleZ(WHEELBARROW.legY) + 0.5, C.blackMetal),
     ]),
-    lathe(0, 0, 38, 62, 90, 28, '#3f6e9a', [[0, 0], [0.34, 0], [0.5, 1], [0, 1]], { finish: 'lacquer' }),
-    lathe(0, 0, 61, 54, 82, 5, C.soil, [[0, 0], [0.5, 0], [0.5, 1], [0, 1]]),
+    // Cross brace between the legs and a bracket from the handles up to the front of the tub
+    box(0, WHEELBARROW.legY, 14, 47, 3, 3, C.blackMetal),
+    box(0, 24, wheelbarrowHandleZ(24) - 1.5, 47, 3, WHEELBARROW.tubZ + 1 - (wheelbarrowHandleZ(24) - 1.5), C.blackMetal),
+    // Open tub: outer wall up to the rim, then down the inside to a floor below the rim. A closed lid
+    // at rim height would lie in the same plane as the soil's top and flicker with it in pie slices.
+    lathe(0, 0, WHEELBARROW.tubZ, 62, 90, 28, '#3f6e9a', [[0, 0], [0.34, 0], [0.5, 1], [0.47, 1], [0.445, 0.8], [0, 0.8]], { finish: 'lacquer' }),
+    // Heap of soil in the tub, its edge tucked into the tub wall, its top 2 cm below the rim
+    lathe(0, 0, 60, 62, 90, 4, C.soil, [[0, 0], [0.45, 0], [0.455, 0.45], [0.38, 0.75], [0.2, 0.95], [0, 1]]),
   ]),
   item('garden-tools', 'Gartengeräte am Wandhalter', 'outdoor', [110, 22, 175], [
     box(0, -9, 120, 110, 4, 8, C.oak),
