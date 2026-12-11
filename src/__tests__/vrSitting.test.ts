@@ -6,6 +6,7 @@ import { createEmptyProject, createWall } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import type { PlacedObject, Project } from '../model/types';
 import { DoorStates } from '../viewer3d/walk/doors';
+import { FoldStates } from '../viewer3d/walk/folding';
 import { PLAYER } from '../viewer3d/walk/physics';
 import { SEATED_EYE_HEIGHT, buildSeats, seatOfObject } from '../viewer3d/walk/seats';
 import { rigToWorld, seatedRig } from '../viewer3d/xr/locomotion';
@@ -218,10 +219,31 @@ describe('sitting down in VR without crouching', () => {
     expect(vr.triggerHint).toBe('open');
   });
 
+  it('folds the table pointed at with the trigger, saying whether it folds up or down', () => {
+    const table = { ...createPlacedObject(findCatalogItem('wall-table'), { x: 300, y: 42 }), id: 'table-1' };
+    const project = roomWith([table]);
+    const folds = new FoldStates();
+    folds.sync('table-1', false);
+    const vr = new VRMode(fakeRenderer(), new THREE.Scene(), new THREE.PerspectiveCamera(), new DoorStates(), () => null, () => null, folds, () => 'table-1');
+    vr.start(project, project.floors[0]!);
+    for (let i = 0; i < 10; i++) vr.update(1 / 72, fakeFrame(standingHead, [idleRight]));
+    expect(vr.triggerHint).toBe('fold');
+    vr.update(1 / 72, fakeFrame(standingHead, [trigger]));
+    expect(folds.isFolded('table-1')).toBe(true);
+    expect(vr.triggerHint).toBe('unfold');
+  });
+
   it('explains sitting on the help card', () => {
     expect(VR_HELP_LINES.join(' ')).toMatch(/hinsetzen/);
     expect(VR_HELP_LINES.join(' ')).toMatch(/aufstehen/);
-    expect(Object.values(TRIGGER_HINT_TEXT)).toEqual(['Trigger: Tür öffnen', 'Trigger: Tür schließen', 'Trigger: hinsetzen', 'Trigger: aufstehen']);
+    expect(Object.values(TRIGGER_HINT_TEXT)).toEqual([
+      'Trigger: Tür öffnen',
+      'Trigger: Tür schließen',
+      'Trigger: Tisch zuklappen',
+      'Trigger: Tisch aufklappen',
+      'Trigger: hinsetzen',
+      'Trigger: aufstehen',
+    ]);
   });
 });
 

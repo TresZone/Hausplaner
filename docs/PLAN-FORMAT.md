@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 16` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 17` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 16,
+  "version": 17,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -110,7 +110,7 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
 - `mirrored: true` (ab Format 7) – Möbel links/rechts gespiegelt. Beispiel Ecksofa (`corner-sofa`): bei `rotation: 0` liegt die lange Liegefläche (Récamiere) **rechts**, mit `mirrored: true` **links**. Gilt für alle Möbel.
 - Lampen haben optional `brightness` (0 … 3, 1 = normal).
 - `openSides` (ab Format 16) – nur bei offenen Regalen und Kleiderschränken (in Abschnitt 10 mit „Seitenwände weglassbar“ markiert): `"left"`, `"right"` oder `"both"` lässt die Seitenwand links, rechts oder beide weg (von vorne gesehen). So gehen die Böden in einer Ecke ohne Doppelwand ins Eckregal (`shelf-corner`) oder den Eck-Kleiderschrank (`wardrobe-open-corner`) über. Beim Eckteil ist „links“ das vordere Ende des linken Schenkels, „rechts“ das Ende des hinteren Schenkels.
-- Gegenstände mit zwei Zuständen sind zwei Katalog-Ids mit derselben Größe, z. B. der Wandklapptisch `wall-table` (aufgeklappt) und `wall-table-folded` (zugeklappt).
+- `folded` (ab Format 17) – nur beim Klapptisch (`wall-table`, in Abschnitt 10 mit „auf- und zuklappbar“ markiert): `true` heißt zugeklappt, fehlt es, ist er aufgeklappt. Beim Begehen und in VR lässt er sich zusätzlich zum Ausprobieren auf- und zuklappen, das ändert die Datei nicht. Die frühere Id `wall-table-folded` wird beim Öffnen zu `wall-table` mit `"folded": true`.
 
 ### Platzhalter (ab Format 7)
 
@@ -324,8 +324,7 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `wall-cabinet-glass` | Oberschrank mit Glastür | 60 × 35 × 70 (Höhe über Boden 145) |  |
 | `wall-shelf-kitchen` | Wandboard mit Gläsern | 80 × 25 × 28 (Höhe über Boden 144) |  |
 | `kitchen-island-flush` | Kücheninsel ohne Überstand | 180 × 90 × 92 |  |
-| `wall-table` | Wandklapptisch | 80 × 60 × 75 | Klapptisch, Tisch, klappbar, Esstisch, Wandtisch; umschaltbar zu `wall-table-folded` |
-| `wall-table-folded` | Wandklapptisch, zugeklappt | 80 × 60 × 75 | Klapptisch, Tisch, klappbar, Wandtisch; umschaltbar zu `wall-table` |
+| `wall-table` | Klapptisch | 80 × 60 × 75 | Wandklapptisch, Tisch, klappbar, Esstisch, Wandtisch, zuklappen, aufklappen; auf- und zuklappbar (`folded`) |
 | `fridge-french-door` | Kühlschrank mit Doppeltür (French Door) | 91 × 74 × 178 | Kühlschrank, Side by Side, amerikanisch, Doppeltür, Kühl-Gefrier-Kombination |
 | `kitchen-corner-carousel` | Eckunterschrank mit Karussell | 90 × 90 × 90 | Eckschrank, Ecke, L-Form, Falttür, Drehboden, Unterschrank |
 | `wall-cabinet-corner` | Eck-Oberschrank | 65 × 65 × 70 (Höhe über Boden 145) | Eckschrank, Ecke, Hängeschrank, Hängeschrank Ecke, L-Form, Falttür, Oberschrank |

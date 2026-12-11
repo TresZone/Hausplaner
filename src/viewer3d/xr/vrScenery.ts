@@ -78,7 +78,7 @@ export const VR_HELP_LINES: readonly string[] = [
   'Linker Stick: gehen (drücken: sprinten)',
   'Rechter Stick zur Seite: drehen',
   'Rechter Stick nach vorn: zielen, loslassen: springen',
-  'Trigger oder A / X: Tür öffnen / schließen',
+  'Trigger oder A / X: Tür öffnen / schließen, Klapptisch klappen',
   'Auf Stuhl, Sofa, Bett zeigen + Trigger: hinsetzen',
   'Sitzend: Trigger oder Stick: aufstehen',
   'B / Y: Beschriftung der Tasten ein- und ausblenden',
@@ -120,12 +120,14 @@ export function createSwapHint(): THREE.Mesh {
 export const SWAP_HINT_TEXT = 'Blau mit L in die linke Hand, Orange mit R in die rechte.';
 
 /** What pressing the trigger (or A / X) would do now. */
-export type TriggerHint = 'open' | 'close' | 'sit' | 'stand';
+export type TriggerHint = 'open' | 'close' | 'fold' | 'unfold' | 'sit' | 'stand';
 
 /** Text of the small hint low in the view (German, like the app). */
 export const TRIGGER_HINT_TEXT: Record<TriggerHint, string> = {
   open: 'Trigger: Tür öffnen',
   close: 'Trigger: Tür schließen',
+  fold: 'Trigger: Tisch zuklappen',
+  unfold: 'Trigger: Tisch aufklappen',
   sit: 'Trigger: hinsetzen',
   stand: 'Trigger: aufstehen',
 };

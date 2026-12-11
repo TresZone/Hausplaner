@@ -4,7 +4,7 @@ import { isPlaceholderId } from './items/placeholder';
 import { CUSTOM_STAIR_ID, customStairItem } from './stairs';
 import type { CatalogItem, Part, StairRailPoint } from './types';
 
-type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides'> & { readonly scale?: PlacedObject['scale'] };
+type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides' | 'folded'> & { readonly scale?: PlacedObject['scale'] };
 
 /**
  * The catalog item a placed object is drawn and built from (format 7). Mostly this is simply the catalog
@@ -13,16 +13,18 @@ type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair
  * - a placeholder takes its own color,
  * - an item that adapts to its size (hedge, open shelf, flush kitchen island) is rebuilt for the real size,
  * - an open shelf without one or both side panels (format 16) is rebuilt without them,
+ * - a folded folding table (format 17) is rebuilt in its folded state,
  * - a mirrored object (e.g. a corner sofa) gets every part mirrored left–right.
  * Variants get their own id, so 3D models are still built once and shared by all objects that look the same.
  */
 export function objectItem(object: ItemSource): CatalogItem {
   let item = object.catalogId === CUSTOM_STAIR_ID ? customStairItem(object.stair) : findCatalogItem(object.catalogId);
   const open = item.openSides ? object.openSides : undefined;
-  if (item.fit && (object.scale || open)) {
+  const folded = !!item.foldable && !!object.folded;
+  if (item.fit && (object.scale || open || folded)) {
     // Left and right as seen from the front: on a mirrored object they are swapped before mirroring
     const sides = open && object.mirrored && open !== 'both' ? (open === 'left' ? 'right' : 'left') : open;
-    item = fittedVariant(item, object.scale ?? { x: 1, y: 1, z: 1 }, sides);
+    item = fittedVariant(item, object.scale ?? { x: 1, y: 1, z: 1 }, sides, folded);
   }
   if (object.color && isPlaceholderId(object.catalogId)) item = recolored(item, object.color);
   if (object.mirrored) item = mirroredItem(item);
@@ -52,15 +54,16 @@ const FITTED_CACHE_LIMIT = 400;
  * The item rebuilt for the object's real size. Its parts are built in real cm and then divided by the
  * object's scale, so every user of the item (3D model, plan symbol, walking) scales them back to exactly
  * the built size. The item keeps its catalog width, depth and height for the same reason.
+ * Folding items: the hinges of the open parts (Part.fold) stay in real cm, for the 3D view (furniture.ts).
  */
-export function fittedVariant(item: CatalogItem, scale: PlacedObject['scale'], openSides?: OpenSides): CatalogItem {
+export function fittedVariant(item: CatalogItem, scale: PlacedObject['scale'], openSides?: OpenSides, folded = false): CatalogItem {
   const fit = item.fit;
   if (!fit) return item;
   const width = Math.max(1, Math.round(item.width * scale.x));
   const depth = Math.max(1, Math.round(item.depth * scale.y));
   const height = Math.max(1, Math.round(item.height * scale.z));
-  if (width === item.width && depth === item.depth && height === item.height && !openSides) return item;
-  const id = `${item.id}@${width}x${depth}x${height}${openSides ? `~${openSides}` : ''}`;
+  if (width === item.width && depth === item.depth && height === item.height && !openSides && !folded) return item;
+  const id = `${item.id}@${width}x${depth}x${height}${openSides ? `~${openSides}` : ''}${folded ? '~folded' : ''}`;
   let result = fittedCache.get(id);
   if (!result) {
     const sx = width / item.width;
@@ -69,7 +72,8 @@ export function fittedVariant(item: CatalogItem, scale: PlacedObject['scale'], o
     const largest = Math.max(sx, sy, sz);
     const openLeft = openSides === 'left' || openSides === 'both';
     const openRight = openSides === 'right' || openSides === 'both';
-    const parts = fit({ width, depth, height, ...(openLeft ? { openLeft } : {}), ...(openRight ? { openRight } : {}) }).map(
+    const size = { width, depth, height, ...(openLeft ? { openLeft } : {}), ...(openRight ? { openRight } : {}), ...(folded ? { folded } : {}) };
+    const parts = fit(size).map(
       (part): Part => ({
         ...part,
         x: part.x / sx,

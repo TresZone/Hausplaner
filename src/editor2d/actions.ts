@@ -677,21 +677,16 @@ export function mirrorObjects(services: EditorServices, ids: readonly Id[]): voi
   if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Spiegeln'));
 }
 
-/**
- * Switches items with two states (CatalogItem.toggle), e.g. folds a wall table up or down. Both states
- * have the same catalog size, so the object keeps its place, size and turn.
- */
-export function toggleObjects(services: EditorServices, ids: readonly Id[]): void {
+/** Folds folding tables up (true) or opens them (false); the 3D view folds them with an animation. */
+export function setFolded(services: EditorServices, ids: readonly Id[], folded: boolean): void {
   const floor = activeFloor(services);
-  const changes = new Map<Id, Partial<ObjectProps>>();
-  let label = 'Umschalten';
-  for (const object of floor.objects) {
-    const toggle = ids.includes(object.id) ? findCatalogItem(object.catalogId).toggle : undefined;
-    if (!toggle || findCatalogItem(toggle.id).id !== toggle.id) continue;
-    changes.set(object.id, { catalogId: toggle.id });
-    label = toggle.label;
-  }
-  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, label));
+  const value = folded || undefined;
+  const changes = new Map<Id, Partial<ObjectProps>>(
+    floor.objects
+      .filter((object) => ids.includes(object.id) && findCatalogItem(object.catalogId).foldable && object.folded !== value)
+      .map((object) => [object.id, { folded: value }]),
+  );
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, folded ? 'Zuklappen' : 'Aufklappen'));
 }
 
 /** Leaves out the side panels of open shelves and wardrobes (null = both panels again). */

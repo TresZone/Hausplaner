@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 16;
+export const MODEL_VERSION = 17;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -359,6 +359,11 @@ export interface PlacedObject {
    * or a corner unit without a double wall. Left and right as seen from the front. Missing = both panels.
    */
   readonly openSides?: OpenSides;
+  /**
+   * Folding tables only (format 17): folded up. Walking and in VR the table can be folded up and down for a
+   * try without changing this (like doors). Missing = open.
+   */
+  readonly folded?: boolean;
 }
 
 /** Side panels of a shelf that are left out (see PlacedObject.openSides). */

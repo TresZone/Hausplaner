@@ -2,15 +2,13 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CATALOG, findCatalogItem, matchesSearch, UNKNOWN_ITEM } from '../catalog/catalog';
 import { cornerShelf, openShelf } from '../catalog/items/living';
-import { wallTable } from '../catalog/items/kitchen';
 import { openCornerWardrobe, openWardrobe } from '../catalog/items/sleeping';
 import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject } from '../catalog/placement';
 import type { Part } from '../catalog/types';
-import { type EditorServices, placeCatalogItem, setOpenSides, toggleObjects } from '../editor2d/actions';
+import { type EditorServices, placeCatalogItem, setOpenSides } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { parseProject, serializeProject } from '../io/projectJson';
-import { updateObjects } from '../model/commands';
 import { createEmptyProject } from '../model/factory';
 import { ProjectStore } from '../model/projectStore';
 import { MODEL_VERSION, type Project } from '../model/types';
@@ -28,7 +26,7 @@ const search = (query: string) => CATALOG.filter((item) => matchesSearch(item, q
 describe('new furniture (December wishes)', () => {
   it('has the wished items in the catalog', () => {
     for (const id of [
-      'wall-table', 'wall-table-folded', 'bicycle', 'e-bike', 'fridge-side-by-side', 'fridge-french-door', 'heat-pump',
+      'wall-table', 'bicycle', 'e-bike', 'fridge-side-by-side', 'fridge-french-door', 'heat-pump',
       'heat-pump-indoor', 'heat-pump-indoor-wall', 'hot-water-tank', 'ventilation-unit', 'ventilation-valve',
       'ventilation-wall', 'washbasin', 'washbasin-vanity', 'wardrobe-open', 'wardrobe-open-white', 'wardrobe-open-corner',
       'shelf-corner', 'shelf-corner-oak',
@@ -43,51 +41,12 @@ describe('new furniture (December wishes)', () => {
     expect(search('Dachbodentreppe')).toContain('attic-ladder');
     expect(search('Bodentreppe')).toContain('attic-ladder');
     expect(search('KWL')).toContain('ventilation-unit');
-    expect(search('Klapptisch')).toEqual(expect.arrayContaining(['wall-table', 'wall-table-folded']));
+    expect(search('Klapptisch')).toEqual(['wall-table']);
     expect(search('Fahrrad')).toEqual(expect.arrayContaining(['bicycle', 'e-bike']));
     expect(search('Waschbecken')).toEqual(expect.arrayContaining(['washbasin', 'washbasin-vanity']));
     expect(search('Kleiderstange')).toContain('wardrobe-open');
     expect(search('Wärmepumpe')).toEqual(expect.arrayContaining(['heat-pump', 'heat-pump-indoor']));
     expect(search('')).toHaveLength(CATALOG.length);
-  });
-});
-
-describe('wall table that folds up and down', () => {
-  it('switches between open and folded with the same size, place and turn, and undoes it', () => {
-    const open = findCatalogItem('wall-table');
-    const folded = findCatalogItem('wall-table-folded');
-    expect(open.toggle?.id).toBe(folded.id);
-    expect(folded.toggle?.id).toBe(open.id);
-    expect([folded.width, folded.depth, folded.height]).toEqual([open.width, open.depth, open.height]);
-
-    const s = services();
-    const placed = placeCatalogItem(s, 'wall-table', { x: 100, y: 200 });
-    // Resized to 120 × 80 cm and turned
-    const floor = s.project.project.floors[0]!;
-    s.project.execute(updateObjects(floor, new Map([[placed.id, { scale: { x: 1.5, y: 80 / 60, z: 1 }, rotation: 90 }]])));
-    toggleObjects(s, [placed.id]);
-    const after = objectsOf(s)[0]!;
-    expect(after).toMatchObject({ catalogId: 'wall-table-folded', position: placed.position, rotation: 90, scale: { x: 1.5, y: 80 / 60, z: 1 } });
-    toggleObjects(s, [placed.id]);
-    expect(objectsOf(s)[0]!.catalogId).toBe('wall-table');
-    s.project.undo();
-    expect(objectsOf(s)[0]!.catalogId).toBe('wall-table-folded');
-  });
-
-  it('has a leg at the front when open and hangs flat at the wall when folded, at any size', () => {
-    for (const size of [{ width: 80, depth: 60, height: 75 }, { width: 140, depth: 90, height: 75 }]) {
-      const open = wallTable(size, false);
-      const top = open.find((part) => part.w === size.width && part.h === 3)!;
-      expect(top.z + top.h).toBeCloseTo(size.height);
-      expect(top.y + top.d / 2).toBeCloseTo(size.depth / 2);
-      const leg = open.find((part) => part.shape === 'cylinder' && part.h > 50)!;
-      expect(leg.y).toBeGreaterThan(size.depth / 2 - 15);
-      const folded = wallTable(size, true);
-      for (const part of folded) {
-        expect(part.y + part.d / 2).toBeLessThan(-size.depth / 2 + 10);
-        expect(part.z).toBeGreaterThanOrEqual(0);
-      }
-    }
   });
 });
 
@@ -151,7 +110,7 @@ describe('shelves without side panels (format 16)', () => {
   });
 
   it('reads files of format 15 and ignores unknown side values', () => {
-    expect(MODEL_VERSION).toBe(16);
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(16);
     const project = createEmptyProject();
     const data = JSON.parse(serializeProject(project));
     data.version = 15;

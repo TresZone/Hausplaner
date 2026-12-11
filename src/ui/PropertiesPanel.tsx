@@ -11,7 +11,7 @@ import {
   groundFloor,
   duplicateObjects,
   mirrorObjects,
-  toggleObjects,
+  setFolded,
   setObjectColor,
   setObjectLabel,
   floorArea,
@@ -526,9 +526,9 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
   // Stairs made to measure get their width and depth from their dimensions (see StairConfigEditor)
   const custom = objects.some((object) => object.catalogId === CUSTOM_STAIR_ID);
   const placeholders = objects.every((object) => isPlaceholderId(object.catalogId));
-  // Items with two states (folding table): one button when all selected objects are in the same state
-  const toggles = new Set(objects.map((object) => findCatalogItem(object.catalogId).toggle?.id));
-  const toggle = toggles.size === 1 ? findCatalogItem(objects[0]!.catalogId).toggle : undefined;
+  // Folding tables: one button; it folds them all up unless all of them are folded already
+  const foldable = objects.every((object) => findCatalogItem(object.catalogId).foldable);
+  const allFolded = foldable && objects.every((object) => object.folded);
   return (
     <>
       <h2>{single ? (single.label ? `${single.label}` : objectItem(single).name) : `${objects.length} Möbel`}</h2>
@@ -561,10 +561,14 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
       {objects.every((object) => objectItem(object).light) && (
         <LampBrightness services={services} objects={objects} />
       )}
-      {toggle && (
-        <button className="wide-action" onClick={() => toggleObjects(services, ids)} title="Zwischen auf- und zugeklappt umschalten">
+      {foldable && (
+        <button
+          className="wide-action"
+          onClick={() => setFolded(services, ids, !allFolded)}
+          title="Auf- oder zuklappen (beim Begehen und in VR auch mit F, Klick oder Trigger)"
+        >
           <Icon name="fold" />
-          {toggle.label}
+          {allFolded ? 'Aufklappen' : 'Zuklappen'}
         </button>
       )}
       {objects.every((object) => findCatalogItem(object.catalogId).openSides) && <ShelfSidesPicker services={services} objects={objects} />}
