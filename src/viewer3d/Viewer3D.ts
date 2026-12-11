@@ -5,7 +5,8 @@ import { type EditorServices, activeFloor, snapObjectTo } from '../editor2d/acti
 import { updateObjects } from '../model/commands';
 import { type Floor, type Id, type Project, SURROUNDING_KINDS } from '../model/types';
 import type { Vec2 } from '../utils/vec2';
-import { FurnitureLibrary, OBJECT_IDS } from './furniture';
+import { FurnitureLibrary, JOINED_OBJECT_IDS, OBJECT_IDS } from './furniture';
+import { objectContains } from '../catalog/placement';
 import { MirrorReflections } from './mirrors';
 import { boundsOf, type Bounds } from '../utils/geometry';
 import { createMaterials, disposeMaterials, groundSurface, type Materials } from './materials';
@@ -1010,10 +1011,19 @@ export class Viewer3D {
     this.setPointerFromEvent(event);
     const meshes: THREE.Object3D[] = [];
     this.activeContent.traverse((object) => {
-      if (object.userData[OBJECT_IDS]) meshes.push(object);
+      if (object.userData[OBJECT_IDS] || object.userData[JOINED_OBJECT_IDS]) meshes.push(object);
     });
     const hit = this.raycaster.intersectObjects(meshes, false)[0];
-    if (!hit || hit.instanceId === undefined) return null;
+    if (!hit) return null;
+    const joined = hit.object.userData[JOINED_OBJECT_IDS] as Id[] | undefined;
+    if (joined) {
+      // A worktop shared by several kitchen units: the unit under the pointer
+      const local = hit.object.worldToLocal(hit.point.clone());
+      const point = { x: local.x / CM, y: local.z / CM };
+      const objects = activeFloor(this.services).objects.filter((object) => joined.includes(object.id));
+      return (objects.find((object) => objectContains(object, point)) ?? objects.find((object) => objectContains(object, point, 5)))?.id ?? null;
+    }
+    if (hit.instanceId === undefined) return null;
     const ids = hit.object.userData[OBJECT_IDS] as Id[];
     return ids[hit.instanceId] ?? null;
   }

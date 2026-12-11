@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { partFinish } from '../catalog/catalog';
+import { type JoinedSurface, kitchenJoins } from '../catalog/kitchenRuns';
 import { objectItem } from '../catalog/objectItem';
 import { localToPlan, objectSize } from '../catalog/placement';
 import type { DetailPattern } from '../catalog/texturePixels';
@@ -25,6 +26,11 @@ interface TemplatePiece {
 export const SHARED_GEOMETRY = 'sharedGeometry';
 /** userData key on furniture meshes: ids of the placed objects, indexed by instance id. */
 export const OBJECT_IDS = 'objectIds';
+/** userData key on a joined kitchen worktop or plinth: ids of the units it runs over. */
+export const JOINED_OBJECT_IDS = 'joinedObjectIds';
+
+/** Rounded top edge of a joined worktop in the detailed look (cm). */
+const WORKTOP_BEVEL = 0.4;
 
 const SELECTION_COLOR = '#3a6cf4';
 
@@ -122,8 +128,10 @@ export class FurnitureLibrary {
     group.name = 'furniture';
     // Objects that look the same (same catalog item or the same variant) share one instanced model
     const byItem = new Map<string, { item: CatalogItem; list: PlacedObject[] }>();
+    // Kitchen units side by side share one worktop and plinth (drawn below, left out of the units)
+    const joins = kitchenJoins(objects);
     for (const object of objects) {
-      const item = objectItem(object);
+      const item = joins.items.get(object.id) ?? objectItem(object);
       const entry = byItem.get(item.id) ?? { item, list: [] };
       entry.list.push(object);
       byItem.set(item.id, entry);
@@ -144,6 +152,11 @@ export class FurnitureLibrary {
         mesh.userData[OBJECT_IDS] = list.map((object) => object.id);
         group.add(mesh);
       }
+    }
+
+    for (const surface of joins.surfaces) {
+      const mesh = this.joinedSurfaceMesh(surface);
+      if (mesh) group.add(mesh);
     }
 
     for (const object of objects) {
@@ -178,6 +191,46 @@ export class FurnitureLibrary {
     }
     this.templates.clear();
     this.materials.clear();
+  }
+
+  /**
+   * One continuous worktop or plinth over several kitchen units: their outline extruded, without joints.
+   * In the detailed look the worktop gets a small rounded edge all around, like the single units.
+   */
+  private joinedSurfaceMesh(surface: JoinedSurface): THREE.Mesh | null {
+    const height = surface.top - surface.bottom;
+    if (height <= 0 || surface.areas.length === 0) return null;
+    const bevel = surface.role === 'worktop' && this.options.mode === 'realistic' && this.options.detailed ? Math.min(WORKTOP_BEVEL, height / 4) : 0;
+    const toShape = (points: readonly { x: number; y: number }[]) => points.map((p) => new THREE.Vector2(p.x * CM, p.y * CM));
+    const geometries = surface.areas.map((area) => {
+      const shape = new THREE.Shape(toShape(area.outer));
+      shape.holes = area.holes.map((hole) => new THREE.Path(toShape(hole)));
+      const geometry = new THREE.ExtrudeGeometry(shape, {
+        depth: (height - bevel * 2) * CM,
+        bevelEnabled: bevel > 0,
+        bevelThickness: bevel * CM,
+        bevelSize: bevel * CM,
+        bevelOffset: -bevel * CM,
+        bevelSegments: 2,
+        curveSegments: 1,
+      });
+      // Shape x/y → plan x/y (world x/z), extruded downwards from the top
+      geometry.rotateX(Math.PI / 2);
+      geometry.translate(0, (surface.top - bevel) * CM, 0);
+      geometry.clearGroups();
+      return geometry;
+    });
+    const merged = geometries.length === 1 ? geometries[0]! : mergeGeometries(geometries);
+    if (geometries.length > 1) for (const geometry of geometries) geometry.dispose();
+    if (!merged) return null;
+    applyBoxUVs(merged);
+    const part: Part = { shape: 'box', x: 0, y: 0, z: 0, w: 1, d: 1, h: 1, color: surface.color, ...(surface.finish ? { finish: surface.finish } : {}) };
+    const mesh = new THREE.Mesh(merged, this.material(materialKey(part, this.options.mode === 'realistic'), part));
+    mesh.name = `kitchen-${surface.role}`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData[JOINED_OBJECT_IDS] = [...surface.objectIds];
+    return mesh;
   }
 
   /** Thin outline box around a selected object. */

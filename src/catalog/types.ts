@@ -110,7 +110,15 @@ export interface Part {
   readonly hollow?: Hollow;
   /** lathe: outline from bottom to top as [radius 0 … 0.5 of w and d, height 0 … 1 of h], turned around the vertical axis. */
   readonly profile?: readonly (readonly [number, number])[];
+  /**
+   * Kitchen units (boxes only): worktop or plinth (Sockel). Where kitchen units stand directly next to each
+   * other, these parts are left out and drawn as one continuous worktop and plinth (see kitchenRuns.ts).
+   */
+  readonly role?: PartRole;
 }
+
+/** See Part.role. */
+export type PartRole = 'worktop' | 'plinth';
 
 /**
  * Stairs lead from the floor they stand on to the floor above. Their height follows the floor height,

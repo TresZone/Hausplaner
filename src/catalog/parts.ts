@@ -87,7 +87,7 @@ export function partFinish(part: Part): Finish {
 
 // ------------------------------------------------------------ part helpers
 
-export type Extra = Pick<Part, 'opacity' | 'glow' | 'hideInPlan' | 'finish' | 'radius' | 'pitch' | 'rotation' | 'sharp' | 'passable'>;
+export type Extra = Pick<Part, 'opacity' | 'glow' | 'hideInPlan' | 'finish' | 'radius' | 'pitch' | 'rotation' | 'sharp' | 'passable' | 'role'>;
 
 export const box = (x: number, y: number, z: number, w: number, d: number, h: number, color: string, extra: Extra = {}): Part => ({
   shape: 'box', x, y, z, w, d, h, color, ...extra,
@@ -232,7 +232,7 @@ export function cabinet(
   // Body, then 2 cm fronts, then 2 cm handles: together exactly d deep
   const frontFace = options.handle === 'none' ? d / 2 : d / 2 - 2;
   const parts: Part[] = [];
-  if (plinth > 0) parts.push(box(0, -5, 0, w - 2, d - 12, plinth, C.darkGrey));
+  if (plinth > 0) parts.push(box(0, -5, 0, w - 2, d - 12, plinth, C.darkGrey, { role: 'plinth' }));
   const bodyFront = frontFace - 2 + 0.05; // the fronts overlap the body a little (no gap, no shared face)
   parts.push(box(0, (-d / 2 + bodyFront) / 2, plinth, w, bodyFront + d / 2, h - plinth, body));
   const rows = options.rows ?? [h - plinth];

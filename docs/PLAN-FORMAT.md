@@ -313,7 +313,7 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `wall-cabinet` | Oberschrank | 80 × 35 × 70 (Höhe über Boden 145) |  |
 | `range-hood` | Dunstabzugshaube | 60 × 50 × 90 (Höhe über Boden 150) |  |
 | `kitchen-island` | Kücheninsel | 180 × 90 × 92 |  |
-| `kitchen-corner` | Eckunterschrank | 110 × 110 × 90 |  |
+| `kitchen-corner` | Eckunterschrank, groß | 110 × 110 × 90 | Eckschrank, Ecke, L-Form, Falttür, Karussell |
 | `kitchen-row` | Küchenzeile, komplett | 300 × 65 × 220 |  |
 | `bar-stool` | Barhocker | 40 × 40 × 75 |  |
 | `fridge-side-by-side` | Side-by-Side-Kühlschrank | 91 × 72 × 178 | Kühlschrank, Side by Side, amerikanisch, zwei Türen, Eiswürfel, Kühl-Gefrier-Kombination |
@@ -327,6 +327,8 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `wall-table` | Wandklapptisch | 80 × 60 × 75 | Klapptisch, Tisch, klappbar, Esstisch, Wandtisch; umschaltbar zu `wall-table-folded` |
 | `wall-table-folded` | Wandklapptisch, zugeklappt | 80 × 60 × 75 | Klapptisch, Tisch, klappbar, Wandtisch; umschaltbar zu `wall-table` |
 | `fridge-french-door` | Kühlschrank mit Doppeltür (French Door) | 91 × 74 × 178 | Kühlschrank, Side by Side, amerikanisch, Doppeltür, Kühl-Gefrier-Kombination |
+| `kitchen-corner-carousel` | Eckunterschrank mit Karussell | 90 × 90 × 90 | Eckschrank, Ecke, L-Form, Falttür, Drehboden, Unterschrank |
+| `wall-cabinet-corner` | Eck-Oberschrank | 65 × 65 × 70 (Höhe über Boden 145) | Eckschrank, Ecke, Hängeschrank, Hängeschrank Ecke, L-Form, Falttür, Oberschrank |
 
 ### Bad (`bath`)
 
