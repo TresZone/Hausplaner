@@ -15,6 +15,7 @@ import {
   type Floor,
   type GeoReference,
   type Opening,
+  type OpenSides,
   type Parcel,
   type PlacedObject,
   type Project,
@@ -87,6 +88,8 @@ const migrations: Record<number, Migration> = {
   // Version 15 adds own roofs for single-storey parts next to a higher house (floor.annexRoofs). Optional:
   // older plans keep the plain flat roofs over those parts.
   14: (data) => data,
+  // Version 16 adds open shelves without side panels (object.openSides). Optional: older plans keep both panels.
+  15: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -640,6 +643,9 @@ function readObject(
       ...(label ? { label } : {}),
       ...(color ? { color } : {}),
       ...(stair ? { stair } : {}),
+      ...(item.openSides && isOpenSides(value.openSides) ? { openSides: value.openSides } : {}),
     },
   ];
 }
+
+const isOpenSides = (value: unknown): value is OpenSides => value === 'left' || value === 'right' || value === 'both';

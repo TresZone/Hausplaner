@@ -1,10 +1,10 @@
-import type { PlacedObject } from '../model/types';
+import type { OpenSides, PlacedObject } from '../model/types';
 import { findCatalogItem } from './catalog';
 import { isPlaceholderId } from './items/placeholder';
 import { CUSTOM_STAIR_ID, customStairItem } from './stairs';
 import type { CatalogItem, Part, StairRailPoint } from './types';
 
-type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair'> & { readonly scale?: PlacedObject['scale'] };
+type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides'> & { readonly scale?: PlacedObject['scale'] };
 
 /**
  * The catalog item a placed object is drawn and built from (format 7). Mostly this is simply the catalog
@@ -12,12 +12,18 @@ type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair
  * - a stair made to measure is generated from its dimensions (PlacedObject.stair),
  * - a placeholder takes its own color,
  * - an item that adapts to its size (hedge, open shelf, flush kitchen island) is rebuilt for the real size,
+ * - an open shelf without one or both side panels (format 16) is rebuilt without them,
  * - a mirrored object (e.g. a corner sofa) gets every part mirrored left–right.
  * Variants get their own id, so 3D models are still built once and shared by all objects that look the same.
  */
 export function objectItem(object: ItemSource): CatalogItem {
   let item = object.catalogId === CUSTOM_STAIR_ID ? customStairItem(object.stair) : findCatalogItem(object.catalogId);
-  if (item.fit && object.scale) item = fittedVariant(item, object.scale);
+  const open = item.openSides ? object.openSides : undefined;
+  if (item.fit && (object.scale || open)) {
+    // Left and right as seen from the front: on a mirrored object they are swapped before mirroring
+    const sides = open && object.mirrored && open !== 'both' ? (open === 'left' ? 'right' : 'left') : open;
+    item = fittedVariant(item, object.scale ?? { x: 1, y: 1, z: 1 }, sides);
+  }
   if (object.color && isPlaceholderId(object.catalogId)) item = recolored(item, object.color);
   if (object.mirrored) item = mirroredItem(item);
   return item;
@@ -47,21 +53,23 @@ const FITTED_CACHE_LIMIT = 400;
  * object's scale, so every user of the item (3D model, plan symbol, walking) scales them back to exactly
  * the built size. The item keeps its catalog width, depth and height for the same reason.
  */
-export function fittedVariant(item: CatalogItem, scale: PlacedObject['scale']): CatalogItem {
+export function fittedVariant(item: CatalogItem, scale: PlacedObject['scale'], openSides?: OpenSides): CatalogItem {
   const fit = item.fit;
   if (!fit) return item;
   const width = Math.max(1, Math.round(item.width * scale.x));
   const depth = Math.max(1, Math.round(item.depth * scale.y));
   const height = Math.max(1, Math.round(item.height * scale.z));
-  if (width === item.width && depth === item.depth && height === item.height) return item;
-  const id = `${item.id}@${width}x${depth}x${height}`;
+  if (width === item.width && depth === item.depth && height === item.height && !openSides) return item;
+  const id = `${item.id}@${width}x${depth}x${height}${openSides ? `~${openSides}` : ''}`;
   let result = fittedCache.get(id);
   if (!result) {
     const sx = width / item.width;
     const sy = depth / item.depth;
     const sz = height / item.height;
     const largest = Math.max(sx, sy, sz);
-    const parts = fit({ width, depth, height }).map(
+    const openLeft = openSides === 'left' || openSides === 'both';
+    const openRight = openSides === 'right' || openSides === 'both';
+    const parts = fit({ width, depth, height, ...(openLeft ? { openLeft } : {}), ...(openRight ? { openRight } : {}) }).map(
       (part): Part => ({
         ...part,
         x: part.x / sx,

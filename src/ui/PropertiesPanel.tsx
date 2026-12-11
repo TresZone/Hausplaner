@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { findCatalogItem } from '../catalog/catalog';
 import { objectItem } from '../catalog/objectItem';
 import { PLACEHOLDER_COLOR, isPlaceholderId } from '../catalog/items/placeholder';
 import { CUSTOM_STAIR_ID } from '../catalog/stairs';
@@ -10,6 +11,7 @@ import {
   groundFloor,
   duplicateObjects,
   mirrorObjects,
+  toggleObjects,
   setObjectColor,
   setObjectLabel,
   floorArea,
@@ -45,6 +47,7 @@ import { wallSideRooms } from '../model/surfaces';
 import { DoorDesignPicker } from './DoorDesignPicker';
 import { FrameColorPicker } from './FrameColorPicker';
 import { StairRailingPicker } from './StairRailingPicker';
+import { ShelfSidesPicker } from './ShelfSidesPicker';
 import { StairConfigEditor } from './StairConfigEditor';
 import { PlanOrientation } from './PlanOrientation';
 import { InfoNote, PanelGroup } from './PanelGroup';
@@ -523,6 +526,9 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
   // Stairs made to measure get their width and depth from their dimensions (see StairConfigEditor)
   const custom = objects.some((object) => object.catalogId === CUSTOM_STAIR_ID);
   const placeholders = objects.every((object) => isPlaceholderId(object.catalogId));
+  // Items with two states (folding table): one button when all selected objects are in the same state
+  const toggles = new Set(objects.map((object) => findCatalogItem(object.catalogId).toggle?.id));
+  const toggle = toggles.size === 1 ? findCatalogItem(objects[0]!.catalogId).toggle : undefined;
   return (
     <>
       <h2>{single ? (single.label ? `${single.label}` : objectItem(single).name) : `${objects.length} Möbel`}</h2>
@@ -555,6 +561,13 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
       {objects.every((object) => objectItem(object).light) && (
         <LampBrightness services={services} objects={objects} />
       )}
+      {toggle && (
+        <button className="wide-action" onClick={() => toggleObjects(services, ids)} title="Zwischen auf- und zugeklappt umschalten">
+          <Icon name="fold" />
+          {toggle.label}
+        </button>
+      )}
+      {objects.every((object) => findCatalogItem(object.catalogId).openSides) && <ShelfSidesPicker services={services} objects={objects} />}
       <div className="button-pair">
         <button onClick={() => rotateObjects(services, ids, -90)} title="90° nach links drehen (Shift+R)">
           <Icon name="rotateLeft" />
@@ -589,7 +602,7 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
   );
 }
 
-/** Label and color of placeholders: e.g. "Wärmepumpe" in light blue. */
+/** Label and color of placeholders: e.g. "Einbauschrank" in light brown. */
 function PlaceholderFields({ services, objects }: { services: EditorServices; objects: readonly PlacedObject[] }) {
   const ids = objects.map((object) => object.id);
   const same = (pick: (object: PlacedObject) => string) => (objects.every((object) => pick(object) === pick(objects[0]!)) ? pick(objects[0]!) : null);
@@ -599,14 +612,14 @@ function PlaceholderFields({ services, objects }: { services: EditorServices; ob
   const color = same((object) => object.color ?? PLACEHOLDER_COLOR) ?? PLACEHOLDER_COLOR;
   return (
     <>
-      <label className="field" title="Text auf dem Platzhalter im Plan, z. B. Wärmepumpe oder Einbauschrank">
+      <label className="field" title="Text auf dem Platzhalter im Plan, z. B. Sauna oder Einbauschrank">
         <span>Beschriftung</span>
         <span className="field-input wide">
           <input
             className="text"
             value={label}
             maxLength={60}
-            placeholder="z. B. Wärmepumpe"
+            placeholder="z. B. Einbauschrank"
             onChange={(e) => setLabel(e.target.value)}
             onBlur={() => setObjectLabel(services, ids, label)}
             onKeyDown={(e) => {

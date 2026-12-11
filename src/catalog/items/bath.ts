@@ -38,13 +38,13 @@ export const BATH_ITEMS: CatalogItem[] = [
     rbox(-5, -27.6, 99, 9, 0.8, 10, C.chrome, 0.3),
     rbox(5, -27.6, 99, 9, 0.8, 10, C.chrome, 0.3),
   ], { againstWall: true }),
-  item('washbasin', 'Waschtisch', 'bath', [70, 48, 103], [
+  item('washbasin', 'Waschtisch mit Unterschrank, hängend', 'bath', [70, 48, 103], [
     // Wall-hung vanity with two drawers, ceramic top with a basin, mixer tap
     ...shift(cabinet(70, 46, 50, C.oak, C.oak, { rows: [25, 25], handle: 'bar', handleColor: C.blackMetal }), 0, -1, 20),
     prism(0, 1, 70, 70, 46, 14, ceramic, { radius: 3, hollow: { rim: 9, depth: 11, radius: 10, taper: 3, bottomRadius: 5 } }),
     cyl(0, 3, 73, 3.5, 3.5, 0.3, C.chrome),
     ...deckTap(0, -17, 84, 16, 11),
-  ], { againstWall: true }),
+  ], { againstWall: true, keywords: ['Waschbecken', 'Unterschrank', 'Waschtisch'] }),
   item('washbasin-double', 'Doppelwaschtisch', 'bath', [140, 50, 103], [
     ...shift(cabinet(140, 48, 50, C.white, C.offWhite, { rows: [25, 25], columns: 2, handle: 'bar' }), 0, -1, 20),
     ...[-35, 35].flatMap((x) => [
@@ -53,6 +53,14 @@ export const BATH_ITEMS: CatalogItem[] = [
       ...deckTap(x, -18, 84, 16, 11),
     ]),
   ], { againstWall: true }),
+  item('washbasin-vanity', 'Waschtisch mit Unterschrank, stehend', 'bath', [80, 48, 112], [
+    // Standing vanity with two doors on a plinth, wooden top and a basin standing on it (Aufsatzbecken)
+    ...shift(cabinet(80, 46, 82, C.white, C.offWhite, { rows: [74], columns: 2, plinth: 8, handleColor: C.blackMetal }), 0, -1, 0),
+    box(0, 0, 82, 80, 48, 3, C.oak),
+    prism(0, 4, 85, 46, 36, 14, ceramic, { radius: 16, hollow: { rim: 1.5, depth: 11, radius: 14, taper: 3, bottomRadius: 6 } }),
+    cyl(0, 4, 88, 3.5, 3.5, 0.3, C.chrome),
+    ...deckTap(0, -19, 85, 27, 15),
+  ], { againstWall: true, keywords: ['Waschbecken', 'Unterschrank', 'Aufsatzbecken', 'Waschtisch'] }),
   item('handbasin', 'Handwaschbecken', 'bath', [45, 32, 100], [
     prism(0, 1, 76, 45, 30, 12, ceramic, { radius: 4, hollow: { rim: 6, depth: 9, radius: 8, taper: 2, bottomRadius: 4 } }),
     cyl(0, 3, 79, 3, 3, 0.3, C.chrome),

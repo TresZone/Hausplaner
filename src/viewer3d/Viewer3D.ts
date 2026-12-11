@@ -6,6 +6,7 @@ import { updateObjects } from '../model/commands';
 import { type Floor, type Id, type Project, SURROUNDING_KINDS } from '../model/types';
 import type { Vec2 } from '../utils/vec2';
 import { FurnitureLibrary, OBJECT_IDS } from './furniture';
+import { MirrorReflections } from './mirrors';
 import { boundsOf, type Bounds } from '../utils/geometry';
 import { createMaterials, disposeMaterials, groundSurface, type Materials } from './materials';
 import { SPECIAL_MATERIALS } from '../catalog/materials';
@@ -14,6 +15,7 @@ import { CM } from './meshBuilder';
 import { PostProcessing } from './postProcessing';
 import {
   LOW_MEMORY_MAX_LAMPS,
+  LOW_MEMORY_MAX_MIRRORS,
   QUALITY_ORDER,
   QUALITY_PROFILES,
   isIntegratedGraphics,
@@ -317,6 +319,9 @@ export class Viewer3D {
   private mirrorCamera: THREE.PerspectiveCamera | null = null;
   private mirrorFrame = 0;
   /** How far each door is open (view state, not saved) and the turning parts of the doors in the scene. */
+  /** Real reflections of the mirrors in the realistic view (see mirrors.ts). */
+  private readonly mirrors = new MirrorReflections();
+  private readonly drawingSize = new THREE.Vector2();
   private readonly doorStates = new DoorStates();
   private doorPivots: Array<{ readonly object: THREE.Object3D; readonly data: DoorPivotData }> = [];
   private garageDoors: Array<{ readonly object: THREE.Object3D; readonly data: GarageDoorData }> = [];
@@ -1269,7 +1274,12 @@ export class Viewer3D {
     // Phones and tablets keep the small photos: their browsers reload the page when graphics memory runs short.
     // Taking a photo keeps the size of the quality level, so the photo does not wait for other files.
     this.surfaces.configure(this.mode, profile.textureSize, this.lowMemoryDevice ? 512 : QUALITY_PROFILES[this.qualityLevel].photoSize);
-    this.furniture.configure({ mode: this.mode, textureSize: profile.textureSize, detailed: realistic && profile.detailedFurniture });
+    this.furniture.configure({
+      mode: this.mode,
+      textureSize: profile.textureSize,
+      detailed: realistic && profile.detailedFurniture,
+      reflections: realistic,
+    });
     if (realistic) {
       this.post ??= new PostProcessing(this.renderer, this.scene, this.camera);
       this.post.setGrading(this.lighting.current.daylight);
@@ -1509,6 +1519,7 @@ export class Viewer3D {
     this.content = content;
     this.furnitureMeshes = null;
     this.scene.add(this.content);
+    this.mirrors.collect(content);
     this.doorPivots = [];
     this.garageDoors = [];
     content.traverse((object) => {
@@ -1786,11 +1797,22 @@ export class Viewer3D {
       if (!this.shadowsDirty) this.drawNextLampShadow();
       // VR: the effects (ambient occlusion, bloom) work on one flat image and cannot be used for two eyes
       if (this.mode === 'realistic') this.updateEnvironmentInVR();
+      // Mirrors only shine in VR: a reflection drawn for the head would not match the two eyes
+      this.mirrors.disable();
       this.renderer.render(this.scene, this.camera);
     } else if (this.mode === 'realistic' && this.post) {
       this.lighting.updateEnvironment();
+      this.updateMirrors();
       this.post.render();
     } else this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Chooses the mirrors that reflect in this frame: the nearest ones in view, as many as the quality allows. */
+  private updateMirrors(): void {
+    const profile = this.profile;
+    const count = this.lowMemoryDevice && !this.photo ? Math.min(profile.mirrors, LOW_MEMORY_MAX_MIRRORS) : profile.mirrors;
+    this.renderer.getDrawingBufferSize(this.drawingSize);
+    this.mirrors.update(this.camera, { count, scale: profile.mirrorScale, width: this.drawingSize.x, height: this.drawingSize.y });
   }
 
   /** Moves the near plane out when the orbit camera is far away, so distant flat surfaces do not flicker. */

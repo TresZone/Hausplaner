@@ -1,5 +1,5 @@
-import { C, barHandleV, box, cabinet, cushion, cyl, item, legs, rbox, seat, shift, taperedLegs } from '../parts';
-import type { CatalogItem, Part, Seat } from '../types';
+import { C, barHandleV, box, cabinet, cushion, cyl, fittedItem, item, legs, rbox, seat, shift, taperedLegs } from '../parts';
+import type { CatalogItem, FitSize, Part, Seat } from '../types';
 
 /** Bedroom: upholstered beds with mattress, duvet and pillows, wardrobes, children's furniture. */
 
@@ -37,6 +37,172 @@ function bed(w: number, d: number, frame: string, pillows: number, options: { du
 export function bedSeats(w: number, d: number, z: number): Seat[] {
   const side = w / 2 - 25;
   return [seat(-side, 15, z, 90), seat(side, 15, z, -90), seat(0, d / 2 - 25, z)];
+}
+
+// ------------------------------------------------------------ open wardrobes
+
+/** Thickness of the boards and side panels of open wardrobes (cm). */
+const BOARD = 2.5;
+/** Height of the recessed plinth below the bottom board. */
+const WARDROBE_PLINTH = 8;
+const CLOTHES = ['#3f4a5a', '#e4dfd6', '#7d93ad', '#a0594a', '#cdbba2', '#5f7f63', '#2c2e33', '#b5835a', '#f1efea', '#8fa6b8'];
+
+/** Small deterministic random numbers (0 … 1), so the clothes always look the same. */
+function randomSequence(seed: number): () => number {
+  let n = seed;
+  return () => {
+    n = (n * 9301 + 49297) % 233280;
+    return n / 233280;
+  };
+}
+
+/**
+ * Shirts, dresses and coats hanging on a rail from `from` to `to` (along x, or along y when `alongY`),
+ * `across` = position of the rail across that direction, `railZ` its height, `bottom` the lowest they may reach.
+ */
+function hangingClothes(from: number, to: number, across: number, railZ: number, bottom: number, depth: number, alongY: boolean, seed: number): Part[] {
+  const random = randomSequence(seed);
+  const parts: Part[] = [];
+  let pos = from + 3;
+  while (pos < to - 4) {
+    const r = random();
+    const thick = 2.5 + r * 3;
+    if (pos + thick > to - 2) break;
+    const length = Math.min(55 + random() * 55, railZ - 1 - bottom);
+    const deep = depth * (0.85 + random() * 0.15);
+    const color = CLOTHES[Math.floor(random() * CLOTHES.length)]!;
+    const center = pos + thick / 2;
+    const z = railZ - 1 - length;
+    parts.push(
+      alongY
+        ? box(across, center, z, deep, thick - 0.4, length, color, { finish: 'fabric' })
+        : box(center, across, z, thick - 0.4, deep, length, color, { finish: 'fabric' }),
+    );
+    pos += thick + 0.6 + (r > 0.85 ? 4 : 0);
+  }
+  return parts;
+}
+
+/**
+ * Round clothes rail centered at (x, y) with its middle at height z, along x (or y). A rounded box rather than
+ * a turned cylinder, so it keeps its length when a fitted wardrobe is rebuilt for another size.
+ */
+const rail = (x: number, y: number, z: number, length: number, alongY: boolean): Part =>
+  alongY ? rbox(x, y, z - 1.25, 2.5, length, 2.5, C.chrome, 1.2) : rbox(x, y, z - 1.25, length, 2.5, 2.5, C.chrome, 1.2);
+
+/** Folded clothes and boxes on a board from x0 to x1 (top of the board at z, shelf depth d). */
+function foldedStacks(x0: number, x1: number, y: number, z: number, d: number, maxH: number, seed: number): Part[] {
+  const random = randomSequence(seed);
+  const parts: Part[] = [];
+  const count = Math.max(1, Math.floor((x1 - x0) / 34));
+  const slot = (x1 - x0) / count;
+  for (let i = 0; i < count; i++) {
+    const h = Math.min(maxH, 10 + random() * 14);
+    parts.push(rbox(x0 + slot * (i + 0.5), y, z, slot - 6, Math.min(32, d - 8), h, CLOTHES[Math.floor(random() * CLOTHES.length)]!, 1.5, { finish: 'fabric' }));
+  }
+  return parts;
+}
+
+/**
+ * Open modern wardrobe (begehbarer Kleiderschrank, offen): side panels, a top and a bottom board on a recessed
+ * plinth, no doors and no back. Bays of about 80 cm alternate between a clothes rail under a hat shelf
+ * and shelves with folded clothes; side panels can be left out to join the next unit.
+ */
+export function openWardrobe({ width: w, depth: d, height: h, openLeft, openRight }: FitSize, color: string): Part[] {
+  const bays = Math.max(1, Math.round((w - BOARD) / 80));
+  const pitch = (w - BOARD) / bays;
+  const left = openLeft ? -w / 2 : -w / 2 + BOARD;
+  const right = openRight ? w / 2 : w / 2 - BOARD;
+  const top = h - BOARD;
+  const parts: Part[] = [
+    box((left + right) / 2, -2, 0, right - left, d - 10, WARDROBE_PLINTH, C.darkGrey),
+    box((left + right) / 2, 0, WARDROBE_PLINTH, right - left, d, BOARD, color),
+    box((left + right) / 2, 0, top, right - left, d, BOARD, color),
+  ];
+  for (let i = 0; i <= bays; i++) {
+    if ((i === 0 && openLeft) || (i === bays && openRight)) continue;
+    parts.push(box(-w / 2 + BOARD / 2 + pitch * i, 0, 0, BOARD, d, h, color));
+  }
+  const floorTop = WARDROBE_PLINTH + BOARD;
+  for (let i = 0; i < bays; i++) {
+    // Inner edges of the bay (to the edge of the unit where a side panel is left out)
+    const x0 = i === 0 && openLeft ? -w / 2 : -w / 2 + BOARD + pitch * i;
+    const x1 = i === bays - 1 && openRight ? w / 2 : -w / 2 + pitch * (i + 1);
+    const center = (x0 + x1) / 2;
+    if (bays === 1 || i % 2 === 0) {
+      // Hat shelf, rail with clothes below it and a few shoes on the bottom
+      const shelfZ = top - Math.min(38, (top - floorTop) * 0.2);
+      const railZ = shelfZ - 7;
+      parts.push(
+        box(center, 0, shelfZ, x1 - x0, d - 2, BOARD, color),
+        rail(center, 0, railZ, x1 - x0, false),
+        ...hangingClothes(x0, x1, 0, railZ, floorTop + 18, d - 12, false, 7 + i * 31),
+        ...foldedStacks(x0, x1, 0, shelfZ + BOARD, d, top - shelfZ - BOARD - 4, 3 + i),
+      );
+      for (let shoe = 0; shoe < Math.floor((x1 - x0) / 22); shoe++) {
+        const x = x0 + 12 + shoe * 22;
+        parts.push(rbox(x, 4, floorTop, 9, 27, 9, CLOTHES[(shoe * 3 + i) % CLOTHES.length]!, 3, { finish: 'leather' }));
+      }
+    } else {
+      const shelves = Math.max(2, Math.round((top - floorTop) / 38));
+      const step = (top - floorTop) / shelves;
+      for (let k = 0; k < shelves; k++) {
+        const z = floorTop + step * k;
+        if (k > 0) parts.push(box(center, 0, z - BOARD, x1 - x0, d - 2, BOARD, color));
+        parts.push(...foldedStacks(x0, x1, 0, z, d, step - BOARD - 6, 11 + k * 5 + i));
+      }
+    }
+  }
+  return parts;
+}
+
+/**
+ * Open corner wardrobe for an inner corner: one arm along the back wall and one along the left wall, each
+ * with a clothes rail, and shelves in the corner square where both arms meet (no panel in between).
+ * Left = end of the left arm at the front, right = end of the back arm, as with the corner shelf.
+ */
+export function openCornerWardrobe({ width: w, depth: d, height: h, openLeft, openRight }: FitSize, color: string): Part[] {
+  const arm = Math.min(58, w / 2, d / 2);
+  const back = -d / 2;
+  const side = -w / 2;
+  const right = openRight ? w / 2 : w / 2 - BOARD;
+  const front = openLeft ? d / 2 : d / 2 - BOARD;
+  const top = h - BOARD;
+  const floorTop = WARDROBE_PLINTH + BOARD;
+  const shelfZ = top - Math.min(38, (top - floorTop) * 0.2);
+  const railZ = shelfZ - 7;
+  // Both arms as rectangles: back arm across the full width, left arm in front of the corner square
+  const backArm = { x: (side + right) / 2, y: back + arm / 2, w: right - side, d: arm };
+  const leftArm = { x: side + arm / 2, y: (back + arm + front) / 2, w: arm, d: front - back - arm };
+  const parts: Part[] = [];
+  for (const a of [backArm, leftArm]) {
+    parts.push(
+      box(a.x, a.y, 0, a.w - 8, a.d - 8, WARDROBE_PLINTH, C.darkGrey),
+      box(a.x, a.y, WARDROBE_PLINTH, a.w, a.d, BOARD, color),
+      box(a.x, a.y, top, a.w, a.d, BOARD, color),
+      box(a.x, a.y, shelfZ, a.w, a.d, BOARD, color),
+    );
+  }
+  if (!openRight) parts.push(box(w / 2 - BOARD / 2, back + arm / 2, 0, BOARD, arm, h, color));
+  if (!openLeft) parts.push(box(side + arm / 2, d / 2 - BOARD / 2, 0, arm, BOARD, h, color));
+  // Corner square: shelves with folded clothes
+  const shelves = Math.max(2, Math.round((shelfZ - floorTop) / 38));
+  const step = (shelfZ - floorTop) / shelves;
+  for (let k = 0; k < shelves; k++) {
+    const z = floorTop + step * k;
+    if (k > 0) parts.push(box(side + arm / 2, back + arm / 2, z - BOARD, arm, arm, BOARD, color));
+    parts.push(...foldedStacks(side + 2, side + arm - 2, back + arm / 2, z, arm, step - BOARD - 6, 21 + k));
+  }
+  // Rails along both arms, starting next to the corner square
+  const backRail = { from: side + arm, to: right };
+  parts.push(
+    rail((backRail.from + backRail.to) / 2, back + arm / 2, railZ, backRail.to - backRail.from, false),
+    ...hangingClothes(backRail.from, backRail.to, back + arm / 2, railZ, floorTop + 18, arm - 12, false, 41),
+    rail(side + arm / 2, (back + arm + front) / 2, railZ, front - back - arm, true),
+    ...hangingClothes(back + arm, front, side + arm / 2, railZ, floorTop + 18, arm - 12, true, 59),
+    ...foldedStacks(backRail.from, backRail.to, back + arm / 2, shelfZ + BOARD, arm, top - shelfZ - BOARD - 4, 5),
+  );
+  return parts;
 }
 
 export const SLEEPING_ITEMS: CatalogItem[] = [
@@ -89,6 +255,21 @@ export const SLEEPING_ITEMS: CatalogItem[] = [
     box(54.5, 27.5 - 0.5, 6, 110, 1, 218, C.offWhite),
     box(54.5, 28.2, 9, 104, 0.4, 212, C.mirror),
   ], { againstWall: true }),
+  fittedItem('wardrobe-open', 'Kleiderschrank, offen', 'sleeping', [160, 55, 210], (size) => openWardrobe(size, C.oak), {
+    againstWall: true,
+    openSides: true,
+    keywords: ['Kleiderstange', 'offen', 'Ankleide', 'Garderobe', 'begehbar', 'Regal'],
+  }),
+  fittedItem('wardrobe-open-white', 'Kleiderschrank, offen, weiß', 'sleeping', [160, 55, 210], (size) => openWardrobe(size, C.white), {
+    againstWall: true,
+    openSides: true,
+    keywords: ['Kleiderstange', 'offen', 'Ankleide', 'Garderobe', 'begehbar', 'Regal'],
+  }),
+  fittedItem('wardrobe-open-corner', 'Kleiderschrank, offen, Ecke', 'sleeping', [170, 170, 210], (size) => openCornerWardrobe(size, C.oak), {
+    againstWall: true,
+    openSides: true,
+    keywords: ['Kleiderstange', 'offen', 'Ankleide', 'Ecke', 'Eckschrank', 'L-Form', 'begehbar'],
+  }),
   item('dresser', 'Kommode', 'sleeping', [120, 50, 85], [
     ...taperedLegs(112, 42, 15, 4, C.lightWood),
     ...shift(cabinet(120, 48, 70, C.lightWood, C.white, { rows: [23, 23, 24], handleColor: C.brass }), 0, -1, 15),

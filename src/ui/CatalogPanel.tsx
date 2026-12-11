@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CATALOG, CATEGORIES } from '../catalog/catalog';
+import { CATALOG, CATEGORIES, matchesSearch } from '../catalog/catalog';
 import type { CatalogItem } from '../catalog/types';
 import { placeCatalogItem } from '../editor2d/actions';
 import { isCatalogTool } from '../editor2d/editorState';
@@ -31,8 +31,7 @@ export function CatalogPanel({ kind = 'furniture', onInserted }: { kind?: 'furni
 
   const items = useMemo(() => {
     if (stairs) return STAIRS;
-    const search = query.trim().toLowerCase();
-    if (search) return FURNITURE.filter((item) => item.name.toLowerCase().includes(search));
+    if (query.trim()) return FURNITURE.filter((item) => matchesSearch(item, query));
     return FURNITURE.filter((item) => item.category === category);
   }, [category, query, stairs]);
 
@@ -53,6 +52,7 @@ export function CatalogPanel({ kind = 'furniture', onInserted }: { kind?: 'furni
     <div className="panel-content catalog">
       <h2>{stairs ? 'Treppen' : 'Möbel'}</h2>
       {stairs && <p className="note">Jede Treppe reicht genau bis zum Geschoss darüber; die Öffnung in der Decke entsteht von selbst.</p>}
+      {stairs && <p className="note">Eine ausklappbare Dachbodentreppe findest du bei den Möbeln unter „Technik & Haushalt“.</p>}
       {!stairs && (
         <label className="catalog-search">
           <Icon name="search" size={18} />

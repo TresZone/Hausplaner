@@ -155,6 +155,9 @@ export interface FitSize {
   readonly width: number;
   readonly depth: number;
   readonly height: number;
+  /** Items with `openSides`: leave out the side panel on the left (−x) or right (+x). */
+  readonly openLeft?: boolean;
+  readonly openRight?: boolean;
 }
 
 /**
@@ -199,5 +202,20 @@ export interface CatalogItem {
    * boards): builds the parts for the real size in cm. `parts` must be `fit` at the default size.
    */
   readonly fit?: (size: FitSize) => Part[];
+  /** Open shelves (with `fit`): the side panels can be left out, see PlacedObject.openSides. */
+  readonly openSides?: boolean;
+  /** More words the catalog search finds the item by (e.g. "Dachbodentreppe" for the attic ladder). */
+  readonly keywords?: readonly string[];
+  /**
+   * Item with two states, such as a folding table: the catalog id of the other state and the label of the
+   * button that switches to it. Both states share the same size, so the object keeps its place and size.
+   */
+  readonly toggle?: ItemToggle;
   readonly parts: readonly Part[];
+}
+
+/** Switch between two catalog items of the same size (see CatalogItem.toggle). */
+export interface ItemToggle {
+  readonly id: string;
+  readonly label: string;
 }

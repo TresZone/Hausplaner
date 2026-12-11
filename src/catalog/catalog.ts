@@ -69,3 +69,13 @@ export function findCatalogItem(id: string): CatalogItem {
 export function itemsInCategory(category: CategoryId): CatalogItem[] {
   return CATALOG.filter((entry) => entry.category === category);
 }
+
+/** Text for searching: lower case, without spaces, hyphens and other signs ("Side by Side" = "Side-by-Side"). */
+export const searchText = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** Whether the item's name or one of its keywords contains the search text. */
+export function matchesSearch(item: CatalogItem, query: string): boolean {
+  const search = searchText(query);
+  if (!search) return true;
+  return [item.name, ...(item.keywords ?? [])].some((word) => searchText(word).includes(search));
+}

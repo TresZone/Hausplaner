@@ -2,9 +2,9 @@ import { box, cyl, item } from '../parts';
 import type { CatalogItem } from '../types';
 
 /**
- * Placeholders (format 7): plain blocks for anything the catalog does not have, such as a heat pump,
- * a ventilation unit, a meter cabinet or a built-in cupboard. They are 1 m in every direction, so the size
- * set in the panel is simply the scale; color and a label are stored with the placed object.
+ * Placeholders (format 7): plain blocks for anything the catalog does not have, such as a sauna, a tiled
+ * stove or a built-in cupboard. They are 1 m in every direction, so the size set in the panel is simply
+ * the scale; color and a label are stored with the placed object.
  */
 
 export const PLACEHOLDER_COLOR = '#b9c2cc';
