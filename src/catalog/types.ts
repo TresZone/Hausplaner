@@ -96,6 +96,8 @@ export interface Part {
   readonly hideInPlan?: boolean;
   /** Walking (items with collision 'parts'): you pass through it, like the glass door of a shower. */
   readonly passable?: boolean;
+  /** Folding items: how the part moves while the item folds in 3D (see PartFold). */
+  readonly fold?: PartFold;
   /** Surface type; if missing it is derived from the color (see catalog.ts partFinish). */
   readonly finish?: Finish;
   /** Turn around the part's own vertical axis in degrees, clockwise in the plan (steps of a spiral stair). */
@@ -166,6 +168,8 @@ export interface FitSize {
   /** Items with `openSides`: leave out the side panel on the left (−x) or right (+x). */
   readonly openLeft?: boolean;
   readonly openRight?: boolean;
+  /** Folding items (`foldable`): the parts of the folded state (plan symbol, walking). */
+  readonly folded?: boolean;
 }
 
 /**
@@ -215,15 +219,33 @@ export interface CatalogItem {
   /** More words the catalog search finds the item by (e.g. "Dachbodentreppe" for the attic ladder). */
   readonly keywords?: readonly string[];
   /**
-   * Item with two states, such as a folding table: the catalog id of the other state and the label of the
-   * button that switches to it. Both states share the same size, so the object keeps its place and size.
+   * Folding item (folding table): `fit` builds the open state, or the folded one with `folded`. The open
+   * parts carry `fold`, so the 3D view can fold them up and down (while walking and in VR too), and the
+   * object keeps its state in PlacedObject.folded.
    */
-  readonly toggle?: ItemToggle;
+  readonly foldable?: boolean;
   readonly parts: readonly Part[];
 }
 
-/** Switch between two catalog items of the same size (see CatalogItem.toggle). */
-export interface ItemToggle {
-  readonly id: string;
-  readonly label: string;
+/**
+ * A hinge line parallel to the item's x axis, at depth `y` and height `z` (cm, real size). Folded, the
+ * part has turned about it by `angle` degrees; positive angles turn the front (+y) downwards.
+ */
+export interface FoldHinge {
+  readonly y: number;
+  readonly z: number;
+  readonly angle: number;
+  /** Part of the folding (0 … 1) during which this hinge turns: first the leg, then the top. Default 0 … 1. */
+  readonly from?: number;
+  readonly to?: number;
+}
+
+/**
+ * How a part of a folding item moves (see CatalogItem.foldable): it turns about its hinges, the innermost
+ * first (a table leg folds against the top, which itself folds down). `shrink` telescopes the part about
+ * its innermost hinge to this share of its height when folded (a leg longer than the top is deep).
+ */
+export interface PartFold {
+  readonly hinges: readonly FoldHinge[];
+  readonly shrink?: number;
 }

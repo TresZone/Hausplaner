@@ -7,7 +7,7 @@
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Formatversion; aktuell 16." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 17, "description": "Formatversion; aktuell 17." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -181,6 +181,7 @@
         "railing": { "enum": ["none", "bars", "rods", "glass"], "description": "Nur Treppen: Geländer-Art; fehlt = ohne." },
         "mirrored": { "type": "boolean", "description": "Ab Format 7: links/rechts gespiegelt (z. B. Ecksofa mit der langen Seite links)." },
         "openSides": { "enum": ["left", "right", "both"], "description": "Ab Format 16, nur offene Regale und Kleiderschränke (Katalog-Hinweis openSides): Seitenwand links, rechts oder beide weglassen, damit die Böden ins Nachbarregal oder Eckregal übergehen. Links/rechts von vorne gesehen." },
+        "folded": { "type": "boolean", "description": "Ab Format 17, nur Klapptische (Katalog-Hinweis klappbar): true = zugeklappt. Fehlt es, ist der Tisch aufgeklappt." },
         "label": { "type": "string", "maxLength": 60, "description": "Ab Format 7, nur Platzhalter: Beschriftung im Plan." },
         "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Ab Format 7, nur Platzhalter: Farbe." },
         "stair": { "$ref": "#/$defs/stairConfig" }

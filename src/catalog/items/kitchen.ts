@@ -1,5 +1,6 @@
 import { C, barHandle, barHandleV, box, cabinet, cyl, disc, fittedItem, item, lamp, lathe, prism, rbox, seat, shift } from '../parts';
-import type { CatalogItem, FitSize, Part } from '../types';
+import { foldParts } from '../folding';
+import type { CatalogItem, FitSize, FoldHinge, Part } from '../types';
 
 /**
  * Kitchen. Every base unit follows the usual measures: 60 cm deep, worktop at 90 cm (4 cm stone on
@@ -42,32 +43,40 @@ function sinkUnit(x: number, w = 80): Part[] {
 /** Thickness of the folding table's top and depth of the batten it hangs on (cm). */
 const LEAF = 3;
 const BATTEN = 4;
+const BATTEN_HEIGHT = 10;
 
 /**
- * Wall-mounted folding table (Wandklapptisch): a batten on the wall carries the top on hinges; open, a
- * folding leg holds the front. Folded, the top hangs down in front of the batten and hides the leg.
- * Both states keep the full size, so the plan shows the space the open table needs when it is selected.
+ * Wall-mounted folding table (Klapptisch): a batten on the wall carries the top on hinges; open, a folding
+ * leg holds the front. Folding, the leg first folds against the underside and slides together, then the
+ * top swings down in front of the batten. The open parts carry their hinges (Part.fold), so the 3D view can
+ * fold them while walking; `folded` gives the parts in the folded state (plan symbol, walking).
+ * A deep top that would hit the floor stops at the angle where it almost touches it.
  */
-export function wallTable({ width: w, depth: d, height: h }: FitSize, folded: boolean): Part[] {
+export function wallTable({ width: w, depth: d, height: h, folded }: FitSize): Part[] {
   const back = -d / 2;
   const underside = h - LEAF;
-  const parts: Part[] = [box(0, back + BATTEN / 2, underside - 10, w, BATTEN, 10, C.oak)];
-  if (folded) {
-    const hang = Math.max(10, Math.min(d - BATTEN, underside - 2));
-    parts.push(rbox(0, back + BATTEN + LEAF / 2, underside - hang, w, LEAF, hang, C.oak, 0.5));
-    // Hinge knuckles on top of the batten
-    for (const side of [-1, 1]) parts.push(cyl(side * (w / 2 - 12), back + BATTEN, underside - 1.5, 8, 2, 2, C.metal, { rotation: 90, pitch: 90 }));
-    return parts;
-  }
+  const leafDepth = d - BATTEN;
+  const leafAngle = leafDepth <= underside - 1 ? 90 : (Math.asin(Math.max(0, underside - 1) / leafDepth) * 180) / Math.PI;
+  // First the leg folds against the underside, then the top swings down
+  const leaf: FoldHinge = { y: back + BATTEN, z: underside, angle: leafAngle, from: 0.4 };
   const legY = d / 2 - 10;
-  parts.push(
-    rbox(0, back + BATTEN + (d - BATTEN) / 2, underside, w, d - BATTEN, LEAF, C.oak, 0.5),
+  const legHinge: FoldHinge = { y: legY, z: underside - 1.5, angle: 90, to: 0.4 };
+  // Folded, the leg lies between the top and the wall, up to just below the batten
+  const legLength = underside - 1.5;
+  const shrink = Math.min(1, Math.max(0.1, (legY - leaf.y - BATTEN_HEIGHT - 1) / legLength));
+  const withTop = { fold: { hinges: [leaf] } };
+  const withLeg = { fold: { hinges: [legHinge, leaf], shrink } };
+  const parts: Part[] = [
+    box(0, back + BATTEN / 2, underside - BATTEN_HEIGHT, w, BATTEN, BATTEN_HEIGHT, C.oak),
+    // Hinge knuckles on the front edge of the batten
+    ...[-1, 1].map((side) => cyl(side * (w / 2 - 12), back + BATTEN, underside - 5, 2, 2, 8, C.metal, { pitch: 90, rotation: 90 })),
+    { ...rbox(0, back + BATTEN + leafDepth / 2, underside, w, leafDepth, LEAF, C.oak, 0.5), ...withTop },
     // Folding leg in the middle of the front edge, with its hinge plate and a rubber foot
-    box(0, legY, underside - 1.5, 10, 6, 1.5, C.metal),
-    cyl(0, legY, 1, 3.5, 3.5, underside - 2.5, C.metal),
-    cyl(0, legY, 0, 5, 5, 1, C.darkGrey),
-  );
-  return parts;
+    { ...box(0, legY, underside - 1.5, 10, 6, 1.5, C.metal), ...withTop },
+    { ...cyl(0, legY, 1, 3.5, 3.5, underside - 2.5, C.metal), ...withLeg },
+    { ...cyl(0, legY, 0, 5, 5, 1, C.darkGrey), ...withLeg },
+  ];
+  return folded ? foldParts(parts) : parts;
 }
 
 /** Oven with a glass window below a ceramic hob. */
@@ -313,17 +322,11 @@ export const KITCHEN_ITEMS: CatalogItem[] = [
     ...[10, 22, 32].map((x, i) => lathe(x, 0, 9, 10, 10, 12 + i * 2, i % 2 ? C.ceramic : '#d8d2c6', [[0, 0], [0.5, 0], [0.5, 1], [0, 1]])),
   ], { againstWall: true, elevation: 144 }),
   fittedItem('kitchen-island-flush', 'Kücheninsel ohne Überstand', 'kitchen', [180, 90, 92], flushIsland),
-  fittedItem('wall-table', 'Wandklapptisch', 'kitchen', [80, 60, 75], (size) => wallTable(size, false), {
+  fittedItem('wall-table', 'Klapptisch', 'kitchen', [80, 60, 75], wallTable, {
     againstWall: true,
     collision: 'parts',
-    keywords: ['Klapptisch', 'Tisch', 'klappbar', 'Esstisch', 'Wandtisch'],
-    toggle: { id: 'wall-table-folded', label: 'Zuklappen' },
-  }),
-  fittedItem('wall-table-folded', 'Wandklapptisch, zugeklappt', 'kitchen', [80, 60, 75], (size) => wallTable(size, true), {
-    againstWall: true,
-    collision: 'parts',
-    keywords: ['Klapptisch', 'Tisch', 'klappbar', 'Wandtisch'],
-    toggle: { id: 'wall-table', label: 'Aufklappen' },
+    foldable: true,
+    keywords: ['Wandklapptisch', 'Tisch', 'klappbar', 'Esstisch', 'Wandtisch', 'zuklappen', 'aufklappen'],
   }),
   item('fridge-french-door', 'Kühlschrank mit Doppeltür (French Door)', 'kitchen', [91, 74, 178], [
     rbox(0, -3, 0, 91, 68, 178, C.metal, 1.5),

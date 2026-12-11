@@ -3,12 +3,14 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { partFinish } from '../catalog/catalog';
 import { type JoinedSurface, kitchenJoins } from '../catalog/kitchenRuns';
-import { objectItem } from '../catalog/objectItem';
+import { findCatalogItem } from '../catalog/catalog';
+import { hingeShare } from '../catalog/folding';
+import { mirroredItem, objectItem } from '../catalog/objectItem';
 import { localToPlan, objectSize } from '../catalog/placement';
 import type { DetailPattern } from '../catalog/texturePixels';
 import { ARC_SEGMENTS, CUSHION_ROUNDNESS, hollowRings, prismCorners, rimBevel, roundedOutline, signedPow } from '../catalog/shapes';
-import type { CatalogItem, Finish, Part } from '../catalog/types';
-import type { PlacedObject } from '../model/types';
+import type { CatalogItem, Finish, Part, PartFold } from '../catalog/types';
+import type { Id, PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import { CM } from './meshBuilder';
 import { createReflector, mirrorFaces } from './mirrors';
@@ -28,6 +30,36 @@ export const SHARED_GEOMETRY = 'sharedGeometry';
 export const OBJECT_IDS = 'objectIds';
 /** userData key on a joined kitchen worktop or plinth: ids of the units it runs over. */
 export const JOINED_OBJECT_IDS = 'joinedObjectIds';
+
+/** userData key on the group of a folding table (see FoldRigData). */
+export const FOLD_RIG = 'foldRig';
+
+/** One hinge of a folding table in 3D: the node turns about its x axis and telescopes (innermost hinge only). */
+export interface FoldPivot {
+  readonly node: THREE.Object3D;
+  /** Turn when folded (radians). */
+  readonly angle: number;
+  /** Part of the folding during which it turns (see FoldHinge.from / to). */
+  readonly from?: number;
+  readonly to?: number;
+  readonly shrink?: number;
+}
+
+/** A folding table in 3D: its object, the stored state and the hinges to move (see applyFold). */
+export interface FoldRigData {
+  readonly id: Id;
+  readonly folded: boolean;
+  readonly pivots: readonly FoldPivot[];
+}
+
+/** Turns the hinges of a folding table to fold share `t` (0 = open, 1 = folded). */
+export function applyFold(rig: FoldRigData, t: number): void {
+  for (const pivot of rig.pivots) {
+    const share = hingeShare(pivot, t);
+    pivot.node.rotation.x = pivot.angle * share;
+    if (pivot.shrink !== undefined) pivot.node.scale.y = 1 + (pivot.shrink - 1) * share;
+  }
+}
 
 /** Rounded top edge of a joined worktop in the detailed look (cm). */
 const WORKTOP_BEVEL = 0.4;
@@ -131,6 +163,12 @@ export class FurnitureLibrary {
     // Kitchen units side by side share one worktop and plinth (drawn below, left out of the units)
     const joins = kitchenJoins(objects);
     for (const object of objects) {
+      // Folding tables get their own model with hinges, so each one can fold on its own
+      const catalog = findCatalogItem(object.catalogId);
+      if (catalog.foldable && catalog.fit) {
+        group.add(this.foldRig(object, catalog));
+        continue;
+      }
       const item = joins.items.get(object.id) ?? objectItem(object);
       const entry = byItem.get(item.id) ?? { item, list: [] };
       entry.list.push(object);
@@ -231,6 +269,68 @@ export class FurnitureLibrary {
     mesh.receiveShadow = true;
     mesh.userData[JOINED_OBJECT_IDS] = [...surface.objectIds];
     return mesh;
+  }
+
+  /**
+   * A folding table (CatalogItem.foldable): built at its real size without stretching, the moving parts
+   * hung on pivots at their hinges (Part.fold), the innermost hinge deepest. It starts as stored in the plan;
+   * the 3D view folds it with applyFold (Viewer3D: animated, walking and in VR too).
+   */
+  private foldRig(object: PlacedObject, catalog: CatalogItem): THREE.Group {
+    const { width, depth, height } = objectSize(object);
+    const size = { width: Math.round(width), depth: Math.round(depth), height: Math.round(height) };
+    const baseId = `${catalog.id}@${size.width}x${size.depth}x${size.height}~rig`;
+    let parts: readonly Part[] = catalog.fit!(size);
+    if (object.mirrored) parts = mirroredItem({ ...catalog, id: baseId, parts }).parts;
+    // Parts that move alike share one pivot chain
+    const moving = new Map<string, { fold: PartFold | undefined; parts: Part[] }>();
+    for (const part of parts) {
+      const key = part.fold ? JSON.stringify(part.fold) : '';
+      const entry = moving.get(key) ?? { fold: part.fold, parts: [] };
+      entry.parts.push(part);
+      moving.set(key, entry);
+    }
+    const holder = new THREE.Group();
+    holder.name = `furniture-fold:${catalog.id}`;
+    holder.position.set(object.position.x * CM, object.elevation * CM, object.position.y * CM);
+    holder.rotation.y = -degToRad(object.rotation);
+    const pivots: FoldPivot[] = [];
+    let index = 0;
+    for (const { fold, parts: list } of moving.values()) {
+      const pieces = this.template({ ...catalog, id: `${baseId}${object.mirrored ? '|mirrored' : ''}#${index++}`, parts: list });
+      let parent: THREE.Object3D = holder;
+      let origin = { y: 0, z: 0 };
+      const hinges = fold?.hinges ?? [];
+      for (let i = hinges.length - 1; i >= 0; i--) {
+        const hinge = hinges[i]!;
+        const node = new THREE.Group();
+        node.position.set(0, (hinge.z - origin.z) * CM, (hinge.y - origin.y) * CM);
+        parent.add(node);
+        pivots.push({
+          node,
+          angle: degToRad(hinge.angle),
+          ...(hinge.from !== undefined ? { from: hinge.from } : {}),
+          ...(hinge.to !== undefined ? { to: hinge.to } : {}),
+          ...(i === 0 && fold?.shrink !== undefined ? { shrink: fold.shrink } : {}),
+        });
+        parent = node;
+        origin = hinge;
+      }
+      for (const piece of pieces) {
+        const mesh = new THREE.Mesh(piece.geometry, piece.material);
+        mesh.name = `furniture:${catalog.id}`;
+        mesh.position.set(0, -origin.z * CM, -origin.y * CM);
+        mesh.castShadow = piece.castShadow;
+        mesh.receiveShadow = true;
+        mesh.userData[SHARED_GEOMETRY] = true;
+        mesh.userData[OBJECT_IDS] = [object.id];
+        parent.add(mesh);
+      }
+    }
+    const rig: FoldRigData = { id: object.id, folded: !!object.folded, pivots };
+    holder.userData[FOLD_RIG] = rig;
+    applyFold(rig, rig.folded ? 1 : 0);
+    return holder;
   }
 
   /** Thin outline box around a selected object. */

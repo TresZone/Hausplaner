@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import type { Floor, Project } from '../../model/types';
 import type { Vec2 } from '../../utils/vec2';
 import { type DoorStates, ensureDoorStart, nearbyDoorObstacles, targetDoor } from '../walk/doors';
+import { FoldStates, foldableObstacles, targetFoldable } from '../walk/folding';
 import {
   type BodyState,
   type GroundHeight,
   type Obstacle,
   PLAYER,
   type WalkDoor,
+  type WalkFoldable,
   buildWorld,
   flatGround,
   moveWithCollisions,
@@ -62,6 +64,7 @@ export type FurniturePicker = (
 /** What the trigger (or A / X) does right now, and with which hand's ray it was found. */
 type TriggerAction =
   | { readonly kind: 'door'; readonly id: string; readonly hand: XRHandedness | null }
+  | { readonly kind: 'table'; readonly id: string; readonly hand: XRHandedness | null }
   | { readonly kind: 'stand' }
   | { readonly kind: 'sit'; readonly seat: WalkSeat; readonly hand: XRHandedness };
 
@@ -85,6 +88,7 @@ export class VRMode {
   private body: BodyState = { position: { x: 0, y: 0 }, feet: 0, velocityY: 0, onGround: true };
   private obstacles: readonly Obstacle[] = [];
   private doors: readonly WalkDoor[] = [];
+  private foldables: readonly WalkFoldable[] = [];
   private ground: GroundHeight = flatGround;
   private seats: readonly WalkSeat[] = [];
   /** Sitting: the seat and where the player stood before (they get up there again). */
@@ -119,6 +123,9 @@ export class VRMode {
     private readonly doorStates: DoorStates,
     private readonly pickDoor: DoorPicker,
     private readonly pickFurniture: FurniturePicker = () => null,
+    private readonly foldStates: FoldStates = new FoldStates(),
+    /** Finds the folding table a controller ray points at (its object id). */
+    private readonly pickTable: DoorPicker = () => null,
   ) {
     this.rig.name = 'vr-rig';
     for (let i = 0; i < 2; i++) {
@@ -232,6 +239,7 @@ export class VRMode {
     const world = buildWorld(project);
     this.obstacles = world.obstacles;
     this.doors = world.doors;
+    this.foldables = world.foldables ?? [];
     for (const door of this.doors) ensureDoorStart(this.doorStates, door.layout);
     this.ground = worldGround(world);
     this.seats = buildSeats(project);
@@ -308,7 +316,11 @@ export class VRMode {
           ? this.doorStates.isOpen(action.id)
             ? 'close'
             : 'open'
-          : action.kind;
+          : action.kind === 'table'
+            ? this.foldStates.isFolded(action.id)
+              ? 'unfold'
+              : 'fold'
+            : action.kind;
       this.actionHint.show(hint);
       const pointing = action && action.kind !== 'stand' ? action.hand : null;
       for (const hand of this.hands) {
@@ -377,7 +389,7 @@ export class VRMode {
 
   /** Walking for real in the room and with the stick, with collisions, gravity and stairs. */
   private walk(dt: number, head: Vec3, orientation: DOMPointReadOnly, actions: VRActions): void {
-    const obstacles = this.doors.length > 0 ? [...this.obstacles, ...nearbyDoorObstacles(this.doors, this.doorStates, this.body.position)] : this.obstacles;
+    const obstacles = this.currentObstacles();
 
     // Walking for real in the room: the body follows the head, but not through walls
     const headWorld = rigToWorld(this.pose, head);
@@ -432,14 +444,23 @@ export class VRMode {
       const id = this.pickDoor(origin, direction, DOOR_POINT_REACH);
       if (id) return { kind: 'door', id, hand: handedness };
     }
+    if (!this.sitting) {
+      for (const { handedness, origin, direction } of rays) {
+        const id = this.pickTable(origin, direction, DOOR_POINT_REACH);
+        if (id) return { kind: 'table', id, hand: handedness };
+      }
+    }
     if (this.sitting) return { kind: 'stand' };
     for (const { handedness, origin, direction } of rays) {
       const hit = this.pickFurniture(origin, direction, SEAT_POINT_REACH);
       const seat = hit ? seatOfObject(this.seats, hit.objectId, { x: hit.point.x, y: hit.point.z }, this.body.feet) : null;
       if (seat) return { kind: 'sit', seat, hand: handedness };
     }
-    const door = targetDoor(this.doors, this.doorStates, this.body.position, this.body.feet, headHeading(this.pose, orientation));
-    return door ? { kind: 'door', id: door.layout.openingId, hand: null } : null;
+    const heading = headHeading(this.pose, orientation);
+    const door = targetDoor(this.doors, this.doorStates, this.body.position, this.body.feet, heading);
+    if (door) return { kind: 'door', id: door.layout.openingId, hand: null };
+    const table = targetFoldable(this.foldables, this.foldStates, this.body.position, this.body.feet, heading);
+    return table ? { kind: 'table', id: table.id, hand: null } : null;
   }
 
   /** Trigger or A / X pressed: does what triggerAction says. */
@@ -447,6 +468,7 @@ export class VRMode {
     const action = this.triggerAction(frame, orientation);
     if (!action) return;
     if (action.kind === 'door') this.doorStates.toggle(action.id);
+    else if (action.kind === 'table') this.foldStates.toggle(action.id);
     else if (action.kind === 'stand') this.standUp(head);
     else this.sitDown(action.seat, head, orientation);
   }
@@ -505,9 +527,19 @@ export class VRMode {
     return null;
   }
 
+  /** Obstacles right now: walls and furniture, the door leaves near the player, the folding tables. */
+  private currentObstacles(): readonly Obstacle[] {
+    if (this.doors.length === 0 && this.foldables.length === 0) return this.obstacles;
+    return [
+      ...this.obstacles,
+      ...nearbyDoorObstacles(this.doors, this.doorStates, this.body.position),
+      ...foldableObstacles(this.foldables, this.foldStates),
+    ];
+  }
+
   private blocking(): Obstacle[] {
     const feet = this.body.feet;
-    return this.obstacles.filter((o) => o.top > feet + PLAYER.stepHeight && o.bottom < feet + PLAYER.height);
+    return this.currentObstacles().filter((o) => o.top > feet + PLAYER.stepHeight && o.bottom < feet + PLAYER.height);
   }
 
   private applyPose(): void {

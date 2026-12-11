@@ -147,7 +147,7 @@ describe('editing with Claude via the clipboard', () => {
       'swingFlipped', 'hingeFlipped', 'doorStyle', 'doorFinish', 'frameInside', 'frameOutside', 'floorMaterialId',
       'ceilingMaterialId', 'catalogId', 'rotation', 'scale', 'mirrored', 'label', 'color', 'brightness', 'railing',
       'stair', 'construction', 'landingAfter', 'landingDepth', 'gap', 'roof', 'pitch', 'overhang', 'ridge', 'flipped',
-      'materialId', 'solar', 'mount', 'terrain', 'points', 'openSides',
+      'materialId', 'solar', 'mount', 'terrain', 'points', 'openSides', 'folded',
     ];
     const prompt = buildClaudePrompt(null, '');
     for (const field of fields) {

@@ -90,6 +90,23 @@ const migrations: Record<number, Migration> = {
   14: (data) => data,
   // Version 16 adds open shelves without side panels (object.openSides). Optional: older plans keep both panels.
   15: (data) => data,
+  // Version 17 stores whether a folding table is folded (object.folded). The folded table used to be an item
+  // of its own ("wall-table-folded"): it becomes the one folding table, folded.
+  16: (data) => ({
+    ...data,
+    floors: Array.isArray(data.floors)
+      ? data.floors.map((floor: unknown) =>
+          isObject(floor) && Array.isArray(floor.objects)
+            ? {
+                ...floor,
+                objects: floor.objects.map((object: unknown) =>
+                  isObject(object) && object.catalogId === 'wall-table-folded' ? { ...object, catalogId: 'wall-table', folded: true } : object,
+                ),
+              }
+            : floor,
+        )
+      : data.floors,
+  }),
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -644,6 +661,7 @@ function readObject(
       ...(color ? { color } : {}),
       ...(stair ? { stair } : {}),
       ...(item.openSides && isOpenSides(value.openSides) ? { openSides: value.openSides } : {}),
+      ...(item.foldable && value.folded === true ? { folded: true } : {}),
     },
   ];
 }

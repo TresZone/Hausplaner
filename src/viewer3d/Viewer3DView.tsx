@@ -302,12 +302,16 @@ export function Viewer3DView() {
             <div className="walk-door-hint" role="status">
               <kbd>F</kbd> {walk.door === 'open' ? 'Tür schließen' : 'Tür öffnen'}
             </div>
+          ) : walk.table ? (
+            <div className="walk-door-hint" role="status">
+              <kbd>F</kbd> {walk.table === 'folded' ? 'Tisch aufklappen' : 'Tisch zuklappen'}
+            </div>
           ) : walk.seat ? (
             <div className="walk-door-hint" role="status">
               <kbd>F</kbd> {walk.seat === 'sitting' ? 'Aufstehen (oder einfach loslaufen)' : 'Hinsetzen'}
             </div>
           ) : null}
-          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür oder Hinsetzen · Esc beenden</div>
+          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür, Klapptisch oder Hinsetzen · Esc beenden</div>
         </>
       )}
 
@@ -345,7 +349,21 @@ export function Viewer3DView() {
               {walk.door === 'open' ? 'Schließen' : 'Öffnen'}
             </button>
           )}
-          {!walk.door && walk.seat && (
+          {!walk.door && walk.table && (
+            <button
+              className="walk-door"
+              onPointerDown={(event) => {
+                event.preventDefault();
+                viewerRef.current?.toggleTable();
+              }}
+              onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.toggleTable()}
+              title={walk.table === 'folded' ? 'Tisch aufklappen' : 'Tisch zuklappen'}
+            >
+              <Icon name="fold" size={22} />
+              {walk.table === 'folded' ? 'Aufklappen' : 'Zuklappen'}
+            </button>
+          )}
+          {!walk.door && !walk.table && walk.seat && (
             <button
               className="walk-door"
               onPointerDown={(event) => {

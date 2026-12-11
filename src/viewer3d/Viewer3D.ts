@@ -5,7 +5,7 @@ import { type EditorServices, activeFloor, snapObjectTo } from '../editor2d/acti
 import { updateObjects } from '../model/commands';
 import { type Floor, type Id, type Project, SURROUNDING_KINDS } from '../model/types';
 import type { Vec2 } from '../utils/vec2';
-import { FurnitureLibrary, JOINED_OBJECT_IDS, OBJECT_IDS } from './furniture';
+import { FOLD_RIG, type FoldRigData, FurnitureLibrary, JOINED_OBJECT_IDS, OBJECT_IDS, applyFold } from './furniture';
 import { objectContains } from '../catalog/placement';
 import { MirrorReflections } from './mirrors';
 import { boundsOf, type Bounds } from '../utils/geometry';
@@ -54,6 +54,7 @@ import { TextureCache, applySurfaceTextures } from './textureCache';
 import { variationFor } from './antiTiling';
 import { type WalkStatus, WalkMode } from './walk/WalkMode';
 import { DoorStates, ensureDoorStart } from './walk/doors';
+import { FoldStates } from './walk/folding';
 import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyMovingDoor } from './doors';
 import { DOOR_OPEN_ANGLE } from '../catalog/doors';
 import { VRMode } from './xr/VRMode';
@@ -326,6 +327,9 @@ export class Viewer3D {
   private readonly doorStates = new DoorStates();
   private doorPivots: Array<{ readonly object: THREE.Object3D; readonly data: DoorPivotData }> = [];
   private garageDoors: Array<{ readonly object: THREE.Object3D; readonly data: GarageDoorData }> = [];
+  /** Folding tables in the scene: how far each is folded lives in foldStates (view state, like doors). */
+  private readonly foldStates = new FoldStates();
+  private foldRigs: Array<{ readonly object: THREE.Object3D; readonly data: FoldRigData }> = [];
   private lastDoorTap: { readonly id: string; readonly time: number } | null = null;
   private readonly timer = new THREE.Timer();
   private lastFrameTime = 0;
@@ -403,7 +407,7 @@ export class Viewer3D {
       if (spot && spot !== services.editor.get().walkSpot) services.editor.set({ walking: false, walkSpot: spot });
       else services.editor.set({ walking: status.active });
       onWalkStatus(status);
-    }, this.doorStates);
+    }, this.doorStates, this.foldStates);
 
     this.vr = new VRMode(
       this.renderer,
@@ -417,6 +421,11 @@ export class Viewer3D {
       (origin, direction, maxDistance) => {
         this.raycaster.set(origin, direction);
         return this.furnitureAt(this.raycaster, maxDistance);
+      },
+      this.foldStates,
+      (origin, direction, maxDistance) => {
+        this.raycaster.set(origin, direction);
+        return this.tableAt(this.raycaster, maxDistance);
       },
     );
 
@@ -865,12 +874,14 @@ export class Viewer3D {
     this.onVRInfo(info);
   }
 
-  /** Doors swing open or shut; their shadows follow. */
+  /** Doors swing open or shut, folding tables fold; their shadows follow. */
   private stepDoors(dt: number): void {
     // A pause before the first frame must not make them jump
     const doorMoved = this.doorStates.step(Math.min(dt, 0.1));
     if (doorMoved) this.applyDoorAngles();
-    const refresh = this.doorShadows.update(doorMoved);
+    const tableMoved = this.foldStates.step(Math.min(dt, 0.1));
+    if (tableMoved) this.applyFoldShares();
+    const refresh = this.doorShadows.update(doorMoved || tableMoved);
     if (refresh) {
       // Door leaves cast shadows: the sun's follow at once, the lamps' once the door has stopped
       this.shadowsDirty = true;
@@ -898,6 +909,11 @@ export class Viewer3D {
     if (this.walk.toggleDoor()) this.requestRender();
   }
 
+  /** Table button while walking: folds the table in front of the player up or down. */
+  toggleTable(): void {
+    if (this.walk.toggleTable()) this.requestRender();
+  }
+
   /** Seat button while walking: sits down on the seat in front of the player or gets up. */
   toggleSeat(): void {
     if (this.walk.toggleSeat()) this.requestRender();
@@ -909,6 +925,24 @@ export class Viewer3D {
     for (const { object, data } of this.garageDoors) {
       applyMovingDoor(object, data.layout, this.doorStates.angle(data.id) / DOOR_OPEN_ANGLE);
     }
+  }
+
+  /** Folds every folding table in the scene as far as it is folded now. */
+  private applyFoldShares(): void {
+    for (const { object, data } of this.foldRigs) {
+      applyFold(data, this.foldStates.share(data.id));
+      object.updateMatrixWorld(true);
+    }
+  }
+
+  /** Id of the first folding table the ray hits (VR: folding it with the trigger). */
+  private tableAt(raycaster: THREE.Raycaster, maxDistance: number): string | null {
+    if (this.foldRigs.length === 0) return null;
+    const hit = raycaster.intersectObjects(this.foldRigs.map((rig) => rig.object), true)[0];
+    if (!hit || hit.distance > maxDistance) return null;
+    let object: THREE.Object3D | null = hit.object;
+    while (object && !object.userData[FOLD_RIG]) object = object.parent;
+    return object ? (object.userData[FOLD_RIG] as FoldRigData).id : null;
   }
 
   /** Id of the door leaf under the pointer (any floor shown). */
@@ -940,8 +974,9 @@ export class Viewer3D {
       this.furnitureMeshes = meshes;
     }
     const hit = raycaster.intersectObjects(this.furnitureMeshes, false)[0];
-    if (!hit || hit.distance > maxDistance || hit.instanceId === undefined) return null;
-    const objectId = (hit.object.userData[OBJECT_IDS] as Id[])[hit.instanceId];
+    if (!hit || hit.distance > maxDistance) return null;
+    // Instanced furniture: the instance tells the object; a folding table is a plain mesh of its own
+    const objectId = (hit.object.userData[OBJECT_IDS] as Id[])[hit.instanceId ?? 0];
     return objectId ? { objectId, point: hit.point } : null;
   }
 
@@ -1023,9 +1058,9 @@ export class Viewer3D {
       const objects = activeFloor(this.services).objects.filter((object) => joined.includes(object.id));
       return (objects.find((object) => objectContains(object, point)) ?? objects.find((object) => objectContains(object, point, 5)))?.id ?? null;
     }
-    if (hit.instanceId === undefined) return null;
+    // Instanced furniture: the instance tells the object; a folding table is a plain mesh of its own
     const ids = hit.object.userData[OBJECT_IDS] as Id[];
-    return ids[hit.instanceId] ?? null;
+    return ids[hit.instanceId ?? 0] ?? null;
   }
 
   /** Point on the floor under the pointer, in plan coordinates (cm). */
@@ -1532,7 +1567,14 @@ export class Viewer3D {
     this.mirrors.collect(content);
     this.doorPivots = [];
     this.garageDoors = [];
+    this.foldRigs = [];
     content.traverse((object) => {
+      const rig = object.userData[FOLD_RIG] as FoldRigData | undefined;
+      if (rig) {
+        // Tables start as stored in the plan and fold when that changes (the button in the panel)
+        this.foldStates.sync(rig.id, rig.folded);
+        this.foldRigs.push({ object, data: rig });
+      }
       const data = object.userData[DOOR_PIVOT] as DoorPivotData | undefined;
       if (data) this.doorPivots.push({ object, data });
       const garage = object.userData[GARAGE_DOOR] as GarageDoorData | undefined;
@@ -1544,6 +1586,7 @@ export class Viewer3D {
       }
     });
     this.applyDoorAngles();
+    this.applyFoldShares();
     // In the cut view the floors below the active one are covered by it: their lamps would light nothing
     // you can see, but every lamp costs time for every pixel
     this.lampFloors = floors;

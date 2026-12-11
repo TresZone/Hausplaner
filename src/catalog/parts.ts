@@ -1,4 +1,4 @@
-import type { CatalogItem, CategoryId, Corner, Finish, FitSize, Hollow, ItemToggle, LampLight, Part, Seat } from './types';
+import type { CatalogItem, CategoryId, Corner, Finish, FitSize, Hollow, LampLight, Part, Seat } from './types';
 
 /**
  * Building blocks for catalog items: colors with their surface type, part helpers and recurring
@@ -151,7 +151,7 @@ export interface ItemOptions {
   readonly collision?: 'parts';
   readonly seats?: readonly Seat[];
   readonly keywords?: readonly string[];
-  readonly toggle?: ItemToggle;
+  readonly foldable?: boolean;
   readonly openSides?: boolean;
 }
 

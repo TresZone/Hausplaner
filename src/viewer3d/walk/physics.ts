@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { NEIGHBOUR_HEIGHT, type Floor, type PlacedObject, type Project, type SiteArea } from '../../model/types';
-import type { Part } from '../../catalog/types';
+import type { CatalogItem, Part } from '../../catalog/types';
 import { objectItem } from '../../catalog/objectItem';
 import { type FootprintRect, solidFootprint } from '../../catalog/collisionShape';
 import { localToPlan, objectCorners, objectSize } from '../../catalog/placement';
@@ -64,12 +64,25 @@ export interface WalkDoor {
   readonly base: number;
 }
 
+/** A folding table the player can fold up and down: its obstacles and the edge to point at in both states (m). */
+export interface WalkFoldable {
+  readonly id: string;
+  /** Height of the table's floor above the ground (m). */
+  readonly base: number;
+  readonly open: readonly Obstacle[];
+  readonly folded: readonly Obstacle[];
+  readonly openEdge: readonly [Vec2, Vec2];
+  readonly foldedEdge: readonly [Vec2, Vec2];
+}
+
 /** Everything the walk needs: what blocks the way and what carries the player. */
 export interface WalkWorld {
   readonly obstacles: readonly Obstacle[];
   readonly surfaces: readonly WalkSurface[];
   /** Door leaves: they block the way depending on how far they are open (see doorObstacle). */
   readonly doors: readonly WalkDoor[];
+  /** Folding tables: they block the way open or folded (see walk/folding.ts). */
+  readonly foldables?: readonly WalkFoldable[];
   /** Height of the sloped ground (m) at a point (m); missing: flat ground at 0 (format 12). */
   readonly ground?: (p: Vec2) => number;
 }
@@ -81,9 +94,11 @@ export function buildWorld(project: Project): WalkWorld {
   const obstacles: Obstacle[] = [];
   const surfaces: WalkSurface[] = [];
   const doors: WalkDoor[] = [];
+  const foldables: WalkFoldable[] = [];
   for (const floor of project.floors) {
     obstacles.push(...buildObstacles(floor));
     doors.push(...buildDoors(floor));
+    foldables.push(...buildFoldables(floor));
     const height = floor.elevation / 100;
     // Upper floors: their floor has holes where the stairs from below come up, with railings around them
     const below = floorBelow(project, floor);
@@ -106,8 +121,8 @@ export function buildWorld(project: Project): WalkWorld {
   }
   const ground = sceneGround(project);
   obstacles.push(...siteObstacles(project.site.areas, ground));
-  if (!ground) return { obstacles, surfaces, doors };
-  return { obstacles, surfaces, doors, ground: (p) => ground.heightAt({ x: p.x * 100, y: p.y * 100 }) / 100 };
+  if (!ground) return { obstacles, surfaces, doors, foldables };
+  return { obstacles, surfaces, doors, foldables, ground: (p) => ground.heightAt({ x: p.x * 100, y: p.y * 100 }) / 100 };
 }
 
 /** Raised garden areas (m above the ground): decks and sidewalks are stepped onto, house blocks stop the player. */
@@ -206,6 +221,51 @@ export function stairSideObstacles(floor: Floor): Obstacle[] {
   return obstacles;
 }
 
+/**
+ * The folding tables of a floor (CatalogItem.foldable). They are left out of buildObstacles: walking and
+ * in VR they block the way open or folded, whichever they are at the moment.
+ */
+export function buildFoldables(floor: Floor): WalkFoldable[] {
+  const base = floor.elevation / 100;
+  const result: WalkFoldable[] = [];
+  for (const object of floor.objects) {
+    const open = objectItem({ ...object, folded: false });
+    if (!open.foldable) continue;
+    const folded = objectItem({ ...object, folded: true });
+    result.push({
+      id: object.id,
+      base,
+      open: partObstacles(object, open, base),
+      folded: partObstacles(object, folded, base),
+      openEdge: frontEdge(object, open),
+      foldedEdge: frontEdge(object, folded),
+    });
+  }
+  return result;
+}
+
+/** The front edge of what an item's parts cover, across its whole width (m). */
+function frontEdge(object: PlacedObject, item: CatalogItem): [Vec2, Vec2] {
+  const front = Math.max(...item.parts.map((part) => part.y + part.d / 2));
+  const toMeters = (p: Vec2) => ({ x: p.x / 100, y: p.y / 100 });
+  return [toMeters(localToPlan(object, { x: -item.width / 2, y: front })), toMeters(localToPlan(object, { x: item.width / 2, y: front }))];
+}
+
+/** Obstacles of the single parts (collision 'parts'): only what stands in the way, not what is overhead. */
+function partObstacles(object: PlacedObject, item: CatalogItem, base: number): Obstacle[] {
+  const obstacles: Obstacle[] = [];
+  for (const part of item.parts) {
+    const bottom = (object.elevation + part.z * object.scale.z) / 100;
+    if (bottom >= OVERHEAD || part.passable) continue;
+    obstacles.push({
+      polygon: partFootprint(object, part),
+      bottom: base + bottom,
+      top: base + (object.elevation + (part.z + part.h) * object.scale.z) / 100,
+    });
+  }
+  return obstacles;
+}
+
 /** The doors of a floor with their leaf layout. */
 export function buildDoors(floor: Floor): WalkDoor[] {
   const walls = new Map(floor.walls.map((wall) => [wall.id, wall]));
@@ -274,17 +334,11 @@ export function buildObstacles(floor: Floor): Obstacle[] {
       }
       continue;
     }
+    // Folding tables block the way as they are at the moment (see buildFoldables)
+    if (item.foldable) continue;
     if (item.collision === 'parts') {
       // Only what stands in the way: the trunk, not the crown above your head
-      for (const part of item.parts) {
-        const bottom = (object.elevation + part.z * object.scale.z) / 100;
-        if (bottom >= OVERHEAD || part.passable) continue;
-        obstacles.push({
-          polygon: partFootprint(object, part),
-          bottom: base + bottom,
-          top: base + (object.elevation + (part.z + part.h) * object.scale.z) / 100,
-        });
-      }
+      obstacles.push(...partObstacles(object, item, base));
       continue;
     }
     const { height } = objectSize(object, item);

@@ -33,7 +33,7 @@ function extras(item: CatalogItem): string {
   const notes: string[] = [];
   if (item.keywords?.length) notes.push(item.keywords.join(', '));
   if (item.openSides) notes.push('Seitenwände weglassbar (`openSides`)');
-  if (item.toggle) notes.push(`umschaltbar zu \`${item.toggle.id}\``);
+  if (item.foldable) notes.push('auf- und zuklappbar (`folded`)');
   return notes.join('; ');
 }
 
