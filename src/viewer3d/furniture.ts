@@ -10,6 +10,7 @@ import type { CatalogItem, Finish, Part } from '../catalog/types';
 import type { PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import { CM } from './meshBuilder';
+import { createReflector, mirrorFaces } from './mirrors';
 import type { RenderMode } from './renderSettings';
 import type { TextureCache } from './textureCache';
 
@@ -74,6 +75,8 @@ interface LibraryOptions {
   readonly textureSize: number;
   /** Rounded edges (realistic view, medium/high quality). */
   readonly detailed: boolean;
+  /** Real mirror reflections (realistic 3D view only, not in exported models). */
+  readonly reflections?: boolean;
 }
 
 /**
@@ -93,7 +96,12 @@ export class FurnitureLibrary {
   /** Switches between the plain and the realistic look (rebuilds models and materials on demand). */
   configure(options: LibraryOptions): void {
     const current = this.options;
-    if (current.mode === options.mode && current.textureSize === options.textureSize && current.detailed === options.detailed) {
+    if (
+      current.mode === options.mode &&
+      current.textureSize === options.textureSize &&
+      current.detailed === options.detailed &&
+      !!current.reflections === !!options.reflections
+    ) {
       return;
     }
     this.clear();
@@ -140,6 +148,19 @@ export class FurnitureLibrary {
 
     for (const object of objects) {
       if (selected.has(object.id)) group.add(this.selectionBox(object));
+    }
+    if (this.options.reflections) {
+      // Real reflections (see mirrors.ts): a reflector in front of every flat mirror surface
+      for (const object of objects) {
+        const faces = mirrorFaces(objectItem(object));
+        if (faces.length === 0) continue;
+        const holder = new THREE.Group();
+        holder.name = 'mirrors';
+        objectMatrix(object, holder.matrix);
+        holder.matrix.decompose(holder.position, holder.quaternion, holder.scale);
+        for (const face of faces) holder.add(createReflector(face));
+        group.add(holder);
+      }
     }
     return group;
   }

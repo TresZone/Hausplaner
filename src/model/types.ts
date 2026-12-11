@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 15;
+export const MODEL_VERSION = 16;
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -348,13 +348,21 @@ export interface PlacedObject {
   readonly railing?: StairRailingStyle;
   /** Mirrored left–right (format 7), e.g. a corner sofa with the long side on the other end. Missing = false. */
   readonly mirrored?: boolean;
-  /** Placeholders only (format 7): text shown on the box in the plan, e.g. "Wärmepumpe". */
+  /** Placeholders only (format 7): text shown on the box in the plan, e.g. "Einbauschrank". */
   readonly label?: string;
   /** Placeholders only (format 7): color of the box as "#rrggbb". Missing = the catalog color. */
   readonly color?: string;
   /** Stair made to measure only (format 7, catalogId "stair-custom"): shape and dimensions. */
   readonly stair?: StairConfig;
+  /**
+   * Open shelves and wardrobes only (format 16): side panels left out, so the boards join the next shelf
+   * or a corner unit without a double wall. Left and right as seen from the front. Missing = both panels.
+   */
+  readonly openSides?: OpenSides;
 }
+
+/** Side panels of a shelf that are left out (see PlacedObject.openSides). */
+export type OpenSides = 'left' | 'right' | 'both';
 
 /**
  * Shape of a stair made to measure (format 7):

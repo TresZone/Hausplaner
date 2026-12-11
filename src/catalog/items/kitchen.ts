@@ -38,6 +38,37 @@ function sinkUnit(x: number, w = 80): Part[] {
   ];
 }
 
+/** Thickness of the folding table's top and depth of the batten it hangs on (cm). */
+const LEAF = 3;
+const BATTEN = 4;
+
+/**
+ * Wall-mounted folding table (Wandklapptisch): a batten on the wall carries the top on hinges; open, a
+ * folding leg holds the front. Folded, the top hangs down in front of the batten and hides the leg.
+ * Both states keep the full size, so the plan shows the space the open table needs when it is selected.
+ */
+export function wallTable({ width: w, depth: d, height: h }: FitSize, folded: boolean): Part[] {
+  const back = -d / 2;
+  const underside = h - LEAF;
+  const parts: Part[] = [box(0, back + BATTEN / 2, underside - 10, w, BATTEN, 10, C.oak)];
+  if (folded) {
+    const hang = Math.max(10, Math.min(d - BATTEN, underside - 2));
+    parts.push(rbox(0, back + BATTEN + LEAF / 2, underside - hang, w, LEAF, hang, C.oak, 0.5));
+    // Hinge knuckles on top of the batten
+    for (const side of [-1, 1]) parts.push(cyl(side * (w / 2 - 12), back + BATTEN, underside - 1.5, 8, 2, 2, C.metal, { rotation: 90, pitch: 90 }));
+    return parts;
+  }
+  const legY = d / 2 - 10;
+  parts.push(
+    rbox(0, back + BATTEN + (d - BATTEN) / 2, underside, w, d - BATTEN, LEAF, C.oak, 0.5),
+    // Folding leg in the middle of the front edge, with its hinge plate and a rubber foot
+    box(0, legY, underside - 1.5, 10, 6, 1.5, C.metal),
+    cyl(0, legY, 1, 3.5, 3.5, underside - 2.5, C.metal),
+    cyl(0, legY, 0, 5, 5, 1, C.darkGrey),
+  );
+  return parts;
+}
+
 /** Oven with a glass window below a ceramic hob. */
 function stoveUnit(x: number): Part[] {
   return [
@@ -203,7 +234,7 @@ export const KITCHEN_ITEMS: CatalogItem[] = [
     barHandleV(2.5, 32, 120, 60),
     box(-23, 32.1, 100, 20, 0.6, 32, C.darkGlass),
     box(-23, 32.2, 126, 12, 0.5, 4, C.screen),
-  ], { againstWall: true }),
+  ], { againstWall: true, keywords: ['Kühlschrank', 'Side by Side', 'amerikanisch', 'zwei Türen', 'Eiswürfel', 'Kühl-Gefrier-Kombination'] }),
   item('cooktop-induction', 'Induktionskochfeld mit Schubladen', 'kitchen', [80, 60, 91], inductionUnit(0), { againstWall: true }),
   item('cooktop-downdraft', 'Kochfeld mit Muldenlüfter', 'kitchen', [80, 60, 91], downdraftUnit(0), { againstWall: true }),
   item('tall-fridge-cabinet', 'Hochschrank mit Einbaukühlschrank', 'kitchen', [60, 60, 220], [
@@ -230,4 +261,27 @@ export const KITCHEN_ITEMS: CatalogItem[] = [
     ...[10, 22, 32].map((x, i) => lathe(x, 0, 9, 10, 10, 12 + i * 2, i % 2 ? C.ceramic : '#d8d2c6', [[0, 0], [0.5, 0], [0.5, 1], [0, 1]])),
   ], { againstWall: true, elevation: 144 }),
   fittedItem('kitchen-island-flush', 'Kücheninsel ohne Überstand', 'kitchen', [180, 90, 92], flushIsland),
+  fittedItem('wall-table', 'Wandklapptisch', 'kitchen', [80, 60, 75], (size) => wallTable(size, false), {
+    againstWall: true,
+    collision: 'parts',
+    keywords: ['Klapptisch', 'Tisch', 'klappbar', 'Esstisch', 'Wandtisch'],
+    toggle: { id: 'wall-table-folded', label: 'Zuklappen' },
+  }),
+  fittedItem('wall-table-folded', 'Wandklapptisch, zugeklappt', 'kitchen', [80, 60, 75], (size) => wallTable(size, true), {
+    againstWall: true,
+    collision: 'parts',
+    keywords: ['Klapptisch', 'Tisch', 'klappbar', 'Wandtisch'],
+    toggle: { id: 'wall-table', label: 'Aufklappen' },
+  }),
+  item('fridge-french-door', 'Kühlschrank mit Doppeltür (French Door)', 'kitchen', [91, 74, 178], [
+    rbox(0, -3, 0, 91, 68, 178, C.metal, 1.5),
+    // Two fridge doors that meet in the middle, a wide freezer drawer below
+    box(-22.6, 32, 70, 45, 2, 106, C.fridgeDoor),
+    box(22.6, 32, 70, 45, 2, 106, C.fridgeDoor),
+    box(0, 32, 2, 90.4, 2, 66, C.fridgeDoor),
+    barHandleV(-3.5, 33, 140, 55),
+    barHandleV(3.5, 33, 140, 55),
+    barHandle(0, 33, 60, 60),
+    box(-30, 33.15, 155, 10, 0.3, 5, C.screen),
+  ], { againstWall: true, keywords: ['Kühlschrank', 'Side by Side', 'amerikanisch', 'Doppeltür', 'Kühl-Gefrier-Kombination'] }),
 ];

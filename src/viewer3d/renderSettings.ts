@@ -40,6 +40,13 @@ export interface QualityProfile {
   readonly anisotropy: number;
   /** Pixel size of the photo textures (package 8): 1024 only at the highest level, never on phones. */
   readonly photoSize: 512 | 1024;
+  /**
+   * Mirrors that reflect for real at the same time (see viewer3d/mirrors.ts): each one draws the scene once
+   * more. 0 = mirrors only shine. Phones and tablets get at most LOW_MEMORY_MAX_MIRRORS.
+   */
+  readonly mirrors: number;
+  /** Resolution of a mirror's reflection relative to the picture. */
+  readonly mirrorScale: number;
 }
 
 /**
@@ -52,18 +59,21 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
     pixelRatio: 1.25, walkPixelRatio: 1, antialiasSamples: 2, shadowMapSize: 1024, shadowRadius: 2,
     ambientOcclusion: false, ambientOcclusionScale: 0.5, ambientOcclusionSamples: 8, bloom: false,
     textureSize: 256, detailedFurniture: false, maxLamps: 3, lampShadowSize: 256, anisotropy: 2, photoSize: 512,
+    mirrors: 0, mirrorScale: 0.4,
   },
   medium: {
     pixelRatio: 1.5, walkPixelRatio: 1.25, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 4,
     // AO at 3/4 resolution: at half resolution thin creases (toilet seat on the bowl) became dotted lines
     ambientOcclusion: true, ambientOcclusionScale: 0.75, ambientOcclusionSamples: 8, bloom: true,
     textureSize: 512, detailedFurniture: true, maxLamps: 4, lampShadowSize: 512, anisotropy: 4, photoSize: 512,
+    mirrors: 1, mirrorScale: 0.45,
   },
   high: {
     pixelRatio: 2, walkPixelRatio: 1.5, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 5,
     ambientOcclusion: true, ambientOcclusionScale: 1, ambientOcclusionSamples: 12, bloom: true,
     // Enough lamps for a whole floor: on PCs with a graphics card the lamps cost far less than the effects
     textureSize: 512, detailedFurniture: true, maxLamps: 20, lampShadowSize: 512, anisotropy: 8, photoSize: 1024,
+    mirrors: 3, mirrorScale: 0.6,
   },
 };
 
@@ -73,6 +83,9 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
  */
 export const LOW_MEMORY_MAX_LAMPS = 6;
 
+/** Mirrors that reflect at the same time on phones and tablets, whatever the level (each one is a whole extra picture). */
+export const LOW_MEMORY_MAX_MIRRORS = 1;
+
 /** Settings for a photo: rendered once, so it may take as long as it needs. */
 export const PHOTO_PROFILE: QualityProfile = {
   ...QUALITY_PROFILES.high,
@@ -81,6 +94,9 @@ export const PHOTO_PROFILE: QualityProfile = {
   // As many lamps as "Hoch" with finer shadows; 1024 px cubes for 20 lamps would need about 500 MB
   maxLamps: QUALITY_PROFILES.high.maxLamps,
   lampShadowSize: 768,
+  // Rendered once: every mirror in view may reflect, in full resolution
+  mirrors: 8,
+  mirrorScale: 1,
 };
 
 /**
@@ -93,6 +109,8 @@ export const PHOTO_PROFILE_LOW_MEMORY: QualityProfile = {
   ...QUALITY_PROFILES.high,
   ambientOcclusionSamples: 16,
   maxLamps: LOW_MEMORY_MAX_LAMPS,
+  mirrors: 2,
+  mirrorScale: 0.75,
 };
 
 /** Photo settings for the device: the full photo profile on PCs, the lighter one on phones and tablets. */

@@ -11,6 +11,7 @@ import { createSampleProject } from '../model/sampleProject';
 import { MODEL_VERSION, STAIR_RAILING_STYLES } from '../model/types';
 import { DOOR_STYLES } from '../catalog/doors';
 import { STAIR_CONSTRUCTIONS } from '../catalog/stairs';
+import { withCatalogSection } from '../io/catalogDocs';
 
 // Files in docs/ that a foreign tool (or a Claude chat) uses to write plans (read as plain text)
 import example from '../../docs/beispiel-plan.hausplan.json?raw';
@@ -43,8 +44,30 @@ describe('plan format for other tools (docs/PLAN-FORMAT.md)', () => {
 
   it('lists every catalog item and material in the format description', () => {
     const text = formatDescription;
-    for (const item of CATALOG) expect(text, item.id).toContain(`\`${item.id}\``);
+    for (const item of CATALOG) expect(text, item.id).toContain(`| \`${item.id}\` | `);
     for (const material of SURFACE_MATERIALS) expect(text, material.id).toContain(`\`${material.id}\``);
+  });
+
+  it('keeps the catalog list in docs/PLAN-FORMAT.md exactly as the catalog (names, sizes, search words)', async () => {
+    const expected = withCatalogSection(formatDescription);
+    // UPDATE_DOCS=1 npm test writes the current list into the file (no Node types in this project, hence the casts)
+    const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+    if (env.UPDATE_DOCS === '1' && expected !== formatDescription) {
+      const fsName = 'node:fs';
+      const fs = (await import(/* @vite-ignore */ fsName)) as { writeFileSync: (path: URL, text: string) => void };
+      fs.writeFileSync(new URL('../../docs/PLAN-FORMAT.md', import.meta.url), expected);
+      return;
+    }
+    expect(formatDescription, 'docs/PLAN-FORMAT.md is out of date: run UPDATE_DOCS=1 npm test').toBe(expected);
+  });
+
+  it('names catalog items that exist only as such, never as examples for a placeholder', () => {
+    // A placeholder example that the catalog has (e.g. heat pump) made AI assistants use a gray box instead
+    const placeholderRule = buildClaudePrompt(null, '').split('\n').find((line) => line.includes('"catalogId":"placeholder"')) ?? '';
+    for (const word of ['Wärmepumpe', 'Lüftung', 'Zählerschrank', 'Batteriespeicher', 'Dachbodentreppe']) {
+      expect(placeholderRule.split('Nur was')[1] ?? '', word).not.toContain(word);
+    }
+    expect(placeholderRule).toContain('attic-ladder');
   });
 
   it('repairs hand-written files and reports what it changed', () => {
@@ -124,7 +147,7 @@ describe('editing with Claude via the clipboard', () => {
       'swingFlipped', 'hingeFlipped', 'doorStyle', 'doorFinish', 'frameInside', 'frameOutside', 'floorMaterialId',
       'ceilingMaterialId', 'catalogId', 'rotation', 'scale', 'mirrored', 'label', 'color', 'brightness', 'railing',
       'stair', 'construction', 'landingAfter', 'landingDepth', 'gap', 'roof', 'pitch', 'overhang', 'ridge', 'flipped',
-      'materialId', 'solar', 'mount', 'terrain', 'points',
+      'materialId', 'solar', 'mount', 'terrain', 'points', 'openSides',
     ];
     const prompt = buildClaudePrompt(null, '');
     for (const field of fields) {

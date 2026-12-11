@@ -53,14 +53,50 @@ export function sofaSeats(w: number, d: number, seats: number): Seat[] {
  * Open shelf without books that adapts to its size: a side wall every 100 cm at most and a board about
  * every 36 cm, so a wider or taller shelf gets more compartments instead of stretched ones.
  */
-export function openShelf({ width: w, depth: d, height: h }: FitSize, color: string): Part[] {
+export function openShelf({ width: w, depth: d, height: h, openLeft, openRight }: FitSize, color: string): Part[] {
   const sides = Math.max(1, Math.ceil((w - 6) / 100));
   const bay = (w - 3) / sides;
-  const parts: Part[] = [box(0, -d / 2 + 0.5, 0, w - 6, 1, h, color)];
-  for (let i = 0; i <= sides; i++) parts.push(box(-w / 2 + 1.5 + bay * i, 0, 0, 3, d, h, color));
+  // Without a side panel the boards and the back reach the edge, so they join the next shelf
+  const left = openLeft ? -w / 2 : -w / 2 + 3;
+  const right = openRight ? w / 2 : w / 2 - 3;
+  const parts: Part[] = [box((left + right) / 2, -d / 2 + 0.5, 0, right - left, 1, h, color)];
+  for (let i = 0; i <= sides; i++) {
+    if ((i === 0 && openLeft) || (i === sides && openRight)) continue;
+    parts.push(box(-w / 2 + 1.5 + bay * i, 0, 0, 3, d, h, color));
+  }
   const boards = Math.max(1, Math.round((h - 3) / 36));
   const step = (h - 3) / boards;
-  for (let i = 0; i <= boards; i++) parts.push(box(0, 0.5, step * i, w - 6, d - 1, 3, color));
+  for (let i = 0; i <= boards; i++) parts.push(box((left + right) / 2, 0.5, step * i, right - left, d - 1, 3, color));
+  return parts;
+}
+
+/**
+ * Open corner shelf (Eckregal) for an inner corner: one arm along the back wall, one along the left wall,
+ * the boards run through the corner without a panel in between. The arm ends have side panels unless they
+ * are left out (left = end of the left arm at the front, right = end of the back arm).
+ */
+export function cornerShelf({ width: w, depth: d, height: h, openLeft, openRight }: FitSize, color: string): Part[] {
+  const arm = Math.min(35, w / 2, d / 2);
+  const back = -d / 2;
+  const side = -w / 2;
+  const right = openRight ? w / 2 : w / 2 - 3;
+  const front = openLeft ? d / 2 : d / 2 - 3;
+  const parts: Part[] = [
+    // Back panels along both walls
+    box((side + 1 + right) / 2, back + 0.5, 0, right - side - 1, 1, h, color),
+    box(side + 0.5, (back + front) / 2, 0, 1, front - back, h, color),
+  ];
+  if (!openRight) parts.push(box(w / 2 - 1.5, back + arm / 2, 0, 3, arm, h, color));
+  if (!openLeft) parts.push(box(side + arm / 2, d / 2 - 1.5, 0, arm, 3, h, color));
+  const boards = Math.max(1, Math.round((h - 3) / 36));
+  const step = (h - 3) / boards;
+  for (let i = 0; i <= boards; i++) {
+    const z = step * i;
+    parts.push(
+      box((side + 1 + right) / 2, back + 1 + (arm - 1) / 2, z, right - side - 1, arm - 1, 3, color),
+      box(side + 1 + (arm - 1) / 2, (back + arm + front) / 2, z, arm - 1, front - back - arm, 3, color),
+    );
+  }
   return parts;
 }
 
@@ -214,6 +250,24 @@ export const LIVING_ITEMS: CatalogItem[] = [
     rbox(0, 8, 88, 70, 2, 26, C.black, 0.5, { pitch: 12, finish: 'lacquer' }),
     ...[-6, 0, 6].map((x) => box(x, 18, 4, 2.5, 6, 1.5, C.brass)),
   ], { againstWall: true }),
-  fittedItem('shelf-open', 'Regal ohne Bücher', 'living', [80, 35, 180], (size) => openShelf(size, C.white), { againstWall: true }),
-  fittedItem('shelf-open-oak', 'Regal ohne Bücher, Eiche', 'living', [120, 35, 180], (size) => openShelf(size, C.oak), { againstWall: true }),
+  fittedItem('shelf-open', 'Regal ohne Bücher', 'living', [80, 35, 180], (size) => openShelf(size, C.white), {
+    againstWall: true,
+    openSides: true,
+    keywords: ['leer', 'offenes Regal', 'Schrank'],
+  }),
+  fittedItem('shelf-open-oak', 'Regal ohne Bücher, Eiche', 'living', [120, 35, 180], (size) => openShelf(size, C.oak), {
+    againstWall: true,
+    openSides: true,
+    keywords: ['leer', 'offenes Regal', 'Schrank', 'Holz'],
+  }),
+  fittedItem('shelf-corner', 'Eckregal', 'living', [100, 100, 180], (size) => cornerShelf(size, C.white), {
+    againstWall: true,
+    openSides: true,
+    keywords: ['Ecke', 'Regal', 'L-Form', 'Eckschrank', 'leer'],
+  }),
+  fittedItem('shelf-corner-oak', 'Eckregal, Eiche', 'living', [100, 100, 180], (size) => cornerShelf(size, C.oak), {
+    againstWall: true,
+    openSides: true,
+    keywords: ['Ecke', 'Regal', 'L-Form', 'Eckschrank', 'leer', 'Holz'],
+  }),
 ];

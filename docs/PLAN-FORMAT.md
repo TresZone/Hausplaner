@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 15` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 16` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 15,
+  "version": 16,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -109,13 +109,17 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
 - `scale`: Größe relativ zum Katalogmaß (1 = Standard). `{"x": 1.2}` macht ein Möbel 20 % breiter. Für Dinge, die es im Katalog nicht gibt, lieber einen Platzhalter nehmen (siehe unten) als ein anderes Möbel stark zu verzerren.
 - `mirrored: true` (ab Format 7) – Möbel links/rechts gespiegelt. Beispiel Ecksofa (`corner-sofa`): bei `rotation: 0` liegt die lange Liegefläche (Récamiere) **rechts**, mit `mirrored: true` **links**. Gilt für alle Möbel.
 - Lampen haben optional `brightness` (0 … 3, 1 = normal).
+- `openSides` (ab Format 16) – nur bei offenen Regalen und Kleiderschränken (in Abschnitt 10 mit „Seitenwände weglassbar“ markiert): `"left"`, `"right"` oder `"both"` lässt die Seitenwand links, rechts oder beide weg (von vorne gesehen). So gehen die Böden in einer Ecke ohne Doppelwand ins Eckregal (`shelf-corner`) oder den Eck-Kleiderschrank (`wardrobe-open-corner`) über. Beim Eckteil ist „links“ das vordere Ende des linken Schenkels, „rechts“ das Ende des hinteren Schenkels.
+- Gegenstände mit zwei Zuständen sind zwei Katalog-Ids mit derselben Größe, z. B. der Wandklapptisch `wall-table` (aufgeklappt) und `wall-table-folded` (zugeklappt).
 
 ### Platzhalter (ab Format 7)
 
-Für alles, was es im Katalog nicht gibt – Wärmepumpe, Lüftungsgerät, Zählerschrank, Batteriespeicher, Einbauschrank, Kamin, Pfeiler –, **nicht** ein ähnliches Möbel verbiegen, sondern einen Platzhalter nehmen:
+**Zuerst im Katalog (Abschnitt 10) suchen**, auch in anderen Kategorien und in der Spalte „Auch gesucht als“. Vieles, was man dort nicht vermutet, gibt es: Wärmepumpe (`heat-pump`, `heat-pump-indoor`), Lüftungsanlage (`ventilation-unit`), Batteriespeicher (`home-battery`), Zählerschrank (`meter-cabinet`), Dachbodentreppe (`attic-ladder`), Fahrrad (`bicycle`).
+
+Nur für das, was es wirklich nicht gibt – Einbauschrank, Sauna, Kachelofen, Aufzug, Pfeiler –, **nicht** ein ähnliches Möbel verbiegen, sondern einen Platzhalter nehmen:
 
 ```json
-{ "id": "object_wp", "catalogId": "placeholder", "label": "Wärmepumpe", "color": "#9fc3e6", "position": { "x": 360, "y": 2480 }, "rotation": 0, "scale": { "x": 0.7, "y": 0.65, "z": 1.9 } }
+{ "id": "object_sauna", "catalogId": "placeholder", "label": "Sauna", "color": "#c9a77c", "position": { "x": 360, "y": 2480 }, "rotation": 0, "scale": { "x": 2, "y": 1.8, "z": 2.1 } }
 ```
 
 - `catalogId`: `placeholder` (eckiger Block) oder `placeholder-round` (rund).
@@ -244,210 +248,230 @@ Für `materialLeftId`/`materialRightId` (Wände), `floorMaterialId`/`ceilingMate
 
 ## 10. Möbelkatalog
 
-Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen dazu.
+Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen dazu. **Vor einem Platzhalter hier suchen**, auch in anderen Kategorien und in der Spalte „Auch gesucht als“: Wärmepumpe, Lüftungsanlage, Batteriespeicher, Zählerschrank und Dachbodentreppe gibt es zum Beispiel.
+
+<!-- Generated from the catalog (src/io/catalogDocs.ts). Do not edit by hand: run `UPDATE_DOCS=1 npm test`. -->
 
 ### Wohnen (`living`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `sofa-3` | Sofa, 3-Sitzer | 220 × 92 × 85 |
-| `sofa-2` | Sofa, 2-Sitzer | 165 × 90 × 85 |
-| `corner-sofa` | Ecksofa | 260 × 180 × 85 |
-| `armchair` | Ledersessel | 85 × 85 × 90 |
-| `armchair-fabric` | Sessel | 80 × 82 × 95 |
-| `pouf` | Pouf | 50 × 50 × 42 |
-| `coffee-table` | Couchtisch | 110 × 60 × 42 |
-| `coffee-table-round` | Couchtisch, rund | 80 × 80 × 40 |
-| `tv-board` | TV-Board mit Fernseher | 180 × 45 × 125 |
-| `tv-wall` | Fernseher an der Wand | 145 × 5 × 84 (Höhe über Boden 100) |
-| `bookshelf` | Bücherregal | 100 × 35 × 200 |
-| `sideboard` | Sideboard | 180 × 45 × 80 |
-| `dining-table` | Esstisch | 160 × 90 × 75 |
-| `round-table` | Esstisch, rund | 110 × 110 × 75 |
-| `chair` | Stuhl | 45 × 50 × 90 |
-| `bench` | Sitzbank | 140 × 40 × 46 |
-| `rug` | Teppich | 200 × 140 × 1 |
-| `rug-round` | Teppich, rund | 160 × 160 × 1 |
-| `fireplace-stove` | Kaminofen | 55 × 45 × 110 |
-| `piano` | Klavier | 150 × 60 × 125 |
-| `shelf-open` | Regal ohne Bücher | 80 × 35 × 180 |
-| `shelf-open-oak` | Regal ohne Bücher, Eiche | 120 × 35 × 180 |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `sofa-3` | Sofa, 3-Sitzer | 220 × 92 × 85 |  |
+| `sofa-2` | Sofa, 2-Sitzer | 165 × 90 × 85 |  |
+| `corner-sofa` | Ecksofa | 260 × 180 × 85 |  |
+| `armchair` | Ledersessel | 85 × 85 × 90 |  |
+| `armchair-fabric` | Sessel | 80 × 82 × 95 |  |
+| `pouf` | Pouf | 50 × 50 × 42 |  |
+| `coffee-table` | Couchtisch | 110 × 60 × 42 |  |
+| `coffee-table-round` | Couchtisch, rund | 80 × 80 × 40 |  |
+| `tv-board` | TV-Board mit Fernseher | 180 × 45 × 125 |  |
+| `tv-wall` | Fernseher an der Wand | 145 × 5 × 84 (Höhe über Boden 100) |  |
+| `bookshelf` | Bücherregal | 100 × 35 × 200 |  |
+| `sideboard` | Sideboard | 180 × 45 × 80 |  |
+| `dining-table` | Esstisch | 160 × 90 × 75 |  |
+| `round-table` | Esstisch, rund | 110 × 110 × 75 |  |
+| `chair` | Stuhl | 45 × 50 × 90 |  |
+| `bench` | Sitzbank | 140 × 40 × 46 |  |
+| `rug` | Teppich | 200 × 140 × 1 |  |
+| `rug-round` | Teppich, rund | 160 × 160 × 1 |  |
+| `fireplace-stove` | Kaminofen | 55 × 45 × 110 |  |
+| `piano` | Klavier | 150 × 60 × 125 |  |
+| `shelf-open` | Regal ohne Bücher | 80 × 35 × 180 | leer, offenes Regal, Schrank; Seitenwände weglassbar (`openSides`) |
+| `shelf-open-oak` | Regal ohne Bücher, Eiche | 120 × 35 × 180 | leer, offenes Regal, Schrank, Holz; Seitenwände weglassbar (`openSides`) |
+| `shelf-corner` | Eckregal | 100 × 100 × 180 | Ecke, Regal, L-Form, Eckschrank, leer; Seitenwände weglassbar (`openSides`) |
+| `shelf-corner-oak` | Eckregal, Eiche | 100 × 100 × 180 | Ecke, Regal, L-Form, Eckschrank, leer, Holz; Seitenwände weglassbar (`openSides`) |
 
 ### Schlafen (`sleeping`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `double-bed` | Doppelbett | 180 × 205 × 95 |
-| `single-bed` | Einzelbett | 90 × 205 × 95 |
-| `boxspring-bed` | Boxspringbett | 180 × 210 × 120 |
-| `bunk-bed` | Etagenbett | 100 × 208 × 165 |
-| `nightstand` | Nachttisch | 45 × 40 × 50 |
-| `wardrobe` | Kleiderschrank | 200 × 60 × 220 |
-| `wardrobe-sliding` | Schwebetürenschrank | 220 × 65 × 230 |
-| `dresser` | Kommode | 120 × 50 × 85 |
-| `crib` | Kinderbett | 75 × 145 × 90 |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `double-bed` | Doppelbett | 180 × 205 × 95 |  |
+| `single-bed` | Einzelbett | 90 × 205 × 95 |  |
+| `boxspring-bed` | Boxspringbett | 180 × 210 × 120 |  |
+| `bunk-bed` | Etagenbett | 100 × 208 × 165 |  |
+| `nightstand` | Nachttisch | 45 × 40 × 50 |  |
+| `wardrobe` | Kleiderschrank | 200 × 60 × 220 |  |
+| `wardrobe-sliding` | Schwebetürenschrank | 220 × 65 × 230 |  |
+| `wardrobe-open` | Kleiderschrank, offen | 160 × 55 × 210 | Kleiderstange, offen, Ankleide, Garderobe, begehbar, Regal; Seitenwände weglassbar (`openSides`) |
+| `wardrobe-open-white` | Kleiderschrank, offen, weiß | 160 × 55 × 210 | Kleiderstange, offen, Ankleide, Garderobe, begehbar, Regal; Seitenwände weglassbar (`openSides`) |
+| `wardrobe-open-corner` | Kleiderschrank, offen, Ecke | 170 × 170 × 210 | Kleiderstange, offen, Ankleide, Ecke, Eckschrank, L-Form, begehbar; Seitenwände weglassbar (`openSides`) |
+| `dresser` | Kommode | 120 × 50 × 85 |  |
+| `crib` | Kinderbett | 75 × 145 × 90 |  |
 
 ### Küche (`kitchen`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `kitchen-base` | Unterschrank | 60 × 60 × 90 |
-| `kitchen-drawers` | Schubladenschrank | 60 × 60 × 90 |
-| `kitchen-sink` | Spüle | 80 × 60 × 112 |
-| `stove` | Herd mit Kochfeld | 60 × 60 × 91 |
-| `dishwasher` | Geschirrspüler | 60 × 60 × 90 |
-| `fridge` | Kühlschrank | 60 × 68 × 200 |
-| `tall-cabinet` | Hochschrank | 60 × 60 × 220 |
-| `tall-oven` | Hochschrank mit Backofen | 60 × 60 × 220 |
-| `wall-cabinet` | Oberschrank | 80 × 35 × 70 (Höhe über Boden 145) |
-| `range-hood` | Dunstabzugshaube | 60 × 50 × 90 (Höhe über Boden 150) |
-| `kitchen-island` | Kücheninsel | 180 × 90 × 92 |
-| `kitchen-corner` | Eckunterschrank | 110 × 110 × 90 |
-| `kitchen-row` | Küchenzeile, komplett | 300 × 65 × 220 |
-| `bar-stool` | Barhocker | 40 × 40 × 75 |
-| `fridge-side-by-side` | Side-by-Side-Kühlschrank | 91 × 72 × 178 |
-| `cooktop-induction` | Induktionskochfeld mit Schubladen | 80 × 60 × 91 |
-| `cooktop-downdraft` | Kochfeld mit Muldenlüfter | 80 × 60 × 91 |
-| `tall-fridge-cabinet` | Hochschrank mit Einbaukühlschrank | 60 × 60 × 220 |
-| `tall-cabinet-double` | Hochschrank, doppelt | 120 × 60 × 220 |
-| `wall-cabinet-glass` | Oberschrank mit Glastür | 60 × 35 × 70 (Höhe über Boden 145) |
-| `wall-shelf-kitchen` | Wandboard mit Gläsern | 80 × 25 × 28 (Höhe über Boden 144) |
-| `kitchen-island-flush` | Kücheninsel ohne Überstand | 180 × 90 × 92 |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `kitchen-base` | Unterschrank | 60 × 60 × 90 |  |
+| `kitchen-drawers` | Schubladenschrank | 60 × 60 × 90 |  |
+| `kitchen-sink` | Spüle | 80 × 60 × 112 |  |
+| `stove` | Herd mit Kochfeld | 60 × 60 × 91 |  |
+| `dishwasher` | Geschirrspüler | 60 × 60 × 90 |  |
+| `fridge` | Kühlschrank | 60 × 68 × 200 |  |
+| `tall-cabinet` | Hochschrank | 60 × 60 × 220 |  |
+| `tall-oven` | Hochschrank mit Backofen | 60 × 60 × 220 |  |
+| `wall-cabinet` | Oberschrank | 80 × 35 × 70 (Höhe über Boden 145) |  |
+| `range-hood` | Dunstabzugshaube | 60 × 50 × 90 (Höhe über Boden 150) |  |
+| `kitchen-island` | Kücheninsel | 180 × 90 × 92 |  |
+| `kitchen-corner` | Eckunterschrank | 110 × 110 × 90 |  |
+| `kitchen-row` | Küchenzeile, komplett | 300 × 65 × 220 |  |
+| `bar-stool` | Barhocker | 40 × 40 × 75 |  |
+| `fridge-side-by-side` | Side-by-Side-Kühlschrank | 91 × 72 × 178 | Kühlschrank, Side by Side, amerikanisch, zwei Türen, Eiswürfel, Kühl-Gefrier-Kombination |
+| `cooktop-induction` | Induktionskochfeld mit Schubladen | 80 × 60 × 91 |  |
+| `cooktop-downdraft` | Kochfeld mit Muldenlüfter | 80 × 60 × 91 |  |
+| `tall-fridge-cabinet` | Hochschrank mit Einbaukühlschrank | 60 × 60 × 220 |  |
+| `tall-cabinet-double` | Hochschrank, doppelt | 120 × 60 × 220 |  |
+| `wall-cabinet-glass` | Oberschrank mit Glastür | 60 × 35 × 70 (Höhe über Boden 145) |  |
+| `wall-shelf-kitchen` | Wandboard mit Gläsern | 80 × 25 × 28 (Höhe über Boden 144) |  |
+| `kitchen-island-flush` | Kücheninsel ohne Überstand | 180 × 90 × 92 |  |
+| `wall-table` | Wandklapptisch | 80 × 60 × 75 | Klapptisch, Tisch, klappbar, Esstisch, Wandtisch; umschaltbar zu `wall-table-folded` |
+| `wall-table-folded` | Wandklapptisch, zugeklappt | 80 × 60 × 75 | Klapptisch, Tisch, klappbar, Wandtisch; umschaltbar zu `wall-table` |
+| `fridge-french-door` | Kühlschrank mit Doppeltür (French Door) | 91 × 74 × 178 | Kühlschrank, Side by Side, amerikanisch, Doppeltür, Kühl-Gefrier-Kombination |
 
 ### Bad (`bath`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `toilet` | WC | 40 × 62 × 80 |
-| `toilet-wall` | WC, wandhängend | 38 × 58 × 116 |
-| `washbasin` | Waschtisch | 70 × 48 × 103 |
-| `washbasin-double` | Doppelwaschtisch | 140 × 50 × 103 |
-| `handbasin` | Handwaschbecken | 45 × 32 × 100 |
-| `bathtub` | Badewanne | 170 × 75 × 70 |
-| `bathtub-corner` | Eckbadewanne | 140 × 140 × 70 |
-| `bathtub-freestanding` | Freistehende Badewanne | 175 × 80 × 60 |
-| `bath-tap-floor` | Standarmatur | 25 × 25 × 110 |
-| `shower` | Dusche | 90 × 90 × 200 |
-| `shower-walkin` | Walk-in-Dusche | 140 × 90 × 200 |
-| `washing-machine` | Waschmaschine | 60 × 60 × 85 |
-| `towel-radiator` | Handtuchheizkörper | 50 × 12 × 120 (Höhe über Boden 20) |
-| `mirror-cabinet` | Spiegelschrank | 80 × 15 × 70 (Höhe über Boden 130) |
-| `bath-tall-cabinet` | Hochschrank Bad | 40 × 33 × 170 |
-| `bath-mat` | Badvorleger | 80 × 50 × 1.5 |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `toilet` | WC | 40 × 62 × 80 |  |
+| `toilet-wall` | WC, wandhängend | 38 × 58 × 116 |  |
+| `washbasin` | Waschtisch mit Unterschrank, hängend | 70 × 48 × 103 | Waschbecken, Unterschrank, Waschtisch |
+| `washbasin-double` | Doppelwaschtisch | 140 × 50 × 103 |  |
+| `washbasin-vanity` | Waschtisch mit Unterschrank, stehend | 80 × 48 × 112 | Waschbecken, Unterschrank, Aufsatzbecken, Waschtisch |
+| `handbasin` | Handwaschbecken | 45 × 32 × 100 |  |
+| `bathtub` | Badewanne | 170 × 75 × 70 |  |
+| `bathtub-corner` | Eckbadewanne | 140 × 140 × 70 |  |
+| `bathtub-freestanding` | Freistehende Badewanne | 175 × 80 × 60 |  |
+| `bath-tap-floor` | Standarmatur | 25 × 25 × 110 |  |
+| `shower` | Dusche | 90 × 90 × 200 |  |
+| `shower-walkin` | Walk-in-Dusche | 140 × 90 × 200 |  |
+| `washing-machine` | Waschmaschine | 60 × 60 × 85 |  |
+| `towel-radiator` | Handtuchheizkörper | 50 × 12 × 120 (Höhe über Boden 20) |  |
+| `mirror-cabinet` | Spiegelschrank | 80 × 15 × 70 (Höhe über Boden 130) |  |
+| `bath-tall-cabinet` | Hochschrank Bad | 40 × 33 × 170 |  |
+| `bath-mat` | Badvorleger | 80 × 50 × 1.5 |  |
 
 ### Büro (`office`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `desk` | Schreibtisch | 140 × 70 × 75 |
-| `standing-desk` | Sitz-Steh-Schreibtisch | 160 × 80 × 75 |
-| `office-chair` | Bürostuhl | 62 × 62 × 110 |
-| `office-shelf` | Regal | 80 × 40 × 180 |
-| `file-cabinet` | Rollcontainer | 42 × 58 × 60 |
-| `monitor` | Bildschirm | 62 × 22 × 46 (Höhe über Boden 75) |
-| `laptop` | Laptop | 34 × 24 × 24 (Höhe über Boden 75) |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `desk` | Schreibtisch | 140 × 70 × 75 |  |
+| `standing-desk` | Sitz-Steh-Schreibtisch | 160 × 80 × 75 |  |
+| `office-chair` | Bürostuhl | 62 × 62 × 110 |  |
+| `office-shelf` | Regal | 80 × 40 × 180 |  |
+| `file-cabinet` | Rollcontainer | 42 × 58 × 60 |  |
+| `monitor` | Bildschirm | 62 × 22 × 46 (Höhe über Boden 75) |  |
+| `laptop` | Laptop | 34 × 24 × 24 (Höhe über Boden 75) |  |
 
 ### Beleuchtung (`lighting`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `floor-lamp` | Stehlampe | 40 × 40 × 165 |
-| `table-lamp` | Tischlampe | 28 × 28 × 48 |
-| `ceiling-lamp` | Deckenleuchte | 45 × 45 × 12 (Höhe über Boden 238) |
-| `pendant-lamp` | Pendelleuchte | 40 × 40 × 90 (Höhe über Boden 160) |
-| `wall-lamp` | Wandleuchte | 20 × 16 × 22 (Höhe über Boden 180) |
-| `arc-lamp` | Bogenleuchte | 40 × 180 × 210 |
-| `spot-rail` | Strahlerschiene | 120 × 12 × 22 (Höhe über Boden 228) |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `floor-lamp` | Stehlampe | 40 × 40 × 165 |  |
+| `table-lamp` | Tischlampe | 28 × 28 × 48 |  |
+| `ceiling-lamp` | Deckenleuchte | 45 × 45 × 12 (Höhe über Boden 238) |  |
+| `pendant-lamp` | Pendelleuchte | 40 × 40 × 90 (Höhe über Boden 160) |  |
+| `wall-lamp` | Wandleuchte | 20 × 16 × 22 (Höhe über Boden 180) |  |
+| `arc-lamp` | Bogenleuchte | 40 × 180 × 210 |  |
+| `spot-rail` | Strahlerschiene | 120 × 12 × 22 (Höhe über Boden 228) |  |
 
 ### Pflanzen & Deko (`decor`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `plant-large` | Zimmerpflanze, groß | 60 × 60 × 160 |
-| `plant-small` | Zimmerpflanze, klein | 32 × 32 × 60 |
-| `plant-monstera` | Monstera | 90 × 90 × 140 |
-| `cactus` | Kaktus | 30 × 30 × 90 |
-| `vase-branches` | Vase mit Zweigen | 40 × 40 × 120 |
-| `fruit-bowl` | Obstschale | 30 × 30 × 13 (Höhe über Boden 75) |
-| `mirror` | Spiegel | 60 × 4 × 160 (Höhe über Boden 20) |
-| `mirror-round` | Spiegel, rund | 70 × 4 × 70 (Höhe über Boden 120) |
-| `picture` | Bild | 80 × 3 × 60 (Höhe über Boden 130) |
-| `wall-clock` | Wanduhr | 35 × 4 × 35 (Höhe über Boden 180) |
-| `curtain` | Vorhang | 150 × 12 × 250 |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `plant-large` | Zimmerpflanze, groß | 60 × 60 × 160 |  |
+| `plant-small` | Zimmerpflanze, klein | 32 × 32 × 60 |  |
+| `plant-monstera` | Monstera | 90 × 90 × 140 |  |
+| `cactus` | Kaktus | 30 × 30 × 90 |  |
+| `vase-branches` | Vase mit Zweigen | 40 × 40 × 120 |  |
+| `fruit-bowl` | Obstschale | 30 × 30 × 13 (Höhe über Boden 75) |  |
+| `mirror` | Spiegel | 60 × 4 × 160 (Höhe über Boden 20) |  |
+| `mirror-round` | Spiegel, rund | 70 × 4 × 70 (Höhe über Boden 120) |  |
+| `picture` | Bild | 80 × 3 × 60 (Höhe über Boden 130) |  |
+| `wall-clock` | Wanduhr | 35 × 4 × 35 (Höhe über Boden 180) |  |
+| `curtain` | Vorhang | 150 × 12 × 250 |  |
 
 ### Technik & Haushalt (`utility`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `inverter` | Wechselrichter (PV) | 52 × 20 × 68 (Höhe über Boden 114) |
-| `home-battery` | Batteriespeicher | 62 × 26 × 125 |
-| `meter-cabinet` | Zählerschrank / Verteilerkasten | 80 × 22 × 110 (Höhe über Boden 50) |
-| `distribution-box` | Unterverteilung (klein) | 40 × 12 × 50 (Höhe über Boden 140) |
-| `heat-pump` | Wärmepumpe, Außengerät | 110 × 45 × 95 |
-| `robot-vacuum` | Saugroboter mit Station | 38 × 50 × 42 |
-| `drying-rack` | Wäscheständer | 180 × 58 × 100 |
-| `dryer` | Wäschetrockner | 60 × 62 × 85 |
-| `attic-ladder` | Bodentreppe (ausgeklappt) | 70 × 150 × 250 |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `inverter` | Wechselrichter (PV) | 52 × 20 × 68 (Höhe über Boden 114) | Photovoltaik, Solar, PV |
+| `home-battery` | Batteriespeicher | 62 × 26 × 125 | Stromspeicher, PV-Speicher, Akku, Solar |
+| `meter-cabinet` | Zählerschrank / Verteilerkasten | 80 × 22 × 110 (Höhe über Boden 50) | Sicherungskasten, Stromkasten, Hausanschluss |
+| `distribution-box` | Unterverteilung (klein) | 40 × 12 × 50 (Höhe über Boden 140) | Sicherungskasten, Sicherungen |
+| `heat-pump` | Wärmepumpe, Außengerät | 110 × 45 × 95 | Heizung, Luftwärmepumpe, Außeneinheit, WP |
+| `heat-pump-indoor` | Wärmepumpe, Innengerät mit Speicher | 60 × 70 × 200 | Heizung, Hydraulikmodul, Innenteil, Inneneinheit, WP, Hydraulikturm |
+| `heat-pump-indoor-wall` | Wärmepumpe, Innengerät (Wand) | 45 × 35 × 80 (Höhe über Boden 110) | Heizung, Hydraulikmodul, Inneneinheit, WP |
+| `hot-water-tank` | Warmwasserspeicher | 65 × 68 × 185 | Boiler, Pufferspeicher, Speicher, Warmwasser, Heizung |
+| `ventilation-unit` | Lüftungsanlage, Zentralgerät | 60 × 55 × 160 (Höhe über Boden 90) | Lüftung, KWL, Wohnraumlüftung, Wärmerückgewinnung, Lüftungsgerät |
+| `ventilation-valve` | Lüftungsventil (Decke) | 20 × 20 × 5 (Höhe über Boden 245) | Lüftung, KWL, Tellerventil, Zuluft, Abluft |
+| `ventilation-wall` | Lüfter, dezentral (Wand) | 30 × 8 × 30 (Höhe über Boden 200) | Lüftung, Wohnraumlüftung, Pendellüfter, Lüftungsgerät |
+| `robot-vacuum` | Saugroboter mit Station | 38 × 50 × 42 |  |
+| `drying-rack` | Wäscheständer | 180 × 58 × 100 |  |
+| `dryer` | Wäschetrockner | 60 × 62 × 85 |  |
+| `attic-ladder` | Dachbodentreppe (ausgeklappt) | 70 × 150 × 250 | Bodentreppe, Speichertreppe, Klapptreppe, Treppe, Dachboden, Leiter, Bodenluke |
 
 ### Garten & Außen (`outdoor`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `garden-table` | Gartentisch | 150 × 90 × 74 |
-| `garden-chair` | Gartenstuhl | 55 × 58 × 88 |
-| `garden-bench` | Gartenbank | 150 × 62 × 85 |
-| `lounger` | Sonnenliege | 70 × 195 × 75 |
-| `parasol` | Sonnenschirm | 250 × 250 × 245 |
-| `tree` | Baum | 320 × 320 × 520 |
-| `shrub` | Strauch | 120 × 120 × 100 |
-| `hedge` | Hecke | 200 × 60 × 150 |
-| `grill` | Grill | 60 × 55 × 100 |
-| `raised-bed` | Hochbeet | 120 × 80 × 95 |
-| `planter` | Pflanzkübel | 60 × 60 × 110 |
-| `fire-bowl` | Feuerschale | 80 × 80 × 50 |
-| `pool-round` | Aufstellpool, rund | 366 × 366 × 107 |
-| `bins` | Mülltonnen | 130 × 75 × 107 |
-| `garden-shed` | Gartenhaus | 250 × 210 × 232 |
-| `hedge-low` | Hecke, niedrig (Buchs) | 150 × 40 × 60 |
-| `privacy-screen` | Sichtschutz, Holz | 180 × 9 × 180 |
-| `lawn-mower` | Rasenmäher | 55 × 150 × 100 |
-| `robot-mower` | Mähroboter mit Ladestation | 62 × 100 × 32 |
-| `wheelbarrow` | Schubkarre | 65 × 145 × 70 |
-| `garden-tools` | Gartengeräte am Wandhalter | 110 × 22 × 175 |
-| `tool-shed` | Geräteschuppen, Metall | 210 × 130 × 200 |
-| `garden-house-modern` | Gartenhaus, modern (Flachdach) | 400 × 300 × 250 |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `garden-table` | Gartentisch | 150 × 90 × 74 |  |
+| `garden-chair` | Gartenstuhl | 55 × 58 × 88 |  |
+| `garden-bench` | Gartenbank | 150 × 62 × 85 |  |
+| `lounger` | Sonnenliege | 70 × 195 × 75 |  |
+| `parasol` | Sonnenschirm | 250 × 250 × 245 |  |
+| `tree` | Baum | 320 × 320 × 520 |  |
+| `shrub` | Strauch | 120 × 120 × 100 |  |
+| `hedge` | Hecke | 200 × 60 × 150 |  |
+| `hedge-low` | Hecke, niedrig (Buchs) | 150 × 40 × 60 |  |
+| `grill` | Grill | 60 × 55 × 100 |  |
+| `raised-bed` | Hochbeet | 120 × 80 × 95 |  |
+| `planter` | Pflanzkübel | 60 × 60 × 110 |  |
+| `fire-bowl` | Feuerschale | 80 × 80 × 50 |  |
+| `pool-round` | Aufstellpool, rund | 366 × 366 × 107 |  |
+| `bins` | Mülltonnen | 130 × 75 × 107 |  |
+| `garden-shed` | Gartenhaus | 250 × 210 × 232 |  |
+| `privacy-screen` | Sichtschutz, Holz | 180 × 9 × 180 |  |
+| `lawn-mower` | Rasenmäher | 55 × 150 × 100 |  |
+| `robot-mower` | Mähroboter mit Ladestation | 62 × 100 × 32 |  |
+| `wheelbarrow` | Schubkarre | 65 × 145 × 70 |  |
+| `garden-tools` | Gartengeräte am Wandhalter | 110 × 22 × 175 |  |
+| `tool-shed` | Geräteschuppen, Metall | 210 × 130 × 200 |  |
+| `garden-house-modern` | Gartenhaus, modern (Flachdach) | 400 × 300 × 250 |  |
 
 ### Garage & Auto (`garage`)
 
-Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür im Design `garage`. Autos zeigen mit der Front nach +y (bei `rotation: 0` nach unten im Plan).
+Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür im Design `garage`. Autos und Fahrräder zeigen mit der Front nach +y (bei `rotation: 0` nach unten im Plan).
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `car-small` | Kleinwagen | 170 × 385 × 150 |
-| `car-estate` | Kombi | 185 × 480 × 150 |
-| `car-suv` | SUV | 192 × 470 × 170 |
-| `carport-single` | Carport | 320 × 520 × 240 |
-| `carport-double` | Doppelcarport | 600 × 520 × 240 |
-| `wallbox` | Wallbox | 26 × 14 × 40 (Höhe über Boden 100) |
-| `garage-shelf` | Schwerlastregal | 180 × 50 × 200 |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `car-small` | Kleinwagen | 170 × 385 × 150 |  |
+| `car-estate` | Kombi | 185 × 480 × 150 |  |
+| `car-suv` | SUV | 192 × 470 × 170 |  |
+| `carport-single` | Carport | 320 × 520 × 240 |  |
+| `carport-double` | Doppelcarport | 600 × 520 × 240 |  |
+| `wallbox` | Wallbox | 26 × 14 × 40 (Höhe über Boden 100) |  |
+| `garage-shelf` | Schwerlastregal | 180 × 50 × 200 |  |
+| `bicycle` | Fahrrad | 60 × 180 × 100 | Rad, Bike, Fahrräder |
+| `e-bike` | E-Bike | 60 × 180 × 100 | Fahrrad, Pedelec, Rad, Elektrofahrrad |
 
 ### Treppen (`stairs`)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `stair-straight` | Gerade Treppe | 100 × 375 × 275 |
-| `stair-l-left` | L-Treppe, nach links | 275 × 275 × 275 |
-| `stair-l-right` | L-Treppe, nach rechts | 275 × 275 × 275 |
-| `stair-spiral` | Wendeltreppe | 170 × 170 × 275 |
-| `stair-custom` | Treppe nach Maß (ab Format 7) | aus `stair` berechnet, siehe Abschnitt 6 |
+Eine ausklappbare **Dachbodentreppe** ist keine Treppe ins nächste Geschoss, sondern ein Gegenstand: `attic-ladder` (Kategorie Technik & Haushalt).
+
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `stair-straight` | Gerade Treppe | 100 × 375 × 275 |  |
+| `stair-l-left` | L-Treppe, nach links | 275 × 275 × 275 |  |
+| `stair-l-right` | L-Treppe, nach rechts | 275 × 275 × 275 |  |
+| `stair-spiral` | Wendeltreppe | 170 × 170 × 275 |  |
+| `stair-custom` | Treppe nach Maß (mit Podest) (ab Format 7) | aus `stair` berechnet, siehe Abschnitt 6 |  |
 
 ### Platzhalter (`placeholder`, ab Format 7)
 
-| catalogId | Name | B × T × H (cm) |
-|---|---|---|
-| `placeholder` | Platzhalter, eckig | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |
-| `placeholder-round` | Platzhalter, rund | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |
-
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
+|---|---|---|---|
+| `placeholder` | Platzhalter, eckig | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |  |
+| `placeholder-round` | Platzhalter, rund | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |  |
 
 ## 11. Prüfen und Fehler
 
@@ -471,7 +495,7 @@ Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateie
 3. Geschosshöhe = Fußboden bis Fußboden (z. B. 280), Wandhöhe = lichte Raumhöhe (z. B. 255).
 4. Türen/Fenster: `offset` = Abstand vom `start` der Wand bis zur **Mitte** der Öffnung. Öffnungsrichtung mit `swingFlipped` nach der Regel in Abschnitt 4 bestimmen. **Garagentor: `swingFlipped` weglassen.** Schiebetüren als bodentiefes Fenster.
 5. Räume benennen (`rooms` mit grobem Polygon im Raum).
-6. Möbel nur mit Ids aus dem Katalog; Vorderseite zeigt bei `rotation: 0` nach unten. Seitenverkehrte Möbel (z. B. Ecksofa) mit `mirrored: true`. Alles andere als **Platzhalter** (`placeholder` mit `label`), nicht als verzerrtes Möbel.
+6. Möbel nur mit Ids aus dem Katalog; Vorderseite zeigt bei `rotation: 0` nach unten. Seitenverkehrte Möbel (z. B. Ecksofa) mit `mirrored: true`. **Vor jedem Platzhalter den ganzen Katalog durchsuchen** (Namen und „Auch gesucht als“, alle Kategorien; z. B. Dachbodentreppe = `attic-ladder` unter Technik & Haushalt). Nur was es wirklich nicht gibt als **Platzhalter** (`placeholder` mit `label`), nicht als verzerrtes Möbel.
 7. Treppen aus echten Plänen als **`stair-custom`** mit den Maßen aus dem Plan (Laufbreite, Steigungen, Auftritt, Podest), **ohne `scale`**. Grundfläche mit den Formeln aus Abschnitt 6 nachrechnen und mit dem Treppenhaus im Plan vergleichen. Treppe im unteren Geschoss, unterste Stufe vorne (+y bei `rotation: 0`). Das Loch im oberen Geschoss und sein Geländer entstehen von selbst, keine eigenen Geländer-Möbel dafür setzen.
 8. Mehrere Geschosse: `elevation` stapeln, Dach nur beim obersten. Eingeschossige Anbauten bekommen ihr Flachdach automatisch.
 9. Komplette Datei in **einem** JSON-Codeblock ausgeben.

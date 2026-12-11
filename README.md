@@ -20,9 +20,9 @@ Kostenlos · keine Anmeldung · funktioniert offline · auf Wunsch mit deinem ec
 
 - **Zeichnen:** Wände, Türen (auch Haustür, Schiebetür, Hebeschiebetür, Garagentor) und Fenster mit Rahmenfarben, Räume mit m², mehrere Stockwerke, Treppen nach Maß mit Geländer, Dach (Sattel-, Pult-, Flachdach) mit Solarmodulen und Ertrag; „Automatisch belegen“ füllt die sonnigen Dachflächen mit Randabstand, eigene Module mit Maßen und Watt, auf dem Flachdach liegend oder aufgeständert (Süd 15° oder Ost-West 10°)
 - **Anbauten:** Ein Gebäudeteil, über dem kein weiteres Geschoss steht (z. B. eine eingeschossige Einliegerwohnung neben dem zweigeschossigen Haus), bekommt ein eigenes Dach: schlichtes Flachdach, Pult-, Sattel- oder Flachdach mit Attika, ohne Überstand zur Hauswand hin, und ebenfalls mit Solarmodulen. Einstellen im Panel des unteren Geschosses unter „Dach des Anbaus“
-- **Einrichten:** rund 125 Möbel und Gegenstände von Wohnen bis Garage & Auto, Platzhalter für alles andere, Farben und Materialien für jede Fläche
+- **Einrichten:** rund 145 Möbel und Gegenstände von Wohnen bis Garage & Auto (z. B. Wandklapptisch zum Auf- und Zuklappen, Fahrrad, Wärmepumpe innen und außen, Lüftungsanlage, offene Kleiderschränke), Platzhalter für alles andere, Farben und Materialien für jede Fläche. Die Suche findet auch andere Wörter (z. B. „Dachbodentreppe“, „KWL“). Offene Regale und Kleiderschränke lassen sich ohne Seitenwand an ein Eckregal anschließen
 - **Garten und Gelände:** Rasen, Terrasse, Wege, Teich, Hecken, Bäume, Hanglage mit Höhenlinien (Höhenpunkte setzt du unter „Grundstück“ bzw. im Panel bei „Gelände“), Straßen und Nachbarhäuser
-- **3D:** „Planung“ (schlicht) oder „Realistisch“ mit Fotomaterialien, Sonne nach Tageszeit, Lampen und Schatten; Fotomodus
+- **3D:** „Planung“ (schlicht) oder „Realistisch“ mit Fotomaterialien, Sonne nach Tageszeit, Lampen und Schatten, echten Spiegelungen in Spiegeln (je nach Qualitätsstufe, in VR aus); Fotomodus
 - **Begehen:** in Ich-Perspektive durchs Haus, Treppen hinauf, Türen öffnen, auf Stühle, Sofas, Bänke und Betten setzen; auch in VR mit Meta Quest
 - **Echtes Grundstück (Online-Modus, nur Hessen):** Adresse oder Flurstück eingeben, die amtliche Grenze, Nachbarhäuser, Straßen, Luftbild und Geländehöhen kommen in den Plan. Ein kleiner Assistent führt durch Grundstück, Geländehöhen und Luftbild; jede Seite zeigt deine Eingabe und das gefundene Flurstück zur Bestätigung, der Pfeil oben links geht einen Schritt zurück
 - **Speichern:** automatisch im Browser, als Datei, Export als PNG, PDF oder 3D-Modell (glTF)
@@ -121,7 +121,7 @@ npm run build:single   # eine einzelne HTML-Datei in dist-single/
 
 - **Veröffentlichung:** Jeder Push auf `main` wird von `.github/workflows/deploy.yml` getestet, gebaut und auf GitHub Pages veröffentlicht. Der Service Worker bekommt bei jedem Build einen neuen Cache-Namen; `securityPolicyPlugin.ts` setzt die Content Security Policy aus der Server-Liste in `src/io/online/onlineFetch.ts`.
 - **Stand:** Alle geplanten Bausteine sind fertig (Grundriss, Stockwerke, Treppen, Dach, Garten und Gelände, Möbel, beide 3D-Darstellungen, Begehen, VR, Export, Web-App, Online-Modus). Jetzt geht es um Verbesserungen und neue Wünsche.
-- **Grundsätze:** Ein Datenmodell ist die einzige Wahrheit, Plan und 3D werden daraus erzeugt. Jede Änderung ist ein Befehl (Rückgängig/Wiederholen). Dateien haben eine Versionsnummer (zurzeit **15**), ältere werden beim Öffnen umgewandelt. Einheit Zentimeter, x nach rechts, y nach unten.
+- **Grundsätze:** Ein Datenmodell ist die einzige Wahrheit, Plan und 3D werden daraus erzeugt. Jede Änderung ist ein Befehl (Rückgängig/Wiederholen). Dateien haben eine Versionsnummer (zurzeit **16**), ältere werden beim Öffnen umgewandelt. Einheit Zentimeter, x nach rechts, y nach unten.
 
 | Ordner | Inhalt |
 | --- | --- |
@@ -134,7 +134,7 @@ npm run build:single   # eine einzelne HTML-Datei in dist-single/
 | `src/pwa` | Web-App: Service Worker, Updates, Bildschirm und Bildschirmtastatur am Handy |
 | `src/utils` | Mathematik, Formatierung, Store, Umrechnung in Kartenkoordinaten |
 | `public` | Manifest, App-Icons, Fotostrukturen (`textures/v1/`) |
-| `docs` | Dateiformat für KI-Assistenten, Beispieldatei, Schema, Bilder für diese Seite |
+| `docs` | Dateiformat für KI-Assistenten (die Möbelliste darin erzeugt `src/io/catalogDocs.ts`; `UPDATE_DOCS=1 npm test` aktualisiert sie), Beispieldatei, Schema, Bilder für diese Seite |
 | `tools` | `prepare_textures.py` zum Aufbereiten der Fotostrukturen (nicht Teil der App) |
 
 ### Quellen und Lizenzen

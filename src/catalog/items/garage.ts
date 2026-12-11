@@ -1,4 +1,4 @@
-import { C, box, disc, item, rbox } from '../parts';
+import { C, beam, box, disc, item, prism, rbox } from '../parts';
 import type { CatalogItem, Part } from '../types';
 
 /**
@@ -119,6 +119,76 @@ function carport(width: number, depth: number, height: number, postColor: string
   ];
 }
 
+/** Spoked bicycle wheel standing upright along y, centered at (y, z), diameter of the tyre in cm. */
+function bicycleWheel(y: number, z: number, diameter: number): Part[] {
+  const r = diameter / 2;
+  const rimR = r - 4.4;
+  const parts: Part[] = [
+    prism(0, y, z - 2.5, diameter, diameter, 5, TYRE, { radius: r, hollow: { rim: 4.5, depth: 0, through: true, radius: r - 4.5 }, pitch: 90, rotation: 90, finish: 'plastic' }),
+    prism(0, y, z - 1.5, rimR * 2, rimR * 2, 3, RIM, { radius: rimR, hollow: { rim: 2.5, depth: 0, through: true, radius: rimR - 2.5 }, pitch: 90, rotation: 90, finish: 'steel' }),
+    disc(0, y, z, 5, 10, C.darkGrey, { rotation: 90 }),
+  ];
+  for (let i = 0; i < 16; i++) {
+    const angle = (i / 16) * Math.PI * 2;
+    const reach = rimR - 2;
+    parts.push(beam(i % 2 ? 1.5 : -1.5, y, z, y + Math.cos(angle) * reach, z + Math.sin(angle) * reach, 0.35, 0.35, C.chrome, { hideInPlan: true }));
+  }
+  return parts;
+}
+
+/**
+ * Bicycle (28 inch wheels) seen from the side along y, front wheel at +y; `electric` adds the battery on
+ * the down tube and the motor at the pedals.
+ */
+function bicycle(frame: string, electric: boolean): Part[] {
+  const wheel = 70;
+  const axle = 55;
+  const hubZ = wheel / 2;
+  const bottomBracket: [number, number] = [-8, 30];
+  const seatCluster: [number, number] = [-22, 78];
+  const headTop: [number, number] = [40, 86];
+  const headBottom: [number, number] = [44, 68];
+  const tube = (from: [number, number], to: [number, number], size: number, x = 0, color = frame): Part =>
+    beam(x, from[0], from[1], to[0], to[1], size, size, color, { finish: 'lacquer' });
+  const parts: Part[] = [
+    ...bicycleWheel(-axle, hubZ, wheel),
+    ...bicycleWheel(axle, hubZ, wheel),
+    tube(bottomBracket, [-24, 84], 3.5),
+    tube(seatCluster, headTop, 3.5),
+    tube(bottomBracket, headBottom, 4),
+    tube(headBottom, [40.5, 88], 4.5),
+    ...[-1, 1].flatMap((side) => [
+      tube(headBottom, [axle, hubZ], 2.2, side * 4.5),
+      tube(bottomBracket, [-axle, hubZ], 2, side * 4),
+      tube(seatCluster, [-axle, hubZ], 1.8, side * 4),
+    ]),
+    // Seat post and saddle, stem and handlebar with grips
+    beam(0, -24, 84, -27, 93, 2.7, 2.7, C.metal),
+    rbox(0, -28, 92, 15, 27, 6, C.black, 2, { finish: 'leather' }),
+    beam(0, 40.5, 88, 38, 95, 3, 3, C.blackMetal),
+    box(0, 36, 95, 58, 3, 3, C.blackMetal),
+    ...[-1, 1].map((side) => rbox(side * 26, 36, 94.6, 8, 3.8, 3.8, C.black, 1.5)),
+    // Drive: chain ring, cranks with pedals, chain to the rear sprocket
+    disc(5.5, bottomBracket[0], bottomBracket[1], 20, 0.8, C.metal, { rotation: 90 }),
+    disc(5.5, -axle, hubZ, 9, 0.8, C.metal, { rotation: 90 }),
+    beam(5.5, bottomBracket[0], bottomBracket[1] + 10, -axle, hubZ + 4.5, 0.6, 0.6, C.darkGrey),
+    beam(5.5, bottomBracket[0], bottomBracket[1] - 10, -axle, hubZ - 4.5, 0.6, 0.6, C.darkGrey),
+    beam(7, bottomBracket[0], bottomBracket[1], 4, 18, 2, 3, C.metal),
+    beam(-7, bottomBracket[0], bottomBracket[1], -20, 42, 2, 3, C.metal),
+    box(11, 4, 17, 8, 5, 2, C.black),
+    box(-11, -20, 41, 8, 5, 2, C.black),
+    // Kickstand on the left
+    beam(-6, -14, 30, -22, 1, 2, 2, C.metal),
+  ];
+  if (electric) {
+    parts.push(
+      beam(0, bottomBracket[0] + 6, bottomBracket[1] + 8, headBottom[0] - 8, headBottom[1] - 3, 7, 6, C.darkGrey, { finish: 'plastic' }),
+      rbox(0, -8, 22, 10, 18, 14, C.darkGrey, 2, { finish: 'plastic' }),
+    );
+  }
+  return parts;
+}
+
 export const GARAGE_ITEMS: CatalogItem[] = [
   item('car-small', 'Kleinwagen', 'garage', [170, 385, 150], car({
     width: 170, length: 385, height: 150, clearance: 16, belt: 93, wheel: 60, axle: 122,
@@ -150,4 +220,6 @@ export const GARAGE_ITEMS: CatalogItem[] = [
     rbox(-30, 0, 63, 60, 38, 34, '#c9a56a', 1),
     rbox(55, 0, 113, 45, 36, 28, '#7c8f6d', 1.5),
   ], { againstWall: true }),
+  item('bicycle', 'Fahrrad', 'garage', [60, 180, 100], bicycle('#2f6f8f', false), { keywords: ['Rad', 'Bike', 'Fahrräder'] }),
+  item('e-bike', 'E-Bike', 'garage', [60, 180, 100], bicycle('#8c3b32', true), { keywords: ['Fahrrad', 'Pedelec', 'Rad', 'Elektrofahrrad'] }),
 ];

@@ -19,7 +19,7 @@ export const PLAN_FORMAT_URL = 'https://github.com/TresZone/Hausplaner/blob/main
 export function formatSummary(): string {
   const catalog = CATEGORIES.map((category) => {
     const items = CATALOG.filter((item) => item.category === category.id)
-      .map((item) => `${item.id} (${item.name}, ${item.width}×${item.depth}×${item.height})`)
+      .map((item) => `${item.id} (${item.name}${item.keywords?.length ? ` – auch: ${item.keywords.join('/')}` : ''}, ${item.width}×${item.depth}×${item.height})`)
       .join('; ');
     return `- ${category.name}: ${items}`;
   }).join('\n');
@@ -42,7 +42,8 @@ export function formatSummary(): string {
     '- Räume (rooms[]) erkennt das Programm selbst aus den Wänden. Für Raumnamen: {"id","name","polygon":[Punkte innerhalb des Raums]}; optional "floorMaterialId", "ceilingMaterialId".',
     '- Möbel (objects[]): {"id","catalogId","position":{"x","y"} (Mitte),"elevation" (cm über Boden, meist 0),"rotation" (Grad, im Uhrzeigersinn; 0 = Vorderseite zeigt nach unten/+y),"scale":{"x":1,"y":1,"z":1}}.',
     '  "mirrored":true spiegelt ein Möbel links/rechts (Ecksofa: lange Seite bei rotation 0 rechts, gespiegelt links).',
-    '  Was es im Katalog nicht gibt (Wärmepumpe, Zählerschrank, Einbauschrank …): "catalogId":"placeholder" mit "label" (Text), optional "color" ("#rrggbb"); Grundmaß 100×100×100, scale = Größe in Metern.',
+    '  Erst den GANZEN Katalog unten durchsuchen (alle Kategorien, Namen und "auch:"-Wörter), z. B. Wärmepumpe = heat-pump/heat-pump-indoor, Lüftung = ventilation-unit, Dachbodentreppe = attic-ladder. Nur was es wirklich nicht gibt (Einbauschrank, Sauna, Kachelofen …): "catalogId":"placeholder" mit "label" (Text), optional "color" ("#rrggbb"); Grundmaß 100×100×100, scale = Größe in Metern.',
+    '  Offene Regale und Kleiderschränke optional "openSides":"left"|"right"|"both" (Seitenwand weglassen, von vorne gesehen), damit sie in einer Ecke ohne Doppelwand ans Eckregal (shelf-corner) oder den Eck-Kleiderschrank (wardrobe-open-corner) anschließen.',
     '  Treppen sind Möbel (Kategorie Treppen) und gehen von vorne (unterste Stufe, +y) nach hinten (−y) nach oben; sie stehen im unteren Stockwerk.',
     '  Treppen aus echten Plänen als "catalogId":"stair-custom" mit "stair":{"shape":"straight"|"l"|"u","turn":"left"|"right","width" (Laufbreite),"risers" (Steigungen),"tread" (Auftritt),"landingAfter" (Steigungen vor dem Podest; gerade: 0 = ohne),"landingDepth" (gerade: Podestlänge, U: Podesttiefe),"gap" (U: Treppenauge)}; bei stair-custom kein "scale" (Grundfläche nur über die Maße, z. B. U: Breite = 2 × width + gap), Katalogtreppen nicht stauchen.',
     `  Treppen optional: "railing" (${STAIR_RAILING_STYLES.join('|')}; Geländer an freien Seiten und um das Treppenloch) und "construction" (${STAIR_CONSTRUCTIONS.join('|')}: massiv, schwebende Stufen, mit Abstellraum).`,

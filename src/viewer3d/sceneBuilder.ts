@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { DEFAULT_MATERIALS } from '../catalog/materials';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Opening, Room, Wall } from '../model/types';
@@ -13,6 +14,7 @@ import type { Materials } from './materials';
 import type { RenderMode } from './renderSettings';
 import type { SurfaceMaterials } from './surfaceMaterials';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
+import { MIRROR_REFLECTOR } from './mirrors';
 import { type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
 import { buildDoorLeaf, buildGarageDoor, buildSlidingDoor, doorFrameGeometry, doorUVs } from './doors';
 import {
@@ -763,5 +765,7 @@ export function disposeGroup(group: THREE.Object3D): void {
     if ((object instanceof THREE.Mesh || object instanceof THREE.Line) && !object.userData[SHARED_GEOMETRY]) {
       object.geometry.dispose();
     }
+    // Mirrors: the reflection texture and its material belong to the reflector alone
+    if (object.userData[MIRROR_REFLECTOR]) (object as Reflector).dispose();
   });
 }

@@ -50,7 +50,7 @@ import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
 import { wallSideRooms, type WallSide } from '../model/surfaces';
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Floor, Id, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, TerrainPoint, Wall } from '../model/types';
+import type { Floor, Id, OpenSides, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, TerrainPoint, Wall } from '../model/types';
 import { groundHeightAt } from '../model/terrain';
 import { boundsOf, pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
@@ -675,6 +675,35 @@ export function mirrorObjects(services: EditorServices, ids: readonly Id[]): voi
     floor.objects.filter((object) => ids.includes(object.id)).map((object) => [object.id, { mirrored: object.mirrored ? undefined : true }]),
   );
   if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Spiegeln'));
+}
+
+/**
+ * Switches items with two states (CatalogItem.toggle), e.g. folds a wall table up or down. Both states
+ * have the same catalog size, so the object keeps its place, size and turn.
+ */
+export function toggleObjects(services: EditorServices, ids: readonly Id[]): void {
+  const floor = activeFloor(services);
+  const changes = new Map<Id, Partial<ObjectProps>>();
+  let label = 'Umschalten';
+  for (const object of floor.objects) {
+    const toggle = ids.includes(object.id) ? findCatalogItem(object.catalogId).toggle : undefined;
+    if (!toggle || findCatalogItem(toggle.id).id !== toggle.id) continue;
+    changes.set(object.id, { catalogId: toggle.id });
+    label = toggle.label;
+  }
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, label));
+}
+
+/** Leaves out the side panels of open shelves and wardrobes (null = both panels again). */
+export function setOpenSides(services: EditorServices, ids: readonly Id[], sides: OpenSides | null): void {
+  const floor = activeFloor(services);
+  const value = sides ?? undefined;
+  const changes = new Map<Id, Partial<ObjectProps>>(
+    floor.objects
+      .filter((object) => ids.includes(object.id) && findCatalogItem(object.catalogId).openSides && object.openSides !== value)
+      .map((object) => [object.id, { openSides: value }]),
+  );
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Seitenwand ändern'));
 }
 
 /** Label of placeholders (empty text removes it). */
