@@ -1,4 +1,4 @@
-import { C, box, cyl, disc, item, lamp, lathe, legs, rbox, seat, taperedLegs } from '../parts';
+import { C, box, cyl, disc, item, lamp, lathe, legs, prism, rbox, seat, taperedLegs } from '../parts';
 import type { CatalogItem, Part } from '../types';
 import { sofa, sofaSeats } from './living';
 
@@ -184,5 +184,57 @@ export const COLLECTION: CatalogItem[] = [
       ...[-52, 52].flatMap((x) => [rbox(x, 7, 29, 102, 70, 14, C.fabricSand, 5), rbox(x, -27, 43, 102, 16, 36, C.linen, 6)]),
     ],
     { seats: [seat(-52, 10, 43), seat(52, 10, 43)] },
+  ),
+  item(
+    'chair-wrap',
+    'Loungesessel mit Rundrücken',
+    'living',
+    [82, 82, 80],
+    [
+      ...taperedLegs(48, 48, 22, 5, C.walnut),
+      cyl(0, 0, 21, 76, 76, 11, C.fabricGreen),
+      prism(0, -34, 24, 58, 12, 56, C.fabricGreen, { radius: 5 }),
+      ...[-1, 1].map((side) => rbox(side * 34, -5, 24, 12, 50, 33, C.fabricGreen, 5)),
+      lathe(0, 7, 32, 63, 66, 13, C.fabricSand, [
+        [0, 0],
+        [0.44, 0],
+        [0.5, 0.23],
+        [0.5, 0.72],
+        [0.48, 0.8],
+        [0.49, 0.85],
+        [0.44, 0.95],
+        [0.34, 1],
+        [0, 0.94],
+      ]),
+    ],
+    { seats: [seat(0, 6, 45)], keywords: ['Clubsessel', 'Lesesessel', 'Bouclé'] },
+  ),
+  item(
+    'table-oval',
+    'Esstisch oval mit Rillenfüßen',
+    'living',
+    [200, 100, 76],
+    [
+      ...[-50, 50].flatMap((x) => [
+        cyl(x, 0, 0, 45, 45, 3, C.darkWood),
+        cyl(x, 0, 3, 44, 44, 67, C.walnut),
+        cyl(x, 0, 70, 42, 42, 2, C.darkWood),
+      ]),
+      cyl(0, 0, 72, 200, 100, 4, C.walnut),
+    ],
+    { keywords: ['Säulentisch', 'Nussbaum', 'Lamellen'] },
+  ),
+  item(
+    'bench-bed',
+    'Bettbank mit Lederrollen',
+    'sleeping',
+    [140, 46, 60],
+    [
+      ...taperedLegs(125, 37, 29, 5, C.walnut),
+      rbox(0, 0, 28, 140, 46, 5, C.walnut, 1.8),
+      rbox(0, 0, 33, 138, 44, 11, C.fabricSand, 5),
+      ...[-60, 60].map((x) => cyl(x, 0, 32, 16, 16, 40, C.leather, { pitch: 90 })),
+    ],
+    { seats: [seat(-29, 0, 44), seat(29, 0, 44)], keywords: ['Polsterbank', 'Sitzbank'] },
   ),
 ];

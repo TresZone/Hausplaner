@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CatalogItem, Part } from '../catalog/types';
+import { place } from './profiles';
 import { C, rbox, cushion } from '../catalog/parts';
 
 const beds = new Set(['boxspring-bed', 'double-bed', 'single-bed', 'bunk-bed']);
@@ -36,8 +37,8 @@ export function quilt(p: Part, cover: Part, detailed: boolean): THREE.BufferGeom
   const w = p.w * 0.01,
     d = p.d * 0.01,
     h = p.h * 0.01;
-  const nx = detailed ? 64 : 26,
-    nz = throwBlanket ? (detailed ? 16 : 8) : detailed ? 56 : 24;
+  const nx = detailed ? 80 : 32,
+    nz = throwBlanket ? (detailed ? 16 : 8) : detailed ? 64 : 28;
   const g = new THREE.BoxGeometry(w, h, d, nx, 2, nz);
   const pos = g.getAttribute('position');
   const uv = g.getAttribute('uv');
@@ -59,18 +60,40 @@ export function quilt(p: Part, cover: Part, detailed: boolean): THREE.BufferGeom
     const roll = 0.024 * Math.exp(-((along + 0.422) ** 2) * 540);
     const tuck = 0.009 * Math.abs(Math.sin(3 * Math.PI * (across + 0.5))) ** 0.35;
     const edge = 0.028 * Math.pow(Math.max(Math.abs(across), Math.abs(along)) * 2, 10);
-    const surface = folds + roll + tuck - edge;
+    // Quilted pockets stitched through both layers. The foot runner rests
+    // on the same down filling and follows the rises between the seams.
+    const cells = cover.w > 115 ? 6 : 3;
+    const seam = Math.min(Math.abs(Math.sin(Math.PI * cells * (across + 0.5))), Math.abs(Math.sin(Math.PI * 5 * (along + 0.5))));
+    const pocket = 0.016 * (1 - Math.exp(-seam * 4.4));
+    const surface = 0.74 * folds + roll + 0.52 * tuck - 0.61 * edge + pocket;
     const hem = (throwBlanket ? 0.007 : 0.016) * rim ** 14;
-    const drape = surface + 0.014 + 0.005 * Math.cos(46 * x - 15 * z);
+    const drape = surface + (cover.z + cover.h - p.z) * 0.01 + 0.002 + 0.002 * Math.cos(46 * x - 15 * z);
     const top = (throwBlanket ? drape : surface) - hem;
     // Keep a minimum thickness even in the deepest fold of a thin bunk duvet.
     const bottom = Math.min((throwBlanket ? drape : 0) + hem, top + h - 0.006);
     const dy = THREE.MathUtils.lerp(bottom, top, t);
     const fx = x * (1 - 0.013 * (1 - middle) * rim ** 8) + 0.004 * Math.sin(19 * z + 8 * x);
     const fz = z * (1 - 0.024 * (1 - middle) * rim ** 9) + 0.009 * Math.sin(13 * x + along);
-    pos.setXYZ(i, fx, (t - 0.5) * h + dy, fz);
+    // Ease the last few cm down the outer corners. Keep the hem inside
+    // the planned footprint and pull the bottom of the quilt under the lip.
+    const fall = Math.abs(across * 2) ** 16;
+    const foot = Math.max(0, along * 2) ** 16;
+    const drop = Math.max(fall * 0.038, foot * 0.031) * (0.8 + 0.2 * Math.cos(21 * x + 7 * z));
+    pos.setXYZ(i, fx, (t - 0.5) * h + dy - drop, fz);
     uv.setXY(i, fx + pos.getY(i) * 0.08, fz + pos.getY(i) * 0.32);
   }
+  // Thread grooves and shadows under the hem without a second material.
+  const tone = new Uint8Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i) / w + 0.5,
+      v = pos.getZ(i) / d + 0.5;
+    const seam = throwBlanket
+      ? Math.min(Math.abs(v - 0.1), Math.abs(v - 0.9)) * 8
+      : Math.min(Math.abs(Math.sin(Math.PI * (p.w > 115 ? 6 : 3) * u)), Math.abs(Math.sin(5 * Math.PI * v)));
+    const value = Math.round(255 * (1 - (throwBlanket ? 0.32 : 0.17) * Math.exp(-seam * 10)));
+    tone.fill(value, 3 * i, 3 * i + 3);
+  }
+  g.setAttribute('color', new THREE.Uint8BufferAttribute(tone, 3, true));
   g.computeVertexNormals();
   g.clearGroups();
   g.translate(p.x * 0.01, (p.z + p.h / 2) * 0.01, p.y * 0.01);
@@ -115,5 +138,54 @@ export function pillow(w: number, h: number, d: number, upright: boolean, seed: 
   g.clearGroups();
   g.computeVertexNormals();
   if (upright) g.rotateX(-Math.PI / 2);
+  return g;
+}
+
+// A hanging garment is narrow along the rail, broad at its shoulders.
+// The same folds work for both runs of an L-shaped fitted wardrobe.
+export function hangingCloth(p: Part, fine: boolean, towel: boolean) {
+  const sideways = p.w < p.d;
+  const w = Math.max(p.w, p.d),
+    thickness = Math.min(p.w, p.d);
+  const g = new THREE.BoxGeometry(w * 0.01, p.h * 0.01, thickness * 0.01, fine ? 22 : 10, fine ? 10 : 5, 1);
+  const pos = g.getAttribute('position'),
+    uv = g.getAttribute('uv');
+  for (let i = 0; i < pos.count; i++) {
+    const u = (pos.getX(i) * 200) / w,
+      t = (pos.getY(i) * 100) / p.h + 0.5;
+    const wave = Math.sin(11 * u + 1.6 * t + p.x) * 0.5 + 0.32 * Math.sin(18 * u - t * 2 + p.y);
+    const fold = wave * (1 - t * 0.54);
+    const shoulder = towel ? 0 : Math.min(0.22, 12 / p.h) * t ** 5 * Math.abs(u) ** 1.35;
+    const x = pos.getX(i) * (towel ? 0.97 : 1 - 0.12 * Math.sin(Math.PI * t) - 0.05 * t);
+    const y = pos.getY(i) - shoulder * p.h * 0.01 + 0.009 * (1 - t) * (1 + fold);
+    const z = pos.getZ(i) * (0.69 - 0.19 * Math.abs(u) ** 10) + fold * (towel ? 0.009 : 0.0022 * thickness);
+    pos.setXYZ(i, x, y, z);
+    uv.setXY(i, Math.abs(g.getAttribute('normal').getX(i)) > 0.5 ? z : x, y);
+  }
+  g.clearGroups();
+  g.computeVertexNormals();
+  if (sideways) g.rotateY(Math.PI / 2);
+  return place(g, p);
+}
+
+// A continuous pleated panel under a curtain rail. Both faces are needed
+// when looking in from the patio or standing between the window and curtain.
+export function curtain(fine: boolean) {
+  const g = new THREE.BoxGeometry(1.48, 2.43, 0.004, fine ? 160 : 72, fine ? 22 : 9, 1);
+  const pos = g.getAttribute('position'),
+    uv = g.getAttribute('uv');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      t = y / 2.43 + 0.5;
+    const wave = (x / 1.48 + 0.5) * Math.PI * 18 + 0.29 * Math.sin(7 * x + y * 1.6) + 0.13 * Math.sin(15 * x - y * 3);
+    const roll = Math.cos(wave) * 0.038 + 0.006 * Math.sin(2 * wave + 0.2);
+    const rise = (1 - t) ** 10 * (0.01 + 0.009 * Math.sin(12 * x) + roll * 0.21);
+    const z = pos.getZ(i) + roll - 0.007 * t + 0.006 * Math.cos(21 * x - 2 * y) * (1 - t);
+    pos.setXYZ(i, x, y + rise + 1.235, z);
+    uv.setXY(i, x * 1.38, y);
+  }
+  g.clearGroups();
+  g.computeVertexNormals();
   return g;
 }

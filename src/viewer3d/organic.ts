@@ -87,3 +87,33 @@ export function upholstered(w: number, h: number, d: number, back: boolean, seed
   geo.computeVertexNormals();
   return geo;
 }
+
+// A broad, split leaf curved down at the tip. Construct it from its stem
+// outwards to keep both the stem and the leaf attached when mirrored.
+export function splitLeaf(p: Part, fine: boolean) {
+  const rows = fine ? 36 : 18,
+    cols = fine ? 10 : 4;
+  const g = new THREE.PlaneGeometry(1, 1, cols, rows);
+  const pos = g.getAttribute('position'),
+    uv = g.getAttribute('uv');
+  const a = Math.atan2(p.y, p.x),
+    c = Math.cos(a),
+    s = Math.sin(a);
+  const base = Math.hypot(p.x, p.y) * 0.005;
+  for (let j = 0; j <= rows; j++) {
+    const t = j / rows;
+    for (let i = 0; i <= cols; i++) {
+      const idx = j * (cols + 1) + i;
+      const u = (2 * i) / cols - 1;
+      const width = 0.147 * Math.sin(t * Math.PI) ** 0.62 * (1.16 - 0.37 * t);
+      const slit = t > 0.15 && t < 0.84 && (j + (u > 0 ? 1 : 0)) % (fine ? 6 : 3) === 0;
+      const across = width * u * (slit ? 0.42 : 1);
+      const r = base + 0.314 * t + 0.023 * Math.abs(u) * Math.sin(2 * Math.PI * t);
+      const y = (p.z + 12) * 0.01 + 0.095 * Math.sin(Math.PI * t) + 0.06 * t - 0.042 * Math.abs(u) + 0.016 * u * Math.sin(9 * t + a);
+      pos.setXYZ(idx, c * r - s * across, y, s * r + c * across);
+      uv.setXY(idx, across, t * 0.35);
+    }
+  }
+  g.computeVertexNormals();
+  return g;
+}

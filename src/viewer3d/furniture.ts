@@ -1,3 +1,5 @@
+import { modelParts } from './modelParts';
+import type { ModelPart } from './seating';
 import { C } from '../catalog/parts';
 import { beddingCover, pillow, tailoredParts, textileGeometry } from './textiles';
 import { indicator, visitParts } from './appliances';
@@ -373,14 +375,15 @@ export class FurnitureLibrary {
     const groups = new Map<string, { part: Part; geometries: THREE.BufferGeometry[] }>();
     const parts = this.options.finishSize ? tailoredParts(item,visitParts(item),!!this.options.furnished) : item.parts;
     const cover = this.options.finishSize ? beddingCover(item, parts) : undefined;
-    const partsToDraw = this.options.furnished ? [...parts, ...dressing(item)] : parts;
+    const model: readonly ModelPart[] = this.options.finishSize ? modelParts(item, parts, this.options.detailed) : parts;
+    const partsToDraw: readonly ModelPart[] = this.options.furnished ? [...model, ...dressing(item)] : model;
     for (const part of partsToDraw) {
       const key = materialKey(part, realistic);
       const entry = groups.get(key) ?? { part, geometries: [] };
       const crown = this.options.finishSize && part.shape === 'sphere' && partFinish(part) === 'plant'
         && part.w > 6 && part.d > part.w * .6 && !part.pitch;
       const chairBack = this.options.finishSize && item.id.split('|')[0] === 'chair' && part.shape === 'box' && part.pitch;
-      const geometry = crown ? foliage(part, this.options.detailed)
+      const geometry = part.mesh ? part.mesh() : crown ? foliage(part, this.options.detailed)
         : textileGeometry(part, cover, this.options.detailed) ??
           partGeometry(part, realistic && this.options.detailed, !!this.options.finishSize, !!chairBack);
       if (this.options.finishSize) {
@@ -400,11 +403,18 @@ export class FurnitureLibrary {
     }
     const pieces: TemplatePiece[] = [];
     for (const [key, { part, geometries }] of groups) {
-      // Rounded boxes come without an index, the other shapes with one: merge them all without
-      const mixed = geometries.some((g) => g.index) && geometries.some((g) => !g.index);
-      const parts = mixed ? geometries.map((g) => (g.index ? g.toNonIndexed() : g)) : geometries;
-      const merged = mergeGeometries(parts);
-      if (mixed) for (const geometry of parts) if (!geometries.includes(geometry)) geometry.dispose();
+      // Preserve shared vertices in the curved pieces. Expanding a whole sofa
+      // to triangle soup because of one rounded box used several times the RAM.
+      if (geometries.some((g) => g.index)) {
+        for (const g of geometries) {
+          if (g.index) continue;
+          const count = g.getAttribute('position').count;
+          const index = count > 65535 ? new Uint32Array(count) : new Uint16Array(count);
+          for (let i = 0; i < count; i++) index[i] = i;
+          g.setIndex(new THREE.BufferAttribute(index,1));
+        }
+      }
+      const merged = mergeGeometries(geometries);
       for (const geometry of geometries) geometry.dispose();
       if (!merged) continue;
       // Lamps cast no shadows: their own shade would otherwise block the light inside it
@@ -691,7 +701,8 @@ function partGeometry(part: Part, detailed: boolean, visit: boolean, chairBack =
       const minSide = Math.min(part.w, part.d, part.h);
       if (part.radius && part.radius > 0) {
         const radius = Math.min(part.radius, minSide / 2 - 0.01);
-        geometry = new RoundedBoxGeometry(w, h, d, detailed ? 4 : 2, Math.max(radius, 0.01) * CM);
+        const steps = visit && radius <= 1 ? (detailed ? 2 : 1) : detailed ? 4 : 2;
+        geometry = new RoundedBoxGeometry(w, h, d, steps, Math.max(radius, 0.01) * CM);
         break;
       }
       const bevel = Math.min(FINISHES[partFinish(part)].bevel, minSide * 0.3);
@@ -701,9 +712,12 @@ function partGeometry(part: Part, detailed: boolean, visit: boolean, chairBack =
           : new THREE.BoxGeometry(w, h, d);
       break;
     }
-    case 'cylinder':
-      geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, detailed ? 32 : 24).scale(w, h, d);
+    case 'cylinder': {
+      // A 1 cm rail does not need as many segments as a tabletop in a headset.
+      const segments = visit && Math.max(w, d) <= .075 ? (detailed ? 16 : 9) : detailed ? 32 : 24;
+      geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, segments).scale(w, h, d);
       break;
+    }
     case 'cone':
       geometry = new THREE.ConeGeometry(0.5, 1, detailed ? 32 : 24).scale(w, h, d);
       break;

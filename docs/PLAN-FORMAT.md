@@ -285,6 +285,8 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `bench-hall` | Garderobenbank mit Ablage | 116 × 42 × 46 |  |
 | `table-pair` | Satztische, Marmor und Nussbaum | 119 × 75 × 43 |  |
 | `console-slats` | Lamellen-Sideboard | 160 × 44 × 74 |  |
+| `chair-wrap` | Loungesessel mit Rundrücken | 82 × 82 × 80 | Clubsessel, Lesesessel, Bouclé |
+| `table-oval` | Esstisch oval mit Rillenfüßen | 200 × 100 × 76 | Säulentisch, Nussbaum, Lamellen |
 
 ### Schlafen (`sleeping`)
 
@@ -303,6 +305,7 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `dresser` | Kommode | 120 × 50 × 85 |  |
 | `crib` | Kinderbett | 75 × 145 × 90 |  |
 | `wall-desk` | Schminktisch mit Rundspiegel | 110 × 48 × 150 |  |
+| `bench-bed` | Bettbank mit Lederrollen | 140 × 46 × 60 | Polsterbank, Sitzbank |
 
 ### Küche (`kitchen`)
 
