@@ -13,6 +13,7 @@ const cache = new WeakMap<Floor, Map<number, Field>>();
 interface Field {
   area: THREE.Vector4;
   pixels: Uint8Array;
+  direction: Uint8Array;
 }
 const byte = (n: number) => Math.round(255 * THREE.MathUtils.clamp(n, 0, 1));
 export function bakeLight(floor: Floor, size: number): Field {
@@ -20,7 +21,8 @@ export function bakeLight(floor: Floor, size: number): Field {
   if (prior) return prior;
   const pixels = new Uint8Array(size * size * 4);
   const bounds = boundsOf(floor.rooms.flatMap((r) => r.polygon));
-  const result = { area: new THREE.Vector4(), pixels };
+  const direction = new Uint8Array(pixels.length);
+  const result = { area: new THREE.Vector4(), pixels, direction };
   if (!bounds) return result;
   const x = bounds.minX - 40,
     z = bounds.minY - 40;
@@ -42,7 +44,7 @@ export function bakeLight(floor: Floor, size: number): Field {
     if (!box) continue;
     const floorColor = new THREE.Color(findSurfaceMaterial(room.floorMaterialId, DEFAULT_MATERIALS.floor).color);
     const tint = THREE.MathUtils.clamp((floorColor.r - floorColor.b) * 1.5, -0.5, 0.9);
-    const sources: { x: number; y: number; flux: number; lamp: boolean }[] = [];
+    const sources: { x: number; y: number; flux: number; lamp: boolean; down?: boolean }[] = [];
     for (const wall of walls) {
       const dx = wall.end.x - wall.start.x,
         dy = wall.end.y - wall.start.y;
@@ -77,7 +79,8 @@ export function bakeLight(floor: Floor, size: number): Field {
     }
     for (const lamp of lamps) {
       const p = { x: lamp.position.x * 100, y: lamp.position.z * 100 };
-      if (pointInPolygon(p, room.polygon)) sources.push({ ...p, flux: lamp.intensity / 70, lamp: true });
+      if (pointInPolygon(p, room.polygon))
+        sources.push({ ...p, flux: lamp.intensity / 70, lamp: true, down: lamp.beam !== undefined && lamp.beam < 75 });
     }
     // Rasterise only within each room. Nearby openings receive more weight than
     // remote ones. The solar shadow pass still resolves direct light separately.
@@ -93,11 +96,22 @@ export function bakeLight(floor: Floor, size: number): Field {
         const p = { x: x + ((u + 0.5) * w) / size, y: z + ((v + 0.5) * h) / size };
         if (!pointInPolygon(p, room.polygon)) continue;
         let sky = 0,
-          glow = 0;
+          pool = 0,
+          glow = 0,
+          dx = 0,
+          dz = 0;
         for (const s of sources) {
           const d2 = ((p.x - s.x) ** 2 + (p.y - s.y) ** 2) / 10000;
-          if (s.lamp) glow += s.flux / (1 + d2 * 0.42);
-          else sky += s.flux / (1.45 + d2 * 0.48);
+          if (s.lamp) {
+            glow += s.flux / (1 + d2 * 1.05);
+            if (s.down) pool += s.flux * Math.exp(-2.2 * d2);
+          } else {
+            const flux = s.flux / (1.45 + d2 * 0.68);
+            sky += flux;
+            const weight = flux / (100 * Math.sqrt(0.16 + d2));
+            dx += (s.x - p.x) * weight;
+            dz += (s.y - p.y) * weight;
+          }
         }
         // Occlusion at wall junctions is baked into the indirect channels.
         // Broad enough to be sampled by the coarse mobile grid.
@@ -113,6 +127,11 @@ export function bakeLight(floor: Floor, size: number): Field {
         );
         const i = v * size + u;
         labels[i] = index + 1;
+        const k = 0.5 / Math.max(0.001, sky);
+        direction.set(
+          [byte(0.5 + dx * k), byte(0.5 + dz * k), byte(wallDistance / 50), byte(0.5 + 0.5 * (1 - Math.exp(-pool)))],
+          i * 4,
+        );
         pixels.set(
           [
             byte(attenuation * (1 - Math.exp(-sky))),
@@ -170,18 +189,44 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   vec4 region = hpArea[layer];
   vec2 coord = (hpWorld.xz + hpNormal.xz*.055 - region.xy)*region.zw;
   if(any(lessThanEqual(coord,vec2(0.))) || any(greaterThanEqual(coord,vec2(1.)))) break;
-  vec4 probe = texture2D(hpField,vec2(coord.x,(coord.y+float(layer))/hpSettings.z));
+  vec2 uvField = vec2(coord.x*.5,(coord.y+float(layer))/hpSettings.z);
+  vec4 probe = texture2D(hpField,uvField);
+  vec4 dir = texture2D(hpField,uvField+vec2(.5,0.));
   float inside = smoothstep(.08,.47,probe.a);
+  vec2 toWindow = (dir.rg*2.-1.)*inside;
+  float facing = dot(hpNormal.xz,toWindow);
+  float daylight = hpSettings.x;
+  float wallEdge = 1.-smoothstep(.0,.82,dir.b);
+
   float nearFloor = 1.-smoothstep(.01,.32,hpWorld.y-limits.x);
   float nearCeiling = 1.-smoothstep(.01,.36,limits.y-hpWorld.y);
   float edge = (1.-abs(hpNormal.y)) * max(nearFloor,nearCeiling);
-  float contact = (1.-max(0.,probe.a-.502)*nearFloor*.92)*(1.-.33*edge);
+  float contact = (1.-max(0.,probe.a-.502)*nearFloor*1.41)*(1.-.46*edge);
+  contact *= 1.-.38*wallEdge*abs(hpNormal.y);
   float warmth = (probe.b-.45)*(1.-hpNormal.y*.5);
   vec3 bounce = vec3(1.+warmth*.5,1.,1.-warmth*.45);
-  vec3 indirect = reflectedLight.indirectDiffuse * (.32 + .75*probe.r);
-  indirect += diffuseColor.rgb * (bounce*hpSettings.x*probe.r*.42 + vec3(1.,.61,.32)*probe.g*hpSettings.y*.26);
+  // Window-facing surfaces receive cool sky fill, the ceiling sees warmer floor bounce.
+  float skyFactor = max(.08,.67+.58*facing+.22*hpNormal.y);
+  vec3 skyLight = mix(vec3(.021,.058,.14),vec3(.69,.85,1.08),daylight);
+  vec3 indirect = reflectedLight.indirectDiffuse * (.16 + .53*probe.r*skyFactor);
+  vec3 fill = skyLight*skyFactor*probe.r*(.38+.69*probe.r);
+  float bulb = probe.g*hpSettings.y;
+  // The number of shadow-casting lights is capped. Preserve a diffuse pool
+  // below each downlight on worktops and tables even beyond that cap.
+  float worktop = smoothstep(.26,.76,hpWorld.y-limits.x)*(1.-smoothstep(1.05,1.42,hpWorld.y-limits.x));
+  fill += vec3(1.,.72,.44)*max(0.,dir.a*2.-1.)*hpSettings.y*max(0.,hpNormal.y)*(.21+worktop*.94);
+  fill += vec3(1.,.745,.54)*bulb*(.073+.115*probe.g);
+  fill += vec3(1.,.84,.69)*max(0.,-hpNormal.y)*(.24*daylight*probe.r+.065*bulb);
+  indirect += diffuseColor.rgb * bounce * fill;
+  reflectedLight.directDiffuse *= mix(1.,.48+.52*contact,inside);
   reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, indirect*contact, inside);
-  reflectedLight.indirectSpecular *= mix(1.,.53 + .69*probe.r + .4*probe.g*hpSettings.y,inside);
+  reflectedLight.indirectSpecular *= mix(1.,.55 + .87*probe.r + .5*bulb,inside);
+  // Broad window reflection in varnish and satin metal, softened by roughness.
+  vec3 ray = reflect(-normalize(vViewPosition) * mat3(viewMatrix),hpNormal);
+  float highlight = pow(clamp(dot(ray.xz,toWindow),0.,1.),mix(24.,3.,roughnessFactor));
+  float gloss = (1.-roughnessFactor)*(1.-roughnessFactor);
+  reflectedLight.indirectSpecular += inside * gloss * (.09+.58*metalnessFactor) *
+    (skyLight*highlight*probe.r*2. + vec3(.34,.26,.18)*bulb*max(0.,ray.y+.35));
   break;
 }`;
 
@@ -210,17 +255,23 @@ export class RoomLight {
     this.uniforms.hpSettings.value.z = ordered.length;
     this.texture = null;
     if (!ordered.length) return;
-    const data = new Uint8Array(size * size * ordered.length * 4);
+    const data = new Uint8Array(size * size * ordered.length * 8);
     ordered.forEach((f, i) => {
       const field = bakeLight(f, size);
-      data.set(field.pixels, i * size * size * 4);
+      // Pack both fields side by side to keep the mobile sampler budget unchanged.
+      for (let row = 0; row < size; row++) {
+        const offset = (i * size + row) * size * 8;
+        const start = row * size * 4;
+        data.set(field.pixels.subarray(start, start + size * 4), offset);
+        data.set(field.direction.subarray(start, start + size * 4), offset + size * 4);
+      }
       this.uniforms.hpArea.value[i]!.copy(field.area);
       this.uniforms.hpRange.value[i]!.set(
         f.elevation / 100,
         (f.elevation + (f.walls.reduce((h, w) => Math.max(h, w.height), 0) || f.height)) / 100,
       );
     });
-    this.texture = new THREE.DataTexture(data, size, size * ordered.length);
+    this.texture = new THREE.DataTexture(data, size * 2, size * ordered.length);
     this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
     this.texture.needsUpdate = true;
     this.uniforms.hpField.value = this.texture;

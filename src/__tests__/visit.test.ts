@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { findCatalogItem } from '../catalog/catalog';
+import { C, partFinish } from '../catalog/parts';
+import { visitParts } from '../viewer3d/appliances';
 import { EditorStore } from '../editor2d/editorState';
 import { createEmptyProject, createWall, createOpening } from '../model/factory';
 import { bakeLight, RoomLight } from '../viewer3d/roomLight';
+import { applianceReflection, MirrorReflections } from '../viewer3d/mirrors';
 import { trimGeometry } from '../viewer3d/trim';
 import { TextureCache } from '../viewer3d/textureCache';
 import { finishMap, finishUrl } from '../viewer3d/interior';
@@ -23,6 +27,47 @@ const room = (x: number) => ({
 const floor = { ...createEmptyProject().floors[0]!, rooms: [room(10), room(410)], walls: [wall], openings: [windowA] };
 const look = finishMap('fabric', '#123456')!;
 describe('Hausbesichtigung', () => {
+  it('uses opaque enamel and separate glazing only on the visit mesh', () => {
+    for (const id of ['tall-oven', 'stove', 'kitchen-row']) {
+      const item = findCatalogItem(id);
+      const before = structuredClone(item.parts);
+      const parts = visitParts(item);
+      expect(parts.filter((p) => p.color === C.darkGlass)).toHaveLength(0);
+      expect(parts.some((p) => partFinish(p) === 'screen' && p.w === 44)).toBe(true);
+      expect(item.parts).toEqual(before);
+      expect(item.parts.some((p) => p.color === C.darkGlass)).toBe(true);
+    }
+    const island = findCatalogItem('kitchen-island');
+    expect(visitParts(island)).toBe(island.parts);
+  });
+  it('shares one reflection for stacked oven doors and skips the pass on mobile', () => {
+    const oven = applianceReflection(findCatalogItem('tall-oven'))!;
+    expect(oven.geometry.index?.count).toBe(12);
+    expect(applianceReflection(findCatalogItem('kitchen-island'))).toBeUndefined();
+    const scene = new THREE.Scene();
+    scene.add(oven);
+    const mirrors = new MirrorReflections();
+    mirrors.collect(scene);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.4, 2);
+    const settings = { count: 1, scale: 0.5, width: 800, height: 600 };
+    mirrors.update(camera, { ...settings, appliances: true });
+    expect(mirrors.active).toEqual([oven]);
+    mirrors.update(camera, settings);
+    expect(mirrors.active).toEqual([]);
+    mirrors.release(scene);
+    oven.geometry.dispose();
+  });
+  it('keeps the glow of a bulb without occluding its own light in the photo', () => {
+    const source = new THREE.Scene();
+    const material = new THREE.MeshStandardMaterial({ emissiveIntensity: 6 });
+    material.userData.glow = true;
+    source.add(new THREE.Mesh(new THREE.SphereGeometry(), material));
+    const still = snapshot(source, new THREE.PerspectiveCamera());
+    expect((still.children[0] as THREE.Mesh).material).toMatchObject({ castShadow: false, emissiveIntensity: 1.65 });
+    expect(material.emissiveIntensity).toBe(6);
+    expect(material).not.toHaveProperty('castShadow');
+  });
   it('restores split view after a whole-house visit', () => {
     const editor = new EditorStore('eg', { renderMode: 'planning', renderQuality: 'medium' });
     editor.showView('3d');
@@ -43,6 +88,10 @@ describe('Hausbesichtigung', () => {
       field.pixels[
         4 * (64 * Math.floor((y - field.area.y) * field.area.w * 64) + Math.floor((x - field.area.x) * field.area.z * 64))
       ]!;
+    const index = (x: number) => 4 * (32 * 64 + Math.floor((x - field.area.x) * field.area.z * 64));
+    expect(field.direction[index(1)]).toBeGreaterThan(128);
+    expect(field.direction[index(3)]).toBeLessThan(128);
+    expect(field.direction[index(2) + 1]).toBeLessThan(128);
     expect(red(2, 0.35)).toBeGreaterThan(red(2, 3));
     expect(red(6, 0.35)).toBe(0);
     expect(bakeLight(floor, 64)).toBe(field);

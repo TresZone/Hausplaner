@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { C } from '../catalog/parts';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { partFinish } from '../catalog/catalog';
 import type { CatalogItem } from '../catalog/types';
 import { CM } from './meshBuilder';
@@ -72,7 +74,47 @@ export function createReflector(face: MirrorFace): Reflector {
   return reflector;
 }
 
+// All panes in one tower share a plane and therefore one scene pass. The
+// underlying enamel and racks stay visible through the faint glass reflection.
+export function applianceReflection(item: CatalogItem): Reflector | undefined {
+  if (!['stove', 'tall-oven', 'kitchen-row', 'fridge', 'fridge-side-by-side'].includes(item.id.split(/[+|]/)[0]!)) return;
+  const metal = item.id.startsWith('fridge');
+  const fronts = item.parts.filter((p) => p.color === (metal ? C.fridgeDoor : C.darkGlass));
+  const first = fronts[0];
+  if (!first) return;
+  const z = first.z + first.h / 2;
+  const parts = fronts.map((p) =>
+    new THREE.PlaneGeometry((p.w - 0.6) * CM, (p.h - 0.6) * CM).translate((p.x - first.x) * CM, (p.z + p.h / 2 - z) * CM, 0),
+  );
+  const geometry = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  if (!geometry) return;
+  const surface = new Reflector(geometry, { textureWidth: 1, textureHeight: 1, multisample: 0 });
+  surface.position.set(first.x * CM, z * CM, (first.y + first.d / 2 + (metal ? 0.06 : 0.23)) * CM);
+  surface.userData[MIRROR_REFLECTOR] = true;
+  surface.userData.appliance = true;
+  surface.visible = false;
+  // Sample the lower mip levels for satin steel. The captured room follows
+  // the camera even when the light sources themselves are off screen.
+  const texture = surface.getRenderTarget().texture;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  const material = surface.material as THREE.ShaderMaterial;
+  material.transparent = true;
+  material.depthWrite = false;
+  material.blending = THREE.AdditiveBlending;
+  material.fragmentShader = `
+    uniform sampler2D tDiffuse;
+    varying vec4 vUv;
+    void main() {
+      vec3 room=textureLod(tDiffuse, vUv.xy/vUv.w, ${metal ? '4.2' : '0.85'}).rgb;
+      gl_FragColor=vec4(min(room,vec3(2.)),${metal ? '0.29' : '0.135'});
+    }`;
+  return surface;
+}
+
 export interface MirrorSettings {
+  readonly appliances?: boolean;
   /** How many mirrors reflect at the same time (0 = none). */
   readonly count: number;
   /** Resolution of the reflection relative to the picture. */
@@ -141,6 +183,7 @@ export class MirrorReflections {
     const candidates: Candidate[] = [];
     for (const reflector of this.reflectors) {
       reflector.visible = false;
+      if (reflector.userData.appliance && !settings.appliances) continue;
       if (!reflector.parent || !isShown(reflector.parent)) continue;
       reflector.updateWorldMatrix(true, false);
       this.position.setFromMatrixPosition(reflector.matrixWorld);
@@ -149,7 +192,9 @@ export class MirrorReflections {
       const distance = this.toCamera.length();
       if (distance > MAX_DISTANCE || this.toCamera.dot(this.normal) <= 0) continue;
       if (!this.frustum.intersectsObject(reflector)) continue;
-      candidates.push({ reflector, distance });
+      // Ordinary mirrors keep priority within the same render budget.
+      if (reflector.userData.appliance && distance > 9) continue;
+      candidates.push({ reflector, distance: distance + (reflector.userData.appliance ? MAX_DISTANCE : 0) });
     }
     candidates.sort((a, b) => a.distance - b.distance);
     const width = Math.max(1, Math.round(settings.width * settings.scale));

@@ -1245,8 +1245,8 @@ export class Viewer3D {
     const lampsOn = this.lampsOn;
     this.roomLight.update(this.lighting.current.daylight, lampsOn);
     // Lamp shades glow brightly when on, so the bloom catches them; ceilings get less self-light at night
-    this.furniture.setGlow(this.mode === 'realistic' ? (lampsOn ? 6 : 0.08) : 0.55);
-    this.surfaces.setCeilingGlow(this.mode === 'realistic' ? (this.presentation ? 0.06 : 0.2) + (this.presentation ? 0.32 : 0.8) * this.lighting.current.daylight : 0.55);
+    this.furniture.setGlow(this.mode === 'realistic' ? (lampsOn ? (this.presentation ? 4.65 : 6) : 0.08) : 0.55);
+    this.surfaces.setCeilingGlow(this.mode === 'realistic' ? (this.presentation ? 0.028 : 0.2) + (this.presentation ? 0.18 : 0.8) * this.lighting.current.daylight : 0.55);
     const rebuildAll = this.applyQuality();
     this.ground.material = this.mode === 'realistic' ? this.groundMaterial() : this.materials.ground;
     // Lamps, materials and furniture detail depend on look, quality and whether lamps are lit
@@ -1374,7 +1374,7 @@ export class Viewer3D {
     });
     if (realistic) {
       this.post ??= new PostProcessing(this.renderer, this.scene, this.camera);
-      this.post.setGrading(this.lighting.current.daylight);
+      this.post.setGrading(Math.max(this.presentation ? 0.55 : 0, this.lighting.current.daylight));
       this.post.configure({
         ambientOcclusion: profile.ambientOcclusion,
         ambientOcclusionScale: profile.ambientOcclusionScale,
@@ -1762,7 +1762,8 @@ export class Viewer3D {
     const slots = lampSlots(this.lampCandidates, this.lampBudget());
     const chosen = chooseLampSlots(this.lampCandidates, focus, focusFloor?.id, slots);
     const shadowSize = this.profile.lampShadowSize;
-    const key = lampChoiceKey(chosen, shadowSize);
+    const variant = this.presentation ? '|visit' : '';
+    const key = lampChoiceKey(chosen, shadowSize) + variant;
     if (key === this.lampKey) return;
     this.lampKey = key;
     // Same number of point and spot lights as before: the shader programs stay as they are
@@ -1775,7 +1776,7 @@ export class Viewer3D {
       this.requestRender();
       return;
     }
-    const keys = chosen.map((entry) => lampKey(entry, shadowSize));
+    const keys = chosen.map((entry) => lampKey(entry, shadowSize) + variant);
     const wanted = new Set(keys);
     const group = this.lampGroup ?? new THREE.Group();
     group.name = 'lamp-lights';
@@ -1796,7 +1797,19 @@ export class Viewer3D {
       usedLayers.add(layer);
       const holder = new THREE.Group();
       holder.position.y = elevation;
-      holder.add(...lampLights(lamp, shadowSize, layer));
+      const lights = lampLights(lamp, shadowSize, layer);
+      if (this.presentation) {
+        for (const light of lights) {
+          if (!(light instanceof THREE.SpotLight || light instanceof THREE.PointLight)) continue;
+          light.color.set('#ffdab2');
+          light.shadow.radius = Math.max(3, Math.min(9, light.shadow.mapSize.x / 110));
+          if (light instanceof THREE.SpotLight) {
+            light.intensity *= 1.22;
+            light.penumbra = 0.77;
+          } else light.intensity *= 0.72;
+        }
+      }
+      holder.add(...lights);
       group.add(holder);
       this.lampHolders.set(holderKey, { holder, layer });
       if (staggered) {
@@ -1961,7 +1974,7 @@ export class Viewer3D {
     const profile = this.profile;
     const count = this.lowMemoryDevice && !this.photo ? Math.min(profile.mirrors, LOW_MEMORY_MAX_MIRRORS) : profile.mirrors;
     this.renderer.getDrawingBufferSize(this.drawingSize);
-    this.mirrors.update(this.camera, { count, scale: profile.mirrorScale, width: this.drawingSize.x, height: this.drawingSize.y });
+    this.mirrors.update(this.camera, { count, appliances: this.presentation && !this.lowMemoryDevice, scale: profile.mirrorScale, width: this.drawingSize.x, height: this.drawingSize.y });
   }
 
   /** Moves the near plane out when the orbit camera is far away, so distant flat surfaces do not flicker. */

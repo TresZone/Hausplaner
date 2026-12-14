@@ -1,3 +1,4 @@
+import { indicator, visitParts } from './appliances';
 import { dressing } from './dressing';
 import { foliage, upholstered } from './organic';
 import { findSurfaceMaterial } from '../catalog/materials';
@@ -17,7 +18,7 @@ import type { CatalogItem, Finish, Part, PartFold } from '../catalog/types';
 import type { Id, PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import { CM } from './meshBuilder';
-import { createReflector, mirrorFaces } from './mirrors';
+import { applianceReflection, createReflector, mirrorFaces } from './mirrors';
 import type { RenderMode } from './renderSettings';
 import type { TextureCache } from './textureCache';
 
@@ -211,13 +212,16 @@ export class FurnitureLibrary {
     if (this.options.reflections) {
       // Real reflections (see mirrors.ts): a reflector in front of every flat mirror surface
       for (const object of objects) {
-        const faces = mirrorFaces(objectItem(object));
-        if (faces.length === 0) continue;
+        const item = objectItem(object);
+        const faces = mirrorFaces(item);
+        const appliance = this.options.finishSize && this.options.detailed ? applianceReflection(item) : undefined;
+        if (!faces.length && !appliance) continue;
         const holder = new THREE.Group();
         holder.name = 'mirrors';
         objectMatrix(object, holder.matrix);
         holder.matrix.decompose(holder.position, holder.quaternion, holder.scale);
         for (const face of faces) holder.add(createReflector(face));
+        if (appliance) holder.add(appliance);
         group.add(holder);
       }
     }
@@ -360,7 +364,8 @@ export class FurnitureLibrary {
     if (cached) return cached;
     const realistic = this.options.mode === 'realistic';
     const groups = new Map<string, { part: Part; geometries: THREE.BufferGeometry[] }>();
-    const partsToDraw = this.options.furnished ? [...item.parts, ...dressing(item)] : item.parts;
+    const parts = this.options.finishSize ? visitParts(item) : item.parts;
+    const partsToDraw = this.options.furnished ? [...parts, ...dressing(item)] : parts;
     for (const part of partsToDraw) {
       const key = materialKey(part, realistic);
       const entry = groups.get(key) ?? { part, geometries: [] };
@@ -429,7 +434,16 @@ export class FurnitureLibrary {
     const finish = partFinish(part);
     if (finish === 'plant' && this.options.finishSize) material.side = THREE.DoubleSide;
     const photo = finishMap(finish, part.color);
-    const detail = look.detail ?? (this.options.finishSize && finish === 'steel' ? 'brushed' : undefined);
+    // The coarse brushed normal texture makes flat appliance doors look fluted.
+    // Satin steel gets its highlights from the room and the bevelled edges.
+    const detail = look.detail;
+    if (this.options.finishSize) {
+      if (part.color === indicator) material.emissive.set(indicator).multiplyScalar(1.45);
+      if (finish === 'steel') {
+        material.roughness = 0.34;
+        material.metalness = 0.76;
+      }
+    }
     const generated = () => {
       if (!detail || !this.textures) return;
       owner.color.set(part.color);

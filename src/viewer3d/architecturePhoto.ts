@@ -1,14 +1,14 @@
 import type { Floor } from '../model/types';
 import { pointInPolygon } from '../utils/geometry';
 import * as THREE from 'three';
-import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { DenoiseMaterial, GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
+import { filterPhoto } from './photoFilter';
+import { GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 // Limit GPU queue depth. Counting only submitted frames can report 100 % while
 // a slow device is still rendering the very first samples and cannot cancel.
-async function waitForGPU(gl: WebGL2RenderingContext, signal: AbortSignal) {
+async function waitForGPU(gl: WebGL2RenderingContext, signal: AbortSignal, firstBatch: boolean) {
   const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   if (!sync) throw Error('GPU nicht verfügbar.');
   gl.flush();
@@ -17,7 +17,7 @@ async function waitForGPU(gl: WebGL2RenderingContext, signal: AbortSignal) {
     while (true) {
       signal.throwIfAborted();
       const state = gl.clientWaitSync(sync, 0, 0);
-      if (state === gl.WAIT_FAILED || performance.now() - start > 90000) throw Error('GPU-Zeitlimit erreicht.');
+      if (state === gl.WAIT_FAILED || performance.now() - start > (firstBatch ? 150000 : 90000)) throw Error('GPU-Zeitlimit erreicht.');
       if (state !== gl.TIMEOUT_EXPIRED) return;
       await frame();
     }
@@ -59,6 +59,13 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera): THREE.Scene
     // material arrays (e.g. joined worktops) or all following slots shift.
     const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
       if (!(material instanceof THREE.MeshStandardMaterial) || !material.visible) return;
+      // A pendant's actual spot is inside its bulb. Let shadow rays reach it
+      // and avoid a second very bright, poorly sampled emission source.
+      if (material.userData.glow) {
+        const bulb = material.clone();
+        bulb.emissiveIntensity = Math.min(1.65, bulb.emissiveIntensity);
+        material = Object.assign(bulb, { castShadow: false });
+      }
       for (let i = 0; i < count; i++) {
         const mesh = new THREE.Mesh(geometry, material);
         mesh.matrixAutoUpdate = false;
@@ -178,24 +185,17 @@ export async function renderArchitecture(
         throw Error('Path Tracing auf diesem Gerät nicht verfügbar.');
       }
       if (tracer.samples >= completed + 3 || tracer.samples >= samples) {
-        await waitForGPU(gl, signal);
+        // The first fence also waits for shader compilation.
+        await waitForGPU(gl, signal, completed === 0);
         completed = tracer.samples;
         onProgress(Math.min(98, 5 + Math.floor((93 * completed) / samples)));
       }
     }
-    const filter = new DenoiseMaterial({ map: tracer.target.texture, sigma: 2, kSigma: 1.5, threshold: 0.18 });
-    const quad = new FullScreenQuad(filter);
-    try {
-      renderer.setRenderTarget(null);
-      quad.render(renderer);
-      if (shaderError || gl.isContextLost()) throw Error('Fotofilter nicht verfügbar.');
-      const image = renderer.domElement.toDataURL('image/png');
-      onProgress(100);
-      return image;
-    } finally {
-      quad.dispose();
-      filter.dispose();
-    }
+    filterPhoto(renderer, scene, lens, tracer.target.texture);
+    if (shaderError || gl.isContextLost()) throw Error('Fotofilter nicht verfügbar.');
+    const image = renderer.domElement.toDataURL('image/png');
+    onProgress(100);
+    return image;
   } finally {
     tracer?.dispose();
     sky.dispose();
