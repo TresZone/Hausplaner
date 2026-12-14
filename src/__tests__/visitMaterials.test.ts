@@ -13,7 +13,7 @@ describe('Visit material library', () => {
     const names = [C.fabricSand, C.towelBlue, C.pillow, C.linen, C.rug, C.velvet].map((c) => finishMap('fabric', c)!.name);
     expect(new Set(names).size).toBe(6);
     expect(finishMap('wood', C.lightWood)!.name).toBe('maple');
-    expect(finishMap('wood', C.darkWood)!.name).toBe('walnut');
+    expect(finishMap('wood', C.darkWood)!.name).toBe('smoked');
   });
   it('keeps straight boards and herringbone distinct in split view and during a visit', async () => {
     const load = vi.fn(async (_url: string) => new THREE.Texture());
@@ -32,9 +32,10 @@ describe('Visit material library', () => {
       await vi.waitFor(() => expect(cache.pending).toBe(0));
       expect(zigzag.map).not.toBe(boards.map);
       expect(zigzag.map!.repeat.x).toBeCloseTo(1 / 3.4);
-      expect(boards.map!.repeat.x).toBeCloseTo(1 / 1.7);
+      expect(boards.map!.repeat.x).toBeCloseTo(1 / (visitSize ? 2.4 : 1.7));
     }
-    expect(load).toHaveBeenCalledTimes(6);
+    expect(load).toHaveBeenCalledTimes(9);
+    expect(load.mock.calls.filter(([url]) => url.includes('/naturalOak/'))).toHaveLength(3);
     expect(load.mock.calls.filter(([url]) => url.includes('/parquet/'))).toHaveLength(3);
     expect(load.mock.calls.filter(([url]) => url.includes('/woodFloor/'))).toHaveLength(3);
     library.dispose();

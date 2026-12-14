@@ -31,6 +31,8 @@ export function variationFor(quality: 'low' | 'medium' | 'high'): VariationLevel
 
 export interface AntiTilingLook {
   readonly tiling: PhotoTiling;
+  /** Floors with continuous veins or parallel board courses in the visit. */
+  readonly layout?: 'veins' | 'boards';
   /** Size of one repeat of the photo's textures as set on the textures (m). */
   readonly textureSize: number;
   /** Size of one repeat wanted for this material (m), e.g. 60 cm tiles from a photo of 30 cm tiles. */
@@ -63,6 +65,8 @@ float atNoise(vec2 p) {
 vec4 atSample(sampler2D tex) {
 #ifdef AT_SHIFT
   return mix(textureGrad(tex, atUv + atOffA, atDx, atDy), textureGrad(tex, atUv + atOffB, atDx, atDy), atMix);
+#elif defined(AT_BOARDS)
+  return textureGrad(tex, atUv, atDx, atDy);
 #else
   return texture2D(tex, atUv);
 #endif
@@ -72,9 +76,17 @@ vec4 atSample(sampler2D tex) {
 const MAP = /* glsl */ `
 #ifdef USE_MAP
   atUv = vMapUv * atUvScale;
+  vec2 atPlace = atUv * atMeters;
+  #ifdef AT_VEINS
+    // Continuous low-frequency displacement preserves connected mineral seams.
+    atUv += .27*vec2(atNoise(atPlace*.52),atNoise(atPlace*.47+13.8))-.135;
+  #endif
   atDx = dFdx(atUv);
   atDy = dFdy(atUv);
-  vec2 atPlace = atUv * atMeters;
+  #ifdef AT_BOARDS
+    // Shift only at the long joint. Preserve derivatives across the discontinuity.
+    atUv.y += atHash(vec2(floor(atUv.x),13.1));
+  #endif
   #ifdef AT_SHIFT
     float atK = atNoise(atUv * 0.9) * 8.0;
     float atI = floor(atK);
@@ -84,6 +96,8 @@ const MAP = /* glsl */ `
     vec4 atB = textureGrad(map, atUv + atOffB, atDx, atDy);
     atMix = smoothstep(0.2, 0.8, fract(atK) - 0.1 * dot(atA.rgb - atB.rgb, vec3(1.0)));
     vec4 sampledDiffuseColor = mix(atA, atB, atMix);
+  #elif defined(AT_BOARDS)
+    vec4 sampledDiffuseColor = textureGrad(map, atUv, atDx, atDy);
   #else
     vec4 sampledDiffuseColor = texture2D(map, atUv);
   #endif
@@ -102,6 +116,7 @@ const MAP = /* glsl */ `
 
 /** Key of the shader variant (materials with the same key share one compiled program). */
 export function antiTilingKey(look: AntiTilingLook): string {
+  if (look.layout) return 'anti-tiling|' + look.layout;
   return `anti-tiling|${shifted(look) ? 'shift|far' : 'plain'}`;
 }
 
@@ -116,7 +131,9 @@ function shifted(look: AntiTilingLook): boolean {
  * first: they must read the same (scaled and shifted) pieces as the color.
  */
 export function antiTilingShader(fragmentShader: string, look: AntiTilingLook): string {
-  const defines = shifted(look) ? '#define AT_SHIFT\n#define AT_FAR\n' : '';
+  const defines = look.layout === 'boards' ? '#define AT_BOARDS\n'
+    : look.layout === 'veins' ? '#define AT_VEINS\n'
+    : shifted(look) ? '#define AT_SHIFT\n#define AT_FAR\n' : '';
   return fragmentShader
     .replace('void main() {', `${defines}${NOISE}\nvoid main() {`)
     .replace('#include <map_fragment>', MAP)

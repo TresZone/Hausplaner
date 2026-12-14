@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { type FabricSize, finishMap } from './interior';
+import { type FabricSize, finishMap, surfaceFinishes } from './interior';
+import { C } from '../catalog/parts';
+import { applyFinishDetail } from './finishDetails';
+import { applyAntiTiling } from './antiTiling';
 /** Look of a door, frame or window frame: lacquer in a color, or wood with grain. */
 export interface FinishLook {
   /** Identifies the look in the material cache. */
@@ -32,13 +35,7 @@ export class SurfaceMaterials {
   constructor(private readonly textures: TextureCache) {}
 
   configure(mode: RenderMode, textureSize: number, photoSize: PhotoSize = 512, visitSize?: FabricSize): void {
-    if (
-      mode === this.mode &&
-      textureSize === this.textureSize &&
-      photoSize === this.photoSize &&
-      visitSize === this.visitSize
-    )
-      return;
+    if (mode === this.mode && textureSize === this.textureSize && photoSize === this.photoSize && visitSize === this.visitSize) return;
     this.clear();
     this.mode = mode;
     this.textureSize = textureSize;
@@ -58,6 +55,10 @@ export class SurfaceMaterials {
     return this.mode === 'realistic' ? this.ceilingGlow * 0.35 : this.ceilingGlow;
   }
 
+  get visiting() {
+    return this.visitSize !== undefined;
+  }
+
   get(id: string | undefined, fallbackId: string, usage: SurfaceUsage): THREE.MeshStandardMaterial {
     const surface = findSurfaceMaterial(id, fallbackId);
     const key = `${surface.id}|${usage}`;
@@ -71,7 +72,7 @@ export class SurfaceMaterials {
   }
 
   /**
-   * Door leaf and frame. Lacquer is smooth and needs no texture; wood gets a fine, tinted grain
+   * Door leaf and frame. Satin lacquer gets a neutral microtexture during visits. Wood has a tinted grain
    * running up the door (see viewer3d/doors.ts for the texture coordinates).
    */
   door(finish: FinishLook): THREE.MeshStandardMaterial {
@@ -84,6 +85,7 @@ export class SurfaceMaterials {
       metalness: 0,
     });
     material.name = key;
+    if (this.visitSize && !finish.wood) applyFinishDetail(material, 'lacquer', finish.color, this.textures);
     if (this.mode === 'realistic' && finish.wood) {
       const owner = material;
       const fallback = () =>
@@ -99,7 +101,7 @@ export class SurfaceMaterials {
             for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(1 / 0.6, 1 / 0.6);
           },
         );
-      const veneer = finishMap('wood', finish.color);
+      const veneer = finishMap('wood', finish.id === 'walnut' ? C.darkWood : finish.color);
       if (this.visitSize && veneer) {
         this.textures.useFinish(
           veneer,
@@ -150,6 +152,7 @@ export class SurfaceMaterials {
   private realistic(surface: SurfaceMaterial, usage: SurfaceUsage): THREE.MeshStandardMaterial {
     const wood = surface.pattern === 'wood' || surface.pattern === 'herringbone';
     const glossy = surface.pattern === 'tiles' || surface.pattern === 'marble' || wood;
+    const finish = this.visitSize ? surfaceFinishes[surface.id] : undefined;
     const material: THREE.MeshStandardMaterial =
       glossy && usage === 'floor'
         ? new THREE.MeshPhysicalMaterial({ clearcoat: wood ? 0.25 : 0.5, clearcoatRoughness: 0.25 })
@@ -167,7 +170,39 @@ export class SurfaceMaterials {
       this.textures.useSurface(surface, this.textureSize, this.photoSize, material, (set, look) =>
         applySurfaceTextures(material, set, look),
       );
-    if (this.visitSize && (surface.pattern === 'tiles' || surface.pattern === 'paint')) {
+    if (finish && this.visitSize) {
+      const carpet = surface.pattern === 'carpet';
+      if (material instanceof THREE.MeshPhysicalMaterial) {
+        material.clearcoat = wood ? 0.34 : 0.42;
+        material.clearcoatRoughness = wood ? 0.31 : 0.16;
+      }
+      this.textures.useFinish(
+        finish,
+        this.visitSize,
+        material,
+        (set) => {
+          material.map = set.map;
+          material.normalMap = set.normalMap;
+          material.roughnessMap = set.roughnessMap;
+          material.color.set(surface.color).multiplyScalar(surface.pattern === 'marble' ? 1.58 : 1.72);
+          material.roughness = finish.roughness;
+          material.normalScale.setScalar(finish.bump);
+          applyAntiTiling(material, {
+            tiling: carpet ? 'free' : 'grid',
+            ...(carpet ? {} : { layout: wood ? 'boards' : 'veins' }),
+            textureSize: finish.repeat,
+            repeatSize: finish.repeat,
+            patches: carpet ? 0.12 : 0.056,
+            dry: 0,
+            level: this.textures.variation,
+          });
+        },
+        () => {
+          material.normalScale.setScalar(1);
+          fallback();
+        },
+      );
+    } else if (this.visitSize && (surface.pattern === 'tiles' || surface.pattern === 'paint')) {
       // One shared neutral texture for all wall finishes. Tint at material level.
       const tile = surface.pattern === 'tiles';
       const spec = tile

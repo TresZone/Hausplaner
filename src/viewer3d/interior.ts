@@ -3,7 +3,24 @@ import type { Finish } from '../catalog/types';
 
 export type FabricSize = 512 | 1024 | 2048;
 export type FinishMap = { name: string; repeat: number; bump: number; roughness: number; max: FabricSize };
+// The photographed finishes are neutral. Their physical repeat is in metres.
+// New scans have pre-calibrated roughness so the same colour can read as very different materials.
+export const surfaceFinishes: Readonly<Partial<Record<string, FinishMap>>> = {
+  'oak-parquet': { name: 'naturalOak', repeat: 2.4, bump: 0.94, roughness: 1, max: 1024 },
+  'oak-light': { name: 'paleOak', repeat: 2.24, bump: 0.86, roughness: 1, max: 1024 },
+  walnut: { name: 'walnutPlanks', repeat: 2.1, bump: 0.87, roughness: 1, max: 1024 },
+  'carpet-grey': { name: 'loopPile', repeat: 0.465, bump: 0.93, roughness: 1, max: 512 },
+  'carpet-beige': { name: 'cutPile', repeat: 0.61, bump: 1.15, roughness: 1, max: 512 },
+  marble: { name: 'calacatta', repeat: 2.23, bump: 0.34, roughness: 1, max: 1024 },
+};
 const finishes: Record<string, FinishMap> = {
+  ash: { name: 'ash', repeat: 1, bump: 0.52, roughness: 0.8, max: 1024 },
+  smoked: { name: 'smoked', repeat: 1, bump: 0.5, roughness: 0.8, max: 1024 },
+  chenille: { name: 'chenille', repeat: 0.395, bump: 0.74, roughness: 0.78, max: 1024 },
+  suede: { name: 'suede', repeat: 0.32, bump: 0.62, roughness: 0.8, max: 512 },
+  hide: { name: 'hide', repeat: 0.3, bump: 0.61, roughness: 0.81, max: 1024 },
+  twill: { name: 'twill', repeat: 0.29, bump: 0.66, roughness: 0.78, max: 512 },
+  woolRug: { name: 'woolRug', repeat: 0.48, bump: 0.94, roughness: 0.8, max: 512 },
   maple: { name: 'maple', repeat: 1, bump: 0.53, roughness: 0.51, max: 1024 },
   cotton: { name: 'cotton', repeat: 0.264, bump: 0.75, roughness: 0.9, max: 512 },
   waffle: { name: 'waffle', repeat: 0.28, bump: 0.82, roughness: 0.94, max: 512 },
@@ -16,17 +33,28 @@ const finishes: Record<string, FinishMap> = {
   leather: { name: 'leather', repeat: 0.4, bump: 0.62, roughness: 0.48, max: 1024 },
 };
 export function finishMap(finish: Finish, color: string): FinishMap | undefined {
-  if (finish === 'wood' && color === C.lightWood) return finishes.maple;
-  if (finish === 'wood' && color !== C.bark) return finishes[color === C.walnut || color === C.darkWood ? 'walnut' : 'oak'];
-  if (finish === 'leather') return finishes.leather;
+  if (finish === 'wood') {
+    if (color === C.bark) return undefined;
+    if (color === C.wood) return finishes.ash;
+    if (color === C.lightWood) return finishes.maple;
+    if (color === C.darkWood) return finishes.smoked;
+    if (color === C.walnut) return finishes.walnut;
+    return finishes.oak;
+  }
+  if (finish === 'leather') return color === C.leather ? finishes.hide : finishes.leather;
   if (finish !== 'fabric') return undefined;
-  if (color === C.velvet || color === C.fabricBlue) return finishes.velvet;
+  if (color === C.rug) return finishes.woolRug;
+  if (color === C.rugBlue) return surfaceFinishes['carpet-grey'];
+  if (color === C.rugEdge) return finishes.tweed;
+  if (color === C.velvet) return finishes.velvet;
+  if (color === C.fabricBlue || color === '#8aa0b9' || color === C.canvas) return finishes.twill;
   if (color === C.pillow || color === C.blanket) return finishes.cotton;
   if (color === C.towel || color === C.towelBlue) return finishes.waffle;
-  if (color === C.rug || color === C.rugEdge || color === C.rugBlue || color === C.fabricRust || color === C.fabricGreen)
-    return finishes.tweed;
-  const smooth: readonly string[] = [C.linen, C.canvas, C.shade, C.rattan];
-  return finishes[smooth.includes(color) ? 'linen' : 'boucle'];
+  if (color === C.fabricRust || color === C.fabricGreen || color === '#93a68c') return finishes.suede;
+  if (color === C.fabricGrey || color === '#b1b1ab') return finishes.tweed;
+  if (color === C.linen || color === C.shade || color === C.rattan) return finishes.linen;
+  if (color === C.fabricSand || color === '#d8c8b1' || color === '#d9cfbf') return finishes.chenille;
+  return finishes.boucle;
 }
 export function finishUrl(look: FinishMap, size: FabricSize, kind: string): string {
   return './textures/v1/interior/' + look.name + '/' + kind + '-' + Math.min(size, look.max) + '.webp';

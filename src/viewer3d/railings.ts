@@ -155,9 +155,10 @@ function spaced(points: readonly StairPlanPoint[], spacing: number, inner = fals
 
 /** Upright square post of `size` cm from `bottom` to `top` cm above the point. */
 function post(p: StairPlanPoint, bottom: number, top: number, size: number): THREE.BufferGeometry {
-  // Same attributes as the sloped bars (no index, no uv), so all parts merge into one mesh per material
+  // Sloped rails and posts use metres for the grain, along the length of the piece.
   const geometry = new THREE.BoxGeometry(size * CM, (top - bottom) * CM, size * CM).toNonIndexed();
-  geometry.deleteAttribute('uv');
+  const uv = geometry.getAttribute('uv');
+  for (let i=0;i<uv.count;i++) uv.setXY(i, uv.getX(i)*size*CM, uv.getY(i)*(top-bottom)*CM);
   geometry.translate(p.x * CM, (p.z + (bottom + top) / 2) * CM, p.y * CM);
   return geometry;
 }
@@ -203,12 +204,22 @@ export function sloped(
     [0, 3, 7, 4], // left
     [1, 5, 6, 2], // right
   ];
-  const positions: number[] = [];
-  for (const [p, q, r, s] of faces) {
-    for (const index of [p, q, r, p, r, s]) positions.push(...c[index!]!);
+  const positions: number[] = [], uv: number[] = [];
+  const span = (length + thickness) * Math.hypot(1, slope) * CM;
+  for (const [face, [p, q, r, s]] of faces.entries()) {
+    for (const index of [p, q, r, p, r, s]) {
+      positions.push(...c[index!]!);
+      const end = index! >= 4;
+      const corner = index! % 4;
+      const across = (corner === 1 || corner === 2) ? thickness * CM : 0;
+      const rise = corner > 1 ? (top - (end ? bottomB : bottomA))*CM : 0;
+      if (face < 2) uv.push(across, rise);
+      else uv.push(face < 4 ? across : rise, end ? span : 0);
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.computeVertexNormals();
   return geometry;
 }

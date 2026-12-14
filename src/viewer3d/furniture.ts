@@ -4,7 +4,8 @@ import { indicator, visitParts } from './appliances';
 import { dressing } from './dressing';
 import { foliage, upholstered } from './organic';
 import { findSurfaceMaterial } from '../catalog/materials';
-import { finishMap, type FabricSize } from './interior';
+import { applyFinishDetail, finishResponse } from './finishDetails';
+import { finishMap, surfaceFinishes, type FabricSize } from './interior';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -181,17 +182,21 @@ export class FurnitureLibrary {
         continue;
       }
       const item = joins.items.get(object.id) ?? objectItem(object);
-      const entry = byItem.get(item.id) ?? { item, list: [] };
+      // A stretched cabinet still has real-size grain. Only distinct dimensions
+      // need separate UVs. Repeated pieces of the same size stay instanced.
+      const {x,y,z} = object.scale;
+      const key = this.options.finishSize && (x !== 1 || y !== 1 || z !== 1) ? `${item.id}|${x},${y},${z}` : item.id;
+      const entry = byItem.get(key) ?? { item, list: [] };
       entry.list.push(object);
-      byItem.set(item.id, entry);
+      byItem.set(key, entry);
     }
 
     const matrix = new THREE.Matrix4();
     for (const [catalogId, { item, list }] of byItem) {
-      const pieces = this.template(item);
+      const pieces = this.template(item, catalogId, this.options.finishSize ? list[0]?.scale : undefined);
       for (const piece of pieces) {
         const mesh = new THREE.InstancedMesh(piece.geometry, piece.material, list.length);
-        mesh.name = `furniture:${catalogId}`;
+        mesh.name = `furniture:${item.id}`;
         list.forEach((object, index) => mesh.setMatrixAt(index, objectMatrix(object, matrix)));
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
@@ -361,8 +366,8 @@ export class FurnitureLibrary {
     return lines;
   }
 
-  private template(item: CatalogItem): TemplatePiece[] {
-    const cached = this.templates.get(item.id);
+  private template(item: CatalogItem, keyId = item.id, scale?: PlacedObject['scale']): TemplatePiece[] {
+    const cached = this.templates.get(keyId);
     if (cached) return cached;
     const realistic = this.options.mode === 'realistic';
     const groups = new Map<string, { part: Part; geometries: THREE.BufferGeometry[] }>();
@@ -378,6 +383,18 @@ export class FurnitureLibrary {
       const geometry = crown ? foliage(part, this.options.detailed)
         : textileGeometry(part, cover, this.options.detailed) ??
           partGeometry(part, realistic && this.options.detailed, !!this.options.finishSize, !!chairBack);
+      if (this.options.finishSize) {
+        const finish = partFinish(part);
+        if (finish === 'fabric' || finish === 'leather') {
+          // A darkened piping groove and slight nap variation, baked once into
+          // the mesh. Use the same attributes for every piece in a draw call.
+          if (!geometry.hasAttribute('color')) {
+            const white = new Uint8Array(geometry.getAttribute('position').count * 3).fill(255);
+            geometry.setAttribute('color', new THREE.Uint8BufferAttribute(white, 3, true));
+          }
+        }
+        if (scale && (scale.x !== 1 || scale.y !== 1 || scale.z !== 1)) correctFinishScale(geometry, part, scale);
+      }
       entry.geometries.push(geometry);
       groups.set(key, entry);
     }
@@ -394,7 +411,7 @@ export class FurnitureLibrary {
       const castShadow = (part.opacity ?? 1) >= 1 && !item.light;
       pieces.push({ geometry: merged, material: this.material(key, part), castShadow });
     }
-    this.templates.set(item.id, pieces);
+    this.templates.set(keyId, pieces);
     return pieces;
   }
 
@@ -415,7 +432,8 @@ export class FurnitureLibrary {
   private realisticMaterial(part: Part): THREE.MeshStandardMaterial {
     const look = FINISHES[partFinish(part)];
     const opacity = part.opacity ?? look.opacity ?? 1;
-    const physical = look.clearcoat !== undefined || look.sheen || opacity < 1;
+    const physical = look.clearcoat !== undefined || look.sheen || opacity < 1 ||
+      (this.options.finishSize && ['screen', 'glass', 'wood'].includes(partFinish(part)));
     const material: THREE.MeshStandardMaterial = physical ? new THREE.MeshPhysicalMaterial() : new THREE.MeshStandardMaterial();
     material.color.set(part.color);
     material.roughness = look.roughness;
@@ -439,28 +457,35 @@ export class FurnitureLibrary {
     }
     const finish = partFinish(part);
     if (finish === 'plant' && this.options.finishSize) material.side = THREE.DoubleSide;
-    const photo = finishMap(finish, part.color);
+    const photo = finish === 'stone' && part.color === C.marble ? surfaceFinishes.marble : finishMap(finish, part.color);
     // The coarse brushed normal texture makes flat appliance doors look fluted.
     // Satin steel gets its highlights from the room and the bevelled edges.
     const detail = look.detail;
     if (this.options.finishSize) {
-      if (finish==='ceramic' && material instanceof THREE.MeshPhysicalMaterial){
-        material.roughness=.22;
-        material.clearcoatRoughness=.13;
-        material.clearcoat=.67;
-      }
-      if (finish==='lacquer' && material instanceof THREE.MeshPhysicalMaterial){
-        material.roughness=.42;
-        material.clearcoat=.19;
-      }
+      material.vertexColors = finish === 'fabric' || finish === 'leather';
+      if (material instanceof THREE.MeshPhysicalMaterial) finishResponse(material, finish, part.color);
       if (part.color === indicator) material.emissive.set(indicator).multiplyScalar(1.45);
-      if (finish === 'steel') {
-        material.roughness = 0.34;
-        material.metalness = 0.76;
+      if (finish === 'chrome') {
+        material.roughness = part.color === C.brass ? .28 : .16;
+        material.metalness = .94;
       }
+      if (this.textures && applyFinishDetail(material, finish, part.color, this.textures)) return material;
     }
     const generated = () => {
-      if (!detail || !this.textures) return;
+      if (!this.textures) return;
+      if (photo && finish === 'stone') {
+        this.textures.useSurface(findSurfaceMaterial('marble','marble'),256,512,owner,(set,look) => {
+          owner.map = set.map;
+          owner.normalMap = set.normalMap;
+          owner.roughnessMap = set.roughnessMap;
+          owner.roughness = look.tint ? look.roughness : 1;
+          owner.color.set('#ffffff');
+          if (look.tint) owner.color.setRGB(...look.tint);
+          for (const map of [set.map, set.normalMap, set.roughnessMap]) map.repeat.setScalar(1 / look.size);
+        });
+        return;
+      }
+      if (!detail) return;
       owner.color.set(part.color);
       owner.normalScale.setScalar(1);
       const repeat = 1 / (look.detailRepeat ?? 1);
@@ -483,9 +508,9 @@ export class FurnitureLibrary {
         owner.map = set.map;
         owner.normalMap = set.normalMap;
         owner.roughnessMap = set.roughnessMap;
-        owner.color.set(part.color).multiplyScalar(1.74);
+        owner.color.set(part.color).multiplyScalar(finish === 'stone' ? 1.58 : 1.74);
         owner.normalScale.setScalar(photo.bump);
-        owner.roughness = Math.min(1.45, photo.roughness * 1.28);
+        owner.roughness = finish === 'stone' ? 1 : Math.min(1.45, photo.roughness * 1.28);
         owner.needsUpdate = true;
       }, generated);
     } else if (this.options.finishSize && finish === 'stone' && this.textures) {
@@ -499,17 +524,16 @@ export class FurnitureLibrary {
           owner.roughness=1;
         });
       } else {
-        const id = part.color === C.marble ? 'marble' : 'concrete';
-        this.textures.useSurface(findSurfaceMaterial(id, id), 256, this.options.finishSize === 512 ? 512 : 1024, owner, (set, surface) => {
+        this.textures.useSurface(findSurfaceMaterial('concrete','concrete'), 256, this.options.finishSize === 512 ? 512 : 1024, owner, (set, surface) => {
           for (const texture of [set.map, set.normalMap,set.roughnessMap]) texture.repeat.setScalar(1 / surface.size);
           owner.map = set.map;
           owner.normalMap = set.normalMap;
-          owner.roughnessMap=set.roughnessMap;
-          owner.normalScale.setScalar(id==='marble'?.28:.65);
+          owner.roughnessMap = set.roughnessMap;
+          owner.normalScale.setScalar(.68);
           owner.color.set(part.color);
-          if(surface.tint)owner.color.multiplyScalar(2.6);
+          if (surface.tint) owner.color.multiplyScalar(2.6);
           else owner.color.set('#ffffff');
-          owner.roughness = id==='marble'?.51:1.04;
+          owner.roughness = 1.04;
           owner.needsUpdate = true;
         });
       }
@@ -592,6 +616,36 @@ export function mergeNearbyLamps(lamps: readonly LampPosition[], distance = LAMP
       ...(beams.length > 0 ? { beam: Math.max(...beams) } : {}),
     };
   });
+}
+
+type ComponentArray = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+
+function turnGrain(p: Part, normal: ComponentArray, i: number): boolean {
+  const horizontal = Math.abs(normal.getY(i)) > .7;
+  const alongWidth = horizontal ? p.w >= p.d : (Math.abs(normal.getX(i)) > Math.abs(normal.getZ(i)) ? p.d : p.w) > p.h;
+  // Unlike oak, the original walnut and maple scans run across the image.
+  return alongWidth !== (p.color === C.walnut || p.color === C.lightWood);
+}
+
+/** UV distances are measured in metres before the object matrix is applied.
+ * Box faces use their two in-plane axes, curved sides use a perimeter estimate. */
+export function correctFinishScale(g: THREE.BufferGeometry, p: Part, scale: PlacedObject['scale']) {
+  const uv = g.getAttribute('uv'), n = g.getAttribute('normal');
+  const radius = Math.hypot(scale.x * p.w,scale.y * p.d) / Math.max(.001,Math.hypot(p.w,p.d));
+  for (let i=0; i<uv.count; i++) {
+    const nx=Math.abs(n.getX(i)),ny=Math.abs(n.getY(i)),nz=Math.abs(n.getZ(i));
+    const top=ny>=nx && ny>=nz;
+    let u=scale.x, v=scale.z;
+    if (p.shape === 'cushion') {
+      v=p.d<p.h ? scale.z : scale.y;
+    } else if (p.shape==='box' || p.shape==='prism') {
+      if (top) v=scale.y;
+      else if (nx>=nz) u=scale.y;
+      if (partFinish(p)==='wood' && turnGrain(p,n,i)) [u,v]=[v,u];
+    } else if(ny>.999) v=scale.y;
+    else u=radius;
+    uv.setXY(i,uv.getX(i)*u,uv.getY(i)*v);
+  }
 }
 
 /** Bent plywood back. Arch the top edge and pull in the waist where it meets the seat. */
@@ -683,8 +737,7 @@ function partGeometry(part: Part, detailed: boolean, visit: boolean, chairBack =
       // Individual boards start on different sections of the same veneer.
       const offset = Math.sin(part.z*.731 + part.x*1.76 + part.y*.3)*.65;
       for (let i=0;i<uv.count;i++) {
-        const top = Math.abs(normal.getY(i))>.7;
-        const turn = (w>h || d>h) && (!top || w>=d);
+        const turn = turnGrain(part, normal, i);
         const u=uv.getX(i),v=uv.getY(i);
         uv.setXY(i,(turn?v:u)+offset, (turn?-u:v)+.37*offset);
       }

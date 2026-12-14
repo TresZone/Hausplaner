@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { grazingGlass } from './finishDetails';
 
 /**
  * Fixed materials (created once per viewer, disposed with it). Walls, floors and ceilings get their
@@ -29,6 +30,14 @@ export function createMaterials() {
       envMapIntensity: 2.2,
       specularIntensity: 1,
     }),
+    visitGlass: grazingGlass(new THREE.MeshPhysicalMaterial({
+      color: '#e4eff0', transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      opacity: .09, roughness: .045,
+    })),
+    visitFrosted: grazingGlass(new THREE.MeshPhysicalMaterial({
+      color: '#d8e6e5', transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      opacity: .55, roughness: .56,
+    })),
     frame: new THREE.MeshStandardMaterial({ color: '#fafafa', roughness: 0.4 }),
     /** Door handles and hinges (brushed stainless steel). */
     doorHandle: new THREE.MeshStandardMaterial({ color: '#c7cacd', roughness: 0.28, metalness: 0.9 }),

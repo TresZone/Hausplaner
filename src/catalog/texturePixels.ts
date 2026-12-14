@@ -9,7 +9,8 @@ import type { SurfacePattern } from './materials';
 
 /** Furniture finishes: grayscale detail textures that are tinted by the part's color. */
 export type DetailPattern = 'woodGrain' | 'fabric' | 'leather' | 'brushed' | 'plant';
-export type TexturePattern = SurfacePattern | DetailPattern | 'quartz' | 'porcelain' | 'eggshell';
+export type FinishPattern = 'satinSteel' | 'satinPaint' | 'glaze' | 'polymer' | 'powder' | 'clay';
+export type TexturePattern = FinishPattern | SurfacePattern | DetailPattern | 'quartz' | 'porcelain' | 'eggshell';
 
 export interface TextureSpec {
   readonly pattern: TexturePattern;
@@ -131,6 +132,7 @@ type PixelShader = (u: number, v: number, out: Sample) => void;
 
 /** How strongly the height is turned into surface relief in the normal map. */
 const RELIEF: Record<TexturePattern, number> = {
+  satinSteel: .04, satinPaint: .075, glaze: .07, polymer: .16, powder: .21, clay: .55,
   quartz: 0.19, porcelain: 0.47, eggshell: 0.12, paint: 0.2, plaster: 2.2, wood: 2, herringbone: 1.4, tiles: 3, brick: 4, concrete: 1.6, carpet: 2.5, marble: 0.4,
   roofTiles: 5, grass: 3, cladding: 4, gravel: 4, woodGrain: 1.2, fabric: 1.8, leather: 2.2, brushed: 0.8, plant: 2.5,
 };
@@ -150,17 +152,56 @@ function shaderFor(spec: TextureSpec, seed: number, size: number): PixelShader {
   const fractal = (periodX: number, periodY: number, octaves: number, noiseSeed: number) =>
     fractalNoise(periodX, periodY, octaves, noiseSeed, maxCells);
   switch (spec.pattern) {
+    // Microstructure lives mostly in reflected light. Smooth finishes keep their
+    // base colour. There are deliberately no grooves on brushed appliance steel.
+    case 'satinSteel': {
+      const grind = noiseCells(6, 124, seed);
+      const finish = fractal(4, 4, 3, seed + 9);
+      const polish = noiseCells(2, 77, seed + 19);
+      return (u,v,o) => {
+        const grain = grind.sample(u,v) - .5;
+        const mark = Math.max(0, polish.sample(u, v) - .81);
+        o.accent = 0;
+        o.shade = 1 + .014 * grain;
+        o.roughness = base + .073 * grain + .082 * (finish(u,v) - .5) + .18 * mark;
+        o.height = .5;
+      };
+    }
+    case 'satinPaint':
+    case 'glaze':
+    case 'powder':
+    case 'clay':
+    case 'polymer': {
+      const clay = spec.pattern === 'clay';
+      const smoothSurface = spec.pattern === 'glaze' || spec.pattern === 'satinPaint';
+      const scale = smoothSurface ? .068 : clay ? .36 : .22;
+      const grain = noiseCells(96, 96, seed);
+      const wear = fractal(4, 5, 3, seed + 71);
+      const dimples = noiseCells(57, 55, seed + 55);
+      return (u,v,o) => {
+        const f = grain.sample(u,v)-.5;
+        const broad = wear(u,v)-.5;
+        const pits = Math.max(0, .13-dimples.sample(u,v));
+        o.accent = 0;
+        o.shade = 1 + scale * (.19 * f + .31 * broad - pits);
+        o.roughness = base + (.048 + .35 * scale) * f + broad * .092 + (clay ? .4 : .12)*pits;
+        o.height = .5 + scale * (f + .3 * broad - 1.6 * pits);
+      };
+    }
     // Visit materials. Keep the mineral flecks in the albedo and gloss;
     // a polished surface has almost no relief between grains.
     case 'quartz': {
       const field = fractal(6, 6, 4, seed);
       const chips = noiseCells(210, 210, seed+22);
+      const mineral = fractal(7, 9, 4, seed+14);
       return (u,v,o) => {
         const f = chips.sample(u,v);
         const vein = field(u + .13 * field(v,u),v);
-        o.accent = .18 * Math.max(0, 1-Math.abs(vein-.42)*28) + Math.max(0,(.22-f)*2.6);
-        o.shade = .86 + .21 * vein + .13*f;
-        o.roughness = base + .13*(.5-f);
+        const resin = mineral(u,v);
+        const thread = Math.exp(-Math.abs(vein-.45)*92);
+        o.accent = .26*thread + Math.max(0,(.2-f)*1.6) + .052*resin;
+        o.shade = .88 + .14*vein + .085*f + .08*resin;
+        o.roughness = base + .095*(.5-f) + .074*thread;
         o.height = .5 + .08 * (f-.5);
       };
     }
@@ -174,10 +215,13 @@ function shaderFor(spec: TextureSpec, seed: number, size: number): PixelShader {
         const grain = fine.sample(u,v);
         const tone = cloud(u,v);
         const slab = hash(Math.floor(2*u), Math.floor(2*v), seed);
-        o.shade = .92 + .094*tone + .046*slab + .022*grain;
-        o.height = .66 - .29*grout + .009*grain;
-        o.accent = .9*grout;
-        o.roughness = base + (.84-base)*grout + .12*(tone-.5);
+        const stoneware = base >= .3;
+        const mottling = stoneware ? .195 : .058;
+        const lip = 1-smooth(clamp01(edge/.015));
+        o.shade = 1 + mottling*(tone-.5) + .048*(slab-.5) + (stoneware ? .062 : .016)*(grain-.5) - .034*lip;
+        o.height = .66 - .22*grout - .12*lip + (stoneware ? .055 : .009)*grain;
+        o.accent = .87*grout + (stoneware ? .23*Math.max(0,.27-grain) : 0);
+        o.roughness = base + (.84-base)*grout + .13*(tone-.5) + .07*lip;
       };
     }
     case 'eggshell': {

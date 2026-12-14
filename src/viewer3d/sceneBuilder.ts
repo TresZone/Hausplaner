@@ -163,12 +163,19 @@ export function buildFloor(
   const runs = railingRuns(stairSideRailings(floor), layout.railings ?? []);
   if (runs.length > 0) {
     group.add(
-      buildRailings(runs, { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, glass: materials.railingGlass }),
+      buildRailings(runs, {
+        wood: surfaces.visiting && runs.some(run => run.style === 'bars')
+          ? surfaces.door({id:'handrail', color:'#b07f50', roughness:.49, wood:true}) : materials.railingWood,
+        white: materials.railingWhite, steel: materials.railingSteel,
+        glass: surfaces.visiting ? materials.visitGlass : materials.railingGlass,
+      }),
     );
   }
 
   // Windows and doors
   const realistic = context.mode === 'realistic';
+  const clearPane = surfaces.visiting ? materials.visitGlass : realistic ? materials.glassRealistic : materials.glass;
+  const frostedPane = surfaces.visiting ? materials.visitFrosted : materials.doorGlass;
   const wallById = new Map(floor.walls.map((wall) => [wall.id, wall]));
   // Door linings and casings and window frames, merged per finish or color (one draw call each)
   const doorFrames = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -199,7 +206,7 @@ export function buildFloor(
     const isSelected = selected.has(opening.id);
     if (opening.kind === 'window') {
       addColoredFrame(wall, opening, isSelected, false);
-      group.add(windowGlass(wall, opening, realistic ? materials.glassRealistic : materials.glass));
+      group.add(windowGlass(wall, opening, clearPane));
       // Floor-to-ceiling windows have no sill block: without a floor strip the ground (lawn) shows through
       // the wall's thickness below the frame
       if (opening.sillHeight <= FLOOR_LEVEL_SILL) {
@@ -219,8 +226,8 @@ export function buildFloor(
         const frame = doorFrameGeometry(layout, wall.height);
         if (frame) addFrames(finish, [frame]);
         if (layout.style === 'terrace') addColoredFrame(wall, opening, isSelected, true);
-        const glass = realistic ? materials.glassRealistic : materials.doorGlass;
-        const doorMaterials = { leaf: finish, outer, glass: colored ? glass : materials.doorGlass, handle: materials.doorHandle };
+        const glass = realistic ? clearPane : materials.doorGlass;
+        const doorMaterials = { leaf: finish, outer, glass: colored ? glass : frostedPane, handle: materials.doorHandle };
         group.add(
           layout.style === 'garage'
             ? buildGarageDoor(layout, doorMaterials)

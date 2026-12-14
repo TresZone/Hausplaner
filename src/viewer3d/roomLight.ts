@@ -225,8 +225,14 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   vec3 ray = reflect(-normalize(vViewPosition) * mat3(viewMatrix),hpNormal);
   float highlight = pow(clamp(dot(ray.xz,toWindow),0.,1.),mix(24.,3.,roughnessFactor));
   float gloss = (1.-roughnessFactor)*(1.-roughnessFactor);
-  reflectedLight.indirectSpecular += inside * gloss * (.09+.58*metalnessFactor) *
-    (skyLight*highlight*probe.r*2. + vec3(.34,.26,.18)*bulb*max(0.,ray.y+.35));
+  // At grazing angles a smooth dielectric picks up more of the window and
+  // the warm ceiling. Keep this contribution out of shadowed, matte areas.
+  float viewCos = clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+  float grazing = pow(1.-viewCos,5.) * (1.-metalnessFactor);
+  float reflection = (.105+.54*metalnessFactor+.52*grazing) * gloss;
+  vec3 overhead = vec3(.38,.275,.162)*bulb*max(0.,ray.y+.35);
+  reflectedLight.indirectSpecular += inside*contact*reflection *
+    (skyLight*highlight*probe.r*2.25 + overhead);
   break;
 }`;
 

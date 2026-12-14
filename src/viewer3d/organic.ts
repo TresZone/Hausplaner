@@ -60,6 +60,7 @@ export function upholstered(w: number, h: number, d: number, back: boolean, seed
     cols = 64;
   const geo = new THREE.SphereGeometry(0.5, cols, rows);
   const pos = geo.getAttribute('position');
+  const tint = new Uint8Array(pos.count * 3);
   const pow = (n: number, e: number) => Math.sign(n) * Math.abs(n) ** e;
   for (let j = 0; j <= rows; j++)
     for (let i = 0; i <= cols; i++) {
@@ -75,8 +76,14 @@ export function upholstered(w: number, h: number, d: number, back: boolean, seed
       const load = Math.exp(-4.2 * (x * x + y * y));
       const crease = 0.069 * Math.sin(13 * theta + seed + b * 2) - 0.053 * Math.cos(21 * theta + b * 3);
       const top = pow(b, 0.67) * (1 + crease * a ** 3 - (back || b < 0 ? 0 : 0.19) * load);
+      const contact = 1 - 0.18 * (1 - Math.min(1, Math.abs(b) * 2.5)) - (b < 0 && !back ? 0.13 : 0);
+      const yarn = 0.95 + 0.045 * Math.sin(seed + x * 5 + 0.52 * Math.cos(8 * y));
+      const groove = fromSeam === 1 ? 0.67 : 1;
+      const value = Math.round(255 * contact * yarn * groove);
+      tint.fill(value, 3 * (j * (cols + 1) + i), 3 * (j * (cols + 1) + i) + 3);
       pos.setXYZ(j * (cols + 1) + i, w * x * 0.5, h * (back ? y : top) * 0.5, d * (back ? -top : y) * 0.5);
     }
+  geo.setAttribute('color', new THREE.Uint8BufferAttribute(tint, 3, true));
   geo.computeVertexNormals();
   return geo;
 }
