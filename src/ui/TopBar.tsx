@@ -101,6 +101,7 @@ export function TopBar({
 
   return (
     <header className="topbar">
+      {import.meta.env.MODE === 'beta' && <span className="beta-marker" title="Testversion mit eigenem Speicherstand">Beta</span>}
       {/* The house opens the app menu (file, sample, settings …); next to it saving is one tap */}
       {viewMode === '3d' ? <button className="icon-button" aria-label="Ansicht exportieren" title="Exportieren" onClick={() => setExportOpen(true)}><Icon name="photo" /></button> : <AppMenu
         onNew={() => {

@@ -11,6 +11,17 @@ describe('service worker', () => {
     expect(source).not.toContain('"/assets');
   });
 
+  it('keeps the beta out of the parent navigation fallback and isolates the caches', () => {
+    const stable = serviceWorkerSource(['./'], 'test');
+    const beta = serviceWorkerSource(['./'], 'test', true);
+    expect(stable).toContain('request.url.startsWith(BETA)');
+    expect(stable).toContain('cacheName: CACHE');
+    expect(beta).toContain("const CACHE = 'hausplanerBeta-test'");
+    expect(beta).toContain("const TEXTURE_CACHE = 'hausplanerBeta-textures-v1'");
+    expect(beta).not.toContain("k.startsWith('hausplaner-')");
+    expect(beta).toContain('cacheName: store');
+  });
+
   it('lists every icon the manifest needs', () => {
     expect(PUBLIC_FILES).toEqual(expect.arrayContaining(['icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png']));
   });
@@ -39,4 +50,12 @@ describe('installed iPhone app: status bar', () => {
   it('keeps search engines away', () => {
     expect(indexHtml).toContain('name="robots" content="noindex');
   });
+});
+
+import { storageKey } from '../pwa/storage';
+it('preserves production keys and separates beta autosaves, backups and preferences', () => {
+  for (const key of ['hausplaner.autosave', 'hausplaner.autosave.previous', 'hausplaner.settings']) {
+    expect(storageKey(key, false)).toBe(key);
+    expect(storageKey(key, true)).toBe('beta.' + key);
+  }
 });

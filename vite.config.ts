@@ -16,12 +16,19 @@ export default defineConfig(({ mode, command }) => {
     // Version shown in the settings ("Einstellungen › Version"); see src/pwa/version.ts
     define: {
       __BUILD_TIME__: JSON.stringify(command === 'build' ? new Date().toISOString() : ''),
-      __BUILD_COMMIT__: JSON.stringify((env.GITHUB_SHA ?? '').slice(0, 7)),
+      __BUILD_COMMIT__: JSON.stringify((env.HAUSPLANER_COMMIT ?? env.GITHUB_SHA ?? '').slice(0, 7)),
     },
     // The security policy (allowed servers, see securityPolicyPlugin.ts) is added to every built page
     plugins: single
       ? [react(), viteSingleFile(), securityPolicyPlugin(true)]
-      : [react(), serviceWorkerPlugin(), securityPolicyPlugin(false)],
+      : [react(), mode === 'beta' && {
+          name: 'hausplaner-beta',
+          transformIndexHtml(html: string) {
+            return html.replace('manifest.webmanifest', 'beta.webmanifest')
+              .replace('content="Hausplaner"', 'content="Hausplaner Beta"')
+              .replace('<title>Hausplaner</title>', '<title>Hausplaner Beta</title>');
+          },
+        }, serviceWorkerPlugin(mode === 'beta'), securityPolicyPlugin(false)],
     // Relative paths, so the app works in any sub folder (GitHub Pages: user.github.io/repo/)
     base: './',
     // Three.js alone is ~600 kB, so the default 500 kB warning is expected

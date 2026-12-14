@@ -1,3 +1,4 @@
+import { storageKey } from '../pwa/storage';
 import { DEFAULT_TOOL, type Theme, type ToolId, type UiLayout, type ViewMode } from '../editor2d/editorState';
 import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
 
@@ -8,7 +9,7 @@ const WELCOME_KEY = 'hausplaner.welcomeSeen';
 
 function read(key: string): string | null {
   try {
-    return localStorage.getItem(key);
+    return localStorage.getItem(storageKey(key));
   } catch {
     return null;
   }
@@ -16,7 +17,7 @@ function read(key: string): string | null {
 
 function write(key: string, value: string): void {
   try {
-    localStorage.setItem(key, value);
+    localStorage.setItem(storageKey(key), value);
   } catch {
     // Storage blocked (private mode) – preferences are optional
   }

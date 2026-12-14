@@ -1668,3 +1668,10 @@ body { background-color: var(--status-bar); }
 .visit-progress progress::-moz-progress-bar { background:#f4c888; }
 .visit-progress button { background:transparent; color:#cee3ec; border:1px solid #ffffff3d; border-radius:30px; padding:8px 18px; font-size:13px; }
 @media (max-height:490px) { .visit-progress svg { display:none; } .viewing .topbar { min-height:46px; } }
+
+/* Keep the test channel visible without using another slot in the mobile toolbar. */
+.beta-marker {
+  position: absolute; z-index: 1; pointer-events: none; left: max(4px, env(safe-area-inset-left)); top: 1px;
+  padding: 1px 5px; background: #ffce80; color: #382605; border-radius: 5px;
+  font: 700 10px/1.1 system-ui; text-transform: uppercase; letter-spacing: .04em;
+}

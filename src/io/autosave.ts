@@ -1,10 +1,11 @@
+import { storageKey } from '../pwa/storage';
 import type { ProjectStore } from '../model/projectStore';
 import type { Project } from '../model/types';
 import { parseProject, serializeProject } from './projectJson';
 
-const STORAGE_KEY = 'hausplaner.autosave';
+const STORAGE_KEY = storageKey('hausplaner.autosave');
 /** Copy of the last plan, kept when the app starts with an empty plan instead (settings: "Beim Start"). */
-const BACKUP_KEY = 'hausplaner.autosave.previous';
+const BACKUP_KEY = storageKey('hausplaner.autosave.previous');
 const DELAY_MS = 600;
 
 /** Project saved automatically in the browser during the last session, if any. */
