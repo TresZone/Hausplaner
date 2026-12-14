@@ -1,0 +1,205 @@
+import type { Floor } from '../model/types';
+import { pointInPolygon } from '../utils/geometry';
+import * as THREE from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { DenoiseMaterial, GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
+
+const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+// Limit GPU queue depth. Counting only submitted frames can report 100 % while
+// a slow device is still rendering the very first samples and cannot cancel.
+async function waitForGPU(gl: WebGL2RenderingContext, signal: AbortSignal) {
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!sync) throw Error('GPU nicht verfügbar.');
+  gl.flush();
+  const start = performance.now();
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const state = gl.clientWaitSync(sync, 0, 0);
+      if (state === gl.WAIT_FAILED || performance.now() - start > 90000) throw Error('GPU-Zeitlimit erreicht.');
+      if (state !== gl.TIMEOUT_EXPIRED) return;
+      await frame();
+    }
+  } finally {
+    gl.deleteSync(sync);
+  }
+}
+
+/** Take a world-space snapshot. The WebGL path tracer works with uninstanced
+ * geometry. Exclude shadow-only caps, helper lines, mirror passes and sky dome. */
+export function snapshot(source: THREE.Scene, camera: THREE.Camera): THREE.Scene {
+  const scene = new THREE.Scene();
+  const instance = new THREE.Matrix4();
+  source.updateMatrixWorld(true);
+  let triangles = 0;
+  source.traverseVisible((o) => {
+    if (!camera.layers.test(o.layers)) return;
+    if (o instanceof THREE.DirectionalLight || o instanceof THREE.PointLight || o instanceof THREE.SpotLight) {
+      const light = o.clone(false);
+      o.getWorldPosition(light.position);
+      if (light instanceof THREE.DirectionalLight || light instanceof THREE.SpotLight) {
+        if (o instanceof THREE.DirectionalLight || o instanceof THREE.SpotLight) {
+          o.target.getWorldPosition(light.target.position);
+          scene.add(light.target);
+        }
+      }
+      scene.add(light);
+      return;
+    }
+    if (!(o instanceof THREE.Mesh) || o.userData.mirrorReflector) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (!mats.some((m) => m instanceof THREE.MeshStandardMaterial && m.visible)) return;
+    const count = o instanceof THREE.InstancedMesh ? o.count : 1;
+    const positions = o.geometry.getAttribute('position');
+    if (!positions?.count) return;
+    triangles += (count * (o.geometry.index?.count ?? positions.count)) / 3;
+    if (triangles > 2_500_000) throw Error('Zu viele Dreiecke für den Fotomodus. Versuche ein einzelnes Geschoss.');
+    // The path tracer creates one material slot per mesh when merging. Split
+    // material arrays (e.g. joined worktops) or all following slots shift.
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
+      if (!(material instanceof THREE.MeshStandardMaterial) || !material.visible) return;
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.matrixAutoUpdate = false;
+        mesh.matrix.copy(o.matrixWorld);
+        if (o instanceof THREE.InstancedMesh) {
+          o.getMatrixAt(i, instance);
+          mesh.matrix.multiply(instance);
+        }
+        scene.add(mesh);
+      }
+    };
+    if (!Array.isArray(o.material)) add(o.geometry, o.material);
+    else
+      for (const group of o.geometry.groups) {
+        const material = o.material[group.materialIndex ?? 0];
+        if (!material || !group.count) continue;
+        const geo = new THREE.BufferGeometry();
+        for (const [key, attribute] of Object.entries(o.geometry.attributes as THREE.BufferGeometry['attributes']))
+          geo.setAttribute(key, attribute);
+        const indices = o.geometry.index;
+        geo.setIndex(Array.from({ length: group.count }, (_, i) => (indices ? indices.getX(group.start + i) : group.start + i)));
+        add(geo, material);
+      }
+  });
+  return scene;
+}
+
+// Small windows are very unlikely to be sampled in only 48 paths. Add a
+// bounded approximation of incoming diffuse skylight at the visible room's
+// exterior glazing. This is a photographic fill, not a lux simulation.
+export function lightInterior(scene: THREE.Scene, eye: THREE.Vector3, floors: readonly Floor[], day: number): number {
+  const pos = { x: eye.x * 100, y: eye.z * 100 };
+  const floor = floors.find((f) => eye.y * 100 >= f.elevation && eye.y * 100 < f.elevation + f.height);
+  const room = floor?.rooms.find((r) => pointInPolygon(pos, r.polygon));
+  if (!floor || !room) return 1;
+  let count = 0;
+  for (const o of floor.openings) {
+    if (count >= 6 || day < 0.03) break;
+    if (o.kind !== 'window' && !['glass', 'terrace', 'lift-slide'].includes(o.doorStyle ?? '')) continue;
+    const wall = floor.walls.find((w) => w.id === o.wallId);
+    if (!wall) continue;
+    const dx = wall.end.x - wall.start.x,
+      dy = wall.end.y - wall.start.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const side = (sign: number) => ({
+      x: wall.start.x + (dx * o.offset - dy * sign * (wall.thickness / 2 + 12)) / length,
+      y: wall.start.y + (dy * o.offset + dx * sign * (wall.thickness / 2 + 12)) / length,
+    });
+    const sign = pointInPolygon(side(1), room.polygon) ? 1 : -1;
+    const p = side(sign);
+    if (!pointInPolygon(p, room.polygon) || floor.rooms.some((r) => pointInPolygon(side(-sign), r.polygon))) continue;
+    const light = new THREE.PointLight(0xfff6ea, day * Math.min(6, (o.width * o.height) / 10000) * 1.8);
+    light.position.set(p.x / 100, (floor.elevation + o.sillHeight + o.height * 0.65) / 100, p.y / 100);
+    scene.add(light);
+    count++;
+  }
+  return 1.25 + day * 1.35;
+}
+
+export async function renderArchitecture(
+  source: THREE.Scene,
+  camera: THREE.PerspectiveCamera,
+  width: number,
+  height: number,
+  daylight: number,
+  exposure: number,
+  signal: AbortSignal,
+  onProgress: (value: number) => void,
+  samples = 48,
+  floors: readonly Floor[] = [],
+): Promise<string> {
+  signal.throwIfAborted();
+  const scene = snapshot(source, camera);
+  const lens = camera.clone();
+  lens.aspect = width / height;
+  lens.updateProjectionMatrix();
+  const sky = new GradientEquirectTexture(256);
+  sky.topColor.set('#a0c9ff').multiplyScalar(0.02 + daylight * 1.35);
+  sky.bottomColor.set('#f5e5ce').multiplyScalar(0.01 + daylight * 0.64);
+  sky.update();
+  scene.environment = sky;
+  scene.background = sky;
+  // A separate canvas keeps the live viewer, its mirrors and XR state intact.
+  const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
+  let tracer: WebGLPathTracer | undefined;
+  try {
+    let shaderError = false;
+    renderer.debug.onShaderError = () => {
+      shaderError = true;
+    };
+    if (!renderer.extensions.has('EXT_color_buffer_float')) throw Error('HDR-Renderziel nicht verfügbar.');
+    const ratio = Math.min(1, 1920 / Math.max(width, height));
+    renderer.setSize(Math.round(width * ratio), Math.round(height * ratio), false);
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = exposure * lightInterior(scene, lens.position, floors, daylight);
+    tracer = new WebGLPathTracer(renderer);
+    tracer.bounces = 5;
+    tracer.transmissiveBounces = 6;
+    tracer.filterGlossyFactor = 0.45;
+    tracer.textureSize.set(512, 512);
+    tracer.tiles.set(width > 800 ? 2 : 1, height > 800 ? 2 : 1);
+    tracer.renderDelay = 0;
+    tracer.fadeDuration = 0;
+    tracer.minSamples = 1;
+    tracer.rasterizeScene = false;
+    tracer.renderToCanvas = false;
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    let completed = 0;
+    tracer.setScene(scene, lens);
+    onProgress(5);
+    const start = performance.now();
+    while (tracer.samples < samples) {
+      await frame();
+      signal.throwIfAborted();
+      tracer.renderSample();
+      if (shaderError || renderer.getContext().isContextLost() || (!tracer.samples && performance.now() - start > 60000)) {
+        throw Error('Path Tracing auf diesem Gerät nicht verfügbar.');
+      }
+      if (tracer.samples >= completed + 3 || tracer.samples >= samples) {
+        await waitForGPU(gl, signal);
+        completed = tracer.samples;
+        onProgress(Math.min(98, 5 + Math.floor((93 * completed) / samples)));
+      }
+    }
+    const filter = new DenoiseMaterial({ map: tracer.target.texture, sigma: 2, kSigma: 1.5, threshold: 0.18 });
+    const quad = new FullScreenQuad(filter);
+    try {
+      renderer.setRenderTarget(null);
+      quad.render(renderer);
+      if (shaderError || gl.isContextLost()) throw Error('Fotofilter nicht verfügbar.');
+      const image = renderer.domElement.toDataURL('image/png');
+      onProgress(100);
+      return image;
+    } finally {
+      quad.dispose();
+      filter.dispose();
+    }
+  } finally {
+    tracer?.dispose();
+    sky.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }
+}

@@ -122,6 +122,9 @@ export interface EditorState {
   readonly lampMode: LampMode;
   /** 3D view shows the whole house with roof instead of cutting it above the active floor. */
   readonly wholeHouse: boolean;
+  readonly furnished: boolean;
+  readonly ultra: boolean;
+  readonly exposureEV: number;
   /** Kind of garden area drawn with the garden tool, or 'hedge': a line along which hedges grow. */
   readonly siteKind: SiteToolKind;
   /** Number of corners of the garden area being drawn (shows the "Fertig" bar). */
@@ -223,6 +226,9 @@ export class EditorStore extends Store<EditorState> {
       timeOfDay: options.timeOfDay ?? 14,
       lampMode: options.lampMode ?? 'auto',
       wholeHouse: false,
+      furnished: false,
+      ultra: false,
+      exposureEV: 0,
       siteKind: 'lawn',
       siteDraftPoints: 0,
       walking: false,
@@ -236,6 +242,22 @@ export class EditorStore extends Store<EditorState> {
       aerial: null,
       aerialStatus: 'idle',
     });
+  }
+
+  private priorView?: Pick<EditorState, 'renderMode' | 'wholeHouse' | 'renderQuality'>;
+
+  /** The visit opens the entire building without changing the planner's cut or graphics settings. */
+  showView(viewMode: ViewMode): void {
+    const {viewMode: previous, renderMode, wholeHouse, renderQuality} = this.get();
+    if (previous === viewMode) return;
+    if (viewMode === '3d') {
+      this.priorView = {renderMode, wholeHouse, renderQuality};
+      this.set({viewMode, renderMode: 'realistic', wholeHouse: true});
+    } else {
+      const restore = previous === '3d' ? this.priorView : undefined;
+      this.priorView = undefined;
+      this.set({viewMode, ...restore, ultra: false, exposureEV: 0});
+    }
   }
 
   /** Sends a request to whoever handles it (the 2D editor controller). */

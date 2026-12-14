@@ -162,6 +162,12 @@ export function photoRenderPlan(
   };
 }
 
+export const ULTRA_PROFILE: QualityProfile = {
+  ...QUALITY_PROFILES.high,
+  shadowMapSize: 4096, shadowRadius: 6, ambientOcclusionSamples: 16,
+  mirrorScale: 1, walkPixelRatio: 1.75, anisotropy: 12,
+};
+
 export const QUALITY_ORDER: readonly QualityLevel[] = ['high', 'medium', 'low'];
 
 /**

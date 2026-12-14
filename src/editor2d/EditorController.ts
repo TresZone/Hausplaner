@@ -1433,7 +1433,7 @@ export class EditorController {
 
   private onKeyDown(event: KeyboardEvent): void {
     if (isTypingTarget(event.target)) return;
-    if (this.state.walking) return; // keys belong to the 3D walk mode
+    if (this.state.walking || this.state.viewMode === '3d') return; // keys belong to the 3D walk mode
 
     if (event.key === 'Shift' && !this.shiftPressed) {
       this.shiftPressed = true;

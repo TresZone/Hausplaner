@@ -68,7 +68,7 @@ export function TopBar({
   const updateReady = useStore(updates, (s) => s.state === 'ready');
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const compact = useMediaQuery(COMPACT_QUERY);
-  const areas = useStore(editor, (s) => s.layout === 'areas');
+  const areas = useStore(editor, (s) => s.layout === 'areas') && viewMode !== '3d';
   const closeExport = useCallback(() => setExportOpen(false), []);
 
   const save = useCallback(() => {
@@ -84,14 +84,14 @@ export function TopBar({
       if (key === 's') {
         event.preventDefault();
         save();
-      } else if (key === 'o') {
+      } else if (key === 'o' && editor.get().viewMode !== '3d') {
         event.preventDefault();
         open();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [save, open]);
+  }, [save, open, editor]);
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -102,7 +102,7 @@ export function TopBar({
   return (
     <header className="topbar">
       {/* The house opens the app menu (file, sample, settings …); next to it saving is one tap */}
-      <AppMenu
+      {viewMode === '3d' ? <button className="icon-button" aria-label="Ansicht exportieren" title="Exportieren" onClick={() => setExportOpen(true)}><Icon name="photo" /></button> : <AppMenu
         onNew={() => {
           if (isEmpty(services) || window.confirm('Neues, leeres Projekt beginnen? Das aktuelle Projekt wird ersetzt.')) {
             newProject(services);
@@ -136,14 +136,14 @@ export function TopBar({
             editor.notify('Beispielhaus geladen');
           }
         }}
-      />
+      />}
 
       <button className="save-button" data-tour="save" onClick={save} title="Projekt speichern (Strg+S)" aria-label="Speichern">
         <Icon name="save" />
         <span className="label">Speichern</span>
       </button>
 
-      {online && (
+      {online && viewMode !== '3d' && (
         <button
           className="online-badge"
           data-tour="online"
@@ -168,7 +168,7 @@ export function TopBar({
             role="tab"
             aria-selected={viewMode === option.mode}
             className={viewMode === option.mode ? 'active' : undefined}
-            onClick={() => editor.set({ viewMode: option.mode })}
+            onClick={() => editor.showView(option.mode)}
             title={option.title}
           >
             <Icon name={option.icon} size={20} />
@@ -179,19 +179,19 @@ export function TopBar({
 
       {!(areas && !compact) && <div className="spacer" />}
 
-      <div className="button-group" data-tour="undo">
+      {viewMode !== '3d' && <div className="button-group" data-tour="undo">
         <button className="icon-button" disabled={!canUndo} onClick={() => project.undo()} title={`Rückgängig: ${undoLabel ?? '–'} (Strg+Z)`} aria-label="Rückgängig">
           <Icon name="undo" />
         </button>
         <button className="icon-button" disabled={!canRedo} onClick={() => project.redo()} title={`Wiederholen: ${redoLabel ?? '–'} (Strg+Y)`} aria-label="Wiederholen">
           <Icon name="redo" />
         </button>
-      </div>
+      </div>}
       <button className="icon-button hide-compact" onClick={toggleTheme} title={theme === 'dark' ? 'Heller Modus' : 'Dunkler Modus'} aria-label="Farbmodus wechseln">
         <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
       {exportOpen && <ExportDialog onClose={closeExport} />}
-      <button className="icon-button hide-compact" onClick={onHelp} title="Hilfe zum aktuellen Werkzeug" aria-label="Hilfe">
+      {viewMode !== '3d' && <><button className="icon-button hide-compact" onClick={onHelp} title="Hilfe zum aktuellen Werkzeug" aria-label="Hilfe">
         <Icon name="help" />
       </button>
       <button
@@ -202,6 +202,7 @@ export function TopBar({
       >
         <Icon name="gear" />
       </button>
+      </>}
       {settingsOpen && <SettingsDialog
           onClose={closeSettings}
           updates={updates}

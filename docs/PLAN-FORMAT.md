@@ -280,6 +280,10 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `shelf-open-oak` | Regal ohne Bücher, Eiche | 120 × 35 × 180 | leer, offenes Regal, Schrank, Holz; Seitenwände weglassbar (`openSides`) |
 | `shelf-corner` | Eckregal | 100 × 100 × 180 | Ecke, Regal, L-Form, Eckschrank, leer; Seitenwände weglassbar (`openSides`) |
 | `shelf-corner-oak` | Eckregal, Eiche | 100 × 100 × 180 | Ecke, Regal, L-Form, Eckschrank, leer, Holz; Seitenwände weglassbar (`openSides`) |
+| `sofa-lounge` | Loungesofa, Bouclé | 300 × 110 × 88 |  |
+| `bench-hall` | Garderobenbank mit Ablage | 116 × 42 × 46 |  |
+| `table-pair` | Satztische, Marmor und Nussbaum | 119 × 75 × 43 |  |
+| `console-slats` | Lamellen-Sideboard | 160 × 44 × 74 |  |
 
 ### Schlafen (`sleeping`)
 
@@ -297,6 +301,7 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `wardrobe-open-corner` | Kleiderschrank, offen, Ecke | 170 × 170 × 210 | Kleiderstange, offen, Ankleide, Ecke, Eckschrank, L-Form, begehbar; Seitenwände weglassbar (`openSides`) |
 | `dresser` | Kommode | 120 × 50 × 85 |  |
 | `crib` | Kinderbett | 75 × 145 × 90 |  |
+| `wall-desk` | Schminktisch mit Rundspiegel | 110 × 48 × 150 |  |
 
 ### Küche (`kitchen`)
 
@@ -328,6 +333,8 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `fridge-french-door` | Kühlschrank mit Doppeltür (French Door) | 91 × 74 × 178 | Kühlschrank, Side by Side, amerikanisch, Doppeltür, Kühl-Gefrier-Kombination |
 | `kitchen-corner-carousel` | Eckunterschrank mit Karussell | 90 × 90 × 90 | Eckschrank, Ecke, L-Form, Falttür, Drehboden, Unterschrank |
 | `wall-cabinet-corner` | Eck-Oberschrank | 65 × 65 × 70 (Höhe über Boden 145) | Eckschrank, Ecke, Hängeschrank, Hängeschrank Ecke, L-Form, Falttür, Oberschrank |
+| `kitchen-wine` | Weinkühlschrank, Unterbau | 60 × 60 × 86 |  |
+| `coffee-machine` | Siebträgermaschine | 32 × 38 × 38 (Höhe über Boden 90) |  |
 
 ### Bad (`bath`)
 
@@ -350,6 +357,7 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `mirror-cabinet` | Spiegelschrank | 80 × 15 × 70 (Höhe über Boden 130) |  |
 | `bath-tall-cabinet` | Hochschrank Bad | 40 × 33 × 170 |  |
 | `bath-mat` | Badvorleger | 80 × 50 × 1.5 |  |
+| `bath-ladder` | Handtuchleiter | 50 × 14 × 166 |  |
 
 ### Büro (`office`)
 
@@ -374,6 +382,7 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `wall-lamp` | Wandleuchte | 20 × 16 × 22 (Höhe über Boden 180) |  |
 | `arc-lamp` | Bogenleuchte | 40 × 180 × 210 |  |
 | `spot-rail` | Strahlerschiene | 120 × 12 × 22 (Höhe über Boden 228) |  |
+| `globe-brass` | Pendelkugel, Opalglas | 32 × 32 × 76 (Höhe über Boden 174) |  |
 
 ### Pflanzen & Deko (`decor`)
 
@@ -390,6 +399,7 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `picture` | Bild | 80 × 3 × 60 (Höhe über Boden 130) |  |
 | `wall-clock` | Wanduhr | 35 × 4 × 35 (Höhe über Boden 180) |  |
 | `curtain` | Vorhang | 150 × 12 × 250 |  |
+| `acoustic-oak` | Akustikpaneel, Eiche auf Filz | 60 × 2.4 × 240 |  |
 
 ### Technik & Haushalt (`utility`)
 
@@ -410,6 +420,7 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `drying-rack` | Wäscheständer | 180 × 58 × 100 |  |
 | `dryer` | Wäschetrockner | 60 × 62 × 85 |  |
 | `attic-ladder` | Dachbodentreppe (ausgeklappt) | 70 × 150 × 250 | Bodentreppe, Speichertreppe, Klapptreppe, Treppe, Dachboden, Leiter, Bodenluke |
+| `rack-19` | 19-Zoll-Netzwerkschrank, 12 HE | 60 × 60 × 64 (Höhe über Boden 120) |  |
 
 ### Garten & Außen (`outdoor`)
 
@@ -438,6 +449,8 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `garden-tools` | Gartengeräte am Wandhalter | 110 × 22 × 175 |  |
 | `tool-shed` | Geräteschuppen, Metall | 210 × 130 × 200 |  |
 | `garden-house-modern` | Gartenhaus, modern (Flachdach) | 400 × 300 × 250 |  |
+| `pergola-slat` | Lamellenpergola | 400 × 320 × 260 |  |
+| `garden-lounge` | Gartenlounge, Teak | 224 × 86 × 80 |  |
 
 ### Garage & Auto (`garage`)
 

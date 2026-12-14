@@ -21,6 +21,7 @@ export function Viewer3DView() {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<Viewer3D | null>(null);
   const services = useServices();
+  const [loading,setLoading] = useState<{percent:number;label:string}|null>(null);
   const [walk, setWalk] = useState<WalkStatus>(IDLE);
   const [vrSupported, setVRSupported] = useState(false);
   const [vrActive, setVRActive] = useState(false);
@@ -45,7 +46,15 @@ export function Viewer3DView() {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const viewer = new Viewer3D(container, services, setWalk, setVRActive, setVRInfo);
+    let viewer: Viewer3D;
+    try {
+      viewer = new Viewer3D(container, services, setWalk, setVRActive, setVRInfo, setLoading);
+    } catch (error) {
+      console.error(error);
+      services.editor.set({viewMode:'2d', walking:false, photoPending:false});
+      services.editor.notify('3D konnte nicht starten. Prüfe, ob WebGL verfügbar ist. Dein Plan bleibt geöffnet.', 'error');
+      return;
+    }
     viewer.setVRMirror(loadVRMirror());
     viewerRef.current = viewer;
     return () => {
@@ -118,6 +127,11 @@ export function Viewer3DView() {
     // The busy line and "wird berechnet" show before the (blocking) render starts
     return services.editor.busy.run(() => viewer.capturePhoto({ ...size, lowMemory }));
   }, [services]);
+  const trace = useCallback(async (format: PhotoFormat, signal: AbortSignal, progress: (value:number)=>void) => {
+    const viewer = viewerRef.current, container = containerRef.current;
+    if (!viewer || !container) throw Error('3D ist nicht verfügbar.');
+    return viewer.tracePhoto(photoSize(format,container.clientWidth,container.clientHeight,false), signal, progress);
+  }, []);
   const closePhoto = useCallback(() => setPhotoOpen(false), []);
 
   const startWalk = (pointerType: string) => {
@@ -128,6 +142,22 @@ export function Viewer3DView() {
   return (
     <div className={`viewer3d${walk.active || vrActive ? ' walking' : ''}`} data-tour="view3d">
       <div ref={containerRef} className="viewer3d-canvas" />
+
+      {loading && viewMode === '3d' && !vrActive && (
+        <div className="visit-loading" role="status">
+          <div className="visit-progress">
+            <svg viewBox="0 0 240 110" fill="none" stroke="currentColor" strokeLinejoin="round" aria-hidden="true">
+              <g opacity=".35"><path d="M5 96h230M38 27h168M25 42h195M63 14v90m107-94v94M17 79h209"/></g>
+              <path d="M38 96V57l50-35 50 35v39H38Zm50-74 70-8 49 32v37l-69 13V57l69-11M56 96V64h24v32m10-30h31v17H90zM149 63l46-8v22l-46 8zM164 60v22m15-24v21" strokeWidth="1.7"/>
+              <path d="M29 63l59-41 56 39m-6-4 77-12M23 96h125" stroke="#f4c888" strokeWidth="2"/>
+            </svg>
+            <h2>Deine Hausbesichtigung</h2>
+            <div className="visit-stage"><span>{loading.label}</span><b>{loading.percent} %</b></div>
+            <progress aria-label="Besichtigung vorbereiten" max={100} value={loading.percent} />
+            <button onClick={()=>services.editor.showView('split')}>Zurück zu Beides</button>
+          </div>
+        </div>
+      )}
 
       {vrActive && (
         <div className="walk-card vr-card" role="dialog" aria-label="VR">
@@ -221,10 +251,10 @@ export function Viewer3DView() {
         </div>
       )}
 
-      {photoOpen && <PhotoDialog capture={capture} onClose={closePhoto} />}
+      {photoOpen && <PhotoDialog trace={viewMode==='3d' && !window.matchMedia('(any-pointer: coarse)').matches && !isStandaloneHeadset(navigator.userAgent) ? trace : undefined} capture={capture} onClose={closePhoto} />}
 
       {/* In "3D" alone the plan with its floor bar is hidden: offer the floors here (Phase 8) */}
-      {!walk.active && !vrActive && viewMode === '3d' && <FloorBar />}
+      {!walk.active && !vrActive && viewMode === '3d' && <FloorBar readOnly />}
 
       {walk.active && lightOpen && (walk.touch || !walk.locked) && (
         <div className="walk-settings">
@@ -242,7 +272,11 @@ export function Viewer3DView() {
           >
             <Icon name="camera" />
           </button>
-          <button
+          {viewMode === 'split' ? (
+            <button className="primary walk-button" data-tour="walk" onClick={() => services.editor.showView('3d')}>
+              <Icon name="walk" /> Besichtigen
+            </button>
+          ) : <button
             className="primary walk-button"
             data-tour="walk"
             onClick={(e) => startWalk((e.nativeEvent as PointerEvent).pointerType ?? 'mouse')}
@@ -250,8 +284,8 @@ export function Viewer3DView() {
           >
             <Icon name="walk" />
             Begehen
-          </button>
-          {vrSupported && (
+          </button>}
+          {viewMode === '3d' && vrSupported && (
             <button
               className="primary walk-button vr-button"
               onClick={startVR}

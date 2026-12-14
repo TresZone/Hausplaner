@@ -1,3 +1,5 @@
+import { trimGeometry } from './trim';
+import { RoomLight } from './roomLight';
 import { CLOSE_NEAR, orbitNear } from './depthRange';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -17,6 +19,7 @@ import { PostProcessing } from './postProcessing';
 import {
   LOW_MEMORY_MAX_LAMPS,
   LOW_MEMORY_MAX_MIRRORS,
+  ULTRA_PROFILE,
   QUALITY_ORDER,
   QUALITY_PROFILES,
   isIntegratedGraphics,
@@ -212,6 +215,12 @@ export class Viewer3D {
    * until it gives them back ('webglcontextrestored').
    */
   private contextLost = false;
+  private readonly roomLight = new RoomLight();
+  private loading: { total: number; final: boolean; percent: number } | null = null;
+  private lightDirty = false;
+  private notifyProgress(percent: number, label: string): void {
+    this.onProgress({ percent, label });
+  }
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(50, 1, CLOSE_NEAR, 1000);
   private readonly controls: OrbitControls;
@@ -240,7 +249,7 @@ export class Viewer3D {
   /** Light sources of the lamps nearest to the viewer (see lampChoice.ts), kept apart from the cached floors. */
   private lampGroup: THREE.Group | null = null;
   /** Phones and tablets: little graphics memory for lamp shadows (see LOW_MEMORY_MAX_LAMPS). */
-  private readonly lowMemoryDevice = window.matchMedia('(any-pointer: coarse)').matches;
+  private readonly lowMemoryDevice = isStandaloneHeadset(navigator.userAgent) || window.matchMedia('(any-pointer: coarse)').matches;
   /** The light of each chosen lamp (by lampKey) and the layer of its shade cap; kept while the lamp stays chosen. */
   private lampHolders = new Map<string, { holder: THREE.Group; layer: number }>();
   private lampKey = '';
@@ -346,6 +355,7 @@ export class Viewer3D {
     onWalkStatus: (status: WalkStatus) => void = () => undefined,
     private readonly onVRStatus: (active: boolean) => void = () => undefined,
     private readonly onVRInfo: (info: VRInfo) => void = () => undefined,
+    private readonly onProgress: (progress: {percent:number; label:string} | null) => void = () => undefined,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     // VR (WebXR): only used once a session starts; until then rendering is unchanged
@@ -361,7 +371,7 @@ export class Viewer3D {
     this.watchContextLoss();
 
     this.materials = createMaterials();
-    this.textures = new TextureCache(() => this.requestRender());
+    this.textures = new TextureCache(() => { this.lightDirty = true; this.requestRender(); });
     this.surfaces = new SurfaceMaterials(this.textures);
     this.furniture = new FurnitureLibrary(this.textures);
     this.lighting = new SceneLighting(this.scene, this.renderer, this.materials.ground);
@@ -507,6 +517,7 @@ export class Viewer3D {
     if (this.frameHandle !== null) cancelAnimationFrame(this.frameHandle);
     this.controls.dispose();
     if (this.shadowTimer !== null) clearTimeout(this.shadowTimer);
+    this.roomLight.dispose();
     this.clearGroupCache();
     this.removeLamps();
     this.furniture.dispose();
@@ -1074,6 +1085,10 @@ export class Viewer3D {
 
   private onPointerDown(event: PointerEvent): void {
     if (this.walk.isActive) return;
+    if (this.services.editor.get().viewMode !== 'split') {
+      if (event.button === 0) this.emptyPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      return;
+    }
     if (this.objectDrag) {
       // A second finger while dragging furniture: ignore it instead of starting to orbit
       event.stopImmediatePropagation();
@@ -1107,6 +1122,7 @@ export class Viewer3D {
   }
 
   private onPointerMove(event: PointerEvent): void {
+    if (this.services.editor.get().viewMode !== 'split') return;
     const drag = this.objectDrag;
     if (!drag) {
       if (event.pointerType === 'mouse' && event.buttons === 0 && !this.walk.isActive) {
@@ -1158,27 +1174,37 @@ export class Viewer3D {
           this.requestRender();
         } else this.lastDoorTap = door ? { id: door, time: now } : null;
       }
-      if (clicked && event.type === 'pointerup' && this.services.editor.get().selectedIds.length > 0) {
+      if (clicked && event.type === 'pointerup' && this.services.editor.get().viewMode === 'split' && this.services.editor.get().selectedIds.length > 0) {
         this.services.editor.set({ selectedIds: [] });
       }
     }
   }
 
   private settingsKey(): string {
-    const { theme, renderMode, renderQuality, timeOfDay, lampMode } = this.services.editor.get();
-    return `${theme}|${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}`;
+    const { theme, renderMode, renderQuality, timeOfDay, lampMode, viewMode, furnished, ultra, exposureEV } = this.services.editor.get();
+    return `${viewMode}|${furnished}|${ultra}|${exposureEV}|${theme}|${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}`;
   }
 
   private initialQuality(): QualityLevel {
     const setting = this.services.editor.get().renderQuality;
     if (setting !== 'auto') return setting;
     // Phones, tablets and laptops with built-in graphics start in the middle; slow frames step down from there
-    if (isWeakDevice()) return 'low';
+    if (isStandaloneHeadset(navigator.userAgent) || isWeakDevice()) return 'low';
     if (window.matchMedia('(pointer: coarse)').matches || isIntegratedGraphics(graphicsName(this.renderer))) return 'medium';
     return 'high';
   }
 
+  private get presentation(): boolean {
+    return this.mode === 'realistic' && this.services.editor.get().viewMode === '3d';
+  }
+
+  private get premium(): boolean {
+    return this.presentation && this.services.editor.get().ultra && this.qualityLevel === 'high'
+      && !this.lowMemoryDevice && !this.vr.isActive;
+  }
+
   private get profile(): QualityProfile {
+    if (!this.photo && this.premium) return ULTRA_PROFILE;
     return this.photo ? photoProfile(this.photoLowMemory) : QUALITY_PROFILES[this.qualityLevel];
   }
 
@@ -1197,12 +1223,30 @@ export class Viewer3D {
       this.qualityLevel = this.initialQuality();
       this.slowFrames = 0;
     }
+    if (state.viewMode !== 'split') {
+      this.objectDrag = null;
+      this.emptyPress = null;
+      this.renderer.domElement.style.cursor = '';
+    } else {
+      if (this.walk.isActive) this.stopWalk();
+      if (this.vr.isActive) this.stopVR();
+    }
+    const entering = !this.loading && (initial || this.mode !== state.renderMode || this.buildKey.split('|')[0] !== state.viewMode);
     this.mode = state.renderMode;
+    if (!this.presentation) {
+      this.loading = null;
+      this.onProgress(null);
+      this.roomLight.detach();
+    } else if (entering && !this.walk.isActive && !this.vr.isActive) {
+      this.loading = {total:0, final:false, percent:5};
+      this.notifyProgress(5,'Haus und Grundstück aufbauen');
+    }
     this.lighting.configure(this.mode, state.timeOfDay, state.theme);
     const lampsOn = this.lampsOn;
+    this.roomLight.update(this.lighting.current.daylight, lampsOn);
     // Lamp shades glow brightly when on, so the bloom catches them; ceilings get less self-light at night
     this.furniture.setGlow(this.mode === 'realistic' ? (lampsOn ? 6 : 0.08) : 0.55);
-    this.surfaces.setCeilingGlow(this.mode === 'realistic' ? 0.2 + 0.8 * this.lighting.current.daylight : 0.55);
+    this.surfaces.setCeilingGlow(this.mode === 'realistic' ? (this.presentation ? 0.06 : 0.2) + (this.presentation ? 0.32 : 0.8) * this.lighting.current.daylight : 0.55);
     const rebuildAll = this.applyQuality();
     this.ground.material = this.mode === 'realistic' ? this.groundMaterial() : this.materials.ground;
     // Lamps, materials and furniture detail depend on look, quality and whether lamps are lit
@@ -1285,7 +1329,8 @@ export class Viewer3D {
     this.shadowsDirty = true;
     // Materials, furniture detail and lamps depend on look, quality, photo and lamps: when one of them
     // changes, build every floor again. The time of day alone only moves the sun and changes colours.
-    const buildKey = `${this.mode}|${this.qualityLevel}|${this.photo}|${this.lampsOn}|${this.services.editor.get().theme}`;
+    const { viewMode, furnished, ultra } = this.services.editor.get();
+    const buildKey = `${viewMode}|${furnished}|${ultra}|${this.premium}|${this.mode}|${this.qualityLevel}|${this.photo}|${this.lampsOn}|${this.services.editor.get().theme}`;
     const rebuildAll = buildKey !== this.buildKey;
     if (rebuildAll) {
       this.buildKey = buildKey;
@@ -1296,7 +1341,7 @@ export class Viewer3D {
     if (!this.renderer.xr.isPresenting) this.renderer.setPixelRatio(this.targetPixelRatio());
     // Realistic: the soft AgX curve (warm lamp light at night) plus a daylight look in the last pass
     this.renderer.toneMapping = realistic ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = realistic ? this.lighting.exposure : 1;
+    this.renderer.toneMappingExposure = realistic ? this.lighting.exposure * 2 ** this.services.editor.get().exposureEV : 1;
     // PCF shadows in both views (softened by the radius in the realistic view). The blurred VSM type
     // cannot be used: three.js does not support it for lamps (point lights), so walls would not block them.
     const shadowType = THREE.PCFShadowMap;
@@ -1322,6 +1367,8 @@ export class Viewer3D {
     this.furniture.configure({
       mode: this.mode,
       textureSize: profile.textureSize,
+      finishSize: this.presentation ? (this.lowMemoryDevice || this.qualityLevel !== 'high' ? 512 : this.premium ? 2048 : 1024) : undefined,
+      furnished: this.presentation && furnished,
       detailed: realistic && profile.detailedFurniture,
       reflections: realistic,
     });
@@ -1460,7 +1507,8 @@ export class Viewer3D {
     const ground = sceneGround(model);
     const modelActive = activeFloor(this.services);
     const active = project.floors.find((floor) => floor.id === modelActive.id) ?? modelActive;
-    const { selectedIds, wholeHouse } = this.services.editor.get();
+    const { selectedIds: editingSelection, wholeHouse, viewMode } = this.services.editor.get();
+    const selectedIds = viewMode === '3d' ? [] : editingSelection;
     const selected = new Set(selectedIds);
     const selectionKey = selectedIds.join(',');
     // Normally the house is cut above the active floor so you can look into it;
@@ -1519,6 +1567,15 @@ export class Viewer3D {
             aboveShown,
           },
         );
+        if (this.presentation) {
+          const trim = trimGeometry(floor);
+          if (trim) {
+            const mesh = new THREE.Mesh(trim, this.materials.frame);
+            mesh.name = 'skirting-and-sills';
+            mesh.receiveShadow = true;
+            built.add(mesh);
+          }
+        }
         if (withRoof) {
           const roof = buildFloorRoof(
             floor,
@@ -1561,6 +1618,11 @@ export class Viewer3D {
       disposeGroup(entry.group);
       this.groupCache.delete(name);
     }
+    if (this.presentation) {
+      this.roomLight.prepare(project.floors, this.lowMemoryDevice || this.qualityLevel === 'low' ? 64 : this.premium ? 192 : 128);
+      this.roomLight.attach(content);
+    }
+    this.textures.trimFinishes();
     this.content = content;
     this.furnitureMeshes = null;
     this.scene.add(this.content);
@@ -1686,7 +1748,7 @@ export class Viewer3D {
     const { maxTextures, maxVaryings } = this.renderer.capabilities;
     let wanted = this.lowMemoryDevice ? Math.min(this.profile.maxLamps, LOW_MEMORY_MAX_LAMPS) : this.profile.maxLamps;
     if (this.vr.isActive && this.vrMaxLamps !== null) wanted = Math.min(wanted, this.vrMaxLamps);
-    return lampBudget(wanted, { maxTextures, maxVaryings, sunShadow: this.lighting.sun.visible && this.lighting.sun.castShadow });
+    return lampBudget(wanted, { maxTextures: maxTextures - (this.presentation ? 1 : 0), maxVaryings, sunShadow: this.lighting.sun.visible && this.lighting.sun.castShadow });
   }
 
   /**
@@ -1804,7 +1866,33 @@ export class Viewer3D {
       this.requestRender();
       return;
     }
-    if (this.needsRebuild) this.rebuild();
+    if (this.needsRebuild) {
+      this.rebuild();
+      if (this.loading) {
+        this.loading.total = this.textures.pending;
+        this.notifyProgress(38, 'Raumlicht und Oberflächen vorbereiten');
+        this.requestRender();
+        return;
+      }
+    }
+    if (this.loading && !this.loading.final) {
+      const job = this.loading;
+      const pending = this.textures.pending;
+      job.total = Math.max(job.total, pending);
+      if (pending) {
+        const percent = Math.floor(40 + 46 * (1 - pending / job.total));
+        if (percent > job.percent) {
+          job.percent = percent;
+          this.notifyProgress(percent, 'Materialien laden · ' + (job.total-pending) + ' von ' + job.total);
+        }
+        this.updateBusy();
+        return; // texture callbacks request the next frame
+      }
+      job.final = true;
+      this.notifyProgress(91, 'Schatten und Spiegelungen zeichnen');
+      this.requestRender();
+      return;
+    }
     const dt = this.timer.update().getDelta();
     this.stepDoors(dt);
     if (this.walk.isActive) {
@@ -1817,11 +1905,19 @@ export class Viewer3D {
     }
     this.followLamps();
     this.draw();
+    if (this.loading) {
+      this.loading = null;
+      this.onProgress(null);
+      this.updateBusy();
+      return;
+    }
     this.updateBusy();
     this.trackFrameTime();
   }
 
   private draw(): void {
+    if (this.lightDirty && this.presentation && this.content) this.roomLight.attach(this.content);
+    this.lightDirty = false;
     this.fitNearPlane();
     if (this.shadowsDirty) {
       const wait = SHADOW_INTERVAL_MS - (performance.now() - this.lastShadowUpdate);
@@ -1884,6 +1980,13 @@ export class Viewer3D {
    * the page when it needs too much memory. Returns a PNG data URL; the image may be smaller than requested.
    * Throws GraphicsContextLostError when the graphics chip dropped the view during the render.
    */
+  async tracePhoto(options: PhotoOptions, signal: AbortSignal, progress: (value: number) => void): Promise<string> {
+    if (!this.presentation || this.lowMemoryDevice || this.vr.isActive) throw Error('Nur in der realistischen PC-Ansicht verfügbar.');
+    const {renderArchitecture} = await import('./architecturePhoto');
+    return renderArchitecture(this.scene, this.camera, options.width, options.height,
+      this.lighting.current.daylight, this.renderer.toneMappingExposure, signal, progress, 48, this.services.project.project.floors);
+  }
+
   capturePhoto(options: PhotoOptions): string {
     if (this.contextLost) throw new GraphicsContextLostError();
     if (this.needsRebuild) this.rebuild();

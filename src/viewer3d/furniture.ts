@@ -1,3 +1,7 @@
+import { dressing } from './dressing';
+import { foliage, upholstered } from './organic';
+import { findSurfaceMaterial } from '../catalog/materials';
+import { finishMap, type FabricSize } from './interior';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -109,6 +113,8 @@ const FINISHES: Record<Finish, FinishLook> = {
 };
 
 interface LibraryOptions {
+  readonly finishSize?: FabricSize;
+  readonly furnished?: boolean;
   readonly mode: RenderMode;
   readonly textureSize: number;
   /** Rounded edges (realistic view, medium/high quality). */
@@ -135,6 +141,8 @@ export class FurnitureLibrary {
   configure(options: LibraryOptions): void {
     const current = this.options;
     if (
+      current.finishSize === options.finishSize &&
+      current.furnished === options.furnished &&
       current.mode === options.mode &&
       current.textureSize === options.textureSize &&
       current.detailed === options.detailed &&
@@ -352,10 +360,14 @@ export class FurnitureLibrary {
     if (cached) return cached;
     const realistic = this.options.mode === 'realistic';
     const groups = new Map<string, { part: Part; geometries: THREE.BufferGeometry[] }>();
-    for (const part of item.parts) {
+    const partsToDraw = this.options.furnished ? [...item.parts, ...dressing(item)] : item.parts;
+    for (const part of partsToDraw) {
       const key = materialKey(part, realistic);
       const entry = groups.get(key) ?? { part, geometries: [] };
-      entry.geometries.push(partGeometry(part, realistic && this.options.detailed));
+      const crown = this.options.finishSize && part.shape === 'sphere' && partFinish(part) === 'plant'
+        && part.w > 6 && part.d > part.w * .6 && !part.pitch;
+      entry.geometries.push(crown ? foliage(part, this.options.detailed) :
+        partGeometry(part, realistic && this.options.detailed, !!this.options.finishSize));
       groups.set(key, entry);
     }
     const pieces: TemplatePiece[] = [];
@@ -414,11 +426,17 @@ export class FurnitureLibrary {
       material.depthWrite = false;
       material.side = THREE.DoubleSide;
     }
-    if (look.detail && this.textures) {
+    const finish = partFinish(part);
+    if (finish === 'plant' && this.options.finishSize) material.side = THREE.DoubleSide;
+    const photo = finishMap(finish, part.color);
+    const detail = look.detail ?? (this.options.finishSize && finish === 'steel' ? 'brushed' : undefined);
+    const generated = () => {
+      if (!detail || !this.textures) return;
+      owner.color.set(part.color);
+      owner.normalScale.setScalar(1);
       const repeat = 1 / (look.detailRepeat ?? 1);
-      const owner = material;
       this.textures.use(
-        { pattern: look.detail, color: '#ffffff', roughness: look.roughness },
+        { pattern: detail, color: '#ffffff', roughness: look.roughness },
         Math.min(this.options.textureSize, 256),
         owner,
         (set) => {
@@ -429,7 +447,28 @@ export class FurnitureLibrary {
           for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(repeat, repeat);
         },
       );
-    }
+    };
+    const owner = material;
+    if (photo && this.options.finishSize && this.textures) {
+      this.textures.useFinish(photo, this.options.finishSize, owner, set => {
+        owner.map = set.map;
+        owner.normalMap = set.normalMap;
+        owner.roughnessMap = set.roughnessMap;
+        owner.color.set(part.color).multiplyScalar(1.74);
+        owner.normalScale.setScalar(photo.bump);
+        owner.roughness = Math.min(1.45, photo.roughness * 1.28);
+        owner.needsUpdate = true;
+      }, generated);
+    } else if (this.options.finishSize && finish === 'stone' && this.textures) {
+      this.textures.useSurface(findSurfaceMaterial('marble', 'marble'), 256, this.options.finishSize === 512 ? 512 : 1024, owner, (set, surface) => {
+        for (const texture of [set.map, set.normalMap]) texture.repeat.setScalar(1 / surface.size);
+        owner.map = set.map;
+        owner.normalMap = set.normalMap;
+        owner.normalScale.setScalar(0.35);
+        owner.roughness = 0.36;
+        owner.needsUpdate = true;
+      });
+    } else generated();
     return material;
   }
 }
@@ -511,13 +550,18 @@ export function mergeNearbyLamps(lamps: readonly LampPosition[], distance = LAMP
 }
 
 /** Geometry of one part in meters: plan x → world x, plan y → world z, part z → world y. */
-function partGeometry(part: Part, detailed: boolean): THREE.BufferGeometry {
+function partGeometry(part: Part, detailed: boolean, visit: boolean): THREE.BufferGeometry {
   const w = Math.max(part.w, 0.1) * CM;
   const d = Math.max(part.d, 0.1) * CM;
   const h = Math.max(part.h, 0.1) * CM;
   let geometry: THREE.BufferGeometry;
   switch (part.shape) {
     case 'box': {
+      if (visit && detailed && (part.radius ?? 0) >= 4 && ['fabric','leather'].includes(partFinish(part))
+        && w>.35 && ((h<.19 && d>.34) || (d<.19 && h>.24))) {
+        geometry = upholstered(w,h,d,d<h,part.x);
+        break;
+      }
       const minSide = Math.min(part.w, part.d, part.h);
       if (part.radius && part.radius > 0) {
         const radius = Math.min(part.radius, minSide / 2 - 0.01);
@@ -560,6 +604,15 @@ function partGeometry(part: Part, detailed: boolean): THREE.BufferGeometry {
   // Cushions too: their sides are almost flat, so box mapping fits (the sphere's own mapping shows patches)
   if (part.shape === 'box' || part.shape === 'prism' || part.shape === 'cushion') {
     applyBoxUVs(geometry.translate(part.x * CM, (part.z + part.h / 2) * CM, part.y * CM));
+    // Veneer grain follows the longest side of the board.
+    if (visit && partFinish(part) === 'wood' && (w > h || d > h)) {
+      const uv = geometry.getAttribute('uv');
+      const normal = geometry.getAttribute('normal');
+      for (let i=0;i<uv.count;i++) {
+        const top = Math.abs(normal.getY(i))>.7;
+        if (!top || w>=d) uv.setXY(i,uv.getY(i),-uv.getX(i));
+      }
+    }
   }
   else {
     scaleCurvedUVs(geometry, w, h, d);

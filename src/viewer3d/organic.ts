@@ -1,0 +1,79 @@
+import * as THREE from 'three';
+import type { Part } from '../catalog/types';
+
+/** One deterministic crown, merged into the instanced plant template. Pointed
+ * leaves have a central vein and two folded faces. No alpha sorting or textures
+ * with transparent borders in stereo. */
+export function foliage(p: Part, detailed: boolean): THREE.BufferGeometry {
+  const count = p.w > 90 ? (detailed ? 1050 : 290) : detailed ? 135 : 56;
+  const positions: number[] = [],
+    uv: number[] = [],
+    indices: number[] = [];
+  let seed = Math.floor(p.z * 731 + p.x * 157 + p.y * 123) >>> 0;
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < count; i++) {
+    const t = i * 2.399963,
+      v = 2 * rand() - 1,
+      r = Math.sqrt(1 - v * v),
+      rad = 0.28 + 0.64 * Math.cbrt(rand());
+    const x = (p.x + Math.cos(t) * r * p.w * 0.46 * rad) * 0.01;
+    const y = (p.z + p.h * (0.5 + 0.46 * v * rad)) * 0.01;
+    const z = (p.y + Math.sin(t) * r * p.d * 0.46 * rad) * 0.01;
+    const l = p.w * 0.01 * (0.08 + rand() * 0.07) * (p.w > 90 ? 1 : 1.65) * (detailed ? 1 : 1.55);
+    const a = t + rand() - 0.5,
+      c = Math.cos(a) * l,
+      s = Math.sin(a) * l,
+      tip = l * (rand() - 0.36);
+    const k = positions.length / 3;
+    positions.push(
+      x - c * 0.55,
+      y - tip * 0.55,
+      z - s * 0.55,
+      x - s * 0.4,
+      y,
+      z + c * 0.4,
+      x,
+      y + l * 0.23,
+      z,
+      x + s * 0.4,
+      y,
+      z - c * 0.4,
+      x + c * 0.81,
+      y + tip * 0.81,
+      z + s * 0.81,
+    );
+    uv.push(0, 0.1, 0.08, 0, 0.08, 0.1, 0.08, 0.2, 0.18, 0.1);
+    indices.push(k, k + 1, k + 2, k, k + 2, k + 3, k + 2, k + 1, k + 4, k + 2, k + 4, k + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Tailored cushions: continuous rounded section with a shallow welt and
+ * small fabric folds along the edges. Dimensions are in metres. */
+export function upholstered(w: number, h: number, d: number, back: boolean, seed: number): THREE.BufferGeometry {
+  const rows = 20,
+    cols = 48;
+  const geo = new THREE.SphereGeometry(0.5, cols, rows);
+  const pos = geo.getAttribute('position');
+  const pow = (n: number, e: number) => Math.sign(n) * Math.abs(n) ** e;
+  for (let j = 0; j <= rows; j++)
+    for (let i = 0; i <= cols; i++) {
+      const theta = ((i % cols) * 2 * Math.PI) / cols;
+      const phi = (j * Math.PI) / rows;
+      const a = Math.sin(phi),
+        b = Math.cos(phi);
+      const seam = j === rows / 2 ? 0.016 : 0;
+      const radius = (j === rows ? 0 : pow(a, 0.36)) * (0.982 + seam);
+      const x = -pow(Math.cos(theta), 0.27) * radius;
+      const y = pow(Math.sin(theta), 0.27) * radius;
+      const top = pow(b, 0.64) * (1 + 0.044 * Math.sin(13 * theta + seed) * a ** 4 - 0.017 * Math.cos(21 * theta) * a ** 3);
+      pos.setXYZ(j * (cols + 1) + i, w * x * 0.5, h * (back ? y : top) * 0.5, d * (back ? -top : y) * 0.5);
+    }
+  geo.computeVertexNormals();
+  return geo;
+}

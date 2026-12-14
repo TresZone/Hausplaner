@@ -1,3 +1,4 @@
+import { COLLECTION } from './items/collection';
 import { BATH_ITEMS } from './items/bath';
 import { DECOR_ITEMS } from './items/decor';
 import { GARAGE_ITEMS } from './items/garage';
@@ -46,6 +47,7 @@ export const CATALOG: readonly CatalogItem[] = [
   ...OUTDOOR_ITEMS,
   ...GARAGE_ITEMS,
   ...STAIR_ITEMS,
+  ...COLLECTION,
   ...PLACEHOLDER_ITEMS,
 ];
 

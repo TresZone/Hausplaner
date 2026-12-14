@@ -65,6 +65,10 @@ export function LightSettingsCard({
   const timeOfDay = useStore(editor, (s) => s.timeOfDay);
   const lampMode = useStore(editor, (s) => s.lampMode);
   const renderQuality = useStore(editor, (s) => s.renderQuality);
+  const full = useStore(editor, s => s.viewMode === '3d');
+  const furnished = useStore(editor, s => s.furnished);
+  const ultra = useStore(editor, s => s.ultra);
+  const ev = useStore(editor, s => s.exposureEV);
   const night = timeOfDay < SUNRISE + 0.5 || timeOfDay > SUNSET - 0.5;
   const planning = renderMode === 'planning';
 
@@ -136,13 +140,22 @@ export function LightSettingsCard({
               role="radio"
               aria-checked={renderQuality === option.value}
               className={renderQuality === option.value ? 'active' : undefined}
-              onClick={() => editor.set({ renderQuality: option.value })}
+              onClick={() => editor.set({ renderQuality: option.value, ultra:false })}
             >
               {option.label}
             </button>
           ))}
         </div>
       </div>
+      {full && !planning && <>
+        <label className="light-row">
+          <span className="light-label">Belichtung <output className="light-value">{ev.toFixed(1)} EV</output></span>
+          <input type="range" min={-1.5} max={1.5} step={0.1} value={ev} aria-label="Belichtung" onChange={e=>editor.set({exposureEV:Number(e.target.value)})} />
+        </label>
+        <label className="visit-option"><input type="checkbox" checked={furnished} onChange={e=>editor.set({furnished:e.target.checked})} /> Wohnlich einrichten</label>
+        {!window.matchMedia('(any-pointer: coarse)').matches && !/Quest|OculusBrowser/i.test(navigator.userAgent) &&
+          <label className="visit-option"><input type="checkbox" checked={ultra} onChange={e=>editor.set({ultra:e.target.checked, renderQuality:'high'})} /> Ultra · 2K-Holz und feinere Schatten</label>}
+      </>}
       <p className="light-card-note">
         „Auto“ wählt passend zum Gerät und schaltet herunter, wenn die Bewegung ruckelt.
       </p>
@@ -171,8 +184,10 @@ export function photoSize(format: PhotoFormat, viewWidth: number, viewHeight: nu
 /** Full-screen dialog that takes a still image in the best quality and lets the user save it. */
 export function PhotoDialog({
   capture,
+  trace,
   onClose,
 }: {
+  trace?: (format: PhotoFormat, signal: AbortSignal, progress:(value:number)=>void)=>Promise<string>;
   capture: (format: PhotoFormat) => Promise<string>;
   onClose: () => void;
 }) {
@@ -183,8 +198,32 @@ export function PhotoDialog({
   const [image, setImage] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const request = useRef(0);
+  const [progress,setProgress] = useState<number|null>(null);
+  const [traced,setTraced] = useState(false);
+  const job = useRef<AbortController|null>(null);
+  useEffect(()=>()=>{job.current?.abort();},[]);
+  const startTrace = async () => {
+    if (!trace || busy) return;
+    job.current = new AbortController();
+    const signal = job.current.signal;
+    setProgress(0);
+    setBusy(true);
+    try {
+      const url = await trace(format,signal,setProgress);
+      if (!signal.aborted) { setImage(url); setTraced(true); }
+    } catch (e) {
+      if (!signal.aborted) {
+        console.warn(e);
+        editor.notify('Path Tracing konnte nicht starten. Das Schnellfoto bleibt verfügbar.', 'error');
+      }
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
 
   useEffect(() => {
+    setTraced(false);
     const id = ++request.current;
     setBusy(true);
     capture(format)
@@ -234,6 +273,7 @@ export function PhotoDialog({
             <button
               key={option.value}
               role="radio"
+              disabled={progress !== null}
               aria-checked={format === option.value}
               className={format === option.value ? 'active' : undefined}
               onClick={() => setFormat(option.value)}
@@ -248,13 +288,16 @@ export function PhotoDialog({
       </div>
       <div className="photo-stage">
         {image && <img src={image} alt="Foto der aktuellen 3D-Ansicht" className={busy ? 'stale' : undefined} />}
-        {busy && <div className="photo-busy">Foto wird berechnet …</div>}
+        {busy && <div className="photo-busy">{progress===null ? 'Foto wird berechnet …' : <>Path Tracing · {progress} % <progress max={100} value={progress}/></>}</div>}
       </div>
       <div className="photo-footer">
+        {trace && renderMode==='realistic' && !traced && (progress === null ?
+          <button disabled={busy} onClick={()=>void startTrace()}>Path Tracing · Beta</button> :
+          <button onClick={()=>job.current?.abort()}>Abbrechen</button>)}
         <span className="photo-tip">
           {renderMode === 'planning'
             ? 'Tipp: In der Darstellung „Realistisch“ wirkt das Foto deutlich echter.'
-            : 'Das Foto zeigt den aktuellen Blickwinkel in höchster Qualität.'}
+            : traced ? 'Architekturfoto · 48 Lichtproben je Pixel' : 'Schnellfoto der aktuellen Ansicht'}
         </span>
         <button className="primary" onClick={() => void save()} disabled={!image || busy}>
           <Icon name="download" />

@@ -99,6 +99,7 @@ export function App({ updates }: { updates: UpdateService }) {
   const compact = useMediaQuery(COMPACT_QUERY);
   const areaClass = useStore(services.editor, (s) => s.workArea);
   const theme = useStore(services.editor, (s) => s.theme);
+  const viewing = useStore(services.editor, (s) => s.viewMode === '3d');
   const walking = useStore(services.editor, (s) => s.walking);
   const plotDialogOpen = useStore(services.editor, (s) => s.plotDialogOpen);
   const closePlotDialog = useCallback(() => services.editor.set({ plotDialogOpen: false }), [services]);
@@ -123,6 +124,7 @@ export function App({ updates }: { updates: UpdateService }) {
   useEffect(() => {
     let previous = '';
     return services.editor.subscribe(() => {
+      if (services.editor.get().viewMode === '3d') return;
       const { renderMode, renderQuality, timeOfDay, lampMode, showAerial } = services.editor.get();
       const key = `${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}|${showAerial}`;
       if (key === previous) return;
@@ -228,15 +230,14 @@ export function App({ updates }: { updates: UpdateService }) {
   return (
     <AppContext.Provider value={services}>
       <div
-        className={`app layout-${layout}${layout === 'areas' ? ` area-${areaClass}` : ''}${layout === 'areas' && !compact && areaClass === 'furnish' ? ' catalog-left' : ''}${walking ? ' walking' : ''}${tour ? ' touring' : ''}${entering ? ' entering' : ''}`}
+        className={`app${viewing ? ' viewing' : ''} layout-${layout}${layout === 'areas' ? ` area-${areaClass}` : ''}${layout === 'areas' && !compact && areaClass === 'furnish' ? ' catalog-left' : ''}${walking ? ' walking' : ''}${tour ? ' touring' : ''}${entering ? ' entering' : ''}`}
       >
         <TopBar onHelp={() => setHelpRequested(true)} onStartTour={startTour} updates={updates} />
-        {layout === 'classic' ? <ToolRail /> : compact ? <AreaTabs placement="bottom" /> : <AreaRail />}
+        {!viewing && (layout === 'classic' ? <ToolRail /> : compact ? <AreaTabs placement="bottom" /> : <AreaRail />)}
         <Workspace services={services} compact={compact}>
           {!tour && !welcomeOpen && <ToolHint forceOpen={helpRequested} onClose={() => setHelpRequested(false)} />}
         </Workspace>
-        <SidePanel />
-        <StatusBar />
+        {!viewing && <><SidePanel /><StatusBar /></>}
         <Toast />
         <FileReadySheet />
         {!welcome.present && <UpdateBanner updates={updates} dismissed={updateDismissed} onDismiss={() => setUpdateDismissed(true)} />}
@@ -264,11 +265,11 @@ function Workspace({ services, compact, children }: { services: EditorServices; 
   const viewMode = useStore(services.editor, (s) => s.viewMode);
   const tool = useStore(services.editor, (s) => s.tool);
   const areaStrip = useStore(services.editor, (s) => s.layout === 'areas') && compact;
-  // The 2D editor stays mounted (hidden in 3D mode) so keyboard shortcuts like Ctrl+Z keep working.
+  // The 2D editor stays mounted (hidden in 3D mode) to preserve the viewport. Editing shortcuts are suspended.
   return (
     <main className={`workspace view-${viewMode}`}>
       {/* Keyed by tool: the options of a new tool slide in (styles.css, "motion") */}
-      {areaStrip && <AreaStrip />}
+      {areaStrip && viewMode !== '3d' && <AreaStrip />}
       {viewMode !== '3d' && <ToolOptions key={tool} />}
       <div className="views">
         <BusyBar busy={services.editor.busy} />

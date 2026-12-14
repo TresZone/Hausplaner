@@ -23,23 +23,23 @@ export function floorShortName(floor: Floor): string {
  * Floor switcher in the plan: one button per floor (top floor at the top) and "+" to add a floor on top.
  * Name, height, roof and deleting are in the panel when nothing is selected.
  */
-export function FloorBar() {
+export function FloorBar({ readOnly = false }: { readOnly?: boolean } = {}) {
   const services = useServices();
   const project = useStore(services.project, (s) => s.project);
   const activeId = useStore(services.editor, (s) => s.activeFloorId);
   const floors = floorsBottomUp(project).reverse();
   return (
     <div className="floor-bar" data-tour="floors" role="toolbar" aria-label="Geschosse">
-      <button className="icon-button" onClick={() => addFloor(services)} title="Neues Geschoss oben drauf (mit den Außenwänden von unten)" aria-label="Geschoss hinzufügen">
+      {!readOnly && <button className="icon-button" onClick={() => addFloor(services)} title="Neues Geschoss oben drauf (mit den Außenwänden von unten)" aria-label="Geschoss hinzufügen">
         <Icon name="plus" />
-      </button>
+      </button>}
       {floors.map((floor) => (
         <button
           key={floor.id}
           className={`floor-button${floor.id === activeId ? ' active' : ''}`}
           aria-pressed={floor.id === activeId}
-          onClick={() => switchFloor(services, floor.id)}
-          title={`${floor.name} bearbeiten`}
+          onClick={() => { switchFloor(services, floor.id); if (readOnly) services.editor.set({ wholeHouse: false }); }}
+          title={`${floor.name} ${readOnly ? 'ansehen' : 'bearbeiten'}`}
         >
           {floorShortName(floor)}
         </button>

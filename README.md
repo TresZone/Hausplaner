@@ -20,7 +20,7 @@ Kostenlos · keine Anmeldung · funktioniert offline · auf Wunsch mit deinem ec
 
 - **Zeichnen:** Wände, Türen (auch Haustür, Schiebetür, Hebeschiebetür, Garagentor) und Fenster mit Rahmenfarben, Räume mit m², mehrere Stockwerke, Treppen nach Maß mit Geländer, Dach (Sattel-, Pult-, Flachdach) mit Solarmodulen und Ertrag; „Automatisch belegen“ füllt die sonnigen Dachflächen mit Randabstand, eigene Module mit Maßen und Watt, auf dem Flachdach liegend oder aufgeständert (Süd 15° oder Ost-West 10°)
 - **Anbauten:** Ein Gebäudeteil, über dem kein weiteres Geschoss steht (z. B. eine eingeschossige Einliegerwohnung neben dem zweigeschossigen Haus), bekommt ein eigenes Dach: schlichtes Flachdach, Pult-, Sattel- oder Flachdach mit Attika, ohne Überstand zur Hauswand hin, und ebenfalls mit Solarmodulen. Einstellen im Panel des unteren Geschosses unter „Dach des Anbaus“
-- **Einrichten:** rund 145 Möbel und Gegenstände von Wohnen bis Garage & Auto (z. B. Klapptisch, der sich im Eigenschaftenfeld, beim Begehen und in VR auf- und zuklappen lässt, Fahrrad, Wärmepumpe innen und außen, Lüftungsanlage, offene Kleiderschränke), Platzhalter für alles andere, Farben und Materialien für jede Fläche. Die Suche findet auch andere Wörter (z. B. „Dachbodentreppe“, „KWL“). Offene Regale und Kleiderschränke lassen sich ohne Seitenwand an ein Eckregal anschließen
+- **Einrichten:** rund 160 Möbel und Gegenstände von Wohnen bis Garage & Auto (z. B. Klapptisch, der sich im Eigenschaftenfeld, beim Begehen und in VR auf- und zuklappen lässt, Fahrrad, Wärmepumpe innen und außen, Lüftungsanlage, offene Kleiderschränke), Platzhalter für alles andere, Farben und Materialien für jede Fläche. Die Suche findet auch andere Wörter (z. B. „Dachbodentreppe“, „KWL“). Offene Regale und Kleiderschränke lassen sich ohne Seitenwand an ein Eckregal anschließen
 - **Küche aus einem Guss:** Küchenschränke, die direkt nebeneinander stehen (höchstens 3 cm Abstand), bekommen in 3D automatisch eine durchgehende Arbeitsplatte ohne Fugen und einen durchlaufenden Sockel, auch um die Ecke und über eine Kücheninsel oder Halbinsel, die direkt an der Küchenzeile steht. Für Ecken gibt es Eckunterschränke in L-Form (90 × 90 mit Karussell, 110 × 110) und einen passenden Eck-Oberschrank mit Falttür; „Spiegeln“ macht daraus die rechte Ecke
 - **Garten und Gelände:** Rasen, Terrasse, Wege, Teich, Hecken, Bäume, Hanglage mit Höhenlinien (Höhenpunkte setzt du unter „Grundstück“ bzw. im Panel bei „Gelände“), Straßen und Nachbarhäuser
 - **3D:** „Planung“ (schlicht) oder „Realistisch“ mit Fotomaterialien, Sonne nach Tageszeit, Lampen und Schatten, echten Spiegelungen in Spiegeln (je nach Qualitätsstufe, in VR aus); Fotomodus
@@ -104,9 +104,19 @@ Privates Hobbyprojekt, wird laufend weiterentwickelt. Fehler oder Ideen gerne al
 <details>
 <summary><b>English summary</b></summary>
 
-**Hausplaner** is a free house planner that runs entirely in the browser (German interface): floor plans with doors, windows, floors, stairs and roof, about 125 furniture items, materials, garden and terrain, a realistic 3D view with a first-person walk-through and VR (Meta Quest). Optional online mode (Hessen only) loads the official plot boundary. No account, no own server, no tracking. **[Open the app](https://treszone.github.io/Hausplaner/)** · File format for AI assistants: [docs/PLAN-FORMAT.md](docs/PLAN-FORMAT.md)
+**Hausplaner** is a free house planner that runs entirely in the browser (German interface): floor plans with doors, windows, floors, stairs and roof, about 160 furniture items, materials, garden and terrain, a realistic 3D view with a first-person walk-through and VR (Meta Quest). Optional online mode (Hessen only) loads the official plot boundary. No account, no own server, no tracking. **[Open the app](https://treszone.github.io/Hausplaner/)** · File format for AI assistants: [docs/PLAN-FORMAT.md](docs/PLAN-FORMAT.md)
 
 </details>
+
+## Hausbesichtigung
+
+**Plan** und **Beides** dienen zum Bearbeiten. Über **3D** oder **Besichtigen** öffnet sich die Ansicht mit Dach. Mit dem Haus rechts oben kannst du das Dach wieder ausblenden. **Begehen** startet den Rundgang. Für VR erst die Besichtigung öffnen und dann **VR** wählen.
+
+Das Zahnrad bietet Belichtung und **Wohnlich einrichten**. Die zusätzlichen Dekorationen sind rein visuell. Auf dem PC gibt es außerdem **Ultra** mit bis zu 2048 Pixeln für Eiche, Nussbaum und Bouclé. Bei Touch-Geräten und eigenständigen Headsets sind die Möbeltexturen auf 512 Pixel begrenzt. Die Web-App lädt je Material nur die gerade benötigte Größe und legt die Dateien nach dem ersten Abruf im Texturcache ab. Ein fehlgeschlagener Abruf führt zu Ersatzmaterialien.
+
+Der Ladebalken zeigt die Aufbauschritte und die noch ausstehenden Materialgruppen an. Die Besichtigung berechnet pro Geschoss ein vereinfachtes Lichtfeld aus Grundriss, Fenstern, Möbeln und Lampen. Unveränderte Geschosse können ihr Lichtfeld im laufenden Viewer wiederverwenden. Die Darstellung der aktuellen Perspektive, Türen und Spiegel bleibt in Echtzeit. Das Verfahren ist keine bauphysikalische Tageslichtberechnung.
+
+**Foto → Path Tracing · Beta** berechnet ein einzelnes Bild am PC mit bis zu 1920 Pixeln Kantenlänge und 48 Lichtproben pro Pixel. Es nutzt einen separaten WebGL-Kontext und kann entsprechend Zeit und Grafikspeicher benötigen. Das Licht an Fenstern wird angenähert. Glanz, Vegetation und Glas können abweichen und dunkle Flächen können rauschen. Das normale Schnellfoto bleibt verfügbar.
 
 ## Für Entwickler
 
@@ -117,7 +127,8 @@ npm install            # einmalig
 npm run dev            # Entwicklungsserver
 npm test               # Tests
 npm run build          # Web-App in dist/
-npm run build:single   # eine einzelne HTML-Datei in dist-single/
+npm run build:single   # kleine HTML-Datei mit generierten Ersatzmaterialien in dist-single/
+npm run build:portable # zusätzlich Hausplaner-3D.html mit allen Fototexturen für den PC
 ```
 
 - **Veröffentlichung:** Jeder Push auf `main` wird von `.github/workflows/deploy.yml` getestet, gebaut und auf GitHub Pages veröffentlicht. Der Service Worker bekommt bei jedem Build einen neuen Cache-Namen; `securityPolicyPlugin.ts` setzt die Content Security Policy aus der Server-Liste in `src/io/online/onlineFetch.ts`.
@@ -139,6 +150,9 @@ npm run build:single   # eine einzelne HTML-Datei in dist-single/
 | `tools` | `prepare_textures.py` zum Aufbereiten der Fotostrukturen (nicht Teil der App) |
 
 ### Quellen und Lizenzen
+
+- [Lizenztexte der Laufzeitbibliotheken](public/THIRD-PARTY-NOTICES.txt), darunter three-gpu-pathtracer und three-mesh-bvh.
+- Die Möbeltexturen stammen von Poly Haven unter CC0. [Eiche](https://polyhaven.com/a/oak_veneer_01), [Nussbaum](https://polyhaven.com/a/american_walnut_veneer), [Bouclé](https://polyhaven.com/a/wool_boucle), [Leinen](https://polyhaven.com/a/rough_linen), [Samt](https://polyhaven.com/a/velour_velvet) und [Leder](https://polyhaven.com/a/brown_leather) wurden für die Einfärbung neutralisiert und als WebP gespeichert. Das optionale Werkzeug `tools/prepare_furniture.cjs` benötigt Sharp und die Quelldateien. Für die normalen Builds liegen die fertigen Texturen im Repository.
 
 - **Selbst erstellt:** Möbel, Icons, App-Symbole und die im Code erzeugten Texturen. Schrift: Systemschrift. Bibliotheken (React, Three.js): MIT.
 - **Fotostrukturen** von [Poly Haven](https://polyhaven.com), Lizenz [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); verkleinert, AO eingerechnet, teils in Graustufen, beim Fliesenfoto Flecken entfernt:

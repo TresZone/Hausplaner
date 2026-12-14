@@ -1,3 +1,4 @@
+import { finishUrl, type FinishMap, type FabricSize } from './interior';
 import * as THREE from 'three';
 import type { SurfaceMaterial } from '../catalog/materials';
 import { type PhotoFamily, type PhotoSize, PHOTO_TEXTURES, photoFamilyOf, photoRepeat, photoRoughness, photoTint, photoUrl } from '../catalog/photoTextures';
@@ -88,7 +89,7 @@ export type TextureListener = (set: TextureSet) => void;
 
 interface Entry {
   set: TextureSet;
-  readonly listeners: Array<{ readonly owner: object; readonly apply: TextureListener }>;
+  readonly listeners: Array<{ readonly owner: object; readonly apply: TextureListener; readonly fallback?: () => void }>;
 }
 
 const keyOf = (spec: TextureSpec, size: number) =>
@@ -124,10 +125,36 @@ function placeholderSet(spec: TextureSpec): TextureSet {
 /** Loads one image file as a texture; rejects when the file cannot be loaded (offline, single HTML file). */
 export type ImageTextureLoader = (url: string) => Promise<THREE.Texture>;
 
-const loadImageTexture: ImageTextureLoader = (url) => new THREE.TextureLoader().loadAsync(url);
+// The optional portable demo has a local image dictionary, parsed only on first use.
+let embedded: Record<string, string> | undefined;
+const hasEmbedded = () => typeof document !== 'undefined' && document.getElementById('house-textures');
+const photosPossible = () => typeof Image !== 'undefined' && typeof location !== 'undefined'
+  && (location.protocol !== 'file:' || !!hasEmbedded());
 
-/** Photos need a browser with images; tests in Node and the single HTML file keep the generated textures. */
-const photosPossible = () => typeof Image !== 'undefined' && typeof location !== 'undefined' && location.protocol !== 'file:';
+const loadImageTexture: ImageTextureLoader = async (url) => {
+  const block = hasEmbedded();
+  if (block) {
+    embedded ??= JSON.parse(block.textContent ?? '{}') as Record<string, string>;
+    if (!embedded[url]) throw Error('Missing local texture');
+    url = embedded[url]!;
+  }
+  // An unresponsive network should never leave the entry screen hanging.
+  return new Promise((resolve, reject) => {
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      reject(Error('Texture timeout'));
+    }, 20000);
+    new THREE.TextureLoader().loadAsync(url).then(texture => {
+      clearTimeout(timer);
+      if (expired) texture.dispose();
+      else resolve(texture);
+    }, error => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+};
 
 const disposeSet = (set: TextureSet) => {
   set.map.dispose();
@@ -146,6 +173,54 @@ export class TextureCache {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly photos = new Map<string, PhotoEntry>();
   private readonly placeholders = new Map<string, TextureSet>();
+  private readonly finishes = new Map<string, Entry>();
+  get pending(): number { return this.queue.length + this.loadingPhotos; }
+
+  /** One shared triplet per finish, regardless of the number of pieces or their colours. */
+  useFinish(look: FinishMap, size: FabricSize, owner: object, apply: TextureListener, fallback: () => void): void {
+    if (!this.photosEnabled) return fallback();
+    const key = finishUrl(look, size, 'color');
+    let entry = this.finishes.get(key);
+    if (!entry) {
+      const created: Entry = { set: placeholderSet({ pattern: 'fabric', color: '#ffffff', roughness: 0.6 }), listeners: [] };
+      this.finishes.set(key, created);
+      entry = created;
+      this.loadingPhotos++;
+      void Promise.allSettled(['color', 'normal', 'rough'].map(kind => this.loadImage(finishUrl(look, size, kind))))
+        .then(results => {
+          const loaded = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
+          if (this.disposed || !this.finishes.has(key) || this.finishes.get(key) !== created || loaded.length !== 3) {
+            for (const texture of loaded) texture.dispose();
+            if (!this.disposed && this.finishes.get(key) === created) {
+              this.finishes.delete(key);
+              for (const listener of created.listeners) listener.fallback?.();
+              disposeSet(created.set);
+            }
+            return;
+          }
+          for (const t of loaded) {
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.repeat.setScalar(1 / look.repeat);
+            t.anisotropy = this.anisotropy;
+            t.colorSpace = t === loaded[0] ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+            t.needsUpdate = true;
+          }
+          disposeSet(created.set);
+          created.set = {map: loaded[0]!, normalMap: loaded[1]!, roughnessMap: loaded[2]!};
+          for (const listener of created.listeners) listener.apply(created.set);
+        }).finally(() => { this.loadingPhotos--; if (!this.disposed) this.onReady(); });
+    }
+    entry.listeners.push({owner, apply, fallback});
+    apply(entry.set);
+  }
+
+  trimFinishes(): void {
+    for (const [key, entry] of this.finishes) if (!entry.listeners.length) {
+      disposeSet(entry.set);
+      this.finishes.delete(key);
+    }
+  }
+
   private loadingPhotos = 0;
   private disposed = false;
   anisotropy = 4;
@@ -255,7 +330,7 @@ export class TextureCache {
         if (entry.waiting[i]!.owner === owner) entry.waiting.splice(i, 1);
       }
     }
-    for (const entry of this.entries.values()) {
+    for (const entry of [...this.entries.values(), ...this.finishes.values()]) {
       for (let i = entry.listeners.length - 1; i >= 0; i--) {
         if (entry.listeners[i]!.owner === owner) entry.listeners.splice(i, 1);
       }
@@ -277,6 +352,8 @@ export class TextureCache {
     if (this.timer !== null) clearTimeout(this.timer);
     for (const entry of this.entries.values()) disposeSet(entry.set);
     this.entries.clear();
+    for (const entry of this.finishes.values()) disposeSet(entry.set);
+    this.finishes.clear();
     for (const entry of this.photos.values()) if (entry.set) disposeSet(entry.set);
     this.photos.clear();
     for (const set of this.placeholders.values()) disposeSet(set);
