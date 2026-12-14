@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { findCatalogItem } from '../catalog/catalog';
 import { C } from '../catalog/parts';
 import { generateTexturePixels } from '../catalog/texturePixels';
-import { finishMap, finishUrl, parquet } from '../viewer3d/interior';
+import { finishMap } from '../viewer3d/interior';
 import { beddingCover, tailoredParts, textileGeometry, pillow } from '../viewer3d/textiles';
 import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
 import { TextureCache } from '../viewer3d/textureCache';
@@ -14,37 +14,36 @@ describe('Visit material library', () => {
     expect(new Set(names).size).toBe(6);
     expect(finishMap('wood', C.lightWood)!.name).toBe('maple');
     expect(finishMap('wood', C.darkWood)!.name).toBe('walnut');
-    expect(finishUrl(parquet, 2048, 'color')).toMatch(/parquet\/color-1024.webp$/);
   });
-  it('loads the optional parquet once per visit and restores ordinary boards', async () => {
+  it('keeps straight boards and herringbone distinct in split view and during a visit', async () => {
     const load = vi.fn(async (_url: string) => new THREE.Texture());
     const cache = new TextureCache(() => {}, load);
     cache.photosEnabled = true;
     const library = new SurfaceMaterials(cache);
-    const floor = () => library.get('oak-parquet', 'oak-parquet', 'floor');
+    const floor = (id?: string) => library.get(id, 'oak-parquet', 'floor');
     library.configure('planning', 256);
-    expect(floor().map).toBeNull();
+    expect(floor('oak-herringbone').map).toBeNull();
     expect(load).not.toHaveBeenCalled();
-    library.configure('realistic', 256, 512, 512, true);
-    const sample = floor();
-    expect(floor()).toBe(sample);
-    await vi.waitFor(() => expect(cache.pending).toBe(0));
-    expect(load).toHaveBeenCalledTimes(3);
-    expect(sample.map!.repeat.x).toBeCloseTo(1 / 3.4);
-    const dispose = vi.spyOn(sample.map!, 'dispose');
-    library.configure('realistic', 256, 512, 512, false);
-    cache.trimFinishes();
-    expect(dispose).toHaveBeenCalledOnce();
-    expect(floor()).not.toBe(sample);
-    await vi.waitFor(() => expect(cache.pending).toBe(0));
-    expect(load.mock.calls.slice(-3).every(([url]) => url.includes('woodFloor'))).toBe(true);
+    for (const visitSize of [undefined, 512] as const) {
+      library.configure('realistic', 256, 512, visitSize);
+      const boards = floor();
+      expect(floor('oak-parquet')).toBe(boards);
+      const zigzag = floor('oak-herringbone');
+      await vi.waitFor(() => expect(cache.pending).toBe(0));
+      expect(zigzag.map).not.toBe(boards.map);
+      expect(zigzag.map!.repeat.x).toBeCloseTo(1 / 3.4);
+      expect(boards.map!.repeat.x).toBeCloseTo(1 / 1.7);
+    }
+    expect(load).toHaveBeenCalledTimes(6);
+    expect(load.mock.calls.filter(([url]) => url.includes('/parquet/'))).toHaveLength(3);
+    expect(load.mock.calls.filter(([url]) => url.includes('/woodFloor/'))).toHaveLength(3);
     library.dispose();
     cache.dispose();
   });
   it('preserves tile sizes in metres and provides matte recessed joints', () => {
     const cache = new TextureCache();
     const library = new SurfaceMaterials(cache);
-    library.configure('realistic', 256, 512, 512, true);
+    library.configure('realistic', 256, 512, 512);
     const wall = library.get('tiles-white', 'paint-white', 'wall');
     const floor = library.get('tiles-sand', 'oak-light', 'floor');
     cache.flush();

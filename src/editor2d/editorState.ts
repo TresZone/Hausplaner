@@ -123,9 +123,7 @@ export interface EditorState {
   /** 3D view shows the whole house with roof instead of cutting it above the active floor. */
   readonly wholeHouse: boolean;
   readonly furnished: boolean;
-  readonly herringbone: boolean;
   readonly ultra: boolean;
-  readonly exposureEV: number;
   /** Kind of garden area drawn with the garden tool, or 'hedge': a line along which hedges grow. */
   readonly siteKind: SiteToolKind;
   /** Number of corners of the garden area being drawn (shows the "Fertig" bar). */
@@ -180,6 +178,7 @@ export interface EditorStoreOptions {
   readonly startTool?: ToolId;
   readonly layout?: UiLayout;
   readonly lookSensitivity?: number;
+  readonly furnished?: boolean;
   readonly theme?: Theme;
   readonly viewMode?: ViewMode;
   readonly renderMode?: RenderMode;
@@ -227,10 +226,8 @@ export class EditorStore extends Store<EditorState> {
       timeOfDay: options.timeOfDay ?? 14,
       lampMode: options.lampMode ?? 'auto',
       wholeHouse: false,
-      furnished: false,
-      herringbone: true,
+      furnished: options.furnished ?? false,
       ultra: false,
-      exposureEV: 0,
       siteKind: 'lawn',
       siteDraftPoints: 0,
       walking: false,
@@ -258,7 +255,7 @@ export class EditorStore extends Store<EditorState> {
     } else {
       const restore = previous === '3d' ? this.priorView : undefined;
       this.priorView = undefined;
-      this.set({viewMode, ...restore, ultra: false, exposureEV: 0});
+      this.set({viewMode, ...restore, ultra: false});
     }
   }
 

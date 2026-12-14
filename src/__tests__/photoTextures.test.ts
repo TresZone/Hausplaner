@@ -8,7 +8,7 @@ import { type SurfaceLook, TextureCache, type TextureSet } from '../viewer3d/tex
 
 const FAMILIES = Object.keys(PHOTO_TEXTURES) as PhotoFamily[];
 /** The texture files in public/ (paths relative to this file). */
-const FILES = new Set(Object.keys(import.meta.glob('../../public/textures/v1/*/*.jpg')));
+const FILES = new Set(Object.keys(import.meta.glob(['../../public/textures/v1/*/*.jpg', '../../public/textures/v1/interior/parquet/*.webp'])));
 const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 describe('photo textures', () => {

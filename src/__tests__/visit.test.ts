@@ -72,14 +72,13 @@ describe('Hausbesichtigung', () => {
     const editor = new EditorStore('eg', { renderMode: 'planning', renderQuality: 'medium' });
     editor.showView('3d');
     expect(editor.get()).toMatchObject({ wholeHouse: true, renderMode: 'realistic' });
-    editor.set({ ultra: true, renderQuality: 'high', exposureEV: 1 });
+    editor.set({ ultra: true, renderQuality: 'high' });
     editor.showView('split');
     expect(editor.get()).toMatchObject({
       wholeHouse: false,
       renderMode: 'planning',
       renderQuality: 'medium',
       ultra: false,
-      exposureEV: 0,
     });
   });
   it('uses the room beside each window and reuses an unchanged floor', () => {

@@ -22,6 +22,7 @@ export type PhotoFamily =
   | 'brickGrey'
   | 'concrete'
   | 'woodFloor'
+  | 'parquet'
   | 'cladding'
   | 'decking'
   | 'roofTiles'
@@ -65,6 +66,7 @@ export const PHOTO_TEXTURES: Readonly<Record<PhotoFamily, PhotoTexture>> = {
   brick: { asset: 'red_brick', name: 'Klinker rot', size: 1.4, author: 'Rob Tuytel', mean: [0.2537, 0.1249, 0.0757], roughness: 0.923, tiling: 'grid' },
   brickGrey: { asset: 'red_brick', name: 'Klinker (grau, eingefärbt)', size: 1.4, author: 'Rob Tuytel', mean: [0.1498, 0.1498, 0.1498], roughness: 0.923, tiling: 'grid' },
   concrete: { asset: 'concrete_wall_008', name: 'Sichtbeton', size: 2.71, author: 'Dario Barresi, Charlotte Baglioni', mean: [0.2266, 0.2266, 0.2266], roughness: 0.737, tiling: 'free' },
+  parquet: { asset: 'herringbone_parquet', name: 'Eiche Fischgrät', size: 3.4, author: 'Jenelle van Heerden', mean: [0.5604, 0.5604, 0.5604], roughness: 0.4303, tiling: 'grid' },
   woodFloor: { asset: 'laminate_floor_02', name: 'Holzboden', size: 1.7, author: 'Dario Barresi, Charlotte Baglioni', mean: [0.3222, 0.2125, 0.1231], roughness: 0.377, tiling: 'grid' },
   cladding: { asset: 'wood_planks', name: 'Holzschalung', size: 1.5, author: 'Amal Kumar', mean: [0.1851, 0.0959, 0.0397], roughness: 0.862, tiling: 'grid' },
   decking: { asset: 'wood_floor_deck', name: 'Terrassendielen', size: 1.8, author: 'Dimitrios Savva', mean: [0.0466, 0.0466, 0.0466], roughness: 0.44, tiling: 'grid' },
@@ -100,6 +102,7 @@ const PHOTO_OF_MATERIAL: Readonly<Record<string, PhotoFamily | readonly [PhotoFa
   'brick-light': 'brickGrey',
   concrete: 'concrete',
   'oak-parquet': 'woodFloor',
+  'oak-herringbone': 'parquet',
   'oak-light': 'woodFloor',
   walnut: 'woodFloor',
   'larch-cladding': 'cladding',
@@ -151,6 +154,8 @@ export function photoSize(textureSize: number): PhotoSize {
 
 /** Path of one map, relative to the app (works in any sub folder, e.g. on GitHub Pages). */
 export function photoUrl(family: PhotoFamily, map: 'color' | 'normal' | 'rough', size: PhotoSize): string {
+  // The herringbone set was prepared as WebP with the furniture textures.
+  if (family === 'parquet') return `./textures/v1/interior/parquet/${map}-${size}.webp`;
   return `./textures/v1/${family}/${map}-${size}.jpg`;
 }
 

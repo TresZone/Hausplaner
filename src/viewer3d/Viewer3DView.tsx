@@ -228,7 +228,7 @@ export function Viewer3DView() {
             <button
               className={`icon-button floating${lightOpen ? ' on' : ''}`}
               onClick={() => setLightOpen((open) => !open)}
-              title="Einstellungen: Tageszeit, Lampen, Qualität"
+              title="Einstellungen: Tageszeit, Lampen, Detailgrad"
               aria-label="Einstellungen der 3D-Ansicht"
               aria-expanded={lightOpen}
             >
@@ -258,7 +258,7 @@ export function Viewer3DView() {
 
       {walk.active && lightOpen && (walk.touch || !walk.locked) && (
         <div className="walk-settings">
-          <LightSettingsCard activeQuality={activeQuality} onClose={() => setLightOpen(false)} withMode />
+          <LightSettingsCard activeQuality={activeQuality} onClose={() => setLightOpen(false)} withMode={viewMode !== '3d'} />
         </div>
       )}
 
@@ -319,7 +319,7 @@ export function Viewer3DView() {
               <Icon name="photo" />
               Foto
             </button>
-            <button onClick={() => setLightOpen((open) => !open)} title="Einstellungen: Darstellung, Tageszeit, Lampen, Qualität" aria-label="Einstellungen der 3D-Ansicht" aria-expanded={lightOpen}>
+            <button onClick={() => setLightOpen((open) => !open)} title="Einstellungen: Tageszeit, Lampen, Detailgrad" aria-label="Einstellungen der 3D-Ansicht" aria-expanded={lightOpen}>
               <Icon name="gear" />
             </button>
             <button className="primary" onClick={() => viewerRef.current?.lockPointer()}>
@@ -363,7 +363,7 @@ export function Viewer3DView() {
             onClick={() => setLightOpen((open) => !open)}
             aria-label="Einstellungen der 3D-Ansicht"
             aria-expanded={lightOpen}
-            title="Einstellungen: Darstellung, Tageszeit, Lampen, Qualität"
+            title="Einstellungen: Tageszeit, Lampen, Detailgrad"
           >
             <Icon name="gear" />
           </button>

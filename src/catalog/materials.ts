@@ -11,6 +11,7 @@ export type SurfacePattern =
   | 'paint'
   | 'plaster'
   | 'wood'
+  | 'herringbone'
   | 'tiles'
   | 'brick'
   | 'concrete'
@@ -27,6 +28,7 @@ export interface SurfaceMaterial {
   readonly id: string;
   readonly name: string;
   readonly group: MaterialGroup;
+  readonly floorOnly?: boolean;
   readonly pattern: SurfacePattern;
   /** Base color (CSS hex). */
   readonly color: string;
@@ -72,6 +74,7 @@ export const SURFACE_MATERIALS: readonly SurfaceMaterial[] = [
   { id: 'stone-wall', name: 'Natursteinmauer', group: 'plaster', pattern: 'brick', color: '#988974', accent: '#6f6252', roughness: 0.9, repeat: 1.2 },
   // Wood
   { id: 'oak-parquet', name: 'Eiche Parkett', group: 'wood', pattern: 'wood', color: '#c9a57a', accent: '#8d6a45', roughness: 0.45, repeat: 1.6 },
+  { id: 'oak-herringbone', name: 'Eiche Fischgrät', group: 'wood', floorOnly: true, pattern: 'herringbone', color: '#c19e76', accent: '#826345', roughness: 0.43, repeat: 3.4 },
   { id: 'oak-light', name: 'Eiche hell', group: 'wood', pattern: 'wood', color: '#dcc4a0', accent: '#a88a63', roughness: 0.5, repeat: 1.6 },
   { id: 'walnut', name: 'Nussbaum', group: 'wood', pattern: 'wood', color: '#7a5539', accent: '#4c3221', roughness: 0.4, repeat: 1.6 },
   { id: 'larch-cladding', name: 'Holzfassade Lärche', group: 'wood', pattern: 'cladding', color: '#b98e5e', accent: '#6d4f31', roughness: 0.8, repeat: 1.2 },

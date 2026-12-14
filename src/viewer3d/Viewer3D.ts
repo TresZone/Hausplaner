@@ -1181,8 +1181,8 @@ export class Viewer3D {
   }
 
   private settingsKey(): string {
-    const { theme, renderMode, renderQuality, timeOfDay, lampMode, viewMode, furnished, herringbone, ultra, exposureEV } = this.services.editor.get();
-    return `${viewMode}|${furnished}|${herringbone}|${ultra}|${exposureEV}|${theme}|${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}`;
+    const { theme, renderMode, renderQuality, timeOfDay, lampMode, viewMode, furnished, ultra } = this.services.editor.get();
+    return `${viewMode}|${furnished}|${ultra}|${theme}|${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}`;
   }
 
   private initialQuality(): QualityLevel {
@@ -1329,8 +1329,8 @@ export class Viewer3D {
     this.shadowsDirty = true;
     // Materials, furniture detail and lamps depend on look, quality, photo and lamps: when one of them
     // changes, build every floor again. The time of day alone only moves the sun and changes colours.
-    const { viewMode, furnished, herringbone, ultra } = this.services.editor.get();
-    const buildKey = `${viewMode}|${furnished}|${herringbone}|${ultra}|${this.premium}|${this.mode}|${this.qualityLevel}|${this.photo}|${this.lampsOn}|${this.services.editor.get().theme}`;
+    const { viewMode, furnished, ultra } = this.services.editor.get();
+    const buildKey = `${viewMode}|${furnished}|${ultra}|${this.premium}|${this.mode}|${this.qualityLevel}|${this.photo}|${this.lampsOn}|${this.services.editor.get().theme}`;
     const rebuildAll = buildKey !== this.buildKey;
     if (rebuildAll) {
       this.buildKey = buildKey;
@@ -1341,7 +1341,7 @@ export class Viewer3D {
     if (!this.renderer.xr.isPresenting) this.renderer.setPixelRatio(this.targetPixelRatio());
     // Realistic: the soft AgX curve (warm lamp light at night) plus a daylight look in the last pass
     this.renderer.toneMapping = realistic ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = realistic ? this.lighting.exposure * 2 ** this.services.editor.get().exposureEV : 1;
+    this.renderer.toneMappingExposure = realistic ? this.lighting.exposure : 1;
     // PCF shadows in both views (softened by the radius in the realistic view). The blurred VSM type
     // cannot be used: three.js does not support it for lamps (point lights), so walls would not block them.
     const shadowType = THREE.PCFShadowMap;
@@ -1364,7 +1364,7 @@ export class Viewer3D {
     // Phones and tablets keep the small photos: their browsers reload the page when graphics memory runs short.
     // Taking a photo keeps the size of the quality level, so the photo does not wait for other files.
     const finishSize = this.presentation ? (this.lowMemoryDevice || this.qualityLevel !== 'high' ? 512 : this.premium ? 2048 : 1024) : undefined;
-    this.surfaces.configure(this.mode, profile.textureSize, this.lowMemoryDevice ? 512 : QUALITY_PROFILES[this.qualityLevel].photoSize, finishSize, herringbone);
+    this.surfaces.configure(this.mode, profile.textureSize, this.lowMemoryDevice ? 512 : QUALITY_PROFILES[this.qualityLevel].photoSize, finishSize);
     this.furniture.configure({
       mode: this.mode,
       textureSize: profile.textureSize,

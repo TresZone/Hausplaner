@@ -131,7 +131,7 @@ type PixelShader = (u: number, v: number, out: Sample) => void;
 
 /** How strongly the height is turned into surface relief in the normal map. */
 const RELIEF: Record<TexturePattern, number> = {
-  quartz: 0.19, porcelain: 0.47, eggshell: 0.12, paint: 0.2, plaster: 2.2, wood: 2, tiles: 3, brick: 4, concrete: 1.6, carpet: 2.5, marble: 0.4,
+  quartz: 0.19, porcelain: 0.47, eggshell: 0.12, paint: 0.2, plaster: 2.2, wood: 2, herringbone: 1.4, tiles: 3, brick: 4, concrete: 1.6, carpet: 2.5, marble: 0.4,
   roofTiles: 5, grass: 3, cladding: 4, gravel: 4, woodGrain: 1.2, fabric: 1.8, leather: 2.2, brushed: 0.8, plant: 2.5,
 };
 
@@ -239,6 +239,27 @@ function shaderFor(spec: TextureSpec, seed: number, size: number): PixelShader {
         const wave = Math.abs(Math.sin((u * 2 + v * 3 + n * 3.5) * Math.PI));
         const vein = (1 - wave) ** 10;
         o.accent = clamp01(vein * 0.9); o.shade = 0.97 + 0.05 * n; o.height = 0.5; o.roughness = base + 0.15 * vein;
+      };
+    }
+    case 'herringbone': {
+      // A repeating 4:1 parquet bond, turned 45 degrees. Also used for the picker and offline fallback.
+      const grain = fractal(4, 2, 2, seed);
+      const joint = Math.min(0.19, Math.max(0.014, 15 / size));
+      return (u, v, o) => {
+        const x = 8 * (u + v), y = 8 * (v - u);
+        const delta = (Math.floor(x) - Math.floor(y) + 32) % 8;
+        const horizontal = delta < 4;
+        const along = (horizontal ? delta + fract(x) : 7 - delta + fract(y)) / 4;
+        const across = fract(horizontal ? y : x);
+        const board = (Math.floor(horizontal ? y : x) + 16) % 8;
+        const tone = hash(board, horizontal ? 1 : 0, seed);
+        const lines = grain(across + tone, along);
+        const edge = Math.min(across, 1 - across, 4 * along, 4 * (1 - along));
+        const gap = 1 - smooth(clamp01(edge / joint));
+        o.accent = gap * 0.6 + (1 - lines) * 0.14;
+        o.shade = 0.815 + 0.255 * tone + 0.115 * lines;
+        o.height = 0.65 + 0.09 * lines - 0.36 * gap;
+        o.roughness = base + 0.38 * gap + 0.11 * (lines - 0.5);
       };
     }
     case 'wood':

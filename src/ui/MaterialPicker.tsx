@@ -46,6 +46,7 @@ export function materialThumbnail(material: SurfaceMaterial): string {
 
 export interface MaterialPickerProps {
   readonly label: string;
+  readonly floor?: boolean;
   /** Current material id; undefined = default; "mixed" = several selected surfaces differ. */
   readonly value: string | undefined | 'mixed';
   /** Material used when none is set (shown as "Standard"). */
@@ -57,7 +58,7 @@ export interface MaterialPickerProps {
 }
 
 /** A surface row (preview + name) that opens a grid of materials, a free color and "Standard". */
-export function MaterialPicker({ label, value, fallbackId, groups, onChange }: MaterialPickerProps) {
+export function MaterialPicker({ label, floor, value, fallbackId, groups, onChange }: MaterialPickerProps) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const mixed = value === 'mixed';
@@ -96,7 +97,7 @@ export function MaterialPicker({ label, value, fallbackId, groups, onChange }: M
             <div key={group.id} className="material-group">
               <span className="material-group-name">{group.name}</span>
               <div className="material-grid">
-                {SURFACE_MATERIALS.filter((m) => m.group === group.id).map((material) => {
+                {SURFACE_MATERIALS.filter((m) => m.group === group.id && (!m.floorOnly || floor)).map((material) => {
                   const selected = !mixed && current.id === material.id && !isDefault;
                   return (
                     <button

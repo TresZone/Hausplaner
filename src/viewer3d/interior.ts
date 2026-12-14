@@ -3,7 +3,6 @@ import type { Finish } from '../catalog/types';
 
 export type FabricSize = 512 | 1024 | 2048;
 export type FinishMap = { name: string; repeat: number; bump: number; roughness: number; max: FabricSize };
-export const parquet: FinishMap = { name: 'parquet', repeat: 3.4, bump: 1.55, roughness: 1, max: 1024 };
 const finishes: Record<string, FinishMap> = {
   maple: { name: 'maple', repeat: 1, bump: 0.53, roughness: 0.51, max: 1024 },
   cotton: { name: 'cotton', repeat: 0.264, bump: 0.75, roughness: 0.9, max: 512 },

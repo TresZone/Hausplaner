@@ -735,6 +735,7 @@ function RoomMaterials({ services, room }: { services: EditorServices; room: Roo
       <h3>Oberflächen</h3>
       <MaterialPicker
         label="Boden"
+        floor
         value={room.floorMaterialId}
         fallbackId={DEFAULT_MATERIALS.floor}
         groups={FLOOR_GROUPS}

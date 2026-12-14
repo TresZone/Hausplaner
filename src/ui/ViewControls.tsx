@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LampMode, QualityLevel, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
+import { isStandaloneHeadset } from '../viewer3d/xr/vrSupport';
 import { formatTime, SUNRISE, SUNSET } from '../viewer3d/daylight';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
@@ -25,6 +26,7 @@ const QUALITY_OPTIONS: readonly { value: QualitySetting; label: string }[] = [
   { value: 'high', label: 'Hoch' },
 ];
 
+const DESKTOP_QUALITY_OPTIONS = [...QUALITY_OPTIONS, { value: 'ultra', label: 'Ultra' }] as const;
 const QUALITY_NAMES: Record<QualityLevel, string> = { low: 'Niedrig', medium: 'Mittel', high: 'Hoch' };
 
 /** Switch between the plain planning look and the realistic look (like map/satellite in map apps). */
@@ -39,7 +41,7 @@ export function RenderModeSwitch() {
           role="radio"
           aria-checked={renderMode === option.mode}
           className={renderMode === option.mode ? 'active' : undefined}
-          onClick={() => editor.set({ renderMode: option.mode })}
+          onClick={() => editor.set({ renderMode: option.mode, ...(option.mode === 'planning' ? { ultra: false } : {}) })}
           title={option.title}
         >
           {option.label}
@@ -57,7 +59,7 @@ export function LightSettingsCard({
 }: {
   activeQuality: QualityLevel;
   onClose: () => void;
-  /** Also offer Planung / Realistisch (while walking, where the switch at the top is hidden). */
+  /** Also offer Planung / Realistisch (when walking from the split view). */
   withMode?: boolean;
 }) {
   const { editor } = useServices();
@@ -66,12 +68,12 @@ export function LightSettingsCard({
   const lampMode = useStore(editor, (s) => s.lampMode);
   const renderQuality = useStore(editor, (s) => s.renderQuality);
   const full = useStore(editor, s => s.viewMode === '3d');
-  const herringbone = useStore(editor, s => s.herringbone);
-  const furnished = useStore(editor, s => s.furnished);
   const ultra = useStore(editor, s => s.ultra);
-  const ev = useStore(editor, s => s.exposureEV);
   const night = timeOfDay < SUNRISE + 0.5 || timeOfDay > SUNSET - 0.5;
   const planning = renderMode === 'planning';
+  const desktop = full && !planning && !isStandaloneHeadset(navigator.userAgent) && !window.matchMedia('(any-pointer: coarse)').matches;
+  const choices = desktop ? DESKTOP_QUALITY_OPTIONS : QUALITY_OPTIONS;
+  const selected = desktop && ultra && renderQuality === 'high' ? 'ultra' : renderQuality;
 
   return (
     <div className="light-card" role="dialog" aria-label="Einstellungen der 3D-Ansicht">
@@ -81,7 +83,7 @@ export function LightSettingsCard({
           <Icon name="close" />
         </button>
       </div>
-      {/* Always there while walking; in a narrow split view it replaces the switch above the 3D view (CSS) */}
+      {/* Keep the mode switch accessible in narrow split views */}
       <div className={withMode ? 'card-mode' : 'card-mode optional'}>
         <RenderModeSwitch />
       </div>
@@ -131,33 +133,23 @@ export function LightSettingsCard({
       </div>
       <div className="light-row">
         <span className="light-label">
-          <Icon name="sliders" size={18} /> Qualität
+          <Icon name="sliders" size={18} /> Detailgrad
           {renderQuality === 'auto' && <output className="light-value">gerade: {QUALITY_NAMES[activeQuality]}</output>}
         </span>
-        <div className="segmented small" role="radiogroup" aria-label="Qualität">
-          {QUALITY_OPTIONS.map((option) => (
+        <div className="segmented small detail-level" role="radiogroup" aria-label="Detailgrad">
+          {choices.map(({ value, label }) => (
             <button
-              key={option.value}
+              key={value}
               role="radio"
-              aria-checked={renderQuality === option.value}
-              className={renderQuality === option.value ? 'active' : undefined}
-              onClick={() => editor.set({ renderQuality: option.value, ultra:false })}
+              aria-checked={selected === value}
+              className={selected === value ? 'active' : undefined}
+              onClick={() => editor.set({ renderQuality: value === 'ultra' ? 'high' : value, ultra: value === 'ultra' })}
             >
-              {option.label}
+              {label}
             </button>
           ))}
         </div>
       </div>
-      {full && !planning && <>
-        <label className="light-row">
-          <span className="light-label">Belichtung <output className="light-value">{ev.toFixed(1)} EV</output></span>
-          <input type="range" min={-1.5} max={1.5} step={0.1} value={ev} aria-label="Belichtung" onChange={e=>editor.set({exposureEV:Number(e.target.value)})} />
-        </label>
-        <label className="visit-option"><input type="checkbox" checked={herringbone} onChange={e=>editor.set({herringbone:e.target.checked})} /> Eichenparkett in Fischgrät</label>
-        <label className="visit-option"><input type="checkbox" checked={furnished} onChange={e=>editor.set({furnished:e.target.checked})} /> Wohnlich einrichten</label>
-        {!window.matchMedia('(any-pointer: coarse)').matches && !/Quest|OculusBrowser/i.test(navigator.userAgent) &&
-          <label className="visit-option"><input type="checkbox" checked={ultra} onChange={e=>editor.set({ultra:e.target.checked, renderQuality:'high'})} /> Ultra · 2K-Holz und feinere Schatten</label>}
-      </>}
       <p className="light-card-note">
         „Auto“ wählt passend zum Gerät und schaltet herunter, wenn die Bewegung ruckelt.
       </p>

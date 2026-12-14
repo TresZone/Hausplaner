@@ -77,6 +77,7 @@ function createStartup(): Startup {
         startTool: settings.startTool,
         layout: settings.layout,
         lookSensitivity: settings.lookSensitivity,
+        furnished: settings.furnished,
         ...loadViewPreferences(),
       }),
     },

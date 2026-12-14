@@ -473,6 +473,7 @@ details.help b { color: var(--text); }
 .light-row input[type='range'] { width: 100%; height: var(--touch); margin: 0; accent-color: var(--accent); }
 .light-row .segmented { width: 100%; }
 .light-row .segmented button { flex: 1; }
+.light-row .detail-level button { min-width: 0; padding: 0 3px; }
 .link-button {
   display: inline; min-height: 0; min-width: 0; padding: 0; border: none; background: none; color: var(--accent);
   font-size: inherit; text-decoration: underline; cursor: pointer;
@@ -1650,8 +1651,6 @@ body { background-color: var(--status-bar); }
 .viewing .topbar { min-height: 56px; padding-block: 4px; }
 .viewing .viewer3d { border: 0; }
 .viewing .light-card { max-height: calc(100dvh - 146px); overflow: auto; overscroll-behavior: contain; }
-.visit-option { display:flex; align-items:center; gap:9px; font-size:13px; cursor:pointer; }
-.visit-option input { width:17px; height:17px; accent-color: var(--accent); }
 .visit-loading {
   position:absolute; inset:0; z-index:20; display:grid; place-items:center;
   background: radial-gradient(ellipse at 50% 30%, #26465a 0%, #142938 57%, #101e2b);

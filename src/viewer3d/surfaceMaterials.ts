@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type FabricSize, finishMap, parquet } from './interior';
+import { type FabricSize, finishMap } from './interior';
 /** Look of a door, frame or window frame: lacquer in a color, or wood with grain. */
 export interface FinishLook {
   /** Identifies the look in the material cache. */
@@ -25,20 +25,18 @@ export class SurfaceMaterials {
   private mode: RenderMode = 'planning';
   private textureSize = 512;
   private visitSize: FabricSize | undefined;
-  private herringbone = false;
   private photoSize: PhotoSize = 512;
   /** Brightness of the ceiling's self-illumination (it only gets light from below). */
   private ceilingGlow = 0.55;
 
   constructor(private readonly textures: TextureCache) {}
 
-  configure(mode: RenderMode, textureSize: number, photoSize: PhotoSize = 512, visitSize?: FabricSize, herringbone = false): void {
+  configure(mode: RenderMode, textureSize: number, photoSize: PhotoSize = 512, visitSize?: FabricSize): void {
     if (
       mode === this.mode &&
       textureSize === this.textureSize &&
       photoSize === this.photoSize &&
-      visitSize === this.visitSize &&
-      this.herringbone === herringbone
+      visitSize === this.visitSize
     )
       return;
     this.clear();
@@ -46,7 +44,6 @@ export class SurfaceMaterials {
     this.textureSize = textureSize;
     this.photoSize = photoSize;
     this.visitSize = visitSize;
-    this.herringbone = herringbone;
   }
 
   /** Ceilings glow a little in daylight so rooms do not look gloomy; at night the lamps take over. */
@@ -151,14 +148,16 @@ export class SurfaceMaterials {
   }
 
   private realistic(surface: SurfaceMaterial, usage: SurfaceUsage): THREE.MeshStandardMaterial {
-    const glossy = surface.pattern === 'tiles' || surface.pattern === 'marble' || surface.pattern === 'wood';
+    const wood = surface.pattern === 'wood' || surface.pattern === 'herringbone';
+    const glossy = surface.pattern === 'tiles' || surface.pattern === 'marble' || wood;
     const material: THREE.MeshStandardMaterial =
       glossy && usage === 'floor'
-        ? new THREE.MeshPhysicalMaterial({ clearcoat: surface.pattern === 'wood' ? 0.25 : 0.5, clearcoatRoughness: 0.25 })
+        ? new THREE.MeshPhysicalMaterial({ clearcoat: wood ? 0.25 : 0.5, clearcoatRoughness: 0.25 })
         : new THREE.MeshStandardMaterial();
     material.color.set('#ffffff'); // the color map carries the color
     material.roughness = 1; // multiplied with the roughness map
     material.metalness = 0;
+    if (surface.pattern === 'herringbone') material.normalScale.setScalar(1.55);
     if (usage === 'ceiling') {
       material.side = THREE.FrontSide; // the ceiling geometry faces down
       material.emissive.set('#8c8a84');
@@ -168,26 +167,7 @@ export class SurfaceMaterials {
       this.textures.useSurface(surface, this.textureSize, this.photoSize, material, (set, look) =>
         applySurfaceTextures(material, set, look),
       );
-    if (this.visitSize && this.herringbone && surface.id === 'oak-parquet' && usage === 'floor') {
-      this.textures.useFinish(
-        parquet,
-        this.visitSize,
-        material,
-        (set) => {
-          material.map = set.map;
-          material.normalMap = set.normalMap;
-          material.roughnessMap = set.roughnessMap;
-          material.normalScale.setScalar(parquet.bump);
-          material.color.set(surface.color).multiplyScalar(1.61);
-          material.roughness = parquet.roughness;
-          material.needsUpdate = true;
-        },
-        () => {
-          material.normalScale.setScalar(1);
-          fallback();
-        },
-      );
-    } else if (this.visitSize && (surface.pattern === 'tiles' || surface.pattern === 'paint')) {
+    if (this.visitSize && (surface.pattern === 'tiles' || surface.pattern === 'paint')) {
       // One shared neutral texture for all wall finishes. Tint at material level.
       const tile = surface.pattern === 'tiles';
       const spec = tile

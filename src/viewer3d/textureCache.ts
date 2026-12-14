@@ -38,6 +38,7 @@ const PATCHES: Readonly<Record<PhotoFamily, number>> = {
   brickGrey: 0.06,
   concrete: 0.07,
   woodFloor: 0.04,
+  parquet: 0.04,
   cladding: 0.06,
   decking: 0.06,
   roofTiles: 0.08,

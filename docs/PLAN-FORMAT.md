@@ -222,6 +222,7 @@ Für `materialLeftId`/`materialRightId` (Wände), `floorMaterialId`/`ceilingMate
 | `marble` | Marmor | plaster |
 | `stone-wall` | Natursteinmauer | plaster |
 | `oak-parquet` | Eiche Parkett | wood |
+| `oak-herringbone` | Eiche Fischgrät | wood |
 | `oak-light` | Eiche hell | wood |
 | `walnut` | Nussbaum | wood |
 | `larch-cladding` | Holzfassade Lärche | wood |

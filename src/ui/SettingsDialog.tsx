@@ -102,6 +102,7 @@ export function SettingsDialog({
       markLayoutChosen();
       editor.set({ layout: patch.layout });
     }
+    if (patch.furnished !== undefined) editor.set({ furnished: patch.furnished });
     if (patch.lookSensitivity !== undefined) editor.set({ lookSensitivity: patch.lookSensitivity });
   };
 
@@ -189,6 +190,14 @@ export function SettingsDialog({
             <h3>Darstellung</h3>
             <Setting title="Farbmodus" text={theme === 'system' ? 'Folgt dem Hell-/Dunkelmodus deines Geräts.' : undefined}>
               <Choice label="Farbmodus" options={THEME_OPTIONS} value={theme} onChange={changeTheme} />
+            </Setting>
+            <Setting title="Deko in 3D" text="Zeigt in der realistischen Besichtigung etwa Geschirr, Bücher und Handtücher auf vorhandenen Möbeln. Der Plan bleibt unverändert.">
+              <Choice
+                label="Deko in 3D"
+                options={[{ value: 'off', label: 'Aus' }, { value: 'on', label: 'An' }]}
+                value={settings.furnished ? 'on' : 'off'}
+                onChange={(value) => change({ furnished: value === 'on' })}
+              />
             </Setting>
           </section>
 
