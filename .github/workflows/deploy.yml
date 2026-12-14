@@ -1,39 +1,80 @@
-# Builds the app and publishes it on GitHub Pages after every push to "main".
-# One-time setup on GitHub: Settings -> Pages -> Source: "GitHub Actions".
+# One Pages deployment, two builds. Always run from main, also for beta updates.
 name: Deploy to GitHub Pages
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      stable_only:
+        description: 'Nur die Hauptversion veröffentlichen (Beta ausblenden)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(inputs.stable_only && '["stable"]' || '["stable","beta"]') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.channel == 'beta' && 'refs/heads/codex/realistische-hausbesichtigung' || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
+      - name: Build stable
+        if: matrix.channel == 'stable'
+        run: npm run build
+      - name: Build isolated beta
+        if: matrix.channel == 'beta'
+        run: |
+          HAUSPLANER_COMMIT="$(git rev-parse HEAD)" npm run build -- --mode beta
+          grep -q 'Hausplaner Beta' dist/index.html
+          grep -q 'hausplanerBeta-' dist/sw.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-${{ matrix.channel }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-stable
+          path: dist
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.stable_only }}
+        with:
+          name: site-beta
+          path: dist/beta
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
 
   deploy:
-    needs: build
+    needs: package
+    permissions:
+      pages: write
+      id-token: write
     runs-on: ubuntu-latest
     environment:
       name: github-pages

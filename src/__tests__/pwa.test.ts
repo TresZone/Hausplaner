@@ -11,6 +11,17 @@ describe('service worker', () => {
     expect(source).not.toContain('"/assets');
   });
 
+  it('keeps the beta out of the parent navigation fallback and isolates the caches', () => {
+    const stable = serviceWorkerSource(['./'], 'test');
+    const beta = serviceWorkerSource(['./'], 'test', true);
+    expect(stable).toContain('request.url.startsWith(BETA)');
+    expect(stable).toContain('cacheName: CACHE');
+    expect(beta).toContain("const CACHE = 'hausplanerBeta-test'");
+    expect(beta).toContain("const TEXTURE_CACHE = 'hausplanerBeta-textures-v1'");
+    expect(beta).not.toContain("k.startsWith('hausplaner-')");
+    expect(beta).toContain('cacheName: store');
+  });
+
   it('lists every icon the manifest needs', () => {
     expect(PUBLIC_FILES).toEqual(expect.arrayContaining(['icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png']));
   });
