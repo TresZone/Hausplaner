@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { type FabricSize, finishMap, parquet } from './interior';
 /** Look of a door, frame or window frame: lacquer in a color, or wood with grain. */
 export interface FinishLook {
   /** Identifies the look in the material cache. */
@@ -23,18 +24,29 @@ export class SurfaceMaterials {
   private readonly cache = new Map<string, THREE.MeshStandardMaterial>();
   private mode: RenderMode = 'planning';
   private textureSize = 512;
+  private visitSize: FabricSize | undefined;
+  private herringbone = false;
   private photoSize: PhotoSize = 512;
   /** Brightness of the ceiling's self-illumination (it only gets light from below). */
   private ceilingGlow = 0.55;
 
   constructor(private readonly textures: TextureCache) {}
 
-  configure(mode: RenderMode, textureSize: number, photoSize: PhotoSize = 512): void {
-    if (mode === this.mode && textureSize === this.textureSize && photoSize === this.photoSize) return;
+  configure(mode: RenderMode, textureSize: number, photoSize: PhotoSize = 512, visitSize?: FabricSize, herringbone = false): void {
+    if (
+      mode === this.mode &&
+      textureSize === this.textureSize &&
+      photoSize === this.photoSize &&
+      visitSize === this.visitSize &&
+      this.herringbone === herringbone
+    )
+      return;
     this.clear();
     this.mode = mode;
     this.textureSize = textureSize;
     this.photoSize = photoSize;
+    this.visitSize = visitSize;
+    this.herringbone = herringbone;
   }
 
   /** Ceilings glow a little in daylight so rooms do not look gloomy; at night the lamps take over. */
@@ -77,13 +89,37 @@ export class SurfaceMaterials {
     material.name = key;
     if (this.mode === 'realistic' && finish.wood) {
       const owner = material;
-      this.textures.use({ pattern: 'woodGrain', color: '#ffffff', roughness: finish.roughness }, Math.min(this.textureSize, 256), owner, (set) => {
-        owner.map = set.map;
-        owner.normalMap = set.normalMap;
-        owner.roughnessMap = set.roughnessMap;
-        owner.roughness = 1;
-        for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(1 / 0.6, 1 / 0.6);
-      });
+      const fallback = () =>
+        this.textures.use(
+          { pattern: 'woodGrain', color: '#ffffff', roughness: finish.roughness },
+          Math.min(this.textureSize, 256),
+          owner,
+          (set) => {
+            owner.map = set.map;
+            owner.normalMap = set.normalMap;
+            owner.roughnessMap = set.roughnessMap;
+            owner.roughness = 1;
+            for (const texture of [set.map, set.normalMap, set.roughnessMap]) texture.repeat.set(1 / 0.6, 1 / 0.6);
+          },
+        );
+      const veneer = finishMap('wood', finish.color);
+      if (this.visitSize && veneer) {
+        this.textures.useFinish(
+          veneer,
+          this.visitSize,
+          owner,
+          (set) => {
+            owner.map = set.map;
+            owner.normalMap = set.normalMap;
+            owner.roughnessMap = set.roughnessMap;
+            owner.normalScale.setScalar(veneer.bump);
+            owner.color.set(finish.color).multiplyScalar(1.7);
+            owner.roughness = finish.roughness * 1.65;
+            owner.needsUpdate = true;
+          },
+          fallback,
+        );
+      } else fallback();
     }
     this.cache.set(key, material);
     return material;
@@ -128,10 +164,48 @@ export class SurfaceMaterials {
       material.emissive.set('#8c8a84');
       material.emissiveIntensity = this.ceilingEmissive();
     }
-    // Photo of the material's family where there is one, else generated textures (see TextureCache.useSurface)
-    this.textures.useSurface(surface, this.textureSize, this.photoSize, material, (set, look) =>
-      applySurfaceTextures(material, set, look),
-    );
+    const fallback = () =>
+      this.textures.useSurface(surface, this.textureSize, this.photoSize, material, (set, look) =>
+        applySurfaceTextures(material, set, look),
+      );
+    if (this.visitSize && this.herringbone && surface.id === 'oak-parquet' && usage === 'floor') {
+      this.textures.useFinish(
+        parquet,
+        this.visitSize,
+        material,
+        (set) => {
+          material.map = set.map;
+          material.normalMap = set.normalMap;
+          material.roughnessMap = set.roughnessMap;
+          material.normalScale.setScalar(parquet.bump);
+          material.color.set(surface.color).multiplyScalar(1.61);
+          material.roughness = parquet.roughness;
+          material.needsUpdate = true;
+        },
+        () => {
+          material.normalScale.setScalar(1);
+          fallback();
+        },
+      );
+    } else if (this.visitSize && (surface.pattern === 'tiles' || surface.pattern === 'paint')) {
+      // One shared neutral texture for all wall finishes. Tint at material level.
+      const tile = surface.pattern === 'tiles';
+      const spec = tile
+        ? { ...surface, pattern: 'porcelain' as const }
+        : { pattern: 'eggshell' as const, color: '#ffffff', roughness: 0.83 };
+      const repeat = tile ? surface.repeat : 0.55;
+      if (!tile) material.color.set(surface.color);
+      if (tile && material instanceof THREE.MeshPhysicalMaterial) {
+        material.clearcoat = 0.21;
+        material.clearcoatRoughness = 0.29;
+      }
+      this.textures.use(spec, tile ? Math.min(this.textureSize, 512) : 256, material, (set) => {
+        material.map = set.map;
+        material.normalMap = set.normalMap;
+        material.roughnessMap = set.roughnessMap;
+        for (const map of [set.map, set.normalMap, set.roughnessMap]) map.repeat.setScalar(1 / repeat);
+      });
+    } else fallback();
     return material;
   }
 }

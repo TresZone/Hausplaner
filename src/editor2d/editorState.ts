@@ -123,6 +123,7 @@ export interface EditorState {
   /** 3D view shows the whole house with roof instead of cutting it above the active floor. */
   readonly wholeHouse: boolean;
   readonly furnished: boolean;
+  readonly herringbone: boolean;
   readonly ultra: boolean;
   readonly exposureEV: number;
   /** Kind of garden area drawn with the garden tool, or 'hedge': a line along which hedges grow. */
@@ -227,6 +228,7 @@ export class EditorStore extends Store<EditorState> {
       lampMode: options.lampMode ?? 'auto',
       wholeHouse: false,
       furnished: false,
+      herringbone: true,
       ultra: false,
       exposureEV: 0,
       siteKind: 'lawn',

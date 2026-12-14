@@ -10,6 +10,11 @@ const sources = {
   leather: 'brown_leather',
   linen: 'rough_linen',
   velvet: 'velour_velvet',
+  maple: 'white_maple_veneer',
+  cotton: 'cotton_jersey',
+  waffle: 'waffle_pique_cotton',
+  tweed: 'poly_wool_herringbone',
+  parquet: 'herringbone_parquet',
 };
 async function prepare(name, asset, size) {
   const out = path.join(__dirname, '../public/textures/v1/interior', name);
@@ -23,15 +28,20 @@ async function prepare(name, asset, size) {
   // Preserve luminance detail while the user's chosen finish provides the colour.
   const neutral = await image('Diffuse').greyscale().raw().toBuffer({ resolveWithObject: true });
   const mean = neutral.data.reduce((a, b) => a + b, 0) / neutral.data.length;
-  const gain = Math.min(3, 183 / mean) * (name === 'boucle' ? 0.32 : 1);
+  const gain = ({ maple: 2.45, cotton: 1.45, waffle: 2, tweed: 1.04, parquet: 1.3 })[name]
+    ?? Math.min(3, 183 / mean) * (name === 'boucle' ? 0.32 : 1);
   const { width, height } = neutral.info;
   await save(sharp(neutral.data, { raw: { width, height, channels: 1 } }).linear(gain, 197 - gain * mean), 'color');
   await save(image('nor_gl'), 'normal');
-  await save(image('Rough').greyscale(), 'rough');
+  const rough = image('Rough').greyscale();
+  // Bring polished parquet into the range of an oiled domestic floor.
+  await save(name === 'parquet' ? rough.linear(2.2, 55) : rough, 'rough');
 }
 (async () => {
   for (const [name, asset] of Object.entries(sources)) {
+    if (process.argv.length > 3 && !process.argv.slice(3).includes(name)) continue;
     for (const size of [512, 1024, 2048]) {
+      if (size > 512 && ['waffle', 'tweed', 'cotton'].includes(name)) continue;
       if (size === 2048 && !['oak', 'walnut', 'boucle'].includes(name)) continue;
       await prepare(name, asset, size);
     }

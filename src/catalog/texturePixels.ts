@@ -9,7 +9,7 @@ import type { SurfacePattern } from './materials';
 
 /** Furniture finishes: grayscale detail textures that are tinted by the part's color. */
 export type DetailPattern = 'woodGrain' | 'fabric' | 'leather' | 'brushed' | 'plant';
-export type TexturePattern = SurfacePattern | DetailPattern;
+export type TexturePattern = SurfacePattern | DetailPattern | 'quartz' | 'porcelain' | 'eggshell';
 
 export interface TextureSpec {
   readonly pattern: TexturePattern;
@@ -131,7 +131,7 @@ type PixelShader = (u: number, v: number, out: Sample) => void;
 
 /** How strongly the height is turned into surface relief in the normal map. */
 const RELIEF: Record<TexturePattern, number> = {
-  paint: 0.2, plaster: 2.2, wood: 2, tiles: 3, brick: 4, concrete: 1.6, carpet: 2.5, marble: 0.4,
+  quartz: 0.19, porcelain: 0.47, eggshell: 0.12, paint: 0.2, plaster: 2.2, wood: 2, tiles: 3, brick: 4, concrete: 1.6, carpet: 2.5, marble: 0.4,
   roofTiles: 5, grass: 3, cladding: 4, gravel: 4, woodGrain: 1.2, fabric: 1.8, leather: 2.2, brushed: 0.8, plant: 2.5,
 };
 
@@ -150,6 +150,46 @@ function shaderFor(spec: TextureSpec, seed: number, size: number): PixelShader {
   const fractal = (periodX: number, periodY: number, octaves: number, noiseSeed: number) =>
     fractalNoise(periodX, periodY, octaves, noiseSeed, maxCells);
   switch (spec.pattern) {
+    // Visit materials. Keep the mineral flecks in the albedo and gloss;
+    // a polished surface has almost no relief between grains.
+    case 'quartz': {
+      const field = fractal(6, 6, 4, seed);
+      const chips = noiseCells(210, 210, seed+22);
+      return (u,v,o) => {
+        const f = chips.sample(u,v);
+        const vein = field(u + .13 * field(v,u),v);
+        o.accent = .18 * Math.max(0, 1-Math.abs(vein-.42)*28) + Math.max(0,(.22-f)*2.6);
+        o.shade = .86 + .21 * vein + .13*f;
+        o.roughness = base + .13*(.5-f);
+        o.height = .5 + .08 * (f-.5);
+      };
+    }
+    case 'porcelain': {
+      // Two slabs across. The grout has a recessed lip and a matte finish.
+      const cloud = fractal(5, 6, 5, seed);
+      const fine = noiseCells(190, 190, seed+9);
+      return (u,v,o) => {
+        const edge = Math.min(Math.abs(2*u-Math.round(2*u)),Math.abs(2*v-Math.round(2*v)));
+        const grout = 1-smooth(clamp01((edge-.0015)/.005));
+        const grain = fine.sample(u,v);
+        const tone = cloud(u,v);
+        const slab = hash(Math.floor(2*u), Math.floor(2*v), seed);
+        o.shade = .92 + .094*tone + .046*slab + .022*grain;
+        o.height = .66 - .29*grout + .009*grain;
+        o.accent = .9*grout;
+        o.roughness = base + (.84-base)*grout + .12*(tone-.5);
+      };
+    }
+    case 'eggshell': {
+      const stipple = noiseCells(144,144,seed);
+      return (u,v,o) => {
+        const f = stipple.sample(u,v);
+        o.shade = .989+.022*f;
+        o.height = .36+.28*f;
+        o.roughness = base + .12*(f-.5);
+        o.accent = 0;
+      };
+    }
     case 'paint': {
       const noise = fractal(8, 8, 4, seed);
       return (u, v, o) => {

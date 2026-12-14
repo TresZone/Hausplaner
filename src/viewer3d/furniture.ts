@@ -1,3 +1,5 @@
+import { C } from '../catalog/parts';
+import { beddingCover, pillow, tailoredParts, textileGeometry } from './textiles';
 import { indicator, visitParts } from './appliances';
 import { dressing } from './dressing';
 import { foliage, upholstered } from './organic';
@@ -364,15 +366,19 @@ export class FurnitureLibrary {
     if (cached) return cached;
     const realistic = this.options.mode === 'realistic';
     const groups = new Map<string, { part: Part; geometries: THREE.BufferGeometry[] }>();
-    const parts = this.options.finishSize ? visitParts(item) : item.parts;
+    const parts = this.options.finishSize ? tailoredParts(item,visitParts(item),!!this.options.furnished) : item.parts;
+    const cover = this.options.finishSize ? beddingCover(item, parts) : undefined;
     const partsToDraw = this.options.furnished ? [...parts, ...dressing(item)] : parts;
     for (const part of partsToDraw) {
       const key = materialKey(part, realistic);
       const entry = groups.get(key) ?? { part, geometries: [] };
       const crown = this.options.finishSize && part.shape === 'sphere' && partFinish(part) === 'plant'
         && part.w > 6 && part.d > part.w * .6 && !part.pitch;
-      entry.geometries.push(crown ? foliage(part, this.options.detailed) :
-        partGeometry(part, realistic && this.options.detailed, !!this.options.finishSize));
+      const chairBack = this.options.finishSize && item.id.split('|')[0] === 'chair' && part.shape === 'box' && part.pitch;
+      const geometry = crown ? foliage(part, this.options.detailed)
+        : textileGeometry(part, cover, this.options.detailed) ??
+          partGeometry(part, realistic && this.options.detailed, !!this.options.finishSize, !!chairBack);
+      entry.geometries.push(geometry);
       groups.set(key, entry);
     }
     const pieces: TemplatePiece[] = [];
@@ -438,6 +444,15 @@ export class FurnitureLibrary {
     // Satin steel gets its highlights from the room and the bevelled edges.
     const detail = look.detail;
     if (this.options.finishSize) {
+      if (finish==='ceramic' && material instanceof THREE.MeshPhysicalMaterial){
+        material.roughness=.22;
+        material.clearcoatRoughness=.13;
+        material.clearcoat=.67;
+      }
+      if (finish==='lacquer' && material instanceof THREE.MeshPhysicalMaterial){
+        material.roughness=.42;
+        material.clearcoat=.19;
+      }
       if (part.color === indicator) material.emissive.set(indicator).multiplyScalar(1.45);
       if (finish === 'steel') {
         material.roughness = 0.34;
@@ -474,14 +489,30 @@ export class FurnitureLibrary {
         owner.needsUpdate = true;
       }, generated);
     } else if (this.options.finishSize && finish === 'stone' && this.textures) {
-      this.textures.useSurface(findSurfaceMaterial('marble', 'marble'), 256, this.options.finishSize === 512 ? 512 : 1024, owner, (set, surface) => {
-        for (const texture of [set.map, set.normalMap]) texture.repeat.setScalar(1 / surface.size);
-        owner.map = set.map;
-        owner.normalMap = set.normalMap;
-        owner.normalScale.setScalar(0.35);
-        owner.roughness = 0.36;
-        owner.needsUpdate = true;
-      });
+      if (part.color === C.stone) {
+        this.textures.use({pattern:'quartz',color:part.color,accent:'#756450',roughness:.29},this.options.textureSize,owner,set=>{
+          for(const map of [set.map,set.normalMap,set.roughnessMap]) map.repeat.setScalar(1/.94);
+          owner.color.set('#ffffff');
+          owner.map=set.map;
+          owner.normalMap=set.normalMap;
+          owner.roughnessMap=set.roughnessMap;
+          owner.roughness=1;
+        });
+      } else {
+        const id = part.color === C.marble ? 'marble' : 'concrete';
+        this.textures.useSurface(findSurfaceMaterial(id, id), 256, this.options.finishSize === 512 ? 512 : 1024, owner, (set, surface) => {
+          for (const texture of [set.map, set.normalMap,set.roughnessMap]) texture.repeat.setScalar(1 / surface.size);
+          owner.map = set.map;
+          owner.normalMap = set.normalMap;
+          owner.roughnessMap=set.roughnessMap;
+          owner.normalScale.setScalar(id==='marble'?.28:.65);
+          owner.color.set(part.color);
+          if(surface.tint)owner.color.multiplyScalar(2.6);
+          else owner.color.set('#ffffff');
+          owner.roughness = id==='marble'?.51:1.04;
+          owner.needsUpdate = true;
+        });
+      }
     } else generated();
     return material;
   }
@@ -563,14 +594,41 @@ export function mergeNearbyLamps(lamps: readonly LampPosition[], distance = LAMP
   });
 }
 
+/** Bent plywood back. Arch the top edge and pull in the waist where it meets the seat. */
+function bentWoodBack(w: number, h: number, d: number, detailed: boolean) {
+  const g = new THREE.BoxGeometry(w, h, d, detailed ? 24 : 12, detailed ? 12 : 6, 1);
+  const position = g.getAttribute('position');
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const u = 2 * x / w, t = y / h + .5;
+    const width = .76 + .24 * Math.sin(t * Math.PI * .56) - .08 * t ** 15;
+    position.setXYZ(i, x * width, y - .025 * u ** 4 * t - .026 * (1 - t), z * .68 + .053 * u ** 2 * (.32 + .68 * t));
+  }
+  g.computeVertexNormals();
+  g.clearGroups();
+  return g;
+}
+
 /** Geometry of one part in meters: plan x → world x, plan y → world z, part z → world y. */
-function partGeometry(part: Part, detailed: boolean, visit: boolean): THREE.BufferGeometry {
+function partGeometry(part: Part, detailed: boolean, visit: boolean, chairBack = false): THREE.BufferGeometry {
   const w = Math.max(part.w, 0.1) * CM;
   const d = Math.max(part.d, 0.1) * CM;
   const h = Math.max(part.h, 0.1) * CM;
+  const soft = visit && (part.shape==='cushion' || (part.shape==='box' && partFinish(part)==='fabric'
+    && part.pitch!==undefined && part.w<=48 && part.d<20 && part.h>26 && (part.radius??0)>=6));
+  if (soft){
+    const piece = pillow(w,h,d,d<h,part.x*.017+part.y*.03,detailed);
+    if(part.pitch)piece.rotateX(-degToRad(part.pitch));
+    if(part.rotation)piece.rotateY(-degToRad(part.rotation));
+    return piece.translate(part.x*CM,(part.z+part.h/2)*CM,part.y*CM);
+  }
   let geometry: THREE.BufferGeometry;
   switch (part.shape) {
     case 'box': {
+      if (chairBack) {
+        geometry = bentWoodBack(w, h, d, detailed);
+        break;
+      }
       if (visit && detailed && (part.radius ?? 0) >= 4 && ['fabric','leather'].includes(partFinish(part))
         && w>.35 && ((h<.19 && d>.34) || (d<.19 && h>.24))) {
         geometry = upholstered(w,h,d,d<h,part.x);
@@ -619,12 +677,16 @@ function partGeometry(part: Part, detailed: boolean, visit: boolean): THREE.Buff
   if (part.shape === 'box' || part.shape === 'prism' || part.shape === 'cushion') {
     applyBoxUVs(geometry.translate(part.x * CM, (part.z + part.h / 2) * CM, part.y * CM));
     // Veneer grain follows the longest side of the board.
-    if (visit && partFinish(part) === 'wood' && (w > h || d > h)) {
+    if (visit && partFinish(part) === 'wood') {
       const uv = geometry.getAttribute('uv');
       const normal = geometry.getAttribute('normal');
+      // Individual boards start on different sections of the same veneer.
+      const offset = Math.sin(part.z*.731 + part.x*1.76 + part.y*.3)*.65;
       for (let i=0;i<uv.count;i++) {
         const top = Math.abs(normal.getY(i))>.7;
-        if (!top || w>=d) uv.setXY(i,uv.getY(i),-uv.getX(i));
+        const turn = (w>h || d>h) && (!top || w>=d);
+        const u=uv.getX(i),v=uv.getY(i);
+        uv.setXY(i,(turn?v:u)+offset, (turn?-u:v)+.37*offset);
       }
     }
   }

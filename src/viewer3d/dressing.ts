@@ -51,6 +51,28 @@ export function dressing(item: CatalogItem): Part[] {
     box(x, y, z + 2.7, 10, 1, 0.05, C.brass, { rotation }),
   ];
   switch (item.id.split('|')[0]) {
+    case 'bathtub-freestanding':
+      return [
+        ...[-1, 0, 1].map((n) => rbox(-45 + n * 7.2, 0, h, 6.8, 80, 1.8, C.walnut, 0.5)),
+        ...[-1, 1].map((n) => box(-45, n * 29, h - 2, 21, 3, 2, C.walnut)),
+        ...[-1, 1].map((n) => rbox(-45, -15, h + 1.8 + (n + 1) * 1.8, 18, 26, 3.7, n === 1 ? C.towel : C.towelBlue, 1.7)),
+        cyl(-47, 16, h + 1.8, 9, 9, 9, C.potGrey),
+        cyl(-47, 16, h + 10.8, 7.8, 7.8, 0.12, C.linen),
+        cyl(-47, 16, h + 10.9, 0.45, 0.45, 1, C.black),
+      ];
+    case 'washbasin-double':
+    case 'washbasin': {
+      const x = item.width / 2 - 5;
+      return [
+        cyl(x, -10, 84, 6, 6, 12, '#754029', { finish: 'screen' }),
+        cyl(x, -10, 87, 6.08, 6.08, 5.5, C.offWhite),
+        cyl(x, -10, 96, 3, 3, 1.4, C.blackMetal),
+        cyl(x, -10, 97.4, 1, 1, 2.4, C.chrome),
+        rbox(x - 1.6, -10, 99.8, 5.5, 1.5, 0.9, C.blackMetal, 0.35),
+        cyl(-x, -9, 84, 6.8, 6.8, 9, C.ceramic),
+        ...[-1, 1].map((n) => rbox(-x + 1.4 * n, -9, 92.8, 1, 1.3, 9, n === 1 ? C.oak : C.fabricGreen, 0.42, { finish: 'plastic' })),
+      ];
+    }
     case 'coffee-table':
     case 'coffee-table-round':
       return [
@@ -64,18 +86,9 @@ export function dressing(item: CatalogItem): Part[] {
     case 'round-table':
       return [
         ...vase(0, 0, h),
-        ...[-1, 1].flatMap((side) => [
-          rbox(0, side * 28, h, 38, 27, 0.45, C.linen, 0.2),
-          lathe(0, side * 28, h + 0.5, 23, 23, 2, C.ceramic, [
-            [0, 0],
-            [0.38, 0],
-            [0.5, 0.95],
-            [0.48, 1],
-            [0.36, 0.3],
-            [0, 0.3],
-          ]),
-          box(14, side * 28, h + 0.5, 1.6, 20, 0.4, C.metal),
-        ]),
+        ...(item.id.split('|')[0] === 'round-table' ? [0] : [-34, 34]).flatMap((x) =>
+          [-1, 1].flatMap((side) => placeSetting(x, side, h)),
+        ),
       ];
     case 'sideboard':
     case 'console-slats':
@@ -87,4 +100,49 @@ export function dressing(item: CatalogItem): Part[] {
     default:
       return [];
   }
+}
+
+/** The cutlery faces the diner on either side of the table. Sizes in cm. */
+function placeSetting(x: number, side: number, h: number): Part[] {
+  const y = side * 27;
+  const fork = x - 15 * side;
+  const knife = x + 15 * side;
+  return [
+    rbox(x, y, h, 43, 31, 0.38, C.fabricGreen, 0.18),
+    lathe(x, y, h + 0.38, 25, 25, 2.4, C.ceramic, [
+      [0, 0],
+      [0.32, 0],
+      [0.48, 0.76],
+      [0.5, 0.96],
+      [0.49, 1],
+      [0.35, 0.27],
+      [0.3, 0.22],
+      [0, 0.22],
+    ]),
+    rbox(x, y, h + 0.92, 8, 15, 0.9, C.linen, 0.42, { rotation: side * 5 }),
+    rbox(x, y, h + 1.82, 8.25, 2.1, 0.19, C.brass, 0.08, { rotation: side * 5 }),
+    box(fork, y + side * 2.7, h + 0.4, 1.15, 15, 0.38, C.chrome, { sharp: true }),
+    box(fork, y - side * 5.7, h + 0.4, 2.4, 2.2, 0.36, C.chrome, { sharp: true }),
+    ...[-1, 0, 1].map((n) => box(fork + n * 0.97, y - side * 8.6, h + 0.4, 0.38, 3.8, 0.26, C.chrome, { sharp: true })),
+    box(knife, y + side * 5, h + 0.4, 1.5, 10, 0.63, C.chrome, { sharp: true }),
+    box(knife, y - side * 5, h + 0.52, 1.75, 10, 0.28, C.chrome, { sharp: true }),
+    lathe(
+      x + 17 * side,
+      side * 15.8,
+      h + 0.38,
+      7.6,
+      7.6,
+      10,
+      C.glass,
+      [
+        [0, 0],
+        [0.4, 0],
+        [0.5, 1],
+        [0.47, 1],
+        [0.36, 0.1],
+        [0, 0.1],
+      ],
+      { opacity: 0.42 },
+    ),
+  ];
 }

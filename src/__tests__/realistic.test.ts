@@ -43,7 +43,7 @@ const floorOf = (services: EditorServices): Floor => services.project.project.fl
 
 describe('procedural textures', () => {
   const patterns: TexturePattern[] = [
-    ...new Set([...SURFACE_MATERIALS.map((m) => m.pattern), 'grass', 'roofTiles', 'woodGrain', 'fabric', 'leather', 'brushed', 'plant'] as TexturePattern[]),
+    ...new Set([...SURFACE_MATERIALS.map((m) => m.pattern), 'grass', 'roofTiles', 'woodGrain', 'fabric', 'leather', 'brushed', 'plant', 'porcelain', 'eggshell', 'quartz'] as TexturePattern[]),
   ];
 
   it.each(patterns)('%s has the right size and tiles without a seam', (pattern) => {

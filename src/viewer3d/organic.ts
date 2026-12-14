@@ -56,8 +56,8 @@ export function foliage(p: Part, detailed: boolean): THREE.BufferGeometry {
 /** Tailored cushions: continuous rounded section with a shallow welt and
  * small fabric folds along the edges. Dimensions are in metres. */
 export function upholstered(w: number, h: number, d: number, back: boolean, seed: number): THREE.BufferGeometry {
-  const rows = 20,
-    cols = 48;
+  const rows = 28,
+    cols = 64;
   const geo = new THREE.SphereGeometry(0.5, cols, rows);
   const pos = geo.getAttribute('position');
   const pow = (n: number, e: number) => Math.sign(n) * Math.abs(n) ** e;
@@ -67,11 +67,14 @@ export function upholstered(w: number, h: number, d: number, back: boolean, seed
       const phi = (j * Math.PI) / rows;
       const a = Math.sin(phi),
         b = Math.cos(phi);
-      const seam = j === rows / 2 ? 0.016 : 0;
-      const radius = (j === rows ? 0 : pow(a, 0.36)) * (0.982 + seam);
+      const fromSeam = Math.abs(j - rows / 2);
+      const seam = fromSeam === 0 ? 0.025 : fromSeam === 1 ? -0.012 : 0;
+      const radius = (j === rows ? 0 : pow(a, 0.44)) * (0.973 + seam);
       const x = -pow(Math.cos(theta), 0.27) * radius;
       const y = pow(Math.sin(theta), 0.27) * radius;
-      const top = pow(b, 0.64) * (1 + 0.044 * Math.sin(13 * theta + seed) * a ** 4 - 0.017 * Math.cos(21 * theta) * a ** 3);
+      const load = Math.exp(-4.2 * (x * x + y * y));
+      const crease = 0.069 * Math.sin(13 * theta + seed + b * 2) - 0.053 * Math.cos(21 * theta + b * 3);
+      const top = pow(b, 0.67) * (1 + crease * a ** 3 - (back || b < 0 ? 0 : 0.19) * load);
       pos.setXYZ(j * (cols + 1) + i, w * x * 0.5, h * (back ? y : top) * 0.5, d * (back ? -top : y) * 0.5);
     }
   geo.computeVertexNormals();

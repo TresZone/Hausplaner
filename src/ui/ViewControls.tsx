@@ -66,6 +66,7 @@ export function LightSettingsCard({
   const lampMode = useStore(editor, (s) => s.lampMode);
   const renderQuality = useStore(editor, (s) => s.renderQuality);
   const full = useStore(editor, s => s.viewMode === '3d');
+  const herringbone = useStore(editor, s => s.herringbone);
   const furnished = useStore(editor, s => s.furnished);
   const ultra = useStore(editor, s => s.ultra);
   const ev = useStore(editor, s => s.exposureEV);
@@ -152,6 +153,7 @@ export function LightSettingsCard({
           <span className="light-label">Belichtung <output className="light-value">{ev.toFixed(1)} EV</output></span>
           <input type="range" min={-1.5} max={1.5} step={0.1} value={ev} aria-label="Belichtung" onChange={e=>editor.set({exposureEV:Number(e.target.value)})} />
         </label>
+        <label className="visit-option"><input type="checkbox" checked={herringbone} onChange={e=>editor.set({herringbone:e.target.checked})} /> Eichenparkett in Fischgrät</label>
         <label className="visit-option"><input type="checkbox" checked={furnished} onChange={e=>editor.set({furnished:e.target.checked})} /> Wohnlich einrichten</label>
         {!window.matchMedia('(any-pointer: coarse)').matches && !/Quest|OculusBrowser/i.test(navigator.userAgent) &&
           <label className="visit-option"><input type="checkbox" checked={ultra} onChange={e=>editor.set({ultra:e.target.checked, renderQuality:'high'})} /> Ultra · 2K-Holz und feinere Schatten</label>}
