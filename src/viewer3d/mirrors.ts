@@ -67,17 +67,18 @@ export function mirrorPlanes(faces: readonly MirrorFace[]): Reflector[] {
     group.push(face);
     groups.set(face.y, group);
   }
-  return Array.from(groups.values(), group => createReflector(group[0]!, group.slice(1)));
+  return Array.from(groups.values(), (group) => createReflector(group[0]!, group.slice(1)));
 }
 
 export function createReflector(face: MirrorFace, others: readonly MirrorFace[] = []): Reflector {
   const faces = [face, ...others];
   const x = faces.reduce((sum, f) => sum + f.x, 0) / faces.length;
   const z = faces.reduce((sum, f) => sum + f.z, 0) / faces.length;
-  const panels = faces.map(f => {
-    const panel = f.shape === 'round'
-      ? new THREE.CircleGeometry(0.5, 48).scale(f.w * CM, f.h * CM, 1)
-      : new THREE.PlaneGeometry(f.w * CM, f.h * CM);
+  const panels = faces.map((f) => {
+    const panel =
+      f.shape === 'round'
+        ? new THREE.CircleGeometry(0.5, 48).scale(f.w * CM, f.h * CM, 1)
+        : new THREE.PlaneGeometry(f.w * CM, f.h * CM);
     return panel.translate((f.x - x) * CM, (f.z - z) * CM, 0);
   });
   const geometry = panels.length === 1 ? panels[0]! : mergeGeometries(panels);
@@ -87,6 +88,7 @@ export function createReflector(face: MirrorFace, others: readonly MirrorFace[] 
   // Plan y is the three.js z axis: the plane's normal (+z) points to the item's front
   reflector.position.set(x * CM, z * CM, face.y * CM);
   reflector.name = 'mirror';
+  reflector.userData.sightPoints = faces.map((f) => [(f.x - x) * CM, (f.z - z) * CM]);
   reflector.visible = false;
   reflector.userData[MIRROR_REFLECTOR] = true;
   return reflector;
@@ -133,6 +135,8 @@ export function applianceReflection(item: CatalogItem): Reflector | undefined {
 
 export interface MirrorSettings {
   readonly appliances?: boolean;
+  readonly glazing?: boolean;
+  readonly daylight?: number;
   /** How many mirrors reflect at the same time (0 = none). */
   readonly count: number;
   /** Resolution of the reflection relative to the picture. */
@@ -163,6 +167,10 @@ export class MirrorReflections {
   private busy = false;
   private readonly frustum = new THREE.Frustum();
   private readonly matrix = new THREE.Matrix4();
+  private readonly ray = new THREE.Raycaster();
+  private readonly barriers: THREE.Mesh[] = [];
+  private readonly hits: THREE.Intersection[] = [];
+  private readonly sample = new THREE.Vector3();
   private readonly position = new THREE.Vector3();
   private readonly normal = new THREE.Vector3();
   private readonly toCamera = new THREE.Vector3();
@@ -171,7 +179,13 @@ export class MirrorReflections {
   /** Finds the reflectors in the scene after it was built. */
   collect(root: THREE.Object3D): void {
     const found: Reflector[] = [];
+    this.barriers.length = 0;
     root.traverse((object) => {
+      if (
+        object instanceof THREE.Mesh &&
+        (object.name === 'walls' || object.name.startsWith('room-ceiling:') || object.name.startsWith('room-floor:'))
+      )
+        this.barriers.push(object);
       if (object.userData[MIRROR_REFLECTOR]) found.push(object as Reflector);
     });
     for (const reflector of found) this.wrap(reflector);
@@ -187,6 +201,25 @@ export class MirrorReflections {
     return this.reflectors.filter((reflector) => reflector.visible);
   }
 
+  // Test architectural occlusion before spending another scene pass. In a
+  // two-storey house a mirror behind the ceiling often wins on distance alone.
+  private inSight(reflector: Reflector): boolean {
+    if (!this.barriers.length) return true;
+    const points: number[][] = reflector.userData.sightPoints ?? [[0, 0]];
+    const ray = this.ray;
+    ray.ray.origin.copy(this.cameraPosition);
+    for (const point of points) {
+      this.sample.set(point[0]!, point[1]!, 0).applyMatrix4(reflector.matrixWorld);
+      ray.ray.direction.subVectors(this.sample, this.cameraPosition);
+      ray.far = ray.ray.direction.length() - 0.04;
+      ray.ray.direction.normalize();
+      this.hits.length = 0;
+      ray.intersectObjects(this.barriers, false, this.hits);
+      if (!this.hits.length) return true;
+    }
+    return false;
+  }
+
   /** Switches the reflections on for the nearest mirrors in view (call once before each frame). */
   update(camera: THREE.Camera, settings: MirrorSettings): void {
     this.frame += 1;
@@ -199,9 +232,11 @@ export class MirrorReflections {
     this.frustum.setFromProjectionMatrix(this.matrix);
     this.cameraPosition.setFromMatrixPosition(camera.matrixWorld);
     const candidates: Candidate[] = [];
+    for (const barrier of this.barriers) barrier.updateWorldMatrix(true, false);
     for (const reflector of this.reflectors) {
       reflector.visible = false;
       if (reflector.userData.appliance && !settings.appliances) continue;
+      if (reflector.userData.glazing && !settings.glazing) continue;
       if (!reflector.parent || !isShown(reflector.parent)) continue;
       reflector.updateWorldMatrix(true, false);
       this.position.setFromMatrixPosition(reflector.matrixWorld);
@@ -212,15 +247,37 @@ export class MirrorReflections {
       if (!this.frustum.intersectsObject(reflector)) continue;
       // Ordinary mirrors keep priority within the same render budget.
       if (reflector.userData.appliance && distance > 9) continue;
-      candidates.push({ reflector, distance: distance + (reflector.userData.appliance ? MAX_DISTANCE : 0) });
+      if (reflector.userData.glazing && distance > 14) continue;
+      const rank = reflector.userData.glazing ? 1 : reflector.userData.appliance ? 2 : 0;
+      candidates.push({ reflector, distance: distance + rank * MAX_DISTANCE });
     }
     candidates.sort((a, b) => a.distance - b.distance);
     const width = Math.max(1, Math.round(settings.width * settings.scale));
     const height = Math.max(1, Math.round(settings.height * settings.scale));
-    for (const { reflector } of candidates.slice(0, settings.count)) {
+    let remaining = settings.count;
+    let glazing = false;
+    for (const { reflector } of candidates) {
+      if (!remaining) break;
+      if (glazing && reflector.userData.glazing) continue;
+      if (!this.inSight(reflector)) continue;
+      if (reflector.userData.glazing) {
+        glazing = true;
+        const material = reflector.material as THREE.ShaderMaterial;
+        material.uniforms['daylight']!.value = settings.daylight ?? 0;
+      }
+      remaining--;
       const target = reflector.getRenderTarget();
-      if (target.width !== width || target.height !== height) target.setSize(width, height);
+      const scale = reflector.userData.glazing || reflector.userData.appliance ? Math.min(0.6, 1024 / Math.max(width, height)) : 1;
+      target.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
       reflector.visible = true;
+    }
+    // A house can have dozens of windows. Reclaim inactive targets after a
+    // short grace period instead of retaining a full-size buffer per pane.
+    for (const reflector of this.reflectors) {
+      if (!reflector.visible && this.frame - (this.lastUpdate.get(reflector) ?? 0) > 45) {
+        const target = reflector.getRenderTarget();
+        if (target.width > 1 || target.height > 1) target.setSize(1, 1);
+      }
     }
   }
 

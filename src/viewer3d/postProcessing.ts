@@ -8,6 +8,23 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 /** Only very bright spots glow: lit lamp shades, not the daylight sky through windows. */
 const BLOOM_THRESHOLD = 4;
 
+// A single NaN in the HDR input otherwise contaminates all five blur levels.
+// Keep legitimate highlights in range for the half-float bloom buffers.
+const finiteColor = `
+vec4 finiteColor(vec4 c) {
+  if (!all(lessThanEqual(abs(c),vec4(65504.)))) return vec4(0.,0.,0.,1.);
+  return clamp(c, vec4(0.), vec4(32.,32.,32.,1.));
+}
+`;
+
+export function protectBloom(pass: UnrealBloomPass): void {
+  const filter = pass.materialHighPassFilter;
+  filter.fragmentShader = finiteColor + filter.fragmentShader.replace(
+    'vec4 texel = texture2D( tDiffuse, vUv );',
+    'vec4 texel = finiteColor(texture2D( tDiffuse, vUv ));',
+  );
+}
+
 /** How much the daylight grading raises saturation and contrast at full strength. */
 const GRADING_SATURATION = 0.35;
 const GRADING_CONTRAST = 0.2;
@@ -22,6 +39,8 @@ export function createGradedOutputPass(): OutputPass {
   const pass = new OutputPass();
   pass.uniforms['gradingStrength'] = { value: 0 };
   pass.material.fragmentShader = pass.material.fragmentShader
+    .replace('void main() {', finiteColor + 'void main() {')
+    .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = finiteColor(texture2D( tDiffuse, vUv ));')
     .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse;\nuniform float gradingStrength;')
     .replace(
       '// color space',
@@ -85,6 +104,7 @@ export class PostProcessing {
     this.ambientOcclusion.blendIntensity = 0.85;
     this.composer.addPass(this.ambientOcclusion);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.4, BLOOM_THRESHOLD);
+    protectBloom(this.bloom);
     this.composer.addPass(this.bloom);
     this.output = createGradedOutputPass();
     this.composer.addPass(this.output);

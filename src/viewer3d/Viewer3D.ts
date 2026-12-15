@@ -9,6 +9,7 @@ import { type Floor, type Id, type Project, SURROUNDING_KINDS } from '../model/t
 import type { Vec2 } from '../utils/vec2';
 import { FOLD_RIG, type FoldRigData, FurnitureLibrary, JOINED_OBJECT_IDS, OBJECT_IDS, applyFold } from './furniture';
 import { objectContains } from '../catalog/placement';
+import { windowReflections } from './windowReflections';
 import { MirrorReflections } from './mirrors';
 import { boundsOf, type Bounds } from '../utils/geometry';
 import { createMaterials, disposeMaterials, groundSurface, type Materials } from './materials';
@@ -740,7 +741,7 @@ export class Viewer3D {
       } else {
         if (this.paintWait > 0) this.paintWait -= 1;
         this.stepDoors(dt);
-        // The lights follow the player through the house (moved, not added: no new shader programs)
+        // The realistic tour keeps a fixed set of shadows throughout the session.
         this.followLamps();
         this.draw();
         if (this.vrMirror) this.drawVRMirror();
@@ -1570,6 +1571,7 @@ export class Viewer3D {
           },
         );
         if (this.presentation) {
+          if (!this.lowMemoryDevice && this.qualityLevel === 'high') built.add(windowReflections(floor));
           const trim = trimGeometry(floor);
           if (trim) {
             const mesh = new THREE.Mesh(trim, this.materials.frame);
@@ -1620,10 +1622,6 @@ export class Viewer3D {
       disposeGroup(entry.group);
       this.groupCache.delete(name);
     }
-    if (this.presentation) {
-      this.roomLight.prepare(project.floors, this.lowMemoryDevice || this.qualityLevel === 'low' ? 64 : this.premium ? 192 : 128);
-      this.roomLight.attach(content);
-    }
     this.textures.trimFinishes();
     this.content = content;
     this.furnitureMeshes = null;
@@ -1654,8 +1652,18 @@ export class Viewer3D {
     // In the cut view the floors below the active one are covered by it: their lamps would light nothing
     // you can see, but every lamp costs time for every pixel
     this.lampFloors = floors;
-    this.lampCandidates = this.mode === 'realistic' && this.lampsOn ? floorLamps(showAll ? floors : [active], !this.presentation) : [];
-    this.updateLamps();
+    const fixtures = this.mode === 'realistic' ? floorLamps(showAll ? floors : [active], !this.presentation) : [];
+    this.lampCandidates = this.lampsOn ? fixtures : [];
+    const shadows = this.presentation ? fixedShadows(fixtures, this.lampBudget()) : undefined;
+    if (shadows) {
+      // Keep the same bake across the lamp switch. An actual shadow map owns
+      // its direct light, while every fixture still contributes diffuse bounce.
+      const size = this.lowMemoryDevice || this.qualityLevel === 'low' ? 96 : this.premium ? 192 : 128;
+      this.roomLight.prepare(project.floors, size, shadows.map(({ lamp }) => lamp.objectId),
+        !this.lowMemoryDevice && !this.vr.isActive && (this.qualityLevel === 'high' || this.photo));
+      this.roomLight.attach(content);
+    }
+    this.updateLamps(this.lampsOn ? shadows : undefined);
     this.lighting.fitTo(this.planBounds(true));
     if (this.walk.isActive) this.walk.updateWorld(project);
     if (this.vr.isActive) this.vr.updateWorld(project);
@@ -1751,15 +1759,15 @@ export class Viewer3D {
     const { maxTextures, maxVaryings } = this.renderer.capabilities;
     let wanted = this.lowMemoryDevice ? Math.min(this.profile.maxLamps, LOW_MEMORY_MAX_LAMPS) : this.profile.maxLamps;
     if (this.vr.isActive && this.vrMaxLamps !== null) wanted = Math.min(wanted, this.vrMaxLamps);
-    return lampBudget(wanted, { maxTextures: maxTextures - (this.presentation ? 1 : 0), maxVaryings, sunShadow: this.lighting.sun.visible && this.lighting.sun.castShadow });
+    return lampBudget(wanted, { maxTextures: maxTextures - (this.presentation ? 2 : 0), maxVaryings, sunShadow: this.presentation || (this.lighting.sun.visible && this.lighting.sun.castShadow) });
   }
 
   /** Real lights supplement the cached illumination in presentation mode. */
-  private updateLamps(): void {
+  private updateLamps(fixed?: FloorLamp[]): void {
     const budget = this.lampBudget();
     const focus = this.lampFocus = this.lampFocusPoint();
     const chosen = this.presentation
-      ? fixedShadows(this.lampCandidates, budget)
+      ? fixed ?? fixedShadows(this.lampCandidates, budget)
       : chooseLampSlots(this.lampCandidates, focus, floorAtHeight(this.lampFloors, focus.y)?.id, lampSlots(this.lampCandidates, budget));
     const slots = lampSlots(chosen, budget);
     const shadowSize = this.profile.lampShadowSize;
@@ -1803,11 +1811,13 @@ export class Viewer3D {
         for (const light of lights) {
           if (!(light instanceof THREE.SpotLight || light instanceof THREE.PointLight)) continue;
           light.color.set('#ffdab2');
-          light.shadow.radius = Math.max(3, Math.min(9, light.shadow.mapSize.x / 110));
+          // A narrow source should leave a legible shadow of a stool or a
+          // bowl. Keep a softer edge for omnidirectional diffusers.
+          light.shadow.radius = THREE.MathUtils.clamp(light.shadow.mapSize.x / 225, 2.25, 7);
           if (light instanceof THREE.SpotLight) {
-            light.intensity *= outside ? 0.75 : 0.13;
-            light.penumbra = 0.77;
-          } else light.intensity *= outside ? 0.72 : 0.24;
+            light.intensity *= outside ? 0.75 : 0.45;
+            light.penumbra = 0.57;
+          } else light.intensity *= outside ? 0.72 : lamp.beam !== undefined ? 0.62 : 0.47;
         }
       }
       holder.add(...lights);
@@ -1976,7 +1986,12 @@ export class Viewer3D {
     const compact = this.presentation && profile.mirrors === 0;
     const count = compact ? 1 : this.lowMemoryDevice && !this.photo ? Math.min(profile.mirrors, LOW_MEMORY_MAX_MIRRORS) : profile.mirrors;
     this.renderer.getDrawingBufferSize(this.drawingSize);
-    this.mirrors.update(this.camera, { count, appliances: this.presentation && !this.lowMemoryDevice && !compact, scale: compact ? 0.35 : profile.mirrorScale, width: this.drawingSize.x, height: this.drawingSize.y });
+    this.mirrors.update(this.camera, {
+      count, appliances: this.presentation && !this.lowMemoryDevice && !compact,
+      glazing: this.presentation && !this.lowMemoryDevice && this.qualityLevel === 'high',
+      daylight: this.lighting.current.daylight,
+      scale: compact ? 0.35 : profile.mirrorScale, width: this.drawingSize.x, height: this.drawingSize.y,
+    });
   }
 
   /** Moves the near plane out when the orbit camera is far away, so distant flat surfaces do not flicker. */

@@ -229,7 +229,8 @@ function withCurb(top: THREE.BufferGeometry, polygon: readonly Vec2[], ground: S
   const uvs = Array.from((top.getAttribute('uv')?.array as Float32Array | undefined) ?? []);
   polygon.forEach((a, i) => {
     const b = polygon[(i + 1) % polygon.length]!;
-    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 100));
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const n = Math.max(1, Math.ceil(length / 100));
     for (let k = 0; k < n; k++) {
       const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
       const q = { x: a.x + ((b.x - a.x) * (k + 1)) / n, y: a.y + ((b.y - a.y) * (k + 1)) / n };
@@ -245,7 +246,7 @@ function withCurb(top: THREE.BufferGeometry, polygon: readonly Vec2[], ground: S
         for (const index of order) {
           const [x, y, z] = quad[index]!;
           positions.push(x * CM, y * CM, z * CM);
-          uvs.push((x + z) * CM, y * CM);
+          uvs.push(((k + (index === 1 || index === 2 ? 1 : 0)) * length * CM) / n, y * CM);
         }
       }
     }
@@ -261,10 +262,19 @@ function withCurb(top: THREE.BufferGeometry, polygon: readonly Vec2[], ground: S
 /** Texture coordinates in meters from above (x/z), so the decking boards keep their size. */
 function planarUVs(geometry: THREE.BufferGeometry): void {
   const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
   const uv = new Float32Array(position.count * 2);
   for (let i = 0; i < position.count; i++) {
-    uv[i * 2] = position.getX(i);
-    uv[i * 2 + 1] = -position.getZ(i) + position.getY(i);
+    const x = position.getX(i), z = position.getZ(i);
+    // On a vertical edge a top projection collapses the UV triangle. Project
+    // along the edge instead, so the normal map always has a tangent frame.
+    if (Math.abs(normal.getY(i)) < 0.5) {
+      uv[i * 2] = z * normal.getX(i) - x * normal.getZ(i);
+      uv[i * 2 + 1] = position.getY(i);
+    } else {
+      uv[i * 2] = x;
+      uv[i * 2 + 1] = -z;
+    }
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
@@ -281,7 +291,8 @@ function outline(area: SiteArea, material: THREE.Material, ground: SceneGround |
     for (let i = 0; i + 1 < ring.length; i++) {
       const a = ring[i]!;
       const b = ring[i + 1]!;
-      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 100));
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const n = Math.max(1, Math.ceil(length / 100));
       for (let k = 0; k <= n; k++) {
         const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
         const base = flat ? max : ground.heightAt(p);
