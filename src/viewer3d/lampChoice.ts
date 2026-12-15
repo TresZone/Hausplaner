@@ -1,16 +1,12 @@
 import * as THREE from 'three';
+import { pointInPolygon } from '../utils/geometry';
 import type { Floor } from '../model/types';
 import { type LampPosition, lampPositions, mergeNearbyLamps } from './furniture';
 import { CM } from './meshBuilder';
 import { isSpotLamp } from './sceneBuilder';
 
-/**
- * Which lamps get a real light source in the realistic view. Every light with shadows is computed for every
- * pixel, so only a limited number is affordable (the quality level sets how many: on "Hoch" a whole floor, as far
- * as the graphics chip allows). A house has many more lamps than
- * that, so the lamps nearest to where you look or stand get the lights – on your own floor first. Walking
- * through the house, the lights move along with you; the other lamps still glow, they just light nothing.
- */
+// The split editor follows the camera. In presentation the light field covers
+// every fixture and only supplemental shadow maps have a finite budget.
 
 /** A lamp (pendants close together already merged into one light) and the floor it is on. */
 export interface FloorLamp {
@@ -18,17 +14,32 @@ export interface FloorLamp {
   /** Height of the floor above the ground (m); the lamp's position is relative to it. */
   readonly elevation: number;
   readonly lamp: LampPosition;
+  readonly outside?: boolean;
 }
 
-/** Lit lamps of these floors, merged per floor like the lights they become. */
-export function floorLamps(floors: readonly Floor[]): FloorLamp[] {
-  return floors.flatMap((floor) =>
-    mergeNearbyLamps(lampPositions(floor.objects).filter((lamp) => lamp.intensity > 0)).map((lamp) => ({
-      floorId: floor.id,
-      elevation: floor.elevation * CM,
-      lamp,
-    })),
-  );
+export function floorLamps(floors: readonly Floor[], merge = true): FloorLamp[] {
+  return floors.flatMap((floor) => {
+    const sources = lampPositions(floor.objects).filter((lamp) => lamp.intensity > 0);
+    return (merge ? mergeNearbyLamps(sources) : sources).map((lamp) => ({
+      floorId: floor.id, elevation: floor.elevation * CM, lamp,
+      ...(!merge && !floor.rooms.some(r => pointInPolygon({ x: lamp.position.x / CM, y: lamp.position.z / CM }, r.polygon))
+        ? { outside: true } : {}),
+    }));
+  });
+}
+
+/** Prefer concentrated task lights. No changing light or shadow when crossing
+ * a room, teleporting or going upstairs. Stable ties follow plan order. */
+export function fixedShadows(lamps: readonly FloorLamp[], budget: LampBudget): FloorLamp[] {
+  const score = ({ lamp, outside }: FloorLamp) => (outside ? 500 : 0) + lamp.intensity * (isSpotLamp(lamp) ? 120 / Math.max(1, lamp.beam!) : 1);
+  let spots = 0;
+  const chosen: FloorLamp[] = [];
+  for (const entry of [...lamps].sort((a,b) => score(b) - score(a))) {
+    if (chosen.length >= budget.lamps) break;
+    if (isSpotLamp(entry.lamp) && spots++ >= budget.spots) continue;
+    chosen.push(entry);
+  }
+  return chosen;
 }
 
 /** Extra distance (m) for a lamp on another floor than the viewer: the ceiling in between blocks its light. */
@@ -116,9 +127,9 @@ export function chooseLamps(
 }
 
 /** Identifies the light of one chosen lamp: it is only built again when this changes. */
-export function lampKey({ floorId, elevation, lamp }: FloorLamp, shadowSize: number): string {
+export function lampKey({ floorId, elevation, lamp, outside }: FloorLamp, shadowSize: number): string {
   const { x, y, z } = lamp.position;
-  return `${shadowSize}:${floorId}:${lamp.objectId}:${elevation.toFixed(2)}:${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}:${lamp.intensity}:${lamp.beam ?? ''}`;
+  return `${shadowSize}:${floorId}:${lamp.objectId}:${elevation.toFixed(2)}:${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}:${lamp.intensity}:${lamp.beam ?? ''}${lamp.upward ? 'up' : ''}${outside ? 'ext' : ''}`;
 }
 
 /** Identifies a choice: nothing needs to change while this stays the same. */

@@ -1,3 +1,5 @@
+import { WIDE_SHADE_BEAM } from './sceneBuilder';
+import type { FloorLamp } from './lampChoice';
 import type { Floor } from '../model/types';
 import { pointInPolygon } from '../utils/geometry';
 import * as THREE from 'three';
@@ -28,7 +30,7 @@ async function waitForGPU(gl: WebGL2RenderingContext, signal: AbortSignal, first
 
 /** Take a world-space snapshot. The WebGL path tracer works with uninstanced
  * geometry. Exclude shadow-only caps, helper lines, mirror passes and sky dome. */
-export function snapshot(source: THREE.Scene, camera: THREE.Camera): THREE.Scene {
+export function snapshot(source: THREE.Scene, camera: THREE.Camera, fixtures?: readonly FloorLamp[]): THREE.Scene {
   const scene = new THREE.Scene();
   const instance = new THREE.Matrix4();
   source.updateMatrixWorld(true);
@@ -36,6 +38,7 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera): THREE.Scene
   source.traverseVisible((o) => {
     if (!camera.layers.test(o.layers)) return;
     if (o instanceof THREE.DirectionalLight || o instanceof THREE.PointLight || o instanceof THREE.SpotLight) {
+      if (fixtures && o.name.startsWith('lamp:')) return;
       const light = o.clone(false);
       o.getWorldPosition(light.position);
       if (light instanceof THREE.DirectionalLight || light instanceof THREE.SpotLight) {
@@ -90,6 +93,27 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera): THREE.Scene
         add(geo, material);
       }
   });
+  // The path tracer cannot read our raster light field. Recreate the actual
+  // fixtures once, independently of live shadow slots and their reduced power.
+  for (const { lamp, elevation } of fixtures ?? []) {
+    // Keep broad ceiling diffusers directed down. A bare source a few cm
+    // from the ceiling causes extreme indirect samples from the plaster.
+    const wide = lamp.beam !== undefined && lamp.beam >= WIDE_SHADE_BEAM;
+    const light = lamp.beam === undefined
+      ? new THREE.PointLight(0xffdfbf, lamp.intensity * 0.056, 12, 2)
+      : new THREE.SpotLight(0xffdfbf, lamp.intensity * (wide ? 0.083 : 0.049), 12,
+          THREE.MathUtils.degToRad(lamp.beam), wide ? 0.22 : 0.63, 2);
+    light.name = 'lamp:' + lamp.objectId;
+    light.position.copy(lamp.position);
+    light.position.y += elevation;
+    if (light instanceof THREE.SpotLight) {
+      light.target.position.copy(light.position);
+      light.target.position.y += lamp.upward ? 1 : -1;
+      scene.add(light.target);
+    }
+    scene.add(light);
+  }
+  scene.updateMatrixWorld(true);
   return scene;
 }
 
@@ -122,7 +146,7 @@ export function lightInterior(scene: THREE.Scene, eye: THREE.Vector3, floors: re
     scene.add(light);
     count++;
   }
-  return 1.25 + day * 1.35;
+  return 1.68 + day * 0.92;
 }
 
 export async function renderArchitecture(
@@ -136,9 +160,10 @@ export async function renderArchitecture(
   onProgress: (value: number) => void,
   samples = 48,
   floors: readonly Floor[] = [],
+  fixtures?: readonly FloorLamp[],
 ): Promise<string> {
   signal.throwIfAborted();
-  const scene = snapshot(source, camera);
+  const scene = snapshot(source, camera, fixtures);
   const lens = camera.clone();
   lens.aspect = width / height;
   lens.updateProjectionMatrix();

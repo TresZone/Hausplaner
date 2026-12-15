@@ -53,6 +53,18 @@ export const LIGHTING_ITEMS: CatalogItem[] = [
     lathe(0, 60, 170, 40, 40, 30, C.chrome, BELL),
     ball(0, 60, 165, 12, 12, 12, C.shade, { glow: true }),
   ], { light: lamp(0, 60, 168, 60, 70) }),
+  item('led-cove', 'LED-Lichtvoute', 'lighting', [120, 10, 6], [
+    box(0, -4.5, 0, 120, 1, 6, C.white),
+    rbox(0, 0, 0, 120, 10, 1.4, C.white, 0.3),
+    rbox(0, 4.3, 0, 120, 1.4, 6, C.white, 0.3),
+    rbox(0, 0, 1.4, 119, 5, 0.9, C.shade, 0.4, { glow: true }),
+  ], { elevation: 218, againstWall: true, keywords: ['indirekt', 'Wandleiste', 'Deckenlicht', 'Lichtband'],
+    light: { ...lamp(0, 1, 7, 62, 70), span: 119, upward: true } }),
+  item('led-task', 'LED-Unterbauleuchte', 'lighting', [60, 4, 2], [
+    rbox(0, 0, 0.6, 60, 4, 1.4, C.chrome, 0.35),
+    rbox(0, 0, 0, 59, 3.2, 0.8, C.shade, 0.35, { glow: true }),
+  ], { elevation: 143, keywords: ['Arbeitslicht', 'Lichtleiste', 'Küche', 'Lichtband'],
+    light: { ...lamp(0, 0, -1, 24, 64), span: 59 } }),
   item('spot-rail', 'Strahlerschiene', 'lighting', [120, 12, 22], [
     box(0, 0, 18, 120, 4, 4, C.blackMetal),
     ...[-45, -15, 15, 45].flatMap((x) => [
@@ -60,5 +72,5 @@ export const LIGHTING_ITEMS: CatalogItem[] = [
       cyl(x, 0, 4, 9, 9, 10, C.blackMetal, { pitch: 20 }),
       cyl(x, 1.9, 3.7, 7, 7, 0.6, C.shade, { glow: true, pitch: 20 }),
     ]),
-  ], { elevation: 228, light: lamp(0, 2, 2, 70, 70) }),
+  ], { elevation: 228, light: { ...lamp(0, 2, 2, 70, 70), span: 120 } }),
 ];

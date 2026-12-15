@@ -23,7 +23,7 @@ import type { CatalogItem, Finish, Part, PartFold } from '../catalog/types';
 import type { Id, PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import { CM } from './meshBuilder';
-import { applianceReflection, createReflector, mirrorFaces } from './mirrors';
+import { applianceReflection, mirrorPlanes, mirrorFaces } from './mirrors';
 import type { RenderMode } from './renderSettings';
 import type { TextureCache } from './textureCache';
 
@@ -83,6 +83,7 @@ export interface LampPosition {
   readonly intensity: number;
   /** Half-angle of a downward light cone in degrees (shade open only at the bottom); undefined = all around. */
   readonly beam?: number;
+  readonly upward?: boolean;
 }
 
 /** Fine structure for the realistic view: detail texture, its size in meters, and the surface values. */
@@ -164,7 +165,7 @@ export class FurnitureLibrary {
   setGlow(value: number): void {
     this.glow = value;
     for (const material of this.materials.values()) {
-      if (material.userData.glow) material.emissiveIntensity = value;
+      if (material.userData.glow) material.emissiveIntensity = value * material.userData.power;
     }
   }
 
@@ -187,7 +188,8 @@ export class FurnitureLibrary {
       // A stretched cabinet still has real-size grain. Only distinct dimensions
       // need separate UVs. Repeated pieces of the same size stay instanced.
       const {x,y,z} = object.scale;
-      const key = this.options.finishSize && (x !== 1 || y !== 1 || z !== 1) ? `${item.id}|${x},${y},${z}` : item.id;
+      let key = this.options.finishSize && (x !== 1 || y !== 1 || z !== 1) ? `${item.id}|${x},${y},${z}` : item.id;
+      if (this.options.finishSize && item.light && (object.brightness ?? 1) !== 1) key += '|light=' + object.brightness;
       const entry = byItem.get(key) ?? { item, list: [] };
       entry.list.push(object);
       byItem.set(key, entry);
@@ -195,7 +197,7 @@ export class FurnitureLibrary {
 
     const matrix = new THREE.Matrix4();
     for (const [catalogId, { item, list }] of byItem) {
-      const pieces = this.template(item, catalogId, this.options.finishSize ? list[0]?.scale : undefined);
+      const pieces = this.template(item, catalogId, this.options.finishSize ? list[0]?.scale : undefined, this.options.finishSize && item.light ? list[0]?.brightness : undefined);
       for (const piece of pieces) {
         const mesh = new THREE.InstancedMesh(piece.geometry, piece.material, list.length);
         mesh.name = `furniture:${item.id}`;
@@ -229,7 +231,7 @@ export class FurnitureLibrary {
         holder.name = 'mirrors';
         objectMatrix(object, holder.matrix);
         holder.matrix.decompose(holder.position, holder.quaternion, holder.scale);
-        for (const face of faces) holder.add(createReflector(face));
+        for (const plane of mirrorPlanes(faces)) holder.add(plane);
         if (appliance) holder.add(appliance);
         group.add(holder);
       }
@@ -368,7 +370,7 @@ export class FurnitureLibrary {
     return lines;
   }
 
-  private template(item: CatalogItem, keyId = item.id, scale?: PlacedObject['scale']): TemplatePiece[] {
+  private template(item: CatalogItem, keyId = item.id, scale?: PlacedObject['scale'], power = 1): TemplatePiece[] {
     const cached = this.templates.get(keyId);
     if (cached) return cached;
     const realistic = this.options.mode === 'realistic';
@@ -419,19 +421,21 @@ export class FurnitureLibrary {
       if (!merged) continue;
       // Lamps cast no shadows: their own shade would otherwise block the light inside it
       const castShadow = (part.opacity ?? 1) >= 1 && !item.light;
-      pieces.push({ geometry: merged, material: this.material(key, part), castShadow });
+      pieces.push({ geometry: merged, material: this.material(key, part, power), castShadow });
     }
     this.templates.set(keyId, pieces);
     return pieces;
   }
 
-  private material(key: string, part: Part): THREE.MeshStandardMaterial {
+  private material(key: string, part: Part, power = 1): THREE.MeshStandardMaterial {
+    if (part.glow && power !== 1) key += '|light=' + power;
     let material = this.materials.get(key);
     if (!material) {
       material = this.options.mode === 'realistic' ? this.realisticMaterial(part) : plainMaterial(part);
       if (part.glow) {
         material.emissive.set(part.color);
-        material.emissiveIntensity = this.glow;
+        material.emissiveIntensity = this.glow * power;
+        material.userData.power = power;
         material.userData.glow = true;
       }
       this.materials.set(key, material);
@@ -578,18 +582,24 @@ function objectMatrix(object: PlacedObject, target: THREE.Matrix4): THREE.Matrix
 }
 
 /** Lamps that give light, with the light position in floor coordinates (meters). */
-export function lampPositions(objects: readonly PlacedObject[]): LampPosition[] {
+export function lampPositions(objects: readonly PlacedObject[], distribute = false): LampPosition[] {
   const result: LampPosition[] = [];
   for (const object of objects) {
     const light = objectItem(object).light;
     if (!light) continue;
-    const plan = localToPlan(object, { x: light.x, y: light.y });
-    result.push({
-      objectId: object.id,
-      position: new THREE.Vector3(plan.x * CM, (object.elevation + light.z * object.scale.z) * CM, plan.y * CM),
-      intensity: light.intensity * (object.brightness ?? 1),
-      ...(light.beam !== undefined ? { beam: light.beam } : {}),
-    });
+    const span = distribute ? (light.span ?? 0) : 0;
+    const count = Math.max(1, Math.min(24, Math.ceil(span * object.scale.x / 30)));
+    for (let i = 0; i < count; i++) {
+      const x = light.x + span * ((i + 0.5) / count - 0.5);
+      const plan = localToPlan(object, { x, y: light.y });
+      result.push({
+        objectId: object.id,
+        position: new THREE.Vector3(plan.x * CM, (object.elevation + light.z * object.scale.z) * CM, plan.y * CM),
+        intensity: light.intensity * (object.brightness ?? 1) / count,
+        ...(light.beam !== undefined ? { beam: light.beam } : {}),
+        ...(light.upward ? { upward: true } : {}),
+      });
+    }
   }
   return result;
 }
@@ -605,7 +615,7 @@ export const LAMP_MERGE_DISTANCE = 1;
 export function mergeNearbyLamps(lamps: readonly LampPosition[], distance = LAMP_MERGE_DISTANCE): LampPosition[] {
   const groups: LampPosition[][] = [];
   const sameKind = (a: LampPosition, b: LampPosition) =>
-    a.beam === undefined ? b.beam === undefined : b.beam !== undefined && Math.abs(a.beam - b.beam) <= 15;
+    a.upward === b.upward && (a.beam === undefined ? b.beam === undefined : b.beam !== undefined && Math.abs(a.beam - b.beam) <= 15);
   for (const lamp of lamps) {
     const group = groups.find(
       (candidate) => sameKind(candidate[0]!, lamp) && candidate.every((other) => other.position.distanceTo(lamp.position) <= distance),
@@ -623,6 +633,7 @@ export function mergeNearbyLamps(lamps: readonly LampPosition[], distance = LAMP
       objectId: group[0]!.objectId,
       position,
       intensity,
+      ...(group[0]!.upward ? { upward: true } : {}),
       ...(beams.length > 0 ? { beam: Math.max(...beams) } : {}),
     };
   });

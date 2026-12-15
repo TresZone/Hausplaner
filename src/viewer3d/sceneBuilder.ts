@@ -287,7 +287,7 @@ export function lampLights(lamp: LampPosition, shadowSize: number, index: number
     // as from a bare bulb (the light that would go up is redirected down by the shade)
     const spot = new THREE.SpotLight(LAMP_COLOR, intensity * 1.6, LAMP_RANGE, angle, 0.6, 2);
     spot.position.copy(lamp.position);
-    spot.target.position.copy(lamp.position).add(new THREE.Vector3(0, -1, 0));
+    spot.target.position.copy(lamp.position).add(new THREE.Vector3(0, lamp.upward ? 1 : -1, 0));
     spot.name = `lamp:${lamp.objectId}`;
     const size = spotShadowSize(shadowSize);
     configureShadow(spot, size);

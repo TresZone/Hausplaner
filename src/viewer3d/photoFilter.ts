@@ -19,6 +19,25 @@ void main() {
   vec3 base = sqrt(texture2D(albedo,vUv).rgb);
   vec3 n = texture2D(normals,vUv).rgb;
   float d = distanceAt(vUv);
+  // Once isolated outliers have been removed, use geometry alone for one
+  // pass so uneven sampling of many lamps doesn't turn into a mottled surface.
+  if(stridePx==0.){
+    vec3 mean=vec3(0.);
+    float mass=0.;
+    for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){
+      vec2 offset=vec2(float(x),float(y));
+      vec2 uv=vUv+offset*pixel;
+      vec3 dn=texture2D(normals,uv).rgb-n;
+      vec3 da=sqrt(texture2D(albedo,uv).rgb)-base;
+      float dz=(distanceAt(uv)-d)/(d*(.008+pixel.y*5.));
+      vec3 sampleLight=max(vec3(0.),texture2D(radiance,uv).rgb);
+      float weight=exp(-dot(offset,offset)*.25-dot(dn,dn)*28.-dot(da,da)*24.-dz*dz);
+      mean+=weight*min(sampleLight,vec3(8.));
+      mass+=weight;
+    }
+    gl_FragColor=vec4(mean/max(.001,mass),1.);
+    return;
+  }
   // A noisy center must not reject its neighbours. Bound isolated outliers
   // before calculating range weights. Leave continuous highlights intact.
   if(stridePx==1.){
@@ -106,9 +125,9 @@ export function filterPhoto(renderer: THREE.WebGLRenderer, scene: THREE.Scene, l
     renderer.render(guide, lens);
     // Linear HDR ping-pong. Three applies the display transform on the final pass only.
     let texture = input;
-    for (const [i, target] of [a, b, a, null].entries()) {
+    for (const [i, target] of [a, b, a, b, null].entries()) {
       filter.uniforms['radiance']!.value = texture;
-      filter.uniforms['stridePx']!.value = 1 << i;
+      filter.uniforms['stridePx']!.value = [1, 0, 2, 4, 8][i]!;
       renderer.setRenderTarget(target);
       quad.render(renderer);
       if (target) texture = target.texture;

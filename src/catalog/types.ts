@@ -158,6 +158,9 @@ export interface LampLight {
    * Missing = the lamp shines in all directions (floor and table lamps with fabric shades).
    */
   readonly beam?: number;
+  /** A linear diffuser along local X (cm), optionally aimed at the ceiling. */
+  readonly span?: number;
+  readonly upward?: boolean;
 }
 
 /** Real size of a placed object (cm), handed to CatalogItem.fit. */

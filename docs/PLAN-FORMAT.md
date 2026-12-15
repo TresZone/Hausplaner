@@ -385,6 +385,8 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `pendant-lamp` | Pendelleuchte | 40 × 40 × 90 (Höhe über Boden 160) |  |
 | `wall-lamp` | Wandleuchte | 20 × 16 × 22 (Höhe über Boden 180) |  |
 | `arc-lamp` | Bogenleuchte | 40 × 180 × 210 |  |
+| `led-cove` | LED-Lichtvoute | 120 × 10 × 6 (Höhe über Boden 218) | indirekt, Wandleiste, Deckenlicht, Lichtband |
+| `led-task` | LED-Unterbauleuchte | 60 × 4 × 2 (Höhe über Boden 143) | Arbeitslicht, Lichtleiste, Küche, Lichtband |
 | `spot-rail` | Strahlerschiene | 120 × 12 × 22 (Höhe über Boden 228) |  |
 | `globe-brass` | Pendelkugel, Opalglas | 32 × 32 × 76 (Höhe über Boden 174) |  |
 

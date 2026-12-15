@@ -37,6 +37,7 @@ import {
   LAMP_CHOICE_STEP,
   chooseLampSlots,
   floorAtHeight,
+  fixedShadows,
   floorLamps,
   lampBudget,
   lampChoiceKey,
@@ -1653,7 +1654,7 @@ export class Viewer3D {
     // In the cut view the floors below the active one are covered by it: their lamps would light nothing
     // you can see, but every lamp costs time for every pixel
     this.lampFloors = floors;
-    this.lampCandidates = this.mode === 'realistic' && this.lampsOn ? floorLamps(showAll ? floors : [active]) : [];
+    this.lampCandidates = this.mode === 'realistic' && this.lampsOn ? floorLamps(showAll ? floors : [active], !this.presentation) : [];
     this.updateLamps();
     this.lighting.fitTo(this.planBounds(true));
     if (this.walk.isActive) this.walk.updateWorld(project);
@@ -1733,6 +1734,7 @@ export class Viewer3D {
 
   /** Chooses the lamps nearest to the viewer again once they moved far enough (only if not all are lit). */
   private followLamps(): void {
+    if (this.presentation) return;
     const budget = this.lampBudget();
     const spots = this.lampCandidates.filter((entry) => isSpotLamp(entry.lamp)).length;
     if (this.lampCandidates.length <= budget.lamps && spots <= budget.spots) return;
@@ -1752,16 +1754,14 @@ export class Viewer3D {
     return lampBudget(wanted, { maxTextures: maxTextures - (this.presentation ? 1 : 0), maxVaryings, sunShadow: this.lighting.sun.visible && this.lighting.sun.castShadow });
   }
 
-  /**
-   * Gives the lamps nearest to the viewer real light sources. Lamps that stay chosen keep their light (and
-   * its shadow map); only newly chosen lamps get a light, which draws its shadow once.
-   */
+  /** Real lights supplement the cached illumination in presentation mode. */
   private updateLamps(): void {
-    const focus = this.lampFocusPoint();
-    this.lampFocus = focus;
-    const focusFloor = floorAtHeight(this.lampFloors, focus.y);
-    const slots = lampSlots(this.lampCandidates, this.lampBudget());
-    const chosen = chooseLampSlots(this.lampCandidates, focus, focusFloor?.id, slots);
+    const budget = this.lampBudget();
+    const focus = this.lampFocus = this.lampFocusPoint();
+    const chosen = this.presentation
+      ? fixedShadows(this.lampCandidates, budget)
+      : chooseLampSlots(this.lampCandidates, focus, floorAtHeight(this.lampFloors, focus.y)?.id, lampSlots(this.lampCandidates, budget));
+    const slots = lampSlots(chosen, budget);
     const shadowSize = this.profile.lampShadowSize;
     const variant = this.presentation ? '|visit' : '';
     const key = lampChoiceKey(chosen, shadowSize) + variant;
@@ -1790,7 +1790,7 @@ export class Viewer3D {
     const usedLayers = new Set([...this.lampHolders.values()].map(({ layer }) => layer));
     // While walking in VR (not while the house is being prepared, then all shadows are drawn at once)
     const staggered = this.renderer.xr.isPresenting && !this.vrPrep && !programsChange;
-    chosen.forEach(({ elevation, lamp }, index) => {
+    chosen.forEach(({ elevation, lamp, outside }, index) => {
       const holderKey = keys[index]!;
       if (this.lampHolders.has(holderKey)) return;
       let layer = 0;
@@ -1805,9 +1805,9 @@ export class Viewer3D {
           light.color.set('#ffdab2');
           light.shadow.radius = Math.max(3, Math.min(9, light.shadow.mapSize.x / 110));
           if (light instanceof THREE.SpotLight) {
-            light.intensity *= 1.22;
+            light.intensity *= outside ? 0.75 : 0.13;
             light.penumbra = 0.77;
-          } else light.intensity *= 0.72;
+          } else light.intensity *= outside ? 0.72 : 0.24;
         }
       }
       holder.add(...lights);
@@ -1973,9 +1973,10 @@ export class Viewer3D {
   /** Chooses the mirrors that reflect in this frame: the nearest ones in view, as many as the quality allows. */
   private updateMirrors(): void {
     const profile = this.profile;
-    const count = this.lowMemoryDevice && !this.photo ? Math.min(profile.mirrors, LOW_MEMORY_MAX_MIRRORS) : profile.mirrors;
+    const compact = this.presentation && profile.mirrors === 0;
+    const count = compact ? 1 : this.lowMemoryDevice && !this.photo ? Math.min(profile.mirrors, LOW_MEMORY_MAX_MIRRORS) : profile.mirrors;
     this.renderer.getDrawingBufferSize(this.drawingSize);
-    this.mirrors.update(this.camera, { count, appliances: this.presentation && !this.lowMemoryDevice, scale: profile.mirrorScale, width: this.drawingSize.x, height: this.drawingSize.y });
+    this.mirrors.update(this.camera, { count, appliances: this.presentation && !this.lowMemoryDevice && !compact, scale: compact ? 0.35 : profile.mirrorScale, width: this.drawingSize.x, height: this.drawingSize.y });
   }
 
   /** Moves the near plane out when the orbit camera is far away, so distant flat surfaces do not flicker. */
@@ -1998,7 +1999,7 @@ export class Viewer3D {
     if (!this.presentation || this.lowMemoryDevice || this.vr.isActive) throw Error('Nur in der realistischen PC-Ansicht verfügbar.');
     const {renderArchitecture} = await import('./architecturePhoto');
     return renderArchitecture(this.scene, this.camera, options.width, options.height,
-      this.lighting.current.daylight, this.renderer.toneMappingExposure, signal, progress, 48, this.services.project.project.floors);
+      this.lighting.current.daylight, this.renderer.toneMappingExposure, signal, progress, 48, this.services.project.project.floors, this.lampCandidates);
   }
 
   capturePhoto(options: PhotoOptions): string {

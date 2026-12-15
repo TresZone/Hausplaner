@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Floor } from '../model/types';
 import { DEFAULT_MATERIALS, findSurfaceMaterial } from '../catalog/materials';
-import { boundsOf, pointInPolygon, projectOnSegment } from '../utils/geometry';
+import { boundsOf, pointInPolygon, projectOnSegment, segmentIntersection } from '../utils/geometry';
 import { lampPositions } from './furniture';
 import { objectCorners } from '../catalog/placement';
 import { objectItem } from '../catalog/objectItem';
@@ -9,11 +9,42 @@ import { objectItem } from '../catalog/objectItem';
 // A horizontal irradiance field per storey. Channels stay independent so the sun,
 // lamps and exposure can change without recomputing the architectural part.
 const LIMIT = 12;
+// Six intervals between floor and ceiling. RGB stores incident direction,
+// alpha stores HDR irradiance. Use the same sampler as window light and AO.
+const LEVELS = 7;
+const PANELS = 2 + LEVELS;
+const heightOf = (f: Floor) => (f.walls.reduce((h, w) => Math.max(h, w.height), 0) || f.height) / 100;
+interface Emitter {
+  axis: number;
+  height: number;
+  power: number;
+  outer: number;
+  inner: number;
+}
+
+function illuminate(out: Float32Array, s: Emitter, x: number, z: number, step: number) {
+  const horizontal = x * x + z * z;
+  for (let l = 0; l < LEVELS; l++) {
+    const dy = s.height - l * step;
+    const square = horizontal + dy * dy;
+    const inverse = 1 / Math.sqrt(square + 0.004);
+    const cone = s.outer < -1 ? 1 : THREE.MathUtils.smoothstep(s.axis * dy * inverse, s.outer, s.inner);
+    if (!cone) continue;
+    const energy = (s.power * cone) / (0.32 + square);
+    const k = l * 4;
+    out[k] = out[k]! + x * inverse * energy;
+    out[k + 1] = out[k + 1]! + dy * inverse * energy;
+    out[k + 2] = out[k + 2]! + z * inverse * energy;
+    out[k + 3] = out[k + 3]! + energy;
+  }
+}
+
 const cache = new WeakMap<Floor, Map<number, Field>>();
 interface Field {
   area: THREE.Vector4;
   pixels: Uint8Array;
   direction: Uint8Array;
+  direct: Uint8Array[];
 }
 const byte = (n: number) => Math.round(255 * THREE.MathUtils.clamp(n, 0, 1));
 export function bakeLight(floor: Floor, size: number): Field {
@@ -22,14 +53,17 @@ export function bakeLight(floor: Floor, size: number): Field {
   const pixels = new Uint8Array(size * size * 4);
   const bounds = boundsOf(floor.rooms.flatMap((r) => r.polygon));
   const direction = new Uint8Array(pixels.length);
-  const result = { area: new THREE.Vector4(), pixels, direction };
+  const direct = Array.from({ length: LEVELS }, () => new Uint8Array(pixels.length));
+  const result = { area: new THREE.Vector4(), pixels, direction, direct };
+  const lighting = new Float32Array(LEVELS * 4);
+  const step = heightOf(floor) / (LEVELS - 1);
   if (!bounds) return result;
   const x = bounds.minX - 40,
     z = bounds.minY - 40;
   const w = bounds.maxX - x + 40,
     h = bounds.maxY - z + 40;
   result.area.set(x / 100, z / 100, 100 / w, 100 / h);
-  const lamps = lampPositions(floor.objects).filter((l) => l.intensity > 0);
+  const lamps = lampPositions(floor.objects, true).filter((l) => l.intensity > 0);
   const walls = floor.walls;
   const occluders = floor.objects.flatMap((obj) => {
     if (obj.elevation > 22 || obj.folded !== undefined) return [];
@@ -44,7 +78,7 @@ export function bakeLight(floor: Floor, size: number): Field {
     if (!box) continue;
     const floorColor = new THREE.Color(findSurfaceMaterial(room.floorMaterialId, DEFAULT_MATERIALS.floor).color);
     const tint = THREE.MathUtils.clamp((floorColor.r - floorColor.b) * 1.5, -0.5, 0.9);
-    const sources: { x: number; y: number; flux: number; lamp: boolean; down?: boolean }[] = [];
+    const sources: { x: number; y: number; flux: number; emitter?: Emitter }[] = [];
     for (const wall of walls) {
       const dx = wall.end.x - wall.start.x,
         dy = wall.end.y - wall.start.y;
@@ -72,15 +106,26 @@ export function bakeLight(floor: Floor, size: number): Field {
             x: wall.start.x + dx * u,
             y: wall.start.y + dy * u,
             flux: (area / count) * (left && right ? 0.09 : 1),
-            lamp: false,
           });
         }
       }
     }
     for (const lamp of lamps) {
       const p = { x: lamp.position.x * 100, y: lamp.position.z * 100 };
-      if (pointInPolygon(p, room.polygon))
-        sources.push({ ...p, flux: lamp.intensity / 70, lamp: true, down: lamp.beam !== undefined && lamp.beam < 75 });
+      if (!pointInPolygon(p, room.polygon)) continue;
+      const angle = lamp.beam === undefined ? undefined : THREE.MathUtils.degToRad(lamp.beam);
+      const flux = lamp.intensity / 70;
+      sources.push({
+        ...p,
+        flux,
+        emitter: {
+          axis: lamp.upward ? -1 : 1,
+          height: lamp.position.y,
+          power: flux * (angle ? 1.24 : 0.74),
+          outer: angle ? Math.cos(angle) : -2,
+          inner: angle ? Math.cos(angle * 0.48) : 1,
+        },
+      });
     }
     // Rasterise only within each room. Nearby openings receive more weight than
     // remote ones. The solar shadow pass still resolves direct light separately.
@@ -100,11 +145,15 @@ export function bakeLight(floor: Floor, size: number): Field {
           glow = 0,
           dx = 0,
           dz = 0;
+        lighting.fill(0);
         for (const s of sources) {
           const d2 = ((p.x - s.x) ** 2 + (p.y - s.y) ** 2) / 10000;
-          if (s.lamp) {
-            glow += s.flux / (1 + d2 * 1.05);
-            if (s.down) pool += s.flux * Math.exp(-2.2 * d2);
+          if (s.emitter) {
+            // Diffuse bounce can travel around corners, direct light cannot.
+            glow += s.flux / (1 + d2 * 0.64);
+            if (room.polygon.some((a, j) => segmentIntersection(p, s, a, room.polygon[(j + 1) % room.polygon.length]!))) continue;
+            illuminate(lighting, s.emitter, (s.x - p.x) / 100, (s.y - p.y) / 100, step);
+            if (s.emitter.outer > -1 && s.emitter.axis > 0) pool += s.flux * Math.exp(-1.25 * d2);
           } else {
             const flux = s.flux / (1.45 + d2 * 0.68);
             sky += flux;
@@ -127,11 +176,18 @@ export function bakeLight(floor: Floor, size: number): Field {
         );
         const i = v * size + u;
         labels[i] = index + 1;
+        for (let l = 0; l < LEVELS; l++) {
+          const k = l * 4;
+          const energy = lighting[k + 3]!;
+          const factor = 0.5 / Math.max(energy, 0.0001);
+          const data = direct[l]!;
+          data[i * 4] = byte(0.5 + lighting[k]! * factor);
+          data[i * 4 + 1] = byte(0.5 + lighting[k + 1]! * factor);
+          data[i * 4 + 2] = byte(0.5 + lighting[k + 2]! * factor);
+          data[i * 4 + 3] = byte(energy / (1 + energy));
+        }
         const k = 0.5 / Math.max(0.001, sky);
-        direction.set(
-          [byte(0.5 + dx * k), byte(0.5 + dz * k), byte(wallDistance / 50), byte(0.5 + 0.5 * (1 - Math.exp(-pool)))],
-          i * 4,
-        );
+        direction.set([byte(0.5 + dx * k), byte(0.5 + dz * k), byte(wallDistance / 50), byte(0.5 + 0.5 * (1 - Math.exp(-pool)))], i * 4);
         pixels.set(
           [
             byte(attenuation * (1 - Math.exp(-sky))),
@@ -167,6 +223,11 @@ export function bakeLight(floor: Floor, size: number): Field {
       if (radius < 3) pixels[i * 4 + 3] = Math.round((prev[i * 4 + 3]! + c / n) / 2);
     }
   }
+  // Neutral directions outside prevent false highlights along wall edges.
+  for (let i = 0; i < labels.length; i++)
+    if (!labels[i]) {
+      for (const panel of direct) panel.fill(128, i * 4, i * 4 + 3);
+    }
   const sizes = cache.get(floor) ?? new Map<number, Field>();
   sizes.set(size, result);
   cache.set(floor, sizes);
@@ -187,11 +248,12 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   vec2 limits = hpRange[layer];
   if(hpWorld.y < limits.x - .001 || hpWorld.y > limits.y+.001) continue;
   vec4 region = hpArea[layer];
-  vec2 coord = (hpWorld.xz + hpNormal.xz*.055 - region.xy)*region.zw;
+  vec2 coord = (hpWorld.xz + hpNormal.xz*.105 - region.xy)*region.zw;
   if(any(lessThanEqual(coord,vec2(0.))) || any(greaterThanEqual(coord,vec2(1.)))) break;
-  vec2 uvField = vec2(coord.x*.5,(coord.y+float(layer))/hpSettings.z);
+  vec2 panel = vec2(1./${PANELS}.,0.);
+  vec2 uvField = vec2(coord.x*panel.x,(coord.y+float(layer))/hpSettings.z);
   vec4 probe = texture2D(hpField,uvField);
-  vec4 dir = texture2D(hpField,uvField+vec2(.5,0.));
+  vec4 dir = texture2D(hpField,uvField+panel);
   float inside = smoothstep(.08,.47,probe.a);
   vec2 toWindow = (dir.rg*2.-1.)*inside;
   float facing = dot(hpNormal.xz,toWindow);
@@ -209,14 +271,29 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   float skyFactor = max(.08,.67+.58*facing+.22*hpNormal.y);
   vec3 skyLight = mix(vec3(.021,.058,.14),vec3(.69,.85,1.08),daylight);
   vec3 indirect = reflectedLight.indirectDiffuse * (.16 + .53*probe.r*skyFactor);
-  vec3 fill = skyLight*skyFactor*probe.r*(.38+.69*probe.r);
+  vec3 fill = skyLight*skyFactor*probe.r*(.26+.70*probe.r);
   float bulb = probe.g*hpSettings.y;
-  // The number of shadow-casting lights is capped. Preserve a diffuse pool
-  // below each downlight on worktops and tables even beyond that cap.
-  float worktop = smoothstep(.26,.76,hpWorld.y-limits.x)*(1.-smoothstep(1.05,1.42,hpWorld.y-limits.x));
-  fill += vec3(1.,.72,.44)*max(0.,dir.a*2.-1.)*hpSettings.y*max(0.,hpNormal.y)*(.21+worktop*.94);
-  fill += vec3(1.,.745,.54)*bulb*(.073+.115*probe.g);
-  fill += vec3(1.,.84,.69)*max(0.,-hpNormal.y)*(.24*daylight*probe.r+.065*bulb);
+  float height = clamp((hpWorld.y-limits.x)/max(.1,limits.y-limits.x),0.,1.);
+  float level = height*${LEVELS - 1}.;
+  float baseLevel = min(floor(level),${LEVELS - 2}.);
+  vec2 directUV = uvField + panel * (baseLevel + 2.);
+  vec4 incident = mix(texture2D(hpField,directUV), texture2D(hpField,directUV+panel),level-baseLevel);
+  vec3 incoming = incident.xyz * 2. - 1.;
+  float energy = hpSettings.y * incident.a / max(.1,1.-incident.a);
+  float lambert = max(0.,dot(hpNormal,incoming));
+  vec3 lampTint = vec3(1.,.736,.50);
+  // Opposing sources cancel some of their direction, but not their light.
+  float scatter = .22*(1.-min(length(incoming),1.));
+  float occlusion = 1.-1.65*max(0.,probe.a-.502)*nearFloor;
+  fill += lampTint * energy * (lambert + scatter)*occlusion;
+  // Warm secondary light reflected by the floor and walls. Downlights
+  // illuminate the ceiling indirectly above their pools of light.
+  float up = max(0.,-hpNormal.y);
+  float pool = max(0.,dir.a*2.-1.)*hpSettings.y;
+  float wash = exp(-3.6 * max(0.,limits.y-hpWorld.y));
+  float cornice = wash * (.22+.78*wallEdge) * (.8+.2*up);
+  fill += vec3(1.,.784,.60)*bulb*(.135+.235*probe.g+.65*cornice);
+  fill += vec3(1.,.84,.69)*up*(.24*daylight*probe.r+.16*bulb+.14*pool);
   indirect += diffuseColor.rgb * bounce * fill;
   reflectedLight.directDiffuse *= mix(1.,.48+.52*contact,inside);
   reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, indirect*contact, inside);
@@ -230,7 +307,8 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   float viewCos = clamp(dot(normal,normalize(vViewPosition)),0.,1.);
   float grazing = pow(1.-viewCos,5.) * (1.-metalnessFactor);
   float reflection = (.105+.54*metalnessFactor+.52*grazing) * gloss;
-  vec3 overhead = vec3(.38,.275,.162)*bulb*max(0.,ray.y+.35);
+  float glint = pow(clamp(dot(ray,incoming),0.,1.),mix(64.,4.,roughnessFactor));
+  vec3 overhead = vec3(.38,.275,.162)*bulb*max(0.,ray.y+.35) + lampTint*energy*glint*2.4;
   reflectedLight.indirectSpecular += inside*contact*reflection *
     (skyLight*highlight*probe.r*2.25 + overhead);
   break;
@@ -247,10 +325,7 @@ export class RoomLight {
     hpArea: { value: Array.from({ length: LIMIT }, () => new THREE.Vector4()) },
     hpSettings: { value: new THREE.Vector3() },
   };
-  private hooks = new Map<
-    Mat,
-    { original: Mat['onBeforeCompile']; patched: Mat['onBeforeCompile']; key: Mat['customProgramCacheKey'] }
-  >();
+  private hooks = new Map<Mat, { original: Mat['onBeforeCompile']; patched: Mat['onBeforeCompile']; key: Mat['customProgramCacheKey'] }>();
 
   prepare(floors: readonly Floor[], size: number): void {
     const ordered = floors.filter((f) => f.rooms.length).slice(0, LIMIT);
@@ -261,23 +336,19 @@ export class RoomLight {
     this.uniforms.hpSettings.value.z = ordered.length;
     this.texture = null;
     if (!ordered.length) return;
-    const data = new Uint8Array(size * size * ordered.length * 8);
+    const data = new Uint8Array(size * size * ordered.length * PANELS * 4);
     ordered.forEach((f, i) => {
       const field = bakeLight(f, size);
-      // Pack both fields side by side to keep the mobile sampler budget unchanged.
+      const panels = [field.pixels, field.direction, ...field.direct];
       for (let row = 0; row < size; row++) {
-        const offset = (i * size + row) * size * 8;
+        const offset = (i * size + row) * size * 4 * PANELS;
         const start = row * size * 4;
-        data.set(field.pixels.subarray(start, start + size * 4), offset);
-        data.set(field.direction.subarray(start, start + size * 4), offset + size * 4);
+        panels.forEach((panel, j) => data.set(panel.subarray(start, start + size * 4), offset + j * size * 4));
       }
       this.uniforms.hpArea.value[i]!.copy(field.area);
-      this.uniforms.hpRange.value[i]!.set(
-        f.elevation / 100,
-        (f.elevation + (f.walls.reduce((h, w) => Math.max(h, w.height), 0) || f.height)) / 100,
-      );
+      this.uniforms.hpRange.value[i]!.set(f.elevation / 100, f.elevation / 100 + heightOf(f));
     });
-    this.texture = new THREE.DataTexture(data, size * 2, size * ordered.length);
+    this.texture = new THREE.DataTexture(data, size * PANELS, size * ordered.length);
     this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
     this.texture.needsUpdate = true;
     this.uniforms.hpField.value = this.texture;

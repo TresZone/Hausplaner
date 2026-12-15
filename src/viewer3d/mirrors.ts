@@ -7,7 +7,7 @@ import type { CatalogItem } from '../catalog/types';
 import { CM } from './meshBuilder';
 
 /**
- * Real mirrors for the "Realistisch" view. Every mirror surface of a piece of furniture gets a flat
+ * Real mirrors for the "Realistisch" view. Every mirror plane of a piece of furniture gets a flat
  * reflector just in front of it: it draws the scene a second time from the mirrored camera into a texture.
  * That costs about one more (smaller) picture per mirror, so only the nearest few mirrors that face the
  * camera reflect for real (count and resolution follow the quality level); the others, and every mirror in
@@ -58,16 +58,34 @@ export const MIRROR_REFLECTOR = 'mirrorReflector';
 /** Slightly darker than neutral grey (the overlay blend of three.js keeps colors at 0x7f7f7f). */
 const MIRROR_TINT = 0x7b7e80;
 
-/** Reflector for one mirror face, in the item's local coordinates (meters, three.js axes). */
-export function createReflector(face: MirrorFace): Reflector {
-  const geometry =
-    face.shape === 'round'
-      ? new THREE.CircleGeometry(0.5, 48).scale(face.w * CM, face.h * CM, 1)
-      : new THREE.PlaneGeometry(face.w * CM, face.h * CM);
+/** Coplanar panels share a camera and render target. Keep the actual silhouettes
+ * (including seams) and centre the plane for distance and frustum selection. */
+export function mirrorPlanes(faces: readonly MirrorFace[]): Reflector[] {
+  const groups = new Map<number, MirrorFace[]>();
+  for (const face of faces) {
+    const group = groups.get(face.y) ?? [];
+    group.push(face);
+    groups.set(face.y, group);
+  }
+  return Array.from(groups.values(), group => createReflector(group[0]!, group.slice(1)));
+}
+
+export function createReflector(face: MirrorFace, others: readonly MirrorFace[] = []): Reflector {
+  const faces = [face, ...others];
+  const x = faces.reduce((sum, f) => sum + f.x, 0) / faces.length;
+  const z = faces.reduce((sum, f) => sum + f.z, 0) / faces.length;
+  const panels = faces.map(f => {
+    const panel = f.shape === 'round'
+      ? new THREE.CircleGeometry(0.5, 48).scale(f.w * CM, f.h * CM, 1)
+      : new THREE.PlaneGeometry(f.w * CM, f.h * CM);
+    return panel.translate((f.x - x) * CM, (f.z - z) * CM, 0);
+  });
+  const geometry = panels.length === 1 ? panels[0]! : mergeGeometries(panels);
+  if (panels.length > 1) for (const part of panels) part.dispose();
   // The texture size is set by MirrorReflections when the mirror is used; until then it stays tiny
   const reflector = new Reflector(geometry, { textureWidth: 1, textureHeight: 1, color: MIRROR_TINT, multisample: 0 });
   // Plan y is the three.js z axis: the plane's normal (+z) points to the item's front
-  reflector.position.set(face.x * CM, face.z * CM, face.y * CM);
+  reflector.position.set(x * CM, z * CM, face.y * CM);
   reflector.name = 'mirror';
   reflector.visible = false;
   reflector.userData[MIRROR_REFLECTOR] = true;
