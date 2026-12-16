@@ -1,3 +1,4 @@
+import { accentCushion } from './upholstery';
 import { botanical } from './botanicals';
 import { joinery, cabinetFinish } from './joinery';
 import { C, box, cyl, disc, rbox } from '../catalog/parts';
@@ -169,6 +170,19 @@ export function modelParts(item: CatalogItem, parts: readonly Part[], fine: bool
   const id = item.id.split(/[|+@]/)[0]!;
   const customItem = botanical(id,parts,fine) ?? joinery(id,parts,fine);
   if (customItem) return customItem;
+  if (id === 'boxspring-bed' || id === 'double-bed') {
+    // Keep the existing runner, quilt and tailored sleeping pillows.
+    // The two front cushions sit partly in the quilt; use the same height
+    // reference for both the standard and raised bed.
+    const base = parts.find(p => p.shape === 'cushion' && p.color === C.pillow);
+    if (base && !parts.some(p => p.shape === 'cushion' && p.color !== C.pillow)) {
+      const cushions = [-1,1].map(sign => accentCushion({
+        ...base, x:sign*30, y:base.y+25, z:base.z+1, w:55, h:34, d:19,
+        pitch:19, rotation:-sign*5, color:sign>0 ? C.linen : C.fabricGreen,
+      },fine,sign>0));
+      return [...parts,...cushions];
+    }
+  }
   // When a run is levelled, the catalog part positions have already been
   // scaled. Generate fittings in their native frame then scale once as a unit.
   const anchor =

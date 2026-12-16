@@ -21,7 +21,9 @@ float hpSpotShadow(sampler2DShadow depth,vec2 size,float strength,float bias,flo
     vec2 sampleUv=coord.xy+vogelDiskSample(j,4,phase)*radius*1.15/size;
     blocked+=1.-vec2(texture(depth,vec3(sampleUv,testZ.x)),texture(depth,vec3(sampleUv,testZ.y)));
   }
-  float penumbra=radius*(.37+dot(blocked*.25,vec2(.55,1.18)));
+  // The silhouette of a high worktop blurs on the floor while the
+  // contact at a stool foot or a cup stays sharp.
+  float penumbra=radius*(.19+dot(blocked*.25,vec2(.48,1.44)));
   float visibility=0.;
   for(int j=0;j<16;j++) {
     vec2 uv=coord.xy+vogelDiskSample(j,16,phase)*penumbra/size;

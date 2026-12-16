@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { C, box, cyl, lathe, rbox } from '../catalog/parts';
+import { C, box, cyl, disc, lathe, rbox } from '../catalog/parts';
 import type { Part } from '../catalog/types';
 import { loft, pipe, seatPad } from './profiles';
 import type { ModelPart } from './seating';
@@ -103,8 +103,37 @@ function pendant(fine: boolean): ModelPart[] {
   ];
 }
 
+// Painted cut-paper landscape. Work in cm on the front of the stretched
+// canvas. Each silhouette uses one indexed sheet, so the frame can be
+// viewed from the side without adding textures to the material budget.
+function picture(): ModelPart[] {
+  function hill(y:number, tint:string, curve:number[]): ModelPart {
+    const part = box(0,y,5,70,.045,50,tint,{finish:'paint'});
+    return {...part, mesh:()=>{
+      const s = new THREE.Shape();
+      s.moveTo(-.35,.05);
+      s.lineTo(-.35,curve[0]!*.01);
+      s.bezierCurveTo(-.12,curve[1]!*.01,.10,curve[2]!*.01,.35,curve[3]!*.01);
+      s.lineTo(.35,.05);
+      s.closePath();
+      return new THREE.ShapeGeometry(s,24).translate(0,0,y*.01);
+    }};
+  }
+  return [
+    rbox(0,-.9,0,80,3,60,C.walnut,.3),
+    box(0,.79,1.15,77.7,.55,57.7,'#ece5d4',{finish:'fabric'}),
+    box(0,1.1,5,70,.09,50,'#dbc6aa',{finish:'paint'}),
+    disc(12,1.21,37,18,.08,'#b55332',{finish:'paint'}),
+    hill(1.33,'#b38463',[26,20,43,33]),
+    hill(1.44,'#687466',[32,40,12,23]),
+    hill(1.56,'#354945',[13,13,28,25]),
+    hill(1.68,'#293534',[18,21,6,15]),
+  ];
+}
+
 const cabinetIds = new Set(['kitchen-base','kitchen-drawers','kitchen-sink','dishwasher','wall-cabinet','kitchen-row','tall-oven']);
 export function joinery(id: string, parts: readonly Part[], fine: boolean): ModelPart[] | undefined {
+  if (id==='picture') return picture();
   if (id==='chair') return wishbone(fine);
   if (id==='pendant-lamp') return pendant(fine);
   if (id==='kitchen-island') return parts.flatMap(p=>island(p,fine));

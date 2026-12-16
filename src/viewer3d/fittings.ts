@@ -1,7 +1,32 @@
 import { box, C, cyl, disc, lathe, rbox } from '../catalog/parts';
 import type { Part } from '../catalog/types';
-import { bathShell, pipe } from './profiles';
+import { bathShell, loft, pipe } from './profiles';
 import type { ModelPart } from './seating';
+
+// Pleated linen over a rolled wire frame. Light passing through two layers
+// at a fold is softer than at the crest. Bake the pattern with the profile
+// so it stays put when two instances share geometry or the camera moves.
+function pleatedDrum(p: Part, fine: boolean) {
+  const folds = fine ? 56 : 36;
+  const sides = folds * (fine ? 4 : 2);
+  const t = [0, .046, .2, .38, .53, .68, .82, .954, 1];
+  const ring = (v: number, inset: number): [number,number,number,number] => {
+    const factor = .5 - .06 * v;
+    const tone = .31 + .69 / (1 + 7.8 * (v - .48) ** 2);
+    return [p.w*factor-inset, p.d*factor-inset, p.z+p.h*v, tone];
+  };
+  const rows = [...t.map(v=>ring(v,0)), ...t.reverse().map(v=>ring(v,.24)), ring(0,0)];
+  const g = loft(rows,sides,1,(x,y,z,_i,a) => {
+    const f = .984+.016*Math.cos(a*folds);
+    return [p.x+x*f,y,p.y+z*f];
+  });
+  const colors = g.getAttribute('color');
+  for(let i=0;i<colors.count;i++){
+    const v = colors.getX(i)*(.83+.17*Math.cos(2*Math.PI*(i%sides)*folds/sides));
+    colors.setXYZ(i,v,v,v);
+  }
+  return g;
+}
 
 function pull(p: Part, vertical: boolean): Part[] {
   const { x, y, z, w, h, color } = p;
@@ -241,13 +266,7 @@ export function fittings(id: string, p: Part, fine: boolean, side: number): Mode
     return [
       {
         ...p,
-        profile: [
-          [0.5, 0],
-          [0.44, 1],
-          [0.43, 1],
-          [0.49, 0],
-          [0.5, 0],
-        ],
+        mesh: () => pleatedDrum(p,fine),
       },
       ...[0, 1].map((t) =>
         lathe(x, y, z + t * (h - 0.55), w * (1 - 0.12 * t), d * (1 - 0.12 * t), 0.55, C.brass, [

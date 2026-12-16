@@ -6,6 +6,8 @@ import { bakeLight } from '../viewer3d/roomLight';
 import { modelParts } from '../viewer3d/modelParts';
 import { visitParts } from '../viewer3d/appliances';
 import { SpecularWindows } from '../viewer3d/specularWindows';
+import { InstancedMesh, MeshStandardMaterial } from 'three';
+import { FurnitureLibrary } from '../viewer3d/furniture';
 import { fixedShadows, floorLamps } from '../viewer3d/lampChoice';
 
 const polygon = [{x:0,y:0},{x:500,y:0},{x:500,y:400},{x:0,y:400}];
@@ -43,6 +45,27 @@ describe('Interior visit', () => {
     expect(windows.uniforms.hpLights.value[0]!.x).toBeCloseTo(2.5);
     windows.prepare([{...floor,openings:[]}]);
     expect(windows.uniforms.hpCount.value).toBe(0);
+  });
+
+  it('keeps cloth lamps independent of the bulb and the order of the fixtures', () => {
+    for(const ids of [['floor-lamp','ceiling-lamp'],['ceiling-lamp','floor-lamp']]){
+      const lib = new FurnitureLibrary();
+      lib.configure({ mode:'realistic',finishSize:512,textureSize:256,detailed:true });
+      lib.setGlow(4.65);
+      const objects=ids.map((id,i)=>createPlacedObject(findCatalogItem(id),{x:80+i*140,y:200}));
+      const group=lib.build(objects,new Set());
+      const lamps=group.children.filter((mesh):mesh is InstancedMesh =>
+        mesh instanceof InstancedMesh && mesh.material instanceof MeshStandardMaterial && mesh.material.userData.glow);
+      const drum=lamps.find(m=>m.name.includes('floor-lamp') && m.geometry.getAttribute('color')?.count>1200);
+      const ceiling=lamps.find(m=>m.name.includes('ceiling-lamp'));
+      const cloth=drum?.material as MeshStandardMaterial;
+      expect(cloth.emissive.r).toBeCloseTo(.31);
+      expect((ceiling?.material as MeshStandardMaterial).emissive.r).toBeGreaterThan(.65);
+      expect(cloth.emissiveIntensity).toBeCloseTo(4.65);
+      lib.setGlow(0);
+      expect(cloth.emissiveIntensity).toBe(0);
+      lib.dispose();
+    }
   });
 
   it('uses an indexed front with more than a single flat face per rib', () => {

@@ -1820,9 +1820,12 @@ export class Viewer3D {
         for (const light of lights) {
           if (!(light instanceof THREE.SpotLight || light instanceof THREE.PointLight)) continue;
           light.color.set('#ffdab2');
-          // A narrow source should leave a legible shadow of a stool or a
-          // bowl. Keep a softer edge for omnidirectional diffusers.
-          light.shadow.radius = THREE.MathUtils.clamp(light.shadow.mapSize.x / 225, 2.25, 7);
+          // Project a broader emitter under a shade. On high settings the
+          // blocker search below narrows the filter again at contact.
+          const wide = lamp.beam !== undefined && lamp.beam >= 48 && light instanceof THREE.SpotLight;
+          light.shadow.radius = wide
+            ? THREE.MathUtils.clamp(light.shadow.mapSize.x / 99, 3, 20)
+            : THREE.MathUtils.clamp(light.shadow.mapSize.x / 225, 2.25, 7);
           if (light instanceof THREE.SpotLight) {
             light.intensity *= outside ? 0.75 : 0.45;
             light.penumbra = 0.57;

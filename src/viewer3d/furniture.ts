@@ -385,7 +385,11 @@ export class FurnitureLibrary {
     const model: readonly ModelPart[] = this.options.finishSize ? modelParts(item, parts, this.options.detailed) : parts;
     const partsToDraw: readonly ModelPart[] = this.options.furnished && !keyId.endsWith('|occupied') ? [...model, ...dressing(item)] : model;
     for (const part of partsToDraw) {
-      const key = materialKey(part, realistic);
+      const drum = this.options.finishSize && part.glow && part.color === C.shade &&
+        (part.shape === 'lathe' && part.h >= 20 && !!part.mesh);
+      // Keep luminous cloth separate from the much brighter bare bulb,
+      // even if a ceiling lamp or a light strip was instantiated first.
+      const key = materialKey(part, realistic) + (drum ? '|linen-drum' : '');
       const entry = groups.get(key) ?? { part, geometries: [] };
       const crown = this.options.finishSize && part.shape === 'sphere' && partFinish(part) === 'plant'
         && part.w > 6 && part.d > part.w * .6 && !part.pitch;
@@ -440,10 +444,13 @@ export class FurnitureLibrary {
       if (part.glow) {
         material.emissive.set(part.color);
         if (this.options.finishSize && part.color === C.shade) {
-          // Keep the cloth drum below the bloom threshold, but let the
-          // opal pendant exceed it consistently across viewing angles.
-          if (part.h > 26) material.emissive.setRGB(.42,.268,.125);
-          else if (partFinish(part)==='ceramic') material.emissive.setRGB(1.47,1.08,.61);
+          if (key.includes('|linen-drum')) {
+            material.emissive.setRGB(.31,.177,.074);
+            material.onBeforeCompile = shader => {
+              shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
+                '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n totalEmissiveRadiance *= vColor.rgb;\n#endif');
+            };
+          } else if (partFinish(part)==='ceramic') material.emissive.setRGB(1.47,1.08,.61);
         }
         material.emissiveIntensity = this.glow * power;
         material.userData.power = power;

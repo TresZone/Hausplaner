@@ -8,13 +8,26 @@ on:
 permissions:
   contents: read
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
   preview:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        scene: [before-day, before-night, ultra-day, ultra-night]
+        scene: [day, night, phone, ultra-day, ultra-night, upper, upper-night]
     steps:
       - uses: actions/checkout@v4
         with:

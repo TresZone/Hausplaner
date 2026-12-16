@@ -38,7 +38,14 @@ async function capture(mobile,time,views){
     loadSample(v.services);
     v.services.editor.set({viewMode:'3d',wholeHouse:true,renderMode:'realistic',renderQuality:ultra?'high':'medium',ultra,
       furnished:false,timeOfDay:hour,lampMode:hour<19?'off':'on'});
-  },[time,(process.argv[2]||'').startsWith('ultra')]);
+  },[time,/^(ultra|upper)/.test(process.argv[2])]);
+  if ((process.argv[2]||'').startsWith('upper')) {
+    const elevation=await page.evaluate(async()=>{
+      const {createSampleProject}=await import('/src/model/sampleProject.ts');
+      return createSampleProject().floors[1].elevation/100;
+    });
+    for (const [,eye,target] of views) { eye[1]+=elevation; target[1]+=elevation; }
+  }
   await page.waitForTimeout(500);
   await page.locator('.visit-loading').waitFor({state:'hidden',timeout:240000});
   await page.evaluate(()=>{
@@ -81,6 +88,11 @@ const interior=[
   ['kitchen',[10.05,1.58,8.94],[9.2,1.04,3.8]],
   ['dining',[12.84,1.6,4.35],[13,1.05,2.3]],
 ];
+const upstairs=[
+  ['bedroom',[10.64,1.42,3.79],[11.61,1.12,.75]],
+  ['bathLeft',[6.38,1.56,1.86],[7.76,1.44,2.50]],
+  ['bathRight',[6.38,1.56,3.14],[7.76,1.44,2.50]],
+];
 try{
   const mode=process.argv[2]||'day';
   if(mode==='phone'){
@@ -88,7 +100,7 @@ try{
       const a=i*Math.PI/18;
       return ['turn-'+i*10,[9.6,1.58,5.3],[9.6+Math.sin(a),1.45,5.3-Math.cos(a)]];
     }));
-  }else await capture(false,mode.endsWith('night')?22:14,interior);
+  }else await capture(false,mode.endsWith('night')?22:14,mode.startsWith('upper')?upstairs:interior);
   if(errors)throw Error(errors+' browser errors');
 }finally{
   await browser.close();
