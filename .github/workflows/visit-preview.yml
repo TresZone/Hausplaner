@@ -1,5 +1,6 @@
 name: Check realistic visit in Chromium
 on:
+  workflow_dispatch:
   push:
     branches: [codex/realistische-hausbesichtigung]
     paths:
@@ -32,12 +33,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        if: startsWith(matrix.scene, 'before-')
-        with:
-          ref: 26f94dfa9d889ab7d7803da6229426563a3c7ce0
-          path: reference
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -46,14 +41,7 @@ jobs:
       - name: Render sample and check the frames
         env:
           SCENE: ${{ matrix.scene }}
-        run: |
-          if [[ "$SCENE" == before-* ]]; then
-            cp tools/visit-preview.mjs reference/tools/
-            ln -s "$GITHUB_WORKSPACE/node_modules" reference/node_modules
-            cd reference
-          fi
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" VISIT_THUMBNAILS=1 node tools/visit-preview.mjs "${SCENE#before-}"
-          if [[ "$SCENE" == before-* ]]; then mv rendered "$GITHUB_WORKSPACE/rendered"; fi
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" VISIT_THUMBNAILS=1 node tools/visit-preview.mjs "$SCENE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

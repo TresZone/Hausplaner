@@ -389,7 +389,8 @@ export class FurnitureLibrary {
         (part.shape === 'lathe' && part.h >= 20 && !!part.mesh);
       // Keep luminous cloth separate from the much brighter bare bulb,
       // even if a ceiling lamp or a light strip was instantiated first.
-      const key = materialKey(part, realistic) + (drum ? '|linen-drum' : '');
+      const diffuser = this.options.finishSize && part.glow && item.id.split('|')[0] === 'ceiling-lamp';
+      const key = materialKey(part, realistic) + (drum ? '|linen-drum' : diffuser ? '|ceiling-glass' : '');
       const entry = groups.get(key) ?? { part, geometries: [] };
       const crown = this.options.finishSize && part.shape === 'sphere' && partFinish(part) === 'plant'
         && part.w > 6 && part.d > part.w * .6 && !part.pitch;
@@ -450,6 +451,10 @@ export class FurnitureLibrary {
               shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>',
                 '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n totalEmissiveRadiance *= vColor.rgb;\n#endif');
             };
+          } else if (key.includes('|ceiling-glass')) {
+            // Lower luminance over the larger diffuser area. Lux at the
+            // basin depends on the light source, not its visible glass.
+            material.emissive.setRGB(.39,.276,.147);
           } else if (partFinish(part)==='ceramic') material.emissive.setRGB(1.47,1.08,.61);
         }
         material.emissiveIntensity = this.glow * power;

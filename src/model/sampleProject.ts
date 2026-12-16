@@ -328,6 +328,7 @@ function createUpperFurniture(): PlacedObject[] {
     place('bathtub-freestanding', 660, 90),
     place('bath-tap-floor', 660, 150),
     place('washbasin-double', 769.25, 250, 90),
+    place('vanity-set', 770, 250, 90),
     {...place('mirror-cabinet', 786.75, 250, 90),scale:{x:1.7,y:1,z:1}},
     {...place('led-cove', 788, 250, 90, {elevation:201}),scale:{x:1.1,y:1,z:1}},
     place('toilet-wall', 417.75, 330, 270),

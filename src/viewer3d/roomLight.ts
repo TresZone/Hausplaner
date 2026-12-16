@@ -163,6 +163,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
           pool = 0,
           glow = 0,
           cove = 0,
+          coveDepth = 0,
           dx = 0,
           dz = 0;
         lighting.fill(0);
@@ -170,8 +171,10 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
           const d2 = ((p.x - s.x) ** 2 + (p.y - s.y) ** 2) / 10000;
           if (s.emitter) {
             if(s.emitter.axis<0 && d2<4) {
-              const gap=Math.max(.08,heightOf(floor)-s.emitter.height);
-              cove+=s.flux*Math.exp(-d2/(.088+gap*gap*2))*.29/(.14+gap);
+              const gap=Math.max(.01,step*(LEVELS-1)-s.emitter.height);
+              const strip=s.flux*Math.exp(-d2/(.088+gap*gap*2))*.51/(.14+gap);
+              cove+=strip;
+              coveDepth+=strip*gap;
             }
             // Diffuse bounce can travel around corners, direct light cannot.
             glow += s.flux / (1 + d2 * 0.64);
@@ -207,7 +210,10 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
           const occlusion=Math.exp(-.65*(distance/Math.max(9,a.radius))**2);
           if(occlusion>weight){weight=occlusion; above=a.h;}
         }
-        result.surface.set([byte(1-Math.exp(-cove)),byte(weight),byte(above*weight/heightOf(floor)),Math.min(255,index+1)],i*4);
+        // A carries the distance from the ceiling to the luminous strip.
+        // Weight adjacent segments by flux; room labels are already separate.
+        result.surface.set([byte(1-Math.exp(-cove)),byte(weight),byte(above*weight/(step*(LEVELS-1))),
+          cove>1e-5 ? byte(coveDepth/(1.6*cove)) : 0],i*4);
         for (let l = 0; l < LEVELS; l++) {
           const k = l * 4;
           const energy = lighting[k + 3]!;
@@ -356,8 +362,15 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   indirect += diffuseColor.rgb * bounce * fill;
   indirect *= shelter;
   float coveGap = max(0.,limits.y-hpWorld.y);
-  float led = hpSettings.y * surfaceInfo.r*(1.9*exp(-19.*coveGap)+.36*exp(-4.*coveGap));
-  indirect += vec3(1.,.565,.26)*diffuseColor.rgb*led;
+  if(surfaceInfo.r>.002 && hpSettings.y>0.){
+    float aboveTrim = surfaceInfo.a*1.6 - coveGap;
+    // The lip cuts off light below the opening. Above it the band
+    // spreads vertically over the wall and out across the ceiling.
+    float band = smoothstep(-.023,.023,aboveTrim) * exp(-7.8*max(0.,aboveTrim));
+    float led = surfaceInfo.r*(2.05*up + 4.3*wallEdge*(1.-abs(hpNormal.y))*band
+      + .39*exp(-4.*coveGap));
+    indirect += vec3(1.,.59,.31)*diffuseColor.rgb*led*hpSettings.y;
+  }
   reflectedLight.directDiffuse *= mix(1.,.48+.52*contact,inside);
   reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, indirect*contact, inside);
   reflectedLight.indirectSpecular *= mix(1.,.55 + .87*probe.r + .5*bulb,inside);

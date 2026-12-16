@@ -35,6 +35,11 @@ describe('Interior visit', () => {
     const field=bakeLight(f,64);
     expect(fixedShadows(floorLamps([f],false),{lamps:5,spots:4})).toHaveLength(0);
     expect(field.surface.filter((x,i)=>i%4===0 && x>1).length).toBeGreaterThan(15);
+    const raised=bakeLight({...floor,objects:[{...lamp,elevation:lamp.elevation+10}]},64);
+    // A shift of 10 cm in a 1.6 m channel is about 16 quantization steps.
+    const at=4*(10*64+32);
+    expect(field.surface[at]).toBeGreaterThan(0);
+    expect(Math.abs(field.surface[at+3]!-raised.surface[at+3]!-16)).toBeLessThanOrEqual(1);
     expect(bakeLight(f,64,[lamp.id]).diffuse).toBe(field.diffuse);
   });
 
@@ -60,7 +65,7 @@ describe('Interior visit', () => {
       const ceiling=lamps.find(m=>m.name.includes('ceiling-lamp'));
       const cloth=drum?.material as MeshStandardMaterial;
       expect(cloth.emissive.r).toBeCloseTo(.31);
-      expect((ceiling?.material as MeshStandardMaterial).emissive.r).toBeGreaterThan(.65);
+      expect((ceiling?.material as MeshStandardMaterial).emissive.r).toBeCloseTo(.39);
       expect(cloth.emissiveIntensity).toBeCloseTo(4.65);
       lib.setGlow(0);
       expect(cloth.emissiveIntensity).toBe(0);
