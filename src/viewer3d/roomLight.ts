@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { Floor } from '../model/types';
 import { DEFAULT_MATERIALS, findSurfaceMaterial } from '../catalog/materials';
 import { boundsOf, pointInPolygon, projectOnSegment, segmentIntersection } from '../utils/geometry';
+import { SpecularWindows, windowHighlight, windowUniforms } from './specularWindows';
+import { bakeVolume, type RadiantSource } from './probeVolume';
 import { floorContact } from './floorContact';
 import { softSpotShadows } from './softShadows';
 import { lampPositions } from './furniture';
@@ -14,7 +16,7 @@ const LIMIT = 12;
 // Six intervals between floor and ceiling. RGB stores incident direction,
 // alpha stores HDR irradiance. Use the same sampler as window light and AO.
 const LEVELS = 7;
-const PANELS = 2 + LEVELS;
+const PANELS = 3 + LEVELS * 2;
 const heightOf = (f: Floor) => (f.walls.reduce((h, w) => Math.max(h, w.height), 0) || f.height) / 100;
 interface Emitter {
   axis: number;
@@ -47,6 +49,8 @@ interface Field {
   pixels: Uint8Array;
   direction: Uint8Array;
   direct: Uint8Array[];
+  diffuse: Uint8Array[];
+  surface: Uint8Array;
 }
 const byte = (n: number) => Math.round(255 * THREE.MathUtils.clamp(n, 0, 1));
 export function bakeLight(floor: Floor, size: number, shadowIds: readonly string[] = []): Field {
@@ -58,7 +62,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
   const bounds = boundsOf(floor.rooms.flatMap((r) => r.polygon));
   const direction = new Uint8Array(pixels.length);
   const direct = Array.from({ length: LEVELS }, () => new Uint8Array(pixels.length));
-  const result = { area: new THREE.Vector4(), pixels, direction, direct };
+  const result: Field = { area: new THREE.Vector4(), pixels, direction, direct, diffuse: [], surface: new Uint8Array(pixels.length) };
   const lighting = new Float32Array(LEVELS * 4);
   const step = heightOf(floor) / (LEVELS - 1);
   if (!bounds) return result;
@@ -77,11 +81,20 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
     return [{ polygon, box: boundsOf(polygon)! }];
   });
   const labels = new Int32Array(size * size);
+  const emitters: RadiantSource[][]=[];
   for (const [index, room] of floor.rooms.entries()) {
+    const lights: RadiantSource[]=[];
+    emitters.push(lights);
     const box = boundsOf(room.polygon);
     if (!box) continue;
     const floorColor = new THREE.Color(findSurfaceMaterial(room.floorMaterialId, DEFAULT_MATERIALS.floor).color);
     const tint = THREE.MathUtils.clamp((floorColor.r - floorColor.b) * 1.5, -0.5, 0.9);
+    const accents=floor.objects.filter(o=>o.elevation>25 && o.elevation<170 && pointInPolygon(o.position,room.polygon)).flatMap(o=>{
+      const item=objectItem(o);
+      if(item.light||item.againstWall||item.height<4)return [];
+      return [{x:o.position.x,y:o.position.y,h:o.elevation*.01,
+        radius:Math.min(29,.31*Math.min(item.width*o.scale.x,item.depth*o.scale.y))}];
+    });
     const sources: { x: number; y: number; flux: number; emitter?: Emitter }[] = [];
     for (const wall of walls) {
       const dx = wall.end.x - wall.start.x,
@@ -111,6 +124,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
             y: wall.start.y + dy * u,
             flux: (area / count) * (left && right ? 0.09 : 1),
           });
+          lights.push({...sources[sources.length-1]!,altitude:(opening.sillHeight+.5*opening.height)*.01});
         }
       }
     }
@@ -130,6 +144,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
           inner: angle ? Math.cos(angle * 0.48) : 1,
         },
       });
+      lights.push({...p,flux,altitude:lamp.position.y,lamp:sources[sources.length-1]!.emitter});
     }
     // Rasterise only within each room. Nearby openings receive more weight than
     // remote ones. The solar shadow pass still resolves direct light separately.
@@ -147,12 +162,17 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
         let sky = 0,
           pool = 0,
           glow = 0,
+          cove = 0,
           dx = 0,
           dz = 0;
         lighting.fill(0);
         for (const s of sources) {
           const d2 = ((p.x - s.x) ** 2 + (p.y - s.y) ** 2) / 10000;
           if (s.emitter) {
+            if(s.emitter.axis<0 && d2<4) {
+              const gap=Math.max(.08,heightOf(floor)-s.emitter.height);
+              cove+=s.flux*Math.exp(-d2/(.088+gap*gap*2))*.29/(.14+gap);
+            }
             // Diffuse bounce can travel around corners, direct light cannot.
             glow += s.flux / (1 + d2 * 0.64);
             if (s.emitter.outer > -1 && s.emitter.axis > 0) pool += s.flux * Math.exp(-1.25 * d2);
@@ -181,6 +201,13 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
         );
         const i = v * size + u;
         labels[i] = index + 1;
+        let weight=0, above=0;
+        for(const a of accents){
+          const distance=Math.hypot(a.x-p.x,a.y-p.y);
+          const occlusion=Math.exp(-.65*(distance/Math.max(9,a.radius))**2);
+          if(occlusion>weight){weight=occlusion; above=a.h;}
+        }
+        result.surface.set([byte(1-Math.exp(-cove)),byte(weight),byte(above*weight/heightOf(floor)),Math.min(255,index+1)],i*4);
         for (let l = 0; l < LEVELS; l++) {
           const k = l * 4;
           const energy = lighting[k + 3]!;
@@ -236,6 +263,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
     if (!labels[i]) {
       for (const panel of direct) panel.fill(128, i * 4, i * 4 + 3);
     }
+  result.diffuse = bakeVolume(floor,result.area,size,LEVELS,heightOf(floor),labels,emitters);
   const sizes = cache.get(floor) ?? new Map<number, { key: string; field: Field }>();
   sizes.set(size, { key, field: result });
   cache.set(floor, sizes);
@@ -269,6 +297,7 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   vec2 toWindow = (dir.rg*2.-1.)*inside;
   float facing = dot(hpNormal.xz,toWindow);
   float daylight = hpSettings.x;
+  vec4 surfaceInfo=texture2D(hpField,uvField+panel*${PANELS-1}.);
   float wallEdge = 1.-smoothstep(.0,.82,dir.b);
 
   float nearFloor = 1.-smoothstep(.01,.32,hpWorld.y-limits.x);
@@ -284,13 +313,26 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   contact *= 1.-.38*wallEdge*abs(hpNormal.y);
   float warmth = (probe.b-.45)*(1.-hpNormal.y*.5);
   vec3 bounce = vec3(1.+warmth*.5,1.,1.-warmth*.45);
-  // Window-facing surfaces receive cool sky fill, the ceiling sees warmer floor bounce.
-  float skyFactor = max(.08,.67+.58*facing+.22*hpNormal.y);
-  vec3 skyLight = mix(vec3(.021,.058,.14),vec3(.69,.85,1.08),daylight);
-  vec3 indirect = reflectedLight.indirectDiffuse * (.16 + .53*probe.r*skyFactor);
-  vec3 fill = skyLight*skyFactor*probe.r*(.26+.70*probe.r);
-  float bulb = probe.g*hpSettings.y;
   float height = clamp((hpWorld.y-limits.x)/max(.1,limits.y-limits.x),0.,1.);
+  if(surfaceInfo.g>.02){
+    float above=surfaceInfo.b/surfaceInfo.g;
+    contact *= 1.-.81*surfaceInfo.g*(1.-smoothstep(.006,.053,abs(height-above)));
+  }
+  // Probe centres are half a cell in from floor and ceiling. Offset into
+  // the visible air when shading the upper side of a tabletop or sill.
+  float probeY = clamp(height*${LEVELS}.-.5+.52*hpNormal.y,0.,${LEVELS-1}.);
+  float lower = min(floor(probeY),${LEVELS-2}.);
+  vec2 indirectUV = uvField + panel*(lower+${LEVELS+2}.);
+  vec4 transport = mix(texture2D(hpField,indirectUV),texture2D(hpField,indirectUV+panel),probeY-lower);
+  vec2 irradiance = transport.rg/max(vec2(.12),1.-transport.rg);
+  float openSky = transport.a;
+  float shelter = 1.-.53*smoothstep(.04,.77,transport.b);
+  float skyFactor = max(.035,.43+.86*facing+.36*hpNormal.y);
+  vec3 skyLight = mix(vec3(.021,.058,.14),vec3(.69,.85,1.08),daylight);
+  vec3 indirect = reflectedLight.indirectDiffuse * (.11 + .40*probe.r*skyFactor);
+  vec3 fill = skyLight*(skyFactor*probe.r*(.14+.94*probe.r)*(.32+.73*openSky));
+  fill += mix(vec3(.04,.065,.09),vec3(1.,.945,.84),daylight)*(.46*irradiance.r+.055*probe.r);
+  float bulb = probe.g*hpSettings.y;
   float level = height*${LEVELS - 1}.;
   float baseLevel = min(floor(level),${LEVELS - 2}.);
   vec2 directUV = uvField + panel * (baseLevel + 2.);
@@ -309,9 +351,13 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   float pool = max(0.,dir.a*2.-1.)*hpSettings.y;
   float wash = exp(-3.6 * max(0.,limits.y-hpWorld.y));
   float cornice = wash * (.22+.78*wallEdge) * (.8+.2*up);
-  fill += vec3(1.,.784,.60)*bulb*(.10+.23*probe.g+.73*cornice);
+  fill += vec3(1.,.76,.56)*(bulb*(.041+.089*probe.g+.58*cornice)+hpSettings.y*.52*irradiance.g);
   fill += vec3(1.,.84,.69)*up*(.24*daylight*probe.r+.16*bulb+.14*pool);
   indirect += diffuseColor.rgb * bounce * fill;
+  indirect *= shelter;
+  float coveGap = max(0.,limits.y-hpWorld.y);
+  float led = hpSettings.y * surfaceInfo.r*(1.9*exp(-19.*coveGap)+.36*exp(-4.*coveGap));
+  indirect += vec3(1.,.565,.26)*diffuseColor.rgb*led;
   reflectedLight.directDiffuse *= mix(1.,.48+.52*contact,inside);
   reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, indirect*contact, inside);
   reflectedLight.indirectSpecular *= mix(1.,.55 + .87*probe.r + .5*bulb,inside);
@@ -328,7 +374,8 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   float glint = pow(clamp(dot(ray,incoming),0.,1.),mix(64.,4.,rough));
   vec3 overhead = vec3(.38,.275,.162)*bulb*max(0.,ray.y+.35) + lampTint*energy*glint*2.4;
   reflectedLight.indirectSpecular += inside*contact*reflection *
-    (skyLight*highlight*probe.r*2.25 + overhead);
+    (skyLight*highlight*probe.r*3.1*openSky + overhead);
+  // HP_WINDOW_HIGHLIGHT
   break;
 }`;
 
@@ -340,6 +387,7 @@ export class RoomLight {
   private texture: THREE.DataTexture | null = null;
   private footprints: THREE.DataTexture | null = null;
   private soft = false;
+  private readonly highlights = new SpecularWindows();
   private uniforms = {
     hpFootprints: { value: null as THREE.DataTexture | null },
     hpTiles: { value: new THREE.Vector2(1, 1) },
@@ -373,6 +421,7 @@ export class RoomLight {
     this.uniforms.hpFootprints.value = null;
     this.uniforms.hpField.value = null;
     this.floors = ordered;
+    this.highlights.prepare(ordered);
     this.shadowKey = key;
     this.size = size;
     this.uniforms.hpSettings.value.z = ordered.length;
@@ -389,7 +438,7 @@ export class RoomLight {
       const contact = floorContact(f, field.area, res);
       const tile = (Math.floor(i / cols) * cols * res + (i % cols)) * res;
       for (let y = 0; y < res; y++) atlas.set(contact.subarray(y * res, (y + 1) * res), tile + y * cols * res);
-      const panels = [field.pixels, field.direction, ...field.direct];
+      const panels = [field.pixels, field.direction, ...field.direct, ...field.diffuse, field.surface];
       for (let row = 0; row < size; row++) {
         const offset = (i * size + row) * size * 4 * PANELS;
         const start = row * size * 4;
@@ -428,15 +477,17 @@ export class RoomLight {
         const original = m.onBeforeCompile;
         const key = m.customProgramCacheKey;
         const base = key.call(m);
+        const polished = m.name.endsWith('|floor') && m instanceof THREE.MeshPhysicalMaterial;
         const patched: Mat['onBeforeCompile'] = (shader, renderer) => {
           original.call(m, shader, renderer);
           Object.assign(shader.uniforms, this.uniforms);
+          if (polished) Object.assign(shader.uniforms,this.highlights.uniforms);
           if (this.soft) shader.fragmentShader = softSpotShadows(shader.fragmentShader);
           shader.fragmentShader =
-            preamble + shader.fragmentShader.replace('#include <aomap_fragment>', shade + '\n#include <aomap_fragment>');
+            (polished?windowUniforms:'')+preamble + shader.fragmentShader.replace('#include <aomap_fragment>', (polished?shade.replace('// HP_WINDOW_HIGHLIGHT',windowHighlight):shade) + '\n#include <aomap_fragment>');
         };
         m.onBeforeCompile = patched;
-        m.customProgramCacheKey = () => base + (this.soft ? '|roomLightSoft' : '|roomLight');
+        m.customProgramCacheKey = () => base + (polished?'|polished':'') + (this.soft ? '|roomLightSoft' : '|roomLight');
         m.needsUpdate = true;
         this.hooks.set(m, { original, patched, key });
       }
