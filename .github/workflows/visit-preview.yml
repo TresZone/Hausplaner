@@ -14,10 +14,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [day, night, phone]
+        scene: [before-day, before-night, ultra-day, ultra-night]
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: startsWith(matrix.scene, 'before-')
+        with:
+          ref: 26f94dfa9d889ab7d7803da6229426563a3c7ce0
+          path: reference
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -25,7 +31,16 @@ jobs:
       - run: npm ci
       - run: npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-fund --no-audit playwright-core@1.54.2
       - name: Render sample and check the frames
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" VISIT_THUMBNAILS=1 node tools/visit-preview.mjs ${{ matrix.scene }}
+        env:
+          SCENE: ${{ matrix.scene }}
+        run: |
+          if [[ "$SCENE" == before-* ]]; then
+            cp tools/visit-preview.mjs reference/tools/
+            ln -s "$GITHUB_WORKSPACE/node_modules" reference/node_modules
+            cd reference
+          fi
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" VISIT_THUMBNAILS=1 node tools/visit-preview.mjs "${SCENE#before-}"
+          if [[ "$SCENE" == before-* ]]; then mv rendered "$GITHUB_WORKSPACE/rendered"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

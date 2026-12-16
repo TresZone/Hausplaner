@@ -32,13 +32,13 @@ async function capture(mobile,time,views){
   await page.goto('http://127.0.0.1:5132/#debug3d');
   await page.waitForFunction(()=>!!window.viewer3d,undefined,{timeout:60000});
   await page.keyboard.press('Escape');
-  await page.evaluate(async hour=>{
+  await page.evaluate(async ([hour,ultra])=>{
     const {loadSample}=await import('/src/editor2d/actions.ts');
     const v=window.viewer3d;
     loadSample(v.services);
-    v.services.editor.set({viewMode:'3d',wholeHouse:true,renderMode:'realistic',renderQuality:'medium',
+    v.services.editor.set({viewMode:'3d',wholeHouse:true,renderMode:'realistic',renderQuality:ultra?'high':'medium',ultra,
       furnished:false,timeOfDay:hour,lampMode:hour<19?'off':'on'});
-  },time);
+  },[time,(process.argv[2]||'').startsWith('ultra')]);
   await page.waitForTimeout(500);
   await page.locator('.visit-loading').waitFor({state:'hidden',timeout:240000});
   await page.evaluate(()=>{
@@ -88,7 +88,7 @@ try{
       const a=i*Math.PI/18;
       return ['turn-'+i*10,[9.6,1.58,5.3],[9.6+Math.sin(a),1.45,5.3-Math.cos(a)]];
     }));
-  }else await capture(false,mode==='night'?22:14,interior);
+  }else await capture(false,mode.endsWith('night')?22:14,interior);
   if(errors)throw Error(errors+' browser errors');
 }finally{
   await browser.close();
