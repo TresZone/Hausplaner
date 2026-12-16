@@ -16,7 +16,7 @@ import { type JoinedSurface, kitchenJoins } from '../catalog/kitchenRuns';
 import { findCatalogItem } from '../catalog/catalog';
 import { hingeShare } from '../catalog/folding';
 import { mirroredItem, objectItem } from '../catalog/objectItem';
-import { localToPlan, objectSize } from '../catalog/placement';
+import { localToPlan, objectSize, objectContains } from '../catalog/placement';
 import type { DetailPattern } from '../catalog/texturePixels';
 import { ARC_SEGMENTS, CUSHION_ROUNDNESS, hollowRings, prismCorners, rimBevel, roundedOutline, signedPow } from '../catalog/shapes';
 import type { CatalogItem, Finish, Part, PartFold } from '../catalog/types';
@@ -84,6 +84,7 @@ export interface LampPosition {
   /** Half-angle of a downward light cone in degrees (shade open only at the bottom); undefined = all around. */
   readonly beam?: number;
   readonly upward?: boolean;
+  readonly linear?: boolean;
 }
 
 /** Fine structure for the realistic view: detail texture, its size in meters, and the surface values. */
@@ -190,6 +191,10 @@ export class FurnitureLibrary {
       const {x,y,z} = object.scale;
       let key = this.options.finishSize && (x !== 1 || y !== 1 || z !== 1) ? `${item.id}|${x},${y},${z}` : item.id;
       if (this.options.finishSize && item.light && (object.brightness ?? 1) !== 1) key += '|light=' + object.brightness;
+      // Explicitly placed tableware wins over automatic decoration.
+      if (this.options.furnished && ['coffee-table','coffee-table-round','dining-table','round-table','kitchen-island','sideboard'].includes(item.id)
+        && objects.some(o => o!==object && Math.abs(o.elevation-object.elevation-item.height*z)<2 && objectContains(object,o.position)))
+        key += '|occupied';
       const entry = byItem.get(key) ?? { item, list: [] };
       entry.list.push(object);
       byItem.set(key, entry);
@@ -378,7 +383,7 @@ export class FurnitureLibrary {
     const parts = this.options.finishSize ? tailoredParts(item,visitParts(item),!!this.options.furnished) : item.parts;
     const cover = this.options.finishSize ? beddingCover(item, parts) : undefined;
     const model: readonly ModelPart[] = this.options.finishSize ? modelParts(item, parts, this.options.detailed) : parts;
-    const partsToDraw: readonly ModelPart[] = this.options.furnished ? [...model, ...dressing(item)] : model;
+    const partsToDraw: readonly ModelPart[] = this.options.furnished && !keyId.endsWith('|occupied') ? [...model, ...dressing(item)] : model;
     for (const part of partsToDraw) {
       const key = materialKey(part, realistic);
       const entry = groups.get(key) ?? { part, geometries: [] };
@@ -390,7 +395,7 @@ export class FurnitureLibrary {
           partGeometry(part, realistic && this.options.detailed, !!this.options.finishSize, !!chairBack);
       if (this.options.finishSize) {
         const finish = partFinish(part);
-        if (finish === 'fabric' || finish === 'leather') {
+        if (finish === 'fabric' || finish === 'leather' || finish === 'plant') {
           // A darkened piping groove and slight nap variation, baked once into
           // the mesh. Use the same attributes for every piece in a draw call.
           if (!geometry.hasAttribute('color')) {
@@ -434,6 +439,12 @@ export class FurnitureLibrary {
       material = this.options.mode === 'realistic' ? this.realisticMaterial(part) : plainMaterial(part);
       if (part.glow) {
         material.emissive.set(part.color);
+        if (this.options.finishSize && part.color === C.shade) {
+          // Keep the cloth drum below the bloom threshold, but let the
+          // opal pendant exceed it consistently across viewing angles.
+          if (part.h > 26) material.emissive.setRGB(.42,.268,.125);
+          else if (partFinish(part)==='ceramic') material.emissive.setRGB(1.47,1.08,.61);
+        }
         material.emissiveIntensity = this.glow * power;
         material.userData.power = power;
         material.userData.glow = true;
@@ -471,12 +482,12 @@ export class FurnitureLibrary {
     }
     const finish = partFinish(part);
     if (finish === 'plant' && this.options.finishSize) material.side = THREE.DoubleSide;
-    const photo = finish === 'stone' && part.color === C.marble ? surfaceFinishes.marble : finishMap(finish, part.color);
+    const photo = finish === 'stone' && (part.color === C.marble || part.color === C.stone) ? surfaceFinishes.marble : finishMap(finish, part.color);
     // The coarse brushed normal texture makes flat appliance doors look fluted.
     // Satin steel gets its highlights from the room and the bevelled edges.
     const detail = look.detail;
     if (this.options.finishSize) {
-      material.vertexColors = finish === 'fabric' || finish === 'leather';
+      material.vertexColors = finish === 'fabric' || finish === 'leather' || finish === 'plant';
       if (material instanceof THREE.MeshPhysicalMaterial) finishResponse(material, finish, part.color);
       if (part.color === indicator) material.emissive.set(indicator).multiplyScalar(1.45);
       if (finish === 'chrome') {
@@ -523,6 +534,7 @@ export class FurnitureLibrary {
         owner.normalMap = set.normalMap;
         owner.roughnessMap = set.roughnessMap;
         owner.color.set(part.color).multiplyScalar(finish === 'stone' ? 1.58 : 1.74);
+        if (photo.name==='oakPlanks') owner.color.setRGB(1.05,1.21,1.36);
         owner.normalScale.setScalar(photo.bump);
         owner.roughness = finish === 'stone' ? 1 : Math.min(1.45, photo.roughness * 1.28);
         owner.needsUpdate = true;
@@ -597,6 +609,7 @@ export function lampPositions(objects: readonly PlacedObject[], distribute = fal
         position: new THREE.Vector3(plan.x * CM, (object.elevation + light.z * object.scale.z) * CM, plan.y * CM),
         intensity: light.intensity * (object.brightness ?? 1) / count,
         ...(light.beam !== undefined ? { beam: light.beam } : {}),
+        ...(light.span ? {linear:true}:{}),
         ...(light.upward ? { upward: true } : {}),
       });
     }
@@ -615,7 +628,7 @@ export const LAMP_MERGE_DISTANCE = 1;
 export function mergeNearbyLamps(lamps: readonly LampPosition[], distance = LAMP_MERGE_DISTANCE): LampPosition[] {
   const groups: LampPosition[][] = [];
   const sameKind = (a: LampPosition, b: LampPosition) =>
-    a.upward === b.upward && (a.beam === undefined ? b.beam === undefined : b.beam !== undefined && Math.abs(a.beam - b.beam) <= 15);
+    !a.linear && !b.linear && a.upward === b.upward && (a.beam === undefined ? b.beam === undefined : b.beam !== undefined && Math.abs(a.beam - b.beam) <= 15);
   for (const lamp of lamps) {
     const group = groups.find(
       (candidate) => sameKind(candidate[0]!, lamp) && candidate.every((other) => other.position.distanceTo(lamp.position) <= distance),

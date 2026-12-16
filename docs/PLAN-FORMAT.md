@@ -398,6 +398,8 @@ Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen daz
 | `plant-small` | Zimmerpflanze, klein | 32 × 32 × 60 |  |
 | `plant-monstera` | Monstera | 90 × 90 × 140 |  |
 | `cactus` | Kaktus | 30 × 30 × 90 |  |
+| `eucalyptus-vase` | Eukalyptus in Keramikvase | 44 × 44 × 56 (Höhe über Boden 75) |  |
+| `coffee-tray` | Holztablett mit Kerze und Tasse | 41 × 24 × 16 (Höhe über Boden 42) |  |
 | `vase-branches` | Vase mit Zweigen | 40 × 40 × 120 |  |
 | `fruit-bowl` | Obstschale | 30 × 30 × 13 (Höhe über Boden 75) |  |
 | `mirror` | Spiegel | 60 × 4 × 160 (Höhe über Boden 20) |  |

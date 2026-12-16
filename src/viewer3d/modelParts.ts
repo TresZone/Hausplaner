@@ -1,3 +1,5 @@
+import { botanical } from './botanicals';
+import { joinery, cabinetFinish } from './joinery';
 import { C, box, cyl, disc, rbox } from '../catalog/parts';
 import type { CatalogItem, Part } from '../catalog/types';
 import { seating, type ModelPart } from './seating';
@@ -158,12 +160,6 @@ function details(id: string, p: Part, fine: boolean, side: number): ModelPart[] 
   if (id.startsWith('wardrobe-open')) return wardrobe(p, fine);
   if ((id === 'kitchen-sink' || id === 'kitchen-row') && w === 80 && d > 50 && Math.abs(h - 76) < 0.01 && Math.abs(z - 10) < 0.01)
     return sinkBody(p);
-  if (id === 'kitchen-island' && p.role === 'worktop')
-    return [
-      p,
-      box(0, 14.4, 86.8, 160.4, 59.6, 1.2, C.darkGrey),
-      ...[-1, 1].map((s) => rbox(80.8 * s, 13.8, 10, 1.6, 57.6, 76.8, C.offWhite, 0.4)),
-    ];
   if (id === 'sideboard' || id === 'dresser' || id === 'nightstand' || id === 'wardrobe' || id === 'tv-board') return fronts(p);
 }
 
@@ -171,6 +167,8 @@ function details(id: string, p: Part, fine: boolean, side: number): ModelPart[] 
 export function modelParts(item: CatalogItem, parts: readonly Part[], fine: boolean): readonly ModelPart[] {
   const side = item.id.includes('|mirrored') ? -1 : 1;
   const id = item.id.split(/[|+@]/)[0]!;
+  const customItem = botanical(id,parts,fine) ?? joinery(id,parts,fine);
+  if (customItem) return customItem;
   // When a run is levelled, the catalog part positions have already been
   // scaled. Generate fittings in their native frame then scale once as a unit.
   const anchor =
@@ -180,7 +178,7 @@ export function modelParts(item: CatalogItem, parts: readonly Part[], fine: bool
   const factor = anchor ? anchor.h / 20.4 : 1;
   return parts.flatMap((original): ModelPart[] => {
     const p = factor === 1 ? original : { ...original, z: original.z / factor, h: original.h / factor };
-    const custom = details(id, p, fine, side) ?? fittings(id, p, fine, side) ?? seating(id, p, fine, side);
+    const custom = cabinetFinish(id,p) ?? details(id, p, fine, side) ?? fittings(id, p, fine, side) ?? seating(id, p, fine, side);
     if (custom)
       return factor === 1
         ? custom

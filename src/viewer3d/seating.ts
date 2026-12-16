@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { box, C, cyl, lathe, partFinish, rbox } from '../catalog/parts';
 import type { Part } from '../catalog/types';
-import { loft, pipe, place, seatPad, tableEdge } from './profiles';
+import { plank } from './interior';
+import { accentCushion, chaiseThrow } from './upholstery';
+import { loft, place, seatPad, tableEdge } from './profiles';
 
 export interface ModelPart extends Part {
   readonly mesh?: () => THREE.BufferGeometry;
@@ -124,7 +126,7 @@ function stool(p: Part, side: number): Part[] {
       [0.5, 1],
       [0, 1],
     ]),
-    cyl(x, y, 1.3, 6.4, 6.4, 28, C.chrome),
+    cyl(x, y, 1.3, 6.4, 6.4, 28, C.blackMetal),
     cyl(x, y, 29, 6.8, 6.8, 1, C.blackMetal),
     ...[-1, 1].map((s) => rbox(x + s * 8.6, y, 25.25, 14, 1.6, 1.5, C.chrome, 0.55)),
     rbox(x + 8 * side, y, 60, 14, 1, 1, C.blackMetal, 0.44),
@@ -136,13 +138,21 @@ export function seating(id: string, p: Part, fine: boolean, side: number): Model
   const { w, d, h, x, y, z } = p;
   const pad = (back: boolean, tuft = false): ModelPart => ({ ...p, mesh: () => seatPad(p, back, fine, tuft) });
   if (sofas.has(id) && p.shape === 'box') {
-    if (z === 34) return [pad(false)];
+    if (z === 34) return d>120 && id==='corner-sofa' ? [pad(false),chaiseThrow(p,fine)] : [pad(false)];
     if (z === 47 && h !== 36) {
       // Bring the cushion forward so the top doesn't disappear inside the rail.
-      const back = { ...p, y: y + 4.4, h: h + 4, z: z - 1.5, d: 19, pitch: 14 };
+      const back = { ...p, y: y + 6, h: h + 7, w: w+1.6, z: z - 3.5, d: 23, pitch: 14+2*Math.cos(x), rotation:Math.sin(x)*1.5 };
       return [{ ...back, mesh: () => seatPad(back, true, fine, true) }];
     }
-    if (z === 47 && h === 36) return [{ ...p, shape: 'cushion', y: y + 9, d: 16, h: 38, rotation: -Math.sign(x) * 9, pitch: 18 }];
+    if (z === 47 && h === 36) {
+      const pillow={...p, y:y+20, z:43, d:23, h:43, rotation:-Math.sign(x)*15,pitch:18};
+      const accent=[accentCushion(pillow,fine)];
+      if (id==='corner-sofa' && p.color===C.fabricGreen) {
+        const second={...pillow,color:C.linen,w:47,h:30,x:x*.61,z:44,y:y+27,rotation:7,pitch:15};
+        accent.push(accentCushion(second,fine,true));
+      }
+      return accent;
+    }
     if (w === 18) return [{ ...p, mesh: () => arm(p, fine) }];
     if (d === 20) return [{ ...p, h: h - 10, radius: 7 }];
     if (h === 22) return [{ ...p, z: 14, h: 20, radius: 5 }, rbox(x, y, 10.5, w - 7, d - 7, 4, C.darkWood, 1.2)];
@@ -245,10 +255,12 @@ export function seating(id: string, p: Part, fine: boolean, side: number): Model
         ],
       },
     ];
+  if (id==='bar-stool' && p.shape==='prism') return [{...p,color:C.brass},cyl(0,0,22.5,7.4,7.4,4,C.brass)];
+  if (id==='bar-stool' && p.shape==='cylinder' && z>0) return [{...p,color:C.blackMetal}];
   if (id === 'bar-stool' && p.color === C.leather) return stool(p, side);
   if (id === 'bar-stool' && p.z === 0)
     return [
-      lathe(x, y, 0, 36, 36, 3, C.chrome, [
+      lathe(x, y, 0, 36, 36, 3, C.blackMetal, [
         [0, 0],
         [0.49, 0],
         [0.5, 0.17],
@@ -271,13 +283,10 @@ export function seating(id: string, p: Part, fine: boolean, side: number): Model
     }
     return [pad(d < h)];
   }
-  if (id === 'chair' && p.shape === 'box' && z === 42) {
-    return [{ ...p, mesh: () => tableEdge(p, fine, false) }, ...[-1, 1].map((s) => rbox(s * 15, 1, 37.5, 2, 37, 5, C.darkWood, 0.8))];
-  }
   if (id === 'dining-table' && p.shape === 'box' && z === 63)
     return [-1, 1].flatMap((s) => [rbox(0, s * 33, 63, 136, 3, 8, C.oak, 0.6), rbox(s * 66, 0, 63, 3, 65, 8, C.oak, 0.6)]);
   if (tables.has(id) && w >= 45 && d >= 40 && h >= 2 && h <= 4 && z > 30)
-    return [{ ...p, mesh: () => tableEdge(p, fine, p.shape === 'cylinder') }];
+    return [{ ...p, ...(p.color===C.oak?{color:plank,finish:'wood' as const}:{}),mesh: () => tableEdge(p, fine, p.shape === 'cylinder') }];
   if (splayed.has(id) && p.shape === 'lathe' && w <= 7 && z === 0) return [{ ...p, mesh: () => leg(p, fine) }];
   if (['office-chair', 'file-cabinet'].includes(id) && p.shape === 'sphere' && w === 5) {
     return [
@@ -309,26 +318,4 @@ export function seating(id: string, p: Part, fine: boolean, side: number): Model
         ],
       },
     ];
-  if (id === 'chair' && p.pitch) {
-    const pieces: ModelPart[] = [];
-    for (const s of [-1, 1]) {
-      const rail = rbox(s * 16, -18, 39, 3, 3, 28, C.darkWood, 1);
-      pieces.push({
-        ...rail,
-        mesh: () =>
-          pipe(
-            [
-              [s * 15, -16, 39],
-              [s * 15, -17, 48],
-              [s * 15, -18.7, 58],
-              [s * 15, -19, 68],
-            ],
-            1.5,
-            fine,
-          ),
-      });
-    }
-    pieces.push({ ...p, h: 26, z: 64, y: -21.4, pitch: 7 });
-    return pieces;
-  }
 }

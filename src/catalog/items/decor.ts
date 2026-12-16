@@ -44,6 +44,19 @@ export const DECOR_ITEMS: CatalogItem[] = [
     rbox(-8, 0, 58, 9, 5, 5, C.leafDark, 2.4),
     lathe(-11, 0, 58, 5, 5, 16, C.leafDark, [[0, 0], [0.5, 0], [0.5, 0.85], [0.3, 0.97], [0, 1]]),
   ]),
+  item('eucalyptus-vase', 'Eukalyptus in Keramikvase', 'decor', [44,44,56], [
+    lathe(0,0,0,19,19,22,'#686358',[[0,0],[.31,0],[.4,.04],[.49,.21],[.5,.47],[.46,.65],[.27,.83],[.215,.91],[.22,1],[.174,1],[.172,.84],[0,.4]],{finish:'ceramic'}),
+    ...Array.from({length:6},(_,i)=>ball(Math.cos(i*2.4)*10,Math.sin(i*2.4)*10,23+3*i,12,10,16,C.leaf)),
+  ], {elevation:75}),
+  item('coffee-tray','Holztablett mit Kerze und Tasse','decor',[41,24,16],[
+    rbox(0,0,0,41,24,1.9,C.walnut,.82),
+    cyl(-10,1,1.9,13,13,1.3,C.ceramic),
+    lathe(-10,1,3.2,9,9,8,'#cab698',[[0,0],[.36,0],[.45,.2],[.5,1],[.46,1],[.44,.86],[0,.8]],{finish:'ceramic'}),
+    cyl(-10,1,10,8,8,.09,'#492314'),
+    cyl(11,-3,1.9,9,9,13,'#674834',{finish:'screen'}),
+    cyl(11,-3,14.9,8.3,8.3,.25,C.linen),cyl(11,-3,15.1,.3,.3,.9,C.black),
+    cyl(2,5,1.9,7.5,7.5,6.6,C.potGrey),cyl(2,5,8.5,7,7,.2,C.linen),
+  ],{elevation:42}),
   item('vase-branches', 'Vase mit Zweigen', 'decor', [40, 40, 120], [
     lathe(0, 0, 0, 24, 24, 50, C.ceramic, [[0, 0], [0.32, 0], [0.48, 0.2], [0.5, 0.45], [0.3, 0.8], [0.18, 0.92], [0.22, 1], [0, 1]]),
     ...[-14, -5, 6, 15].map((pitch, i) => cyl(0, 0, 48, 0.9, 0.9, 60 - i * 5, C.bark, { pitch, rotation: i * 50 })),

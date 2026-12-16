@@ -36,6 +36,8 @@ export function fixedShadows(lamps: readonly FloorLamp[], budget: LampBudget): F
   const chosen: FloorLamp[] = [];
   for (const entry of [...lamps].sort((a,b) => score(b) - score(a))) {
     if (chosen.length >= budget.lamps) break;
+    // Keep all distributed samples instead of collapsing a strip to a spot.
+    if (entry.lamp.linear && !entry.outside) continue;
     if (isSpotLamp(entry.lamp) && spots++ >= budget.spots) continue;
     chosen.push(entry);
   }

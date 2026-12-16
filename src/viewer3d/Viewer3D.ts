@@ -9,6 +9,7 @@ import { type Floor, type Id, type Project, SURROUNDING_KINDS } from '../model/t
 import type { Vec2 } from '../utils/vec2';
 import { FOLD_RIG, type FoldRigData, FurnitureLibrary, JOINED_OBJECT_IDS, OBJECT_IDS, applyFold } from './furniture';
 import { objectContains } from '../catalog/placement';
+import { Horizon } from './horizon';
 import { windowReflections } from './windowReflections';
 import { MirrorReflections } from './mirrors';
 import { boundsOf, type Bounds } from '../utils/geometry';
@@ -228,6 +229,7 @@ export class Viewer3D {
   private readonly controls: OrbitControls;
   private readonly materials: Materials;
   private readonly lighting: SceneLighting;
+  private readonly horizon = new Horizon();
   private readonly ground: THREE.Mesh;
   /** The flat ground plane (no terrain); the sloped ground replaces it while the project has a terrain. */
   private readonly flatGround: THREE.BufferGeometry;
@@ -525,6 +527,7 @@ export class Viewer3D {
     this.furniture.dispose();
     this.surfaces.dispose();
     this.textures.dispose();
+    this.horizon.dispose();
     this.lighting.dispose();
     this.post?.dispose();
     this.realisticGround?.dispose();
@@ -1244,6 +1247,7 @@ export class Viewer3D {
       this.notifyProgress(5,'Haus und Grundstück aufbauen');
     }
     this.lighting.configure(this.mode, state.timeOfDay, state.theme);
+    this.updateHorizon();
     const lampsOn = this.lampsOn;
     this.roomLight.update(this.lighting.current.daylight, lampsOn);
     // Lamp shades glow brightly when on, so the bloom catches them; ceilings get less self-light at night
@@ -1450,6 +1454,10 @@ export class Viewer3D {
   /** Quality in use right now (shown next to "Auto" in the settings). */
   get activeQuality(): QualityLevel {
     return this.qualityLevel;
+  }
+
+  private updateHorizon(): void {
+    this.horizon.update(this.scene, this.planBounds(true), this.presentation, this.lighting.current.daylight, () => this.requestRender());
   }
 
   /** Area of the house in the plan: walls of all floors (the garden is only included for the sun's shadows). */
@@ -1665,6 +1673,7 @@ export class Viewer3D {
     }
     this.updateLamps(this.lampsOn ? shadows : undefined);
     this.lighting.fitTo(this.planBounds(true));
+    this.updateHorizon();
     if (this.walk.isActive) this.walk.updateWorld(project);
     if (this.vr.isActive) this.vr.updateWorld(project);
     this.updateVRShading();

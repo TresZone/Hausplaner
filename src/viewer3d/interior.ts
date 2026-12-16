@@ -13,7 +13,9 @@ export const surfaceFinishes: Readonly<Partial<Record<string, FinishMap>>> = {
   'carpet-beige': { name: 'cutPile', repeat: 0.61, bump: 1.15, roughness: 1, max: 512 },
   marble: { name: 'calacatta', repeat: 2.23, bump: 0.34, roughness: 1, max: 1024 },
 };
+export const plank = '#c99e77';
 const finishes: Record<string, FinishMap> = {
+  plank: { name: 'oakPlanks', repeat: 1.55, bump: .65, roughness: .61, max: 1024 },
   ash: { name: 'ash', repeat: 1, bump: 0.52, roughness: 0.8, max: 1024 },
   smoked: { name: 'smoked', repeat: 1, bump: 0.5, roughness: 0.8, max: 1024 },
   chenille: { name: 'chenille', repeat: 0.395, bump: 0.74, roughness: 0.78, max: 1024 },
@@ -34,6 +36,7 @@ const finishes: Record<string, FinishMap> = {
 };
 export function finishMap(finish: Finish, color: string): FinishMap | undefined {
   if (finish === 'wood') {
+    if (color === plank) return finishes.plank;
     if (color === C.bark) return undefined;
     if (color === C.wood) return finishes.ash;
     if (color === C.lightWood) return finishes.maple;

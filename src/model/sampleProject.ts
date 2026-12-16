@@ -232,6 +232,8 @@ function createGroundFurniture(): PlacedObject[] {
     place('range-hood', 1058.75, 43.25),
     place('kitchen-base', 1118.75, 48.25),
     place('wall-cabinet', 1128.75, 35.75),
+    place('led-task', 1128.75, 43),
+    place('coffee-machine', 848, 43),
     place('kitchen-island', 950, 230),
     place('bar-stool', 890, 300),
     place('bar-stool', 950, 300),
@@ -241,6 +243,9 @@ function createGroundFurniture(): PlacedObject[] {
     place('fruit-bowl', 950, 230, 0, { elevation: 92 }),
     // Essen
     place('dining-table', 1300, 230),
+    place('eucalyptus-vase', 1300, 230),
+    ...[1220,1380].map(x=>({...place('curtain',x,25),scale:{x:.36,y:1,z:.996}})),
+    {...place('led-cove',1300,36,0,{elevation:227}),scale:{x:2.1,y:1,z:1}},
     place('chair', 1260, 160),
     place('chair', 1340, 160),
     place('chair', 1260, 300, 180),
@@ -252,7 +257,7 @@ function createGroundFurniture(): PlacedObject[] {
     // Wohnen: corner sofa facing the TV, stove, reading corner
     place('tv-board', 731.25, 740, 270),
     place('corner-sofa', 1060, 735, 90),
-    place('rug', 890, 735, 90),
+    {...place('rug', 904, 727, 90),scale:{x:1.55,y:1.52,z:1.55}},
     place('coffee-table', 880, 735, 90),
     place('fireplace-stove', 1420, 959.25, 180),
     place('armchair', 1300, 880, 200),
@@ -262,7 +267,12 @@ function createGroundFurniture(): PlacedObject[] {
     place('plant-large', 760, 560),
     place('ceiling-lamp', 950, 735),
     place('ceiling-lamp', 1300, 780),
-    place('picture', 1100, 980.25, 180),
+    place('coffee-tray', 880, 735, 98),
+    ...[1015,1075,1135].map(x=>place('acoustic-oak',x,980,180)),
+    place('picture', 1075, 976.8, 180),
+    ...[827,972,1185,1352].map(x=>({...place('curtain',x,975,180),scale:{x:.23,y:1,z:.996}})),
+    {...place('led-cove',1090,964,180,{elevation:227}),scale:{x:4.6,y:1,z:1}},
+    {...place('led-cove',715,244,270,{elevation:227}),scale:{x:3.64,y:1,z:1}},
   ];
 }
 

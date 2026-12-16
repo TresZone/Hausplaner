@@ -1,4 +1,4 @@
-import { box, C, cyl, disc, lathe } from '../catalog/parts';
+import { box, C, disc } from '../catalog/parts';
 import type { CatalogItem, Part } from '../catalog/types';
 
 // Millimetre details belong to the visit mesh only. Use the existing fronts
@@ -54,38 +54,6 @@ function oven(p: Part): Part[] {
 
 export function visitParts(item: CatalogItem): readonly Part[] {
   const id = item.id.split(/[+|]/)[0]!;
-  if (id === 'pendant-lamp') {
-    return [
-      ...item.parts.filter((p) => p.shape !== 'lathe'),
-      // Hollow rolled lip, cable ferrule and ceiling rose
-      lathe(0, 0, 5, 40, 40, 27, C.blackMetal, [
-        [0.5, 0],
-        [0.5, 0.04],
-        [0.48, 0.12],
-        [0.36, 0.42],
-        [0.17, 0.82],
-        [0.12, 0.97],
-        [0.1, 1],
-        [0, 1],
-        [0, 0.94],
-        [0.103, 0.94],
-        [0.15, 0.8],
-        [0.34, 0.4],
-        [0.46, 0.1],
-        [0.48, 0],
-        [0.5, 0],
-      ]),
-      cyl(0, 0, 32, 5, 5, 4, C.brass),
-      cyl(0, 0, 87, 12, 12, 3, C.blackMetal),
-      lathe(0, 0, 4.9, 40, 40, 0.65, C.brass, [
-        [0.475, 0],
-        [0.5, 0],
-        [0.5, 1],
-        [0.475, 1],
-        [0.475, 0],
-      ]),
-    ];
-  }
   if (!['stove', 'fridge', 'kitchen-row', 'range-hood', 'tall-oven', 'fridge-side-by-side'].includes(id)) return item.parts;
   const out: Part[] = [];
   for (const p of item.parts) {
