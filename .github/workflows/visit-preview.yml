@@ -1,0 +1,34 @@
+name: Check realistic visit in Chromium
+on:
+  push:
+    branches: [codex/realistische-hausbesichtigung]
+    paths:
+      - 'tools/visit-preview.mjs'
+      - '.github/workflows/visit-preview.yml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: [day, night, phone]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-fund --no-audit playwright-core@1.54.2
+      - name: Render sample and check the frames
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" VISIT_THUMBNAILS=1 node tools/visit-preview.mjs ${{ matrix.scene }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visit-${{ matrix.scene }}
+          path: rendered/
+          retention-days: 5
