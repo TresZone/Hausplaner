@@ -1,3 +1,4 @@
+import { readDesign } from '../catalog/design';
 import { UNKNOWN_ITEM, findCatalogItem } from '../catalog/catalog';
 import { isPlaceholderId } from '../catalog/items/placeholder';
 import { isHexColor, objectItem } from '../catalog/objectItem';
@@ -107,6 +108,8 @@ const migrations: Record<number, Migration> = {
         )
       : data.floors,
   }),
+  // Version 18 adds optional finishes to placed furniture.
+  17: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -638,6 +641,7 @@ function readObject(
   const color = placeholder && isHexColor(value.color) ? value.color.toLowerCase() : undefined;
   const mirrored = value.mirrored === true;
   const item = objectItem({ catalogId: value.catalogId, mirrored, ...(stair ? { stair } : {}) });
+  const design = readDesign(findCatalogItem(value.catalogId), value.design);
   // Stairs reach the floor above: without a stored height factor they follow the floor height
   const stairZ = item.stair ? floorHeight / item.height : 1;
   const id = uniqueId(value.id, 'object', ids);
@@ -661,6 +665,7 @@ function readObject(
       ...(color ? { color } : {}),
       ...(stair ? { stair } : {}),
       ...(item.openSides && isOpenSides(value.openSides) ? { openSides: value.openSides } : {}),
+      ...(design ? { design } : {}),
       ...(item.foldable && value.folded === true ? { folded: true } : {}),
     },
   ];

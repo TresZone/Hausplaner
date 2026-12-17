@@ -74,6 +74,8 @@ export type Finish =
   | 'water';
 
 export interface Part {
+  /** Optional override for generated details, e.g. a dark joint behind a painted front. */
+  readonly zone?: import('../model/types').FurnitureZone | 'fixed';
   readonly shape: PartShape;
   /** Center of the part in the plan (cm). */
   readonly x: number;
@@ -187,6 +189,8 @@ export interface Seat {
 }
 
 export interface CatalogItem {
+  /** Resolved by objectItem. Keep raw part colors intact for detail generators. */
+  readonly design?: import('../model/types').FurnitureDesign;
   readonly id: string;
   readonly name: string;
   readonly category: CategoryId;

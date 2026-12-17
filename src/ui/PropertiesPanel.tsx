@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { FurnitureDesignPicker } from './FurnitureDesignPicker';
 import { findCatalogItem } from '../catalog/catalog';
 import { objectItem } from '../catalog/objectItem';
 import { PLACEHOLDER_COLOR, isPlaceholderId } from '../catalog/items/placeholder';
@@ -532,6 +533,7 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
   return (
     <>
       <h2>{single ? (single.label ? `${single.label}` : objectItem(single).name) : `${objects.length} Möbel`}</h2>
+      <FurnitureDesignPicker services={services} objects={objects} />
       {placeholders && <PlaceholderFields services={services} objects={objects} />}
       {!custom && (
         <>

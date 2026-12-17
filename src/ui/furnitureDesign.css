@@ -1,0 +1,130 @@
+.design-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.design-picker button {
+  min-width: 0;
+  padding: 4px;
+  font-size: 13px;
+}
+.design-picker button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 0.5px var(--accent);
+}
+.design-picker .design-scope {
+  line-height: 1.3;
+  color: var(--accent);
+  font-weight: 550;
+}
+.design-styles,
+.design-samples,
+.design-profiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.design-picker .design-styles button {
+  position: relative;
+  flex-direction: column;
+  gap: 4px;
+  padding: 3px 3px 6px;
+  font-weight: 550;
+  font-size: 12px;
+}
+.design-image {
+  display: block;
+  background: linear-gradient(165deg, #fbfaf6, #e8e4de);
+  width: 100%;
+  max-height: 54px;
+  border-radius: 5px;
+}
+.design-styles i {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--accent-text);
+  background: var(--accent);
+}
+.design-row,
+.design-custom {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.design-row select {
+  min-width: 0;
+  height: var(--touch);
+  flex: 1;
+  background-color: var(--surface);
+}
+.design-row button {
+  width: var(--touch);
+}
+.design-status {
+  font-size: 13px;
+  color: var(--muted);
+  margin: -4px 0 -3px;
+}
+.design-picker .design-samples button {
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.design-chip {
+  width: 100%;
+  height: 21px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #0001;
+}
+.design-chip.wood {
+  background-image:
+    repeating-linear-gradient(5deg, #39190120, transparent 1px, transparent 4px, #fff2 5px),
+    repeating-linear-gradient(-2deg, #39190115, transparent 3px);
+}
+.design-chip.fabric {
+  background-image:
+    repeating-linear-gradient(90deg, #fff2, transparent 1px, transparent 3px),
+    repeating-linear-gradient(0deg, #0002, transparent 1px, transparent 3px);
+}
+.design-chip.metal,
+.design-chip.chrome,
+.design-chip.steel {
+  background-image: linear-gradient(115deg, #0003, #fff7 38%, transparent 53%, #0002 70%, #fff5);
+}
+.design-chip.stone {
+  background-image: linear-gradient(
+    147deg,
+    #fff1,
+    transparent 28%,
+    #715d4836 30%,
+    transparent 35%,
+    #fff2 66%,
+    #80684926 69%,
+    transparent 78%
+  );
+}
+.design-custom {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+}
+.design-custom input[type='color'] {
+  width: var(--touch);
+  height: var(--touch);
+  cursor: pointer;
+  padding: 3px;
+}
+.design-custom code {
+  margin-left: auto;
+  font-size: 12px;
+}

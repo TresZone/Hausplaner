@@ -65,7 +65,7 @@ export function visitParts(item: CatalogItem): readonly Part[] {
       continue;
     }
     if (p.color === C.metal && w === 59 && d === 1) {
-      out.push({ ...p, color: enamel, ...glass });
+      out.push({ ...p, color: enamel, ...glass, zone: 'appliance' });
       for (const sign of [-1, 1]) out.push(box(x + sign * 29.12, front, z, 0.58, 0.21, h, C.metal));
       for (let i = 0; i < 3; i++) out.push(box(x, front + 0.04, z + h - 1 - i * 0.52, 54, 0.12, 0.24, '#353a3f'));
       continue;

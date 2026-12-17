@@ -72,7 +72,7 @@ function island(p: Part, fine: boolean): ModelPart[] {
   if (d===2 && p.color===C.offWhite) {
     const panel = {...p,color:ash,...timber,h:h-.55,z:z+.23};
     return [
-      {...p,color:reveal,radius:.26},
+      {...p,color:reveal,radius:.26,zone:'fixed'},
       {...panel,mesh:()=>flutes(panel,fine)},
       rbox(x,y+1.6,z+h-1.6,Math.min(w*.6,43),1.95,1.35,bronze,.26,brass),
     ];

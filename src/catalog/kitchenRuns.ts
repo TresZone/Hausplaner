@@ -1,6 +1,7 @@
 import type { Id, PlacedObject } from '../model/types';
 import { type AxisRect, type UnionArea, unionOfRects } from '../utils/rectUnion';
 import { type Vec2, rotate } from '../utils/vec2';
+import { designPart } from './design';
 import { objectItem } from './objectItem';
 import { localToPlan } from './placement';
 import type { CatalogItem, Part, PartRole } from './types';
@@ -70,7 +71,7 @@ function unitOf(object: PlacedObject): Unit | null {
         { x: part.x + part.w / 2, y: part.y + part.d / 2 },
         { x: part.x - part.w / 2, y: part.y + part.d / 2 },
       ].map((corner) => localToPlan(object, corner));
-    const first = parts[0]!;
+    const first = designPart(item, parts[0]!);
     pieces[role] = {
       rects: parts.map(corners),
       bottom: object.elevation + Math.min(...parts.map((part) => part.z)) * object.scale.z,
@@ -106,7 +107,7 @@ function touching(a: AxisRect, b: AxisRect): boolean {
 function connected(a: Unit, b: Unit, role: PartRole): boolean {
   const pa = a.pieces[role];
   const pb = b.pieces[role];
-  if (!pa || !pb || pa.color !== pb.color || !squareTo(a.object.rotation, b.object.rotation)) return false;
+  if (!pa || !pb || pa.color !== pb.color || pa.finish !== pb.finish || !squareTo(a.object.rotation, b.object.rotation)) return false;
   if (Math.abs(pa.top - pb.top) > JOIN_HEIGHT_TOLERANCE) return false;
   if (role === 'plinth' && Math.abs(pa.bottom - pb.bottom) > 1) return false;
   const angle = (a.object.rotation * Math.PI) / 180;

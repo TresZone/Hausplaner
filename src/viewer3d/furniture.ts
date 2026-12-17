@@ -1,4 +1,5 @@
-import { modelParts } from './modelParts';
+import { catalogBase, designItem, designPart, samples } from '../catalog/design';
+import { designedModel } from './designModels';
 import type { ModelPart } from './seating';
 import { C } from '../catalog/parts';
 import { beddingCover, pillow, tailoredParts, textileGeometry } from './textiles';
@@ -137,6 +138,7 @@ interface LibraryOptions {
  * high even with many chairs or plants.
  */
 export class FurnitureLibrary {
+  private designsSinceTrim = 0;
   private readonly templates = new Map<string, TemplatePiece[]>();
   private readonly materials = new Map<string, THREE.MeshStandardMaterial>();
   private readonly selectionMaterial = new THREE.LineBasicMaterial({ color: SELECTION_COLOR });
@@ -182,7 +184,7 @@ export class FurnitureLibrary {
       // Folding tables get their own model with hinges, so each one can fold on its own
       const catalog = findCatalogItem(object.catalogId);
       if (catalog.foldable && catalog.fit) {
-        group.add(this.foldRig(object, catalog));
+        group.add(this.foldRig(object, designItem(catalog, object.design)));
         continue;
       }
       const item = joins.items.get(object.id) ?? objectItem(object);
@@ -192,7 +194,7 @@ export class FurnitureLibrary {
       let key = this.options.finishSize && (x !== 1 || y !== 1 || z !== 1) ? `${item.id}|${x},${y},${z}` : item.id;
       if (this.options.finishSize && item.light && (object.brightness ?? 1) !== 1) key += '|light=' + object.brightness;
       // Explicitly placed tableware wins over automatic decoration.
-      if (this.options.furnished && ['coffee-table','coffee-table-round','dining-table','round-table','kitchen-island','sideboard'].includes(item.id)
+      if (this.options.furnished && ['coffee-table','coffee-table-round','dining-table','round-table','kitchen-island','sideboard'].includes(catalogBase(item))
         && objects.some(o => o!==object && Math.abs(o.elevation-object.elevation-item.height*z)<2 && objectContains(object,o.position)))
         key += '|occupied';
       const entry = byItem.get(key) ?? { item, list: [] };
@@ -249,7 +251,38 @@ export class FurnitureLibrary {
     this.selectionMaterial.dispose();
   }
 
+  // The color picker can produce unbounded variants. Once all visible floors
+  // are attached, reclaim unused designs in batches. Materials can still be
+  // shared with the original catalogue, another floor or a joined worktop.
+  trimDesigns(content: THREE.Object3D): void {
+    if (this.designsSinceTrim < 12) return;
+    this.designsSinceTrim = 0;
+    const liveGeometry = new Set<THREE.BufferGeometry>();
+    const liveMaterials = new Set<THREE.Material>();
+    content.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      if (node.userData[SHARED_GEOMETRY]) liveGeometry.add(node.geometry);
+      if (Array.isArray(node.material)) node.material.forEach(m => liveMaterials.add(m));
+      else liveMaterials.add(node.material);
+    });
+    for (const [key, pieces] of this.templates) {
+      if (key.includes('|design=') && !pieces.some(p => liveGeometry.has(p.geometry))) {
+        for (const p of pieces) p.geometry.dispose();
+        this.templates.delete(key);
+      } else {
+        for (const p of pieces) liveMaterials.add(p.material);
+      }
+    }
+    for (const [key, material] of this.materials) {
+      if (liveMaterials.has(material)) continue;
+      this.textures?.release(material);
+      material.dispose();
+      this.materials.delete(key);
+    }
+  }
+
   private clear(): void {
+    this.designsSinceTrim = 0;
     for (const pieces of this.templates.values()) for (const piece of pieces) piece.geometry.dispose();
     for (const material of this.materials.values()) {
       this.textures?.release(material);
@@ -382,11 +415,12 @@ export class FurnitureLibrary {
     const groups = new Map<string, { part: Part; geometries: THREE.BufferGeometry[] }>();
     const parts = this.options.finishSize ? tailoredParts(item,visitParts(item),!!this.options.furnished) : item.parts;
     const cover = this.options.finishSize ? beddingCover(item, parts) : undefined;
-    const model: readonly ModelPart[] = this.options.finishSize ? modelParts(item, parts, this.options.detailed) : parts;
+    const model: readonly ModelPart[] = designedModel(item, parts, !!this.options.finishSize, this.options.detailed);
     const partsToDraw: readonly ModelPart[] = this.options.furnished && !keyId.endsWith('|occupied') ? [...model, ...dressing(item)] : model;
-    for (const part of partsToDraw) {
+    for (const source of partsToDraw) {
+      const part = designPart(item, source);
       const drum = this.options.finishSize && part.glow && part.color === C.shade &&
-        (part.shape === 'lathe' && part.h >= 20 && !!part.mesh);
+        (part.shape === 'lathe' && part.h >= 20 && !!source.mesh);
       // Keep luminous cloth separate from the much brighter bare bulb,
       // even if a ceiling lamp or a light strip was instantiated first.
       const diffuser = this.options.finishSize && part.glow && item.id.split('|')[0] === 'ceiling-lamp';
@@ -395,9 +429,9 @@ export class FurnitureLibrary {
       const crown = this.options.finishSize && part.shape === 'sphere' && partFinish(part) === 'plant'
         && part.w > 6 && part.d > part.w * .6 && !part.pitch;
       const chairBack = this.options.finishSize && item.id.split('|')[0] === 'chair' && part.shape === 'box' && part.pitch;
-      const geometry = part.mesh ? part.mesh() : crown ? foliage(part, this.options.detailed)
-        : textileGeometry(part, cover, this.options.detailed) ??
-          partGeometry(part, realistic && this.options.detailed, !!this.options.finishSize, !!chairBack);
+      const geometry = source.mesh ? source.mesh() : crown ? foliage(source, this.options.detailed)
+        : textileGeometry(source, cover, this.options.detailed) ??
+          partGeometry(source, realistic && this.options.detailed, !!this.options.finishSize, !!chairBack);
       if (this.options.finishSize) {
         const finish = partFinish(part);
         if (finish === 'fabric' || finish === 'leather' || finish === 'plant') {
@@ -433,6 +467,7 @@ export class FurnitureLibrary {
       const castShadow = (part.opacity ?? 1) >= 1 && !item.light;
       pieces.push({ geometry: merged, material: this.material(key, part, power), castShadow });
     }
+    if (item.design) this.designsSinceTrim++;
     this.templates.set(keyId, pieces);
     return pieces;
   }
@@ -570,6 +605,7 @@ export class FurnitureLibrary {
           owner.normalScale.setScalar(.68);
           owner.color.set(part.color);
           if (surface.tint) owner.color.multiplyScalar(2.6);
+          else if (part.color === samples.basalt.color || part.color === samples.stone.color) owner.color.multiplyScalar(1.6);
           else owner.color.set('#ffffff');
           owner.roughness = 1.04;
           owner.needsUpdate = true;

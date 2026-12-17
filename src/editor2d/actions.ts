@@ -1,4 +1,6 @@
 import { replaceProjectCommand } from '../io/claudeExchange';
+import type { FurnitureDesign } from '../model/types';
+import { isKitchenUnit, readDesign } from '../catalog/design';
 import { findCatalogItem } from '../catalog/catalog';
 import { isPlaceholderId } from '../catalog/items/placeholder';
 import { isHexColor, objectItem } from '../catalog/objectItem';
@@ -687,6 +689,33 @@ export function setFolded(services: EditorServices, ids: readonly Id[], folded: 
       .map((object) => [object.id, { folded: value }]),
   );
   if (changes.size > 0) services.project.execute(updateObjects(floor, changes, folded ? 'Zuklappen' : 'Aufklappen'));
+}
+
+// A second kitchen or a fridge in the pantry should keep its own look.
+export function kitchenSelection(floor: Floor, objects: readonly PlacedObject[]) {
+  if (!objects.length || !objects.every(o => isKitchenUnit(findCatalogItem(o.catalogId)))) return;
+  const room = floor.rooms.find(r => objects.every(o => pointInPolygon(o.position, r.polygon)));
+  if (!room && floor.rooms.length) return;
+  const ids = floor.objects
+    .filter(o => isKitchenUnit(findCatalogItem(o.catalogId)) && (!room || pointInPolygon(o.position, room.polygon)))
+    .map(o => o.id);
+  return { ids, inRoom: !!room };
+}
+
+// A preset replaces the existing choices. Individual edits preserve every
+// other surface, including different overrides within a multi-selection.
+export function setFurnitureDesign(
+  services: EditorServices, ids: readonly Id[], change: FurnitureDesign, replace = false,
+): void {
+  const floor = activeFloor(services);
+  const selected = new Set(ids);
+  const changes = new Map<Id, Partial<ObjectProps>>();
+  for (const object of floor.objects) {
+    if (!selected.has(object.id)) continue;
+    const design = readDesign(findCatalogItem(object.catalogId), replace ? change : {...object.design, ...change});
+    if (JSON.stringify(design) !== JSON.stringify(object.design)) changes.set(object.id, {design});
+  }
+  if (changes.size) services.project.execute(updateObjects(floor, changes, 'Möbeldesign ändern'));
 }
 
 /** Leaves out the side panels of open shelves and wardrobes (null = both panels again). */

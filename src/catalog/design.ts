@@ -1,0 +1,317 @@
+import type { FrontProfile, FurnitureDesign, FurnitureStyle, FurnitureZone } from '../model/types';
+import { C, partFinish } from './parts';
+import type { CatalogItem, Finish, Part } from './types';
+
+type Sample = { name: string; color: string; finish: Finish };
+const sample = (name: string, color: string, finish: Finish): Sample => ({ name, color, finish });
+export const samples = {
+  pearl: sample('Porzellan', '#f4f1e9', 'lacquer'),
+  sand: sample('Sand', '#c4b29b', 'lacquer'),
+  fog: sample('Kiesel', '#92958f', 'lacquer'),
+  graphite: sample('Graphit', '#35393d', 'lacquer'),
+  sage: sample('Salbei', '#879880', 'lacquer'),
+  pine: sample('Tanne', '#34534e', 'lacquer'),
+  ocean: sample('Tintenblau', '#304862', 'lacquer'),
+  clay: sample('Ton', '#aa6249', 'lacquer'),
+  ash: sample('Ahorn', C.lightWood, 'wood'),
+  oak: sample('Eiche', C.oak, 'wood'),
+  walnut: sample('Nussbaum', C.walnut, 'wood'),
+  smoked: sample('Räuchereiche', C.darkWood, 'wood'),
+  marble: sample('Marmor', C.marble, 'stone'),
+  stone: sample('Kalkstein', '#d2cabc', 'stone'),
+  basalt: sample('Basalt', '#45494a', 'stone'),
+  brass: sample('Messing', C.brass, 'chrome'),
+  chrome: sample('Chrom', C.chrome, 'chrome'),
+  bronze: sample('Bronze', '#976845', 'metal'),
+  steel: sample('Edelstahl', C.metal, 'steel'),
+  black: sample('Schwarz', C.blackMetal, 'plastic'),
+  linen: sample('Leinen', C.linen, 'fabric'),
+  tweed: sample('Tweed', C.fabricGrey, 'fabric'),
+  boucle: sample('Bouclé', '#dfcba6', 'fabric'),
+  moss: sample('Moos', C.fabricGreen, 'fabric'),
+  rust: sample('Rostrot', C.fabricRust, 'fabric'),
+  velvet: sample('Samtblau', C.velvet, 'fabric'),
+  petrol: sample('Petrol', '#275358', 'fabric'),
+  leather: sample('Cognac', '#a7653f', 'leather'),
+  hide: sample('Espresso', '#523b34', 'leather'),
+  ivory: sample('Elfenbein', '#f4efdf', 'ceramic'),
+  slate: sample('Schiefer', '#525353', 'ceramic'),
+  jade: sample('Jade', '#7e9e92', 'ceramic'),
+  terra: sample('Terrakotta', '#b26a4c', 'terracotta'),
+  blush: sample('Rosé', '#d1aa98', 'ceramic'),
+  blue: sample('Kobalt', '#425d83', 'ceramic'),
+};
+export type SampleId = keyof typeof samples;
+
+interface Collection {
+  name: string;
+  profile: FrontProfile;
+  colors: Record<FurnitureZone, SampleId>;
+}
+export const collections: Record<FurnitureStyle, Collection> = {
+  nordic: {
+    name: 'Nordisch',
+    profile: 'plain',
+    colors: {
+      body: 'ash',
+      top: 'marble',
+      trim: 'steel',
+      textile: 'boucle',
+      accent: 'moss',
+      appliance: 'pearl',
+      ceramic: 'ivory',
+    },
+  },
+  country: {
+    name: 'Landhaus',
+    profile: 'frame',
+    colors: {
+      body: 'sage',
+      top: 'oak',
+      trim: 'brass',
+      textile: 'linen',
+      accent: 'rust',
+      appliance: 'sand',
+      ceramic: 'jade',
+    },
+  },
+  loft: {
+    name: 'Loft',
+    profile: 'plain',
+    colors: {
+      body: 'graphite',
+      top: 'smoked',
+      trim: 'black',
+      textile: 'leather',
+      accent: 'tweed',
+      appliance: 'black',
+      ceramic: 'slate',
+    },
+  },
+  atelier: {
+    name: 'Atelier',
+    profile: 'fluted',
+    colors: {
+      body: 'walnut',
+      top: 'marble',
+      trim: 'bronze',
+      textile: 'petrol',
+      accent: 'boucle',
+      appliance: 'graphite',
+      ceramic: 'terra',
+    },
+  },
+  coast: {
+    name: 'Küste',
+    profile: 'frame',
+    colors: {
+      body: 'ocean',
+      top: 'stone',
+      trim: 'chrome',
+      textile: 'velvet',
+      accent: 'linen',
+      appliance: 'steel',
+      ceramic: 'blue',
+    },
+  },
+};
+
+export const profiles: Record<FrontProfile, string> = { plain: 'Glatt', frame: 'Rahmen', fluted: 'Rillen' };
+export const zones: Record<FurnitureZone, { name: string; options: SampleId[]; custom: Finish }> = {
+  body: {
+    name: 'Korpus',
+    options: ['ash', 'oak', 'walnut', 'smoked', 'pearl', 'sand', 'sage', 'pine', 'clay', 'ocean', 'fog', 'graphite'],
+    custom: 'lacquer',
+  },
+  top: {
+    name: 'Platte',
+    options: ['marble', 'stone', 'basalt', 'oak', 'walnut', 'smoked', 'pearl', 'sand', 'graphite'],
+    custom: 'lacquer',
+  },
+  textile: {
+    name: 'Bezug',
+    options: ['linen', 'boucle', 'tweed', 'moss', 'rust', 'velvet', 'petrol', 'leather', 'hide'],
+    custom: 'fabric',
+  },
+  accent: { name: 'Akzente', options: ['linen', 'boucle', 'tweed', 'moss', 'rust', 'velvet', 'petrol'], custom: 'fabric' },
+  trim: { name: 'Gestell & Details', options: ['steel', 'chrome', 'brass', 'black', 'bronze', 'pearl'], custom: 'lacquer' },
+  appliance: {
+    name: 'Geräte',
+    options: ['steel', 'black', 'graphite', 'pearl', 'sand', 'sage', 'ocean', 'clay', 'pine'],
+    custom: 'lacquer',
+  },
+  ceramic: { name: 'Keramik', options: ['ivory', 'slate', 'jade', 'terra', 'blush', 'blue'], custom: 'ceramic' },
+};
+export const zoneKeys = Object.keys(zones) as FurnitureZone[];
+export const catalogBase = (item: CatalogItem) => item.id.split(/[|+@]/)[0]!;
+export const isKitchenUnit = (item: CatalogItem) =>
+  item.category === 'kitchen' && !['bar-stool', 'wall-table', 'coffee-machine'].includes(catalogBase(item));
+
+const tables = new Set([
+  'coffee-table',
+  'coffee-table-round',
+  'table-pair',
+  'dining-table',
+  'round-table',
+  'table-oval',
+  'desk',
+  'standing-desk',
+  'wall-desk',
+  'wall-table',
+  'garden-table',
+  'bench',
+]);
+const cabinets = new Set([
+  'wardrobe',
+  'sideboard',
+  'nightstand',
+  'dresser',
+  'tv-board',
+  'bath-tall-cabinet',
+  'washbasin',
+  'washbasin-double',
+  'washbasin-vanity',
+  'file-cabinet',
+]);
+const beds = new Set(['boxspring-bed', 'double-bed', 'single-bed', 'bunk-bed', 'crib']);
+const softSeats = new Set(['sofa-2', 'sofa-3', 'corner-sofa', 'sofa-lounge', 'armchair', 'armchair-fabric']);
+const protectedFinishes = new Set<Finish>(['glass', 'mirror', 'plant', 'water', 'screen']);
+const ineligible = (item: CatalogItem) =>
+  item.category === 'stairs' || item.category === 'placeholder' || item.id === 'unknown';
+
+// Identify parts before tinting. Keep glass, food, displays, light emitters and foliage intact.
+export function zoneOf(item: CatalogItem, p: Part): FurnitureZone | undefined {
+  if (p.zone) return p.zone === 'fixed' ? undefined : p.zone;
+  if (ineligible(item) || p.glow || (p.opacity !== undefined && p.opacity < 1) || p.role === 'plinth') return;
+  const f = partFinish(p),
+    c = p.color,
+    id = catalogBase(item);
+  if (protectedFinishes.has(f) || c === C.bark || c === C.soil || c === C.fire) return;
+  if (p.role === 'worktop') return 'top';
+  const metal = f === 'chrome' || f === 'metal' || f === 'steel' || c === C.blackMetal;
+  if (tables.has(id) && ((p.d >= 32 && p.w >= 35 && p.h <= 6 && p.z > 20) || (id === 'wall-table' && c === C.oak)))
+    return 'top';
+  if (item.category === 'kitchen' && id !== 'bar-stool' && id !== 'wall-table') {
+    if (id === 'wall-shelf-kitchen') return f === 'wood' ? 'body' : metal ? 'trim' : undefined;
+    if (id === 'coffee-machine') return f === 'steel' ? 'appliance' : f === 'chrome' ? 'trim' : undefined;
+    if (id === 'kitchen-wine') return c === C.blackMetal ? 'appliance' : f === 'steel' ? 'trim' : undefined;
+    if (id === 'kitchen-island' && c === C.marble) return 'top';
+    if (f === 'wood' || f === 'lacquer') return 'body';
+    if (f === 'chrome') return 'trim';
+    if (c === C.metal && p.shape === 'prism' && p.hollow) return 'trim';
+    if (f === 'steel' || (c === C.blackMetal && p.d > 20 && p.h > 10)) return 'appliance';
+    return;
+  }
+  if (id === 'pool-round' || (id === 'bins' && p.w >= 50) || (id === 'robot-mower' && c === '#3d7d46')) return 'appliance';
+  if (id === 'picture') return f === 'wood' ? 'body' : undefined;
+  if (id === 'wall-clock') return c === C.blackMetal ? 'trim' : undefined;
+  if (id === 'piano') return c === C.black ? 'body' : c === C.brass ? 'trim' : undefined;
+  if (id.startsWith('wardrobe-open'))
+    return (f === 'wood' || f === 'lacquer') && p.shape === 'box' && !p.radius
+      ? 'body'
+      : f === 'chrome'
+        ? 'trim'
+        : undefined;
+  if (id.startsWith('plant-') || id === 'cactus' || id === 'planter') {
+    return f === 'ceramic' || f === 'stone' || f === 'terracotta' || f === 'lacquer' ? 'ceramic' : undefined;
+  }
+  if (id === 'office-chair' && c === C.darkGrey && p.w > 20) return 'textile';
+  if (f === 'fabric' || f === 'leather') {
+    if (c === C.pillow) return;
+    if (softSeats.has(id) && (p.pitch === 20 || p.pitch === 18 || p.pitch === 15 || c === C.towel)) return 'accent';
+    if (beds.has(id) && (p.shape === 'cushion' || (p.h <= 7 && p.d <= 80))) return 'accent';
+    if (c === C.rugEdge) return 'accent';
+    return 'textile';
+  }
+  if (f === 'ceramic' || f === 'terracotta') return 'ceramic';
+  if (item.category === 'lighting') return metal || c === C.white ? 'trim' : undefined;
+  if (id === 'washing-machine' || id === 'dryer') return f === 'lacquer' ? 'appliance' : metal ? 'trim' : undefined;
+  if (f === 'wood' || f === 'lacquer') return 'body';
+  if (metal || (tables.has(id) && c === C.darkGrey)) return 'trim';
+  if (item.category === 'utility' && f === 'paint' && p.w >= 20 && p.h >= 10) return 'appliance';
+  if (id === 'robot-vacuum' && c === C.darkGrey) return 'appliance';
+  return;
+}
+
+export function isFront(item: CatalogItem, p: Part) {
+  const id = catalogBase(item);
+  if (p.shape !== 'box' || p.pitch || p.rotation || p.role || p.h < 8 || Math.max(p.w, p.d) < 12 || Math.min(p.w, p.d) > 3.5)
+    return false;
+  if (item.category === 'kitchen') return p.color === C.offWhite && id !== 'coffee-machine';
+  return cabinets.has(id) && p.d === 2 && ['wood', 'lacquer'].includes(partFinish(p)) && p.y > 0;
+}
+
+const zoneCache = new WeakMap<CatalogItem, FurnitureZone[]>();
+export function availableZones(item: CatalogItem): FurnitureZone[] {
+  const old = zoneCache.get(item);
+  if (old) return old;
+  const found = new Set(item.parts.map((p) => zoneOf(item, p)));
+  const result = zoneKeys.filter((z) => found.has(z));
+  zoneCache.set(item, result);
+  return result;
+}
+export function hasProfiles(item: CatalogItem) {
+  return item.parts.some((p) => isFront(item, p));
+}
+
+export function frontProfile(design?: FurnitureDesign) {
+  return design?.profile ?? (design?.style && collections[design.style].profile);
+}
+function allowsLeather(item: CatalogItem) {
+  return !!item.seats && !beds.has(catalogBase(item));
+}
+export function choices(item: CatalogItem, zone: FurnitureZone) {
+  const options = zones[zone].options;
+  return zone === 'textile' && !allowsLeather(item) ? options.filter((key) => samples[key].finish !== 'leather') : options;
+}
+export function sampleFor(design: FurnitureDesign | undefined, zone: FurnitureZone, item: CatalogItem): string | undefined {
+  const id = design?.[zone] ?? (design?.style && collections[design.style].colors[zone]);
+  return zone === 'textile' && id === 'leather' && !allowsLeather(item) ? 'tweed' : id;
+}
+export function resolveSample(value: string, zone: FurnitureZone): Sample {
+  return value.startsWith('#') ? sample('Eigene Farbe', value, zones[zone].custom) : samples[value as SampleId];
+}
+
+const own = (map: object, key: unknown): key is string => typeof key === 'string' && Object.hasOwn(map, key);
+export function readDesign(item: CatalogItem, data: unknown): FurnitureDesign | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !availableZones(item).length) return;
+  const raw = data as Record<string, unknown>;
+  const style = own(collections, raw.style) ? (raw.style as FurnitureStyle) : undefined;
+  const result: Record<string, string> = {};
+  if (style) result.style = style;
+  if (own(profiles, raw.profile) && hasProfiles(item) && raw.profile !== frontProfile({ style }))
+    result.profile = raw.profile;
+  for (const zone of availableZones(item)) {
+    const value = raw[zone];
+    if (typeof value !== 'string') continue;
+    if (/^#[0-9a-f]{6}$/i.test(value)) result[zone] = value.toLowerCase();
+    else if (choices(item, zone).includes(value as SampleId) && value !== sampleFor({ style }, zone, item))
+      result[zone] = value;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+// Both plan and visit resolve finishes from the same semantic parts. This runs
+// after detailed models are generated so colors never disable a mesh generator.
+export function designPart(item: CatalogItem, p: Part): Part {
+  if (!item.design) return p;
+  const zone = zoneOf(item, p);
+  if (!zone || !availableZones(item).includes(zone)) return p;
+  const value = sampleFor(item.design, zone, item);
+  if (!value) return p;
+  const { color, finish } = resolveSample(value, zone);
+  return { ...p, color, finish };
+}
+
+const variants = new Map<string, CatalogItem>();
+export function designItem(item: CatalogItem, design: FurnitureDesign | undefined): CatalogItem {
+  if (!design) return item;
+  const id = item.id + '|design=' + [design.style, design.profile, ...zoneKeys.map((z) => design[z])].join(':');
+  let result = variants.get(id);
+  if (!result) {
+    result = { ...item, id, design };
+    if (variants.size >= 400) variants.clear();
+    variants.set(id, result);
+  }
+  return result;
+}

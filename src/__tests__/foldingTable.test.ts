@@ -74,7 +74,7 @@ describe('one folding table (Klapptisch)', () => {
   });
 
   it('saves the folded state and turns the old folded item of format 16 into the folding table', () => {
-    expect(MODEL_VERSION).toBe(17);
+    expect(MODEL_VERSION).toBeGreaterThanOrEqual(17);
     const s = services();
     const placed = placeCatalogItem(s, 'wall-table', { x: 0, y: 0 });
     setFolded(s, [placed.id], true);

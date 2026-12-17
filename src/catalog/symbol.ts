@@ -1,3 +1,4 @@
+import { designPart } from './design';
 import type { CatalogItem, Part } from './types';
 
 /**
@@ -5,7 +6,8 @@ import type { CatalogItem, Part } from './types';
  * are drawn on top of what they cover. Used by the plan and by the catalog thumbnails.
  */
 export function planParts(item: CatalogItem): Part[] {
-  return item.parts.filter((part) => !part.hideInPlan).sort((a, b) => a.z + a.h - (b.z + b.h));
+  const parts = item.design ? item.parts.map(p=>designPart(item,p)) : item.parts;
+  return parts.filter((part) => !part.hideInPlan).sort((a, b) => a.z + a.h - (b.z + b.h));
 }
 
 /** Mixes two hex colors (t = 0 → a, t = 1 → b). */

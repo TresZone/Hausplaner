@@ -1630,6 +1630,7 @@ export class Viewer3D {
       disposeGroup(entry.group);
       this.groupCache.delete(name);
     }
+    this.furniture.trimDesigns(content);
     this.textures.trimFinishes();
     this.content = content;
     this.furnitureMeshes = null;

@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/TresZone/Hausplaner/blob/main/docs/plan-format.schema.json",
   "title": "Hausplaner-Projektdatei",
-  "description": "Projektdatei des Hausplaners (Format-Version 8). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
+  "description": "Projektdatei des Hausplaners (Format-Version 18). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
   "type": "object",
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 17, "description": "Formatversion; aktuell 17." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 18, "description": "Formatversion 18." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -181,6 +181,22 @@
         "railing": { "enum": ["none", "bars", "rods", "glass"], "description": "Nur Treppen: Geländer-Art; fehlt = ohne." },
         "mirrored": { "type": "boolean", "description": "Ab Format 7: links/rechts gespiegelt (z. B. Ecksofa mit der langen Seite links)." },
         "openSides": { "enum": ["left", "right", "both"], "description": "Ab Format 16, nur offene Regale und Kleiderschränke (Katalog-Hinweis openSides): Seitenwand links, rechts oder beide weglassen, damit die Böden ins Nachbarregal oder Eckregal übergehen. Links/rechts von vorne gesehen." },
+        "design": {
+          "type": "object",
+          "description": "Optionale Stilvorlage und einzelne Oberflächen des Möbelstücks ab Format 18.",
+          "additionalProperties": false,
+          "properties": {
+            "style": { "enum": ["nordic", "country", "loft", "atelier", "coast"] },
+            "profile": { "enum": ["plain", "frame", "fluted"] },
+            "body": { "pattern": "^(ash|oak|walnut|smoked|pearl|sand|sage|pine|clay|ocean|fog|graphite|#[0-9a-fA-F]{6})$", "type": "string" },
+            "top": { "pattern": "^(marble|stone|basalt|oak|walnut|smoked|pearl|sand|graphite|#[0-9a-fA-F]{6})$", "type": "string" },
+            "trim": { "pattern": "^(steel|chrome|brass|black|bronze|pearl|#[0-9a-fA-F]{6})$", "type": "string" },
+            "textile": { "pattern": "^(linen|boucle|tweed|moss|rust|velvet|petrol|leather|hide|#[0-9a-fA-F]{6})$", "type": "string" },
+            "accent": { "pattern": "^(linen|boucle|tweed|moss|rust|velvet|petrol|#[0-9a-fA-F]{6})$", "type": "string" },
+            "appliance": { "pattern": "^(steel|black|graphite|pearl|sand|sage|ocean|clay|pine|#[0-9a-fA-F]{6})$", "type": "string" },
+            "ceramic": { "pattern": "^(ivory|slate|jade|terra|blush|blue|#[0-9a-fA-F]{6})$", "type": "string" }
+          }
+        },
         "folded": { "type": "boolean", "description": "Ab Format 17, nur Klapptische (Katalog-Hinweis klappbar): true = zugeklappt. Fehlt es, ist der Tisch aufgeklappt." },
         "label": { "type": "string", "maxLength": 60, "description": "Ab Format 7, nur Platzhalter: Beschriftung im Plan." },
         "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Ab Format 7, nur Platzhalter: Farbe." },

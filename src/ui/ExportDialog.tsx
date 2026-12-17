@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { activeFloor } from '../editor2d/actions';
 import { aerialPlanImage } from '../editor2d/aerialLoader';
+import { projectFileV17 } from '../io/projectFile';
 import { exportModelGlb } from '../io/modelExport';
 import { exportPlanPdf, exportPlanPng, pdfFloors, pdfLayout, type PlanContent } from '../io/planExport';
 import { type PaperSize, type ScaleChoice, SELECTABLE_SCALES } from '../io/sheetLayout';
@@ -201,6 +202,18 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               action="Fotomodus öffnen"
               disabled={empty || busy !== null}
               onRun={openPhoto}
+            />
+          </section>
+
+          <section className="export-section">
+            <h3>Projektdatei</h3>
+            <ExportCard
+              icon="file"
+              title="Kopie für die Hauptversion"
+              text="Speichert eine separate Datei im Format 17 ohne Möbeldesigns. Die Beta-Datei bleibt erhalten. Nur in der Beta verfügbare Objekte können in der Hauptversion fehlen."
+              action="Kopie speichern"
+              disabled={busy !== null}
+              onRun={() => { if (deliverFile(services, projectFileV17(project))) editor.notify('Kopie im Format 17 gespeichert.'); }}
             />
           </section>
         </div>

@@ -1,10 +1,11 @@
 import type { OpenSides, PlacedObject } from '../model/types';
+import { designItem } from './design';
 import { findCatalogItem } from './catalog';
 import { isPlaceholderId } from './items/placeholder';
 import { CUSTOM_STAIR_ID, customStairItem } from './stairs';
 import type { CatalogItem, Part, StairRailPoint } from './types';
 
-type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides' | 'folded'> & { readonly scale?: PlacedObject['scale'] };
+type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides' | 'folded' | 'design'> & { readonly scale?: PlacedObject['scale'] };
 
 /**
  * The catalog item a placed object is drawn and built from (format 7). Mostly this is simply the catalog
@@ -14,6 +15,7 @@ type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair
  * - an item that adapts to its size (hedge, open shelf, flush kitchen island) is rebuilt for the real size,
  * - an open shelf without one or both side panels (format 16) is rebuilt without them,
  * - a folded folding table (format 17) is rebuilt in its folded state,
+ * - a furniture design (format 18) applies surfaces and profiles to the resulting model,
  * - a mirrored object (e.g. a corner sofa) gets every part mirrored left–right.
  * Variants get their own id, so 3D models are still built once and shared by all objects that look the same.
  */
@@ -28,7 +30,7 @@ export function objectItem(object: ItemSource): CatalogItem {
   }
   if (object.color && isPlaceholderId(object.catalogId)) item = recolored(item, object.color);
   if (object.mirrored) item = mirroredItem(item);
-  return item;
+  return designItem(item, object.design);
 }
 
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;

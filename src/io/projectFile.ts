@@ -10,6 +10,15 @@ export function projectFile(project: Project): ExportFile {
   return { blob, name: `${safeFileName(project.name)}${FILE_EXTENSION}` };
 }
 
+/** Export a copy for the previous release without changing the open design. */
+export function projectFileV17(project: Project): ExportFile {
+  const floors = project.floors.map(floor => ({
+    ...floor, objects: floor.objects.map(({design: _design, ...object}) => object),
+  }));
+  const blob = new Blob([JSON.stringify({format:'hausplaner', ...project, floors, version:17}, null, 2)], {type:'application/json'});
+  return {blob, name: safeFileName(project.name) + '-v17' + FILE_EXTENSION};
+}
+
 /** Opens a file dialog and reads the chosen project (with repair notes). Resolves with null if the user cancels. */
 export function pickProjectFile(): Promise<ParsedProject | null> {
   return new Promise((resolve, reject) => {

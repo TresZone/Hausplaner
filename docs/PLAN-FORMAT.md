@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 17` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 18` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 17,
+  "version": 18,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -111,6 +111,21 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
 - Lampen haben optional `brightness` (0 … 3, 1 = normal).
 - `openSides` (ab Format 16) – nur bei offenen Regalen und Kleiderschränken (in Abschnitt 10 mit „Seitenwände weglassbar“ markiert): `"left"`, `"right"` oder `"both"` lässt die Seitenwand links, rechts oder beide weg (von vorne gesehen). So gehen die Böden in einer Ecke ohne Doppelwand ins Eckregal (`shelf-corner`) oder den Eck-Kleiderschrank (`wardrobe-open-corner`) über. Beim Eckteil ist „links“ das vordere Ende des linken Schenkels, „rechts“ das Ende des hinteren Schenkels.
 - `folded` (ab Format 17) – nur beim Klapptisch (`wall-table`, in Abschnitt 10 mit „auf- und zuklappbar“ markiert): `true` heißt zugeklappt, fehlt es, ist er aufgeklappt. Beim Begehen und in VR lässt er sich zusätzlich zum Ausprobieren auf- und zuklappen, das ändert die Datei nicht. Die frühere Id `wall-table-folded` wird beim Öffnen zu `wall-table` mit `"folded": true`.
+
+### Design und Farben (ab Format 18)
+
+Am platzierten Objekt kann `design` die Materialien und die Form einzelner Details ändern. Ohne dieses Feld bleibt das ursprüngliche Modell erhalten. Maße, Ausrichtung, Klappfunktion und Sitzplätze bleiben gleich. Die Vorlage gilt für das einzelne Möbelstück. Eine Bearbeitung mehrerer Möbel setzt die Werte für jedes davon separat.
+
+Ein Unterschrank im Landhausstil mit gesonderter Arbeitsplatte und eigenen Griffen kann dieses Feld enthalten.
+
+```json
+"design": { "style": "country", "top": "marble", "trim": "#615449" }
+```
+
+- `style` wählt `nordic`, `country`, `loft`, `atelier` oder `coast`.
+- `profile` überschreibt die geschlossenen Fronten mit `plain`, `frame` oder `fluted`.
+- `body` (Fronten und Korpus), `top` (Arbeits- oder Tischplatte), `trim` (Griffe, Gestell und Armaturen), `appliance` (Geräte), `textile` (Bezug), `accent` (Textilakzente) und `ceramic` (Keramik) sind einzeln optional. Erlaubt sind je nach Oberfläche die Materialnamen im [Schema](plan-format.schema.json) oder eine eigene Farbe in der Form `#rrggbb`. Unbekannte oder nicht passende Werte werden ignoriert.
+- Eine separate Kopie für die Hauptversion lässt sich unter **Exportieren** im Format 17 ohne `design` speichern. Beim Öffnen in der Hauptversion können Katalogeinträge fehlen, die nur die Beta kennt.
 
 ### Platzhalter (ab Format 7)
 
