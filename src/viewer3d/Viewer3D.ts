@@ -17,6 +17,9 @@ import { createMaterials, disposeMaterials, groundSurface, type Materials } from
 import { SPECIAL_MATERIALS } from '../catalog/materials';
 import { SceneLighting } from './lighting';
 import { CM } from './meshBuilder';
+import { MobileVisibility } from './mobileVisibility';
+import { MobileFrames, mobileRatio } from './mobileView';
+import { MobilePost } from './mobilePost';
 import { PostProcessing } from './postProcessing';
 import {
   LOW_MEMORY_MAX_LAMPS,
@@ -240,7 +243,14 @@ export class Viewer3D {
   private readonly textures: TextureCache;
   private readonly surfaces: SurfaceMaterials;
   private readonly furniture: FurnitureLibrary;
-  private post: PostProcessing | null = null;
+  private post: PostProcessing | MobilePost | null = null;
+  private readonly mobileFrames = new MobileFrames();
+  private readonly mobileVisibility = new MobileVisibility();
+  private viewDirty = true;
+  private get mobileVisit(): boolean {
+    return this.presentation && this.lowMemoryDevice && !this.photo && !this.vr?.isActive &&
+      !isStandaloneHeadset(navigator.userAgent);
+  }
   private realisticGround: THREE.MeshStandardMaterial | null = null;
   private mode: RenderMode = 'planning';
   /** Quality level in use (the setting "auto" starts from the device and steps down when slow). */
@@ -1339,6 +1349,7 @@ export class Viewer3D {
     const buildKey = `${viewMode}|${furnished}|${ultra}|${this.premium}|${this.mode}|${this.qualityLevel}|${this.photo}|${this.lampsOn}|${this.services.editor.get().theme}`;
     const rebuildAll = buildKey !== this.buildKey;
     if (rebuildAll) {
+      this.mobileFrames.reset();
       this.buildKey = buildKey;
       this.cacheVersion += 1;
     }
@@ -1380,6 +1391,10 @@ export class Viewer3D {
       reflections: realistic,
     });
     if (realistic) {
+      if (this.mobileVisit !== (this.post instanceof MobilePost)) {
+        this.post?.dispose();
+        this.post = this.mobileVisit ? new MobilePost(this.renderer, this.scene, this.camera) : null;
+      }
       this.post ??= new PostProcessing(this.renderer, this.scene, this.camera);
       this.post.setGrading(Math.max(this.presentation ? 0.55 : 0, this.lighting.current.daylight));
       this.post.configure({
@@ -1387,15 +1402,19 @@ export class Viewer3D {
         ambientOcclusionScale: profile.ambientOcclusionScale,
         ambientOcclusionSamples: profile.ambientOcclusionSamples,
         // The glow only catches lit lamp shades: without lamps it would cost time for nothing
-        bloom: profile.bloom && this.lampsOn,
+        bloom: (this.mobileVisit || profile.bloom) && this.lampsOn,
         antialiasSamples: profile.antialiasSamples,
-      });
+      }, this.qualityLevel);
+    } else if (this.post instanceof MobilePost) {
+      this.post.dispose();
+      this.post = null;
     }
     if (this.width > 0) this.resizeTargets();
     return rebuildAll;
   }
 
   private targetPixelRatio(): number {
+    if (this.mobileVisit) return mobileRatio(this.qualityLevel, 'still', window.devicePixelRatio || 1, this.width, this.height);
     const profile = this.profile;
     return Math.min(window.devicePixelRatio || 1, this.walk?.isActive ? profile.walkPixelRatio : profile.pixelRatio);
   }
@@ -1489,6 +1508,10 @@ export class Viewer3D {
     this.width = this.container.clientWidth;
     this.height = this.container.clientHeight;
     if (this.width === 0 || this.height === 0) return;
+    if (this.mobileVisit && !this.renderer.xr.isPresenting) {
+      this.renderer.setPixelRatio(this.targetPixelRatio());
+      this.mobileFrames.reset();
+    }
     this.resizeTargets();
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
@@ -1498,7 +1521,8 @@ export class Viewer3D {
     this.requestRender();
   }
 
-  private requestRender(): void {
+  private requestRender(dirty = true): void {
+    if (dirty) this.viewDirty = true;
     // In VR the headset asks for every frame itself
     if (this.frameHandle !== null || this.renderer.xr.isPresenting) return;
     this.frameHandle = requestAnimationFrame(() => {
@@ -1636,6 +1660,8 @@ export class Viewer3D {
     this.furnitureMeshes = null;
     this.scene.add(this.content);
     this.mirrors.collect(content);
+    if (this.mobileVisit) this.mobileVisibility.collect(content, floors);
+    else this.mobileVisibility.clear();
     this.doorPivots = [];
     this.garageDoors = [];
     this.foldRigs = [];
@@ -1940,12 +1966,23 @@ export class Viewer3D {
     if (this.walk.isActive) {
       // Walking needs a continuous loop (physics and gravity run every frame)
       this.walk.update(dt);
-      this.requestRender();
+      this.requestRender(false);
     } else {
       // With damping the camera keeps gliding for a few frames; update() emits 'change' while it moves
       this.controls.update();
     }
     this.followLamps();
+    if (this.post instanceof MobilePost && this.mobileVisit) {
+      const redraw = this.mobileFrames.update(this.camera, performance.now(),
+        this.viewDirty || this.lightDirty || this.shadowsDirty || !!this.loading);
+      this.post.phase = this.mobileFrames.phase;
+      if (this.post.phase !== 'still' && !this.walk.isActive) this.requestRender(false);
+      if (!redraw) {
+        this.updateBusy();
+        return;
+      }
+    }
+    this.viewDirty = false;
     this.draw();
     if (this.loading) {
       this.loading = null;
@@ -1954,7 +1991,9 @@ export class Viewer3D {
       return;
     }
     this.updateBusy();
-    this.trackFrameTime();
+    // In Auto mode, give dynamic resolution first chance to recover the
+    // frame rate. A single high resolution still is not a slow walking frame.
+    if (!this.mobileVisit || this.mobileFrames.phase === 'limited') this.trackFrameTime();
   }
 
   private draw(): void {
@@ -1994,7 +2033,10 @@ export class Viewer3D {
     } else if (this.mode === 'realistic' && this.post) {
       this.lighting.updateEnvironment();
       this.updateMirrors();
-      this.post.render();
+      // The light's camera needs all potential casters when refreshing shadows.
+      if (this.post instanceof MobilePost && !this.renderer.shadowMap.needsUpdate && this.mobileVisit) {
+        this.mobileVisibility.render(this.scene, this.camera, () => this.post!.render());
+      } else this.post.render();
     } else this.renderer.render(this.scene, this.camera);
   }
 
@@ -2004,6 +2046,11 @@ export class Viewer3D {
     const compact = this.presentation && profile.mirrors === 0;
     const count = compact ? 1 : this.lowMemoryDevice && !this.photo ? Math.min(profile.mirrors, LOW_MEMORY_MAX_MIRRORS) : profile.mirrors;
     this.renderer.getDrawingBufferSize(this.drawingSize);
+    if (this.post instanceof MobilePost) {
+      // Keep the reflection at a stable resolution as the eye stops and starts.
+      const ratio = mobileRatio(this.qualityLevel, 'moving', this.renderer.getPixelRatio(), this.width, this.height);
+      this.drawingSize.set(this.width * ratio, this.height * ratio);
+    }
     this.mirrors.update(this.camera, {
       count, appliances: this.presentation && !this.lowMemoryDevice && !compact,
       glazing: this.presentation && !this.lowMemoryDevice && this.qualityLevel === 'high',
@@ -2122,10 +2169,15 @@ export class Viewer3D {
       this.lastShadowUpdate = Number.NEGATIVE_INFINITY;
       this.requestRender();
     };
+    const resume = () => {
+      if (document.visibilityState === 'visible' && this.mobileVisit) this.requestRender();
+    };
+    document.addEventListener('visibilitychange', resume);
     canvas.addEventListener('webglcontextlost', lost);
     canvas.addEventListener('webglcontextrestored', restored);
     this.cleanups.push(() => {
       if (restoreTimer !== null) clearTimeout(restoreTimer);
+      document.removeEventListener('visibilitychange', resume);
       canvas.removeEventListener('webglcontextlost', lost);
       canvas.removeEventListener('webglcontextrestored', restored);
     });

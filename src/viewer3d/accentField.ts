@@ -9,16 +9,22 @@ type Entry = { line: LightLine; elevation: number; bounds: THREE.Box3 };
 export function packLines(floors: readonly Floor[]) {
   const entries: Entry[] = [],
     box = new THREE.Box3();
-  for (const f of floors)
+  for (const f of floors) {
+    const height = f.walls.reduce((h, wall) => Math.max(h, wall.height), 0) || f.height;
     for (const line of accentLines(f)) {
       if (line.intensity <= 0) continue;
       const elevation = f.elevation / 100;
       const bounds = new THREE.Box3().setFromPoints([line.a, line.b]).expandByScalar(line.range);
+      // Light must not pass through the structural floor or ceiling. Keep
+      // fixtures deliberately mounted outside this storey in their own range.
+      if (Math.min(line.a.y, line.b.y) >= 0) bounds.min.y = Math.max(bounds.min.y, -0.003);
+      if (Math.max(line.a.y, line.b.y) <= height * 0.01) bounds.max.y = Math.min(bounds.max.y, height * 0.01 + 0.003);
       bounds.min.y += elevation;
       bounds.max.y += elevation;
       box.union(bounds);
       entries.push({ line, elevation, bounds });
     }
+  }
   if (!entries.length) return;
   const span = box.getSize(new THREE.Vector3());
   if (!span.toArray().every((n) => Number.isFinite(n) && n > 0)) return;
@@ -37,23 +43,26 @@ export function packLines(floors: readonly Floor[]) {
   for (const { line, elevation, bounds } of entries) {
     const { a, b, range, axis, intensity, color, barrier } = line;
     const start = records + bytes.length / 4;
+    // Precompute direction and radiance. The two freed channels store
+    // vertical clipping planes, including for cells shared by two storeys.
+    const tangent = b.clone().sub(a).normalize();
     bytes.push(
       a.x,
       a.y + elevation,
       a.z,
       range,
-      b.x,
-      b.y + elevation,
-      b.z,
-      intensity,
+      tangent.x,
+      tangent.y,
+      tangent.z,
+      a.distanceTo(b),
       axis.x,
       axis.y,
       axis.z,
-      a.distanceTo(b),
-      color.r,
-      color.g,
-      color.b,
-      0,
+      bounds.min.y,
+      color.r * intensity,
+      color.g * intensity,
+      color.b * intensity,
+      bounds.max.y,
       barrier.x,
       barrier.y,
       barrier.z,
@@ -154,10 +163,12 @@ vec3 ledFill(vec3 pos,vec3 norm){
     vec4 a=ledRead(src);
     vec4 b=ledRead(src+1);
     vec4 axis=ledRead(src+2);
-    vec3 along=(b.xyz-a.xyz)/max(.001,axis.w);
+    vec4 rgb=ledRead(src+3);
+    if(pos.y<axis.w || pos.y>rgb.w)continue;
+    vec3 along=b.xyz;
     vec3 rel=pos-a.xyz;
     float t=dot(rel,along);
-    vec3 closest=rel-along*clamp(t,0.,axis.w);
+    vec3 closest=rel-along*clamp(t,0.,b.w);
     float d2=dot(closest,closest);
     if(d2>=a.w*a.w)continue;
     float side=dot(ledRead(src+4),vec4(pos,1.));
@@ -168,13 +179,12 @@ vec3 ledFill(vec3 pos,vec3 norm){
     float fade=smoothstep(-.01,.01,side)*smoothstep(-.035,.005,beam);
     float range=dist/a.w;
     float across2=max(0.,dot(rel,rel)-t*t)+.002;
-    float right=axis.w-t;
+    float right=b.w-t;
     float coverage=.5*(t*inversesqrt(t*t+across2)+right*inversesqrt(right*right+across2));
     float cone=.47+.53*max(0.,beam/dist);
     float falloff=(1.-smoothstep(.15,1.,range))/(1.+range*range*6.);
     float scatter=.27+.73*max(0.,-dot(norm,closest)/dist);
-    vec3 rgb=ledRead(src+3).rgb;
-    lightSum+=rgb*(b.w*fade*falloff*coverage*cone*scatter);
+    lightSum+=rgb.rgb*(fade*falloff*coverage*cone*scatter);
   }
   return lightSum;
 }

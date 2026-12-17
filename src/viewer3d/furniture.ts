@@ -420,7 +420,11 @@ export class FurnitureLibrary {
     const cover = this.options.finishSize ? beddingCover(item, parts) : undefined;
     const model: readonly ModelPart[] = designedModel(item, parts, !!this.options.finishSize, this.options.detailed);
     const partsToDraw: readonly ModelPart[] = this.options.furnished && !keyId.endsWith('|occupied') ? [...model, ...dressing(item)] : model;
-    for (const source of partsToDraw) {
+    for (const raw of partsToDraw) {
+      // A subpixel cord breaks up when walking. Use a sleeved cable on the
+      // compact visit model without changing the mounting point or shade.
+      const source = this.options.finishSize === 512 && item.id.split('|')[0] === 'pendant-lamp'
+        && raw.shape === 'cylinder' && raw.w < 1.2 && raw.h > 50 ? { ...raw, w: 1.2, d: 1.2 } : raw;
       const part = designPart(item, source);
       const drum = this.options.finishSize && part.glow && part.color === C.shade &&
         (part.shape === 'lathe' && part.h >= 20 && !!source.mesh);

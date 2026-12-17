@@ -307,8 +307,6 @@ function createGroundFurniture(): PlacedObject[] {
     ...[1015,1075,1135].map(x=>place('acoustic-oak',x,980,180)),
     place('picture', 1075, 976.8, 180),
     ...[827,972,1185,1352].map(x=>({...place('curtain',x,975,180),scale:{x:.23,y:1,z:.996}})),
-    {...place('led-cove',1090,964,180,{elevation:227}),scale:{x:4.6,y:1,z:1}},
-    {...place('led-cove',715,244,270,{elevation:227}),scale:{x:3.64,y:1,z:1}},
   ];
 }
 
@@ -366,7 +364,6 @@ function createUpperFurniture(): PlacedObject[] {
     place('washbasin-double', 769.25, 250, 90),
     place('vanity-set', 770, 250, 90),
     {...place('mirror-cabinet', 786.75, 250, 90),scale:{x:1.7,y:1,z:1}},
-    {...place('led-cove', 788, 250, 90, {elevation:201}),scale:{x:1.1,y:1,z:1}},
     place('toilet-wall', 417.75, 330, 270),
     place('towel-radiator', 394.75, 200, 270),
     place('bath-mat', 620, 250),

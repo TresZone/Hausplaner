@@ -1,0 +1,167 @@
+import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import { createFloor, createWall, createOpening } from '../model/factory';
+import { createSampleProject } from '../model/sampleProject';
+import { packLines } from '../viewer3d/accentField';
+import { accentLines } from '../viewer3d/accentLines';
+import { MobileFrames, mobileRatio } from '../viewer3d/mobileView';
+import { wallBlockers, MobileVisibility } from '../viewer3d/mobileVisibility';
+import { MobilePost } from '../viewer3d/mobilePost';
+
+describe('Indirect light across rooms', () => {
+  it('keeps the bedroom strip and avoids overlapping the ceiling reveal and the illuminated bathroom cabinet', () => {
+    const [ground, upper] = createSampleProject().floors;
+    expect(ground!.objects.filter((o) => o.catalogId === 'led-cove')).toHaveLength(0);
+    expect(upper!.objects.filter((o) => o.catalogId === 'led-cove').map((o) => o.position.x)).toEqual([1150]);
+    expect(upper!.objects.some((o) => o.catalogId === 'mirror-cabinet')).toBe(true);
+  });
+  it('clips cove light to its storey even inside a grid cell that touches the next floor', () => {
+    const floors = createSampleProject().floors;
+    const field = packLines(floors)!;
+    const size = field.dims;
+    let index = size.x * size.y * size.z * 4;
+    const data = field.texture.image.data as Float32Array;
+    let clipped = 0;
+    for (const f of floors) {
+      const ceiling = Math.max(...f.walls.map((w) => w.height)) * 0.01;
+      const base = f.elevation * 0.01;
+      for (const line of accentLines(f)) {
+        if (line.intensity <= 0) continue;
+        const top = Math.max(line.a.y, line.b.y);
+        if (top <= ceiling && top + line.range > ceiling) {
+          expect(data[index + 15]).toBeCloseTo(base + ceiling + 0.003, 4);
+          if (f === floors[0]) {
+            expect(data[index + 15]).toBeLessThan(floors[1]!.elevation * 0.01);
+            clipped++;
+          }
+        }
+        if (Math.min(line.a.y, line.b.y) >= 0) expect(data[index + 11]).toBeGreaterThanOrEqual(base - 0.00301);
+        expect(data[index + 7]).toBeCloseTo(line.a.distanceTo(line.b), 4);
+        expect(data[index + 12]).toBeCloseTo(line.color.r * line.intensity, 4);
+        index += 20;
+      }
+    }
+    expect(clipped).toBeGreaterThan(0);
+    field.texture.dispose();
+  });
+});
+
+describe('Mobile frame budget', () => {
+  it('keeps the lowest setting sharp on a Retina phone without supersampling 1x screens', () => {
+    expect(mobileRatio('low', 'still', 3, 430, 818)).toBe(1.75);
+    expect(mobileRatio('low', 'moving', 3, 430, 818)).toBeGreaterThan(1);
+    expect(mobileRatio('low', 'limited', 3, 430, 818)).toBeGreaterThan(1);
+    expect(mobileRatio('high', 'still', 1, 430, 818)).toBe(1);
+    expect(mobileRatio('high', 'still', 3, 2048, 1536) ** 2 * 2048 * 1536).toBeLessThanOrEqual(1550001);
+  });
+  it('only draws one sharp settled frame, but always draws pending light and door changes', () => {
+    const frames = new MobileFrames(),
+      camera = new THREE.PerspectiveCamera();
+    expect(frames.update(camera, 0, false)).toBe(true);
+    expect(frames.update(camera, 20, false)).toBe(false);
+    camera.rotateY(0.1);
+    expect(frames.update(camera, 40, false)).toBe(true);
+    expect(frames.phase).toBe('moving');
+    expect(frames.update(camera, 120, false)).toBe(false);
+    expect(frames.update(camera, 230, false)).toBe(true);
+    expect(frames.phase).toBe('still');
+    expect(frames.update(camera, 300, false)).toBe(false);
+    expect(frames.update(camera, 330, true)).toBe(true);
+    frames.reset();
+    expect(frames.update(camera, 350, false)).toBe(true);
+  });
+  it('responds to sustained pressure, ignores pauses and recovers after smooth motion', () => {
+    const frames = new MobileFrames(),
+      camera = new THREE.PerspectiveCamera();
+    let time = 0;
+    frames.update(camera, time, false);
+    const step = (ms: number) => {
+      camera.position.z += 0.1;
+      time += ms;
+      frames.update(camera, time, false);
+    };
+    step(16);
+    for (let i = 0; i < 8; i++) step(50);
+    step(2000);
+    expect(frames.phase).toBe('moving');
+    step(50);
+    expect(frames.phase).toBe('limited');
+    for (let i = 0; i < 53; i++) step(16);
+    expect(frames.phase).toBe('limited');
+    step(16);
+    expect(frames.phase).toBe('moving');
+  });
+  it('reuses separate motion and still buffers and keeps both valid on rotation', () => {
+    const post = new MobilePost({} as THREE.WebGLRenderer, new THREE.Scene(), new THREE.PerspectiveCamera());
+    post.setSize(430, 818, 1.9);
+    const still = post.sourceSize;
+    expect(still.width).toBe(817);
+    post.phase = 'moving';
+    const moving = post.sourceSize;
+    expect(moving.width).toBe(580);
+    post.setSize(818, 430, 1.9);
+    expect(post.sourceSize).toBe(moving);
+    expect(moving.height).toBe(580);
+    post.phase = 'still';
+    expect(post.sourceSize).toBe(still);
+    expect(still.height).toBe(817);
+    post.dispose();
+  });
+});
+
+describe('Furniture visibility during a visit', () => {
+  const wall = createWall({ x: 0, y: 0 }, { x: 600, y: 0 }, { height: 250, thickness: 20 });
+  const floor = {
+    ...createFloor('EG'),
+    walls: [wall],
+    openings: [createOpening('door', wall.id, 300, { width: 100, height: 210, sillHeight: 0 })],
+  };
+  const eye = new THREE.Vector3(3, 1.3, 2);
+  const box = (x: number, x2: number, y = 1) =>
+    new THREE.Box3(new THREE.Vector3(x, y, -2), new THREE.Vector3(x2, y + 0.5, -1.8));
+
+  it('culls only fully covered boxes and leaves a near-clipped wall alone', () => {
+    const patches = wallBlockers(floor);
+    const covered = (b: THREE.Box3) => patches.some((p) => p.prepare(eye, 0.02) && p.covers(b));
+    expect(covered(box(0, 0.2))).toBe(true);
+    expect(covered(box(2.5, 3.5))).toBe(false);
+    expect(covered(box(0, 3))).toBe(false);
+    expect(covered(box(0, 0.3, 4))).toBe(false);
+    expect(patches.some((p) => p.prepare(new THREE.Vector3(2, 1.3, 0.01), 0.02))).toBe(false);
+  });
+  it('leaves a clear view through a window', () => {
+    const window = createOpening('window', wall.id, 300);
+    const patches = wallBlockers({ ...floor, openings: [window] });
+    expect(patches.some((p) => p.prepare(eye, 0.02) && p.covers(box(2.8, 3.2)))).toBe(false);
+  });
+  it('restores furniture for a nested mirror camera and after an interrupted render', () => {
+    const scene = new THREE.Scene(),
+      group = new THREE.Group(),
+      mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshBasicMaterial(), 1);
+    group.name = 'furniture';
+    mesh.name = 'furniture:chair';
+    mesh.position.set(0.1, 1.25, -2);
+    group.add(mesh);
+    scene.add(group);
+    const visibility = new MobileVisibility();
+    visibility.collect(group, [floor]);
+    const camera = new THREE.PerspectiveCamera(90, 1, 0.02, 100);
+    camera.position.copy(eye);
+    const original = scene.onBeforeRender;
+    visibility.render(scene, camera, () => {
+      expect(mesh.visible).toBe(false);
+      const before = scene.onBeforeRender as unknown as (r: null, s: THREE.Scene, c: THREE.Camera) => void;
+      before(null, scene, camera.clone());
+      expect(mesh.visible).toBe(true);
+    });
+    expect(() =>
+      visibility.render(scene, camera, () => {
+        expect(mesh.visible).toBe(false);
+        throw Error('interrupted');
+      }),
+    ).toThrow('interrupted');
+    expect(mesh.visible).toBe(true);
+    expect(scene.onBeforeRender).toBe(original);
+    visibility.clear();
+  });
+});
