@@ -1,3 +1,4 @@
+import { detailParts } from './detailParts';
 import { designPart } from './design';
 import type { CatalogItem, Part } from './types';
 
@@ -6,7 +7,8 @@ import type { CatalogItem, Part } from './types';
  * are drawn on top of what they cover. Used by the plan and by the catalog thumbnails.
  */
 export function planParts(item: CatalogItem): Part[] {
-  const parts = item.design ? item.parts.map(p=>designPart(item,p)) : item.parts;
+  const details = item.design ? detailParts(item, item.parts) : null;
+  const parts = details ? [...details.raw, ...details.extra].map((p) => designPart(item, p)) : item.parts;
   return parts.filter((part) => !part.hideInPlan).sort((a, b) => a.z + a.h - (b.z + b.h));
 }
 

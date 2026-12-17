@@ -74,6 +74,8 @@ export type Finish =
   | 'water';
 
 export interface Part {
+  /** Applied to the underlying catalogue parts before procedural detailing. */
+  readonly pull?: boolean;
   /** Optional override for generated details, e.g. a dark joint behind a painted front. */
   readonly zone?: import('../model/types').FurnitureZone | 'fixed';
   readonly shape: PartShape;

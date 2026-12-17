@@ -1,3 +1,4 @@
+import { mountedLights } from './accentLines';
 import * as THREE from 'three';
 import { pointInPolygon } from '../utils/geometry';
 import type { Floor } from '../model/types';
@@ -19,7 +20,7 @@ export interface FloorLamp {
 
 export function floorLamps(floors: readonly Floor[], merge = true): FloorLamp[] {
   return floors.flatMap((floor) => {
-    const sources = lampPositions(floor.objects).filter((lamp) => lamp.intensity > 0);
+    const sources = lampPositions(mountedLights(floor).objects).filter((lamp) => lamp.intensity > 0);
     return (merge ? mergeNearbyLamps(sources) : sources).map((lamp) => ({
       floorId: floor.id, elevation: floor.elevation * CM, lamp,
       ...(!merge && !floor.rooms.some(r => pointInPolygon({ x: lamp.position.x / CM, y: lamp.position.z / CM }, r.polygon))

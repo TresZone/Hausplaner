@@ -1241,7 +1241,7 @@ export class Viewer3D {
     if (!this.presentation) {
       this.loading = null;
       this.onProgress(null);
-      this.roomLight.detach();
+      if (this.mode !== 'realistic') this.roomLight.detach();
     } else if (entering && !this.walk.isActive && !this.vr.isActive) {
       this.loading = {total:0, final:false, percent:5};
       this.notifyProgress(5,'Haus und Grundstück aufbauen');
@@ -1661,6 +1661,7 @@ export class Viewer3D {
     // In the cut view the floors below the active one are covered by it: their lamps would light nothing
     // you can see, but every lamp costs time for every pixel
     this.lampFloors = floors;
+    this.roomLight.prepareLines(this.mode === 'realistic' ? floors : [], this.presentation);
     const fixtures = this.mode === 'realistic' ? floorLamps(showAll ? floors : [active], !this.presentation) : [];
     this.lampCandidates = this.lampsOn ? fixtures : [];
     const shadows = this.presentation ? fixedShadows(fixtures, this.lampBudget()) : undefined;
@@ -1670,8 +1671,8 @@ export class Viewer3D {
       const size = this.lowMemoryDevice || this.qualityLevel === 'low' ? 96 : this.premium ? 192 : 128;
       this.roomLight.prepare(project.floors, size, shadows.map(({ lamp }) => lamp.objectId),
         !this.lowMemoryDevice && !this.vr.isActive && (this.qualityLevel === 'high' || this.photo));
-      this.roomLight.attach(content);
     }
+    this.roomLight.attach(content);
     this.updateLamps(this.lampsOn ? shadows : undefined);
     this.lighting.fitTo(this.planBounds(true));
     this.updateHorizon();
@@ -1769,7 +1770,11 @@ export class Viewer3D {
     const { maxTextures, maxVaryings } = this.renderer.capabilities;
     let wanted = this.lowMemoryDevice ? Math.min(this.profile.maxLamps, LOW_MEMORY_MAX_LAMPS) : this.profile.maxLamps;
     if (this.vr.isActive && this.vrMaxLamps !== null) wanted = Math.min(wanted, this.vrMaxLamps);
-    return lampBudget(wanted, { maxTextures: maxTextures - (this.presentation ? 2 : 0), maxVaryings, sunShadow: this.presentation || (this.lighting.sun.visible && this.lighting.sun.castShadow) });
+    return lampBudget(wanted, {
+      maxTextures: maxTextures - (this.presentation ? 2 : 0) - (this.roomLight.hasLines ? 1 : 0),
+      maxVaryings,
+      sunShadow: this.presentation || (this.lighting.sun.visible && this.lighting.sun.castShadow),
+    });
   }
 
   /** Real lights supplement the cached illumination in presentation mode. */
@@ -1953,7 +1958,7 @@ export class Viewer3D {
   }
 
   private draw(): void {
-    if (this.lightDirty && this.presentation && this.content) this.roomLight.attach(this.content);
+    if (this.lightDirty && (this.presentation || this.roomLight.hasLines) && this.content) this.roomLight.attach(this.content);
     this.lightDirty = false;
     this.fitNearPlane();
     if (this.shadowsDirty) {

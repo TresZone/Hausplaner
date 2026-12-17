@@ -7,7 +7,28 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 18;
+export const MODEL_VERSION = 19;
+
+export type LedChannel = 'task' | 'base' | 'back' | 'step' | 'strip';
+export interface LedSetting {
+  readonly color: string;
+  /** Relative output, 0..2. */
+  readonly power: number;
+}
+export interface CeilingCove extends LedSetting {
+  /** Dimensions in cm from the original ceiling and walls. */
+  readonly drop: number;
+  readonly gap: number;
+}
+export type IndirectLights = Readonly<Partial<Record<LedChannel, LedSetting>>>;
+export interface DesignEntry {
+  readonly catalogId: string;
+  readonly design?: FurnitureDesign;
+}
+export interface SavedDesign {
+  readonly name: string;
+  readonly entries: readonly DesignEntry[];
+}
 
 /**
  * The single source of truth. 2D plan and (later) 3D scene are derived from it, never the other way round.
@@ -16,6 +37,7 @@ export const MODEL_VERSION = 18;
  * Units: centimeters. Plan coordinates: x to the right, y downwards (3D will map plan-y to world-z).
  */
 export interface Project {
+  readonly designs?: readonly SavedDesign[];
   readonly version: number;
   readonly id: Id;
   readonly name: string;
@@ -323,6 +345,7 @@ export interface Opening {
  * Name and materials are kept when the walls change and the room is detected again.
  */
 export interface Room {
+  readonly cove?: CeilingCove;
   readonly id: Id;
   readonly name: string;
   readonly polygon: readonly Vec2[];
@@ -344,6 +367,7 @@ export interface PlacedObject {
   readonly scale: { readonly x: number; readonly y: number; readonly z: number };
   /** Lamps only: brightness relative to the catalog lamp (1 = 100 %, 0 = off). Missing = 1. */
   readonly brightness?: number;
+  readonly indirect?: IndirectLights;
   /** Stairs only (format 4): railing along the free sides of the stair. Missing = "none". */
   readonly railing?: StairRailingStyle;
   /** Mirrored left–right (format 7), e.g. a corner sofa with the long side on the other end. Missing = false. */
@@ -370,10 +394,14 @@ export interface PlacedObject {
 
 export type FurnitureStyle = 'nordic' | 'loft' | 'country' | 'atelier' | 'coast';
 export type FrontProfile = 'plain' | 'frame' | 'fluted';
-export type FurnitureZone = 'body' | 'top' | 'trim' | 'textile' | 'accent' | 'appliance' | 'ceramic';
+export type FurnitureZone = 'upper' | 'body' | 'top' | 'trim' | 'textile' | 'accent' | 'appliance' | 'ceramic';
 export interface FurnitureDesign extends Readonly<Partial<Record<FurnitureZone, string>>> {
   readonly style?: FurnitureStyle;
   readonly profile?: FrontProfile;
+  readonly handles?: 'push' | 'rail' | 'button' | 'bridge';
+  readonly splash?: 'glass' | 'marble' | 'tile' | 'oak';
+  readonly legs?: 'block' | 'round' | 'taper' | 'brass';
+  readonly padding?: 'box' | 'cloud' | 'tuft';
 }
 
 /** Side panels of a shelf that are left out (see PlacedObject.openSides). */

@@ -87,7 +87,7 @@ export function partFinish(part: Part): Finish {
 
 // ------------------------------------------------------------ part helpers
 
-export type Extra = Pick<Part, 'opacity' | 'glow' | 'hideInPlan' | 'finish' | 'radius' | 'pitch' | 'rotation' | 'sharp' | 'passable' | 'role'>;
+export type Extra = Pick<Part, 'zone' | 'pull' | 'opacity' | 'glow' | 'hideInPlan' | 'finish' | 'radius' | 'pitch' | 'rotation' | 'sharp' | 'passable' | 'role'>;
 
 export const box = (x: number, y: number, z: number, w: number, d: number, h: number, color: string, extra: Extra = {}): Part => ({
   shape: 'box', x, y, z, w, d, h, color, ...extra,
@@ -201,11 +201,11 @@ export function taperedLegs(w: number, d: number, h: number, size: number, color
 
 /** Horizontal bar handle on a front (front face at `y`), centered at x/z. */
 export const barHandle = (x: number, y: number, z: number, length: number, color: string = C.chrome): Part =>
-  rbox(x, y + 1, z - 0.75, length, 2, 1.5, color, 0.7);
+  rbox(x, y + 1, z - 0.75, length, 2, 1.5, color, 0.7, { pull: true });
 
 /** Vertical bar handle on a front (front face at `y`). */
 export const barHandleV = (x: number, y: number, z: number, length: number, color: string = C.chrome): Part =>
-  rbox(x, y + 1, z - length / 2, 1.5, 2, length, color, 0.7);
+  rbox(x, y + 1, z - length / 2, 1.5, 2, length, color, 0.7, { pull: true });
 
 /**
  * Cabinet body with fronts: `rows` lists the front heights from the bottom (cm); each row has

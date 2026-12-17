@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ObjectLights, RoomLights } from './IndirectLighting';
 import { FurnitureDesignPicker } from './FurnitureDesignPicker';
 import { findCatalogItem } from '../catalog/catalog';
 import { objectItem } from '../catalog/objectItem';
@@ -534,6 +535,7 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
     <>
       <h2>{single ? (single.label ? `${single.label}` : objectItem(single).name) : `${objects.length} Möbel`}</h2>
       <FurnitureDesignPicker services={services} objects={objects} />
+      <ObjectLights services={services} objects={objects} />
       {placeholders && <PlaceholderFields services={services} objects={objects} />}
       {!custom && (
         <>
@@ -715,6 +717,7 @@ function RoomProperties({ services, room }: { services: EditorServices; room: Ro
         <dt>Umfang</dt>
         <dd>{formatMeters(polygonPerimeter(room.polygon))}</dd>
       </dl>
+      <RoomLights services={services} room={room} />
       <RoomMaterials services={services} room={room} />
       <p className="note">
         Räume werden automatisch aus den Wänden erkannt. Die Fläche wird bis zu den Wandinnenseiten gemessen.

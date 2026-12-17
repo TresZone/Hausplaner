@@ -1,3 +1,5 @@
+import { ceilingInset, mountedLights } from './accentLines';
+import { ledMeshes } from './ledMeshes';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
@@ -147,7 +149,41 @@ export function buildFloor(
     for (const piece of roomPieces(room, layout.floorHoles)) group.add(roomFloor(room, piece, floorMaterial));
     if (ceilingHeight > 0) {
       const material = surfaces.get(room.ceilingMaterialId, DEFAULT_MATERIALS.ceiling, 'ceiling');
-      for (const piece of roomPieces(room, layout.ceilingHoles)) group.add(roomCeiling(room, piece, ceilingHeight, material));
+      for (const piece of roomPieces(room, layout.ceilingHoles))
+        group.add(roomCeiling(room, piece, ceilingHeight, material));
+      if (room.cove) {
+        const inset = ceilingInset(room);
+        const low = ceilingHeight - room.cove.drop;
+        if (inset.length >= 3 && low > 0) {
+          for (const piece of roomPieces({ ...room, polygon: inset }, layout.ceilingHoles)) {
+            const panel = roomCeiling(room, piece, low, material);
+            panel.name = 'suspended-ceiling:' + room.id;
+            group.add(panel);
+            // A slim edge with the upper face open, keeping the plan visible
+            // from above. The existing ceiling receives the upward wash.
+            const lip = new THREE.ExtrudeGeometry(polygonShape(piece), { depth: 0.024, bevelEnabled: false });
+            const side = lip.groups.find((g) => g.materialIndex === 1);
+            if (side) {
+              const strip = new THREE.BufferGeometry();
+              for (const key of ['position', 'normal', 'uv']) {
+                const attr = lip.getAttribute(key);
+                strip.setAttribute(
+                  key,
+                  new THREE.BufferAttribute(
+                    attr.array.slice(side.start * attr.itemSize, (side.start + side.count) * attr.itemSize),
+                    attr.itemSize,
+                  ),
+                );
+              }
+              strip.rotateX(-Math.PI / 2).translate(0, low * 0.01, 0);
+              const edge = new THREE.Mesh(strip, material);
+              edge.name = 'ceiling-lip';
+              group.add(edge);
+            }
+            lip.dispose();
+          }
+        }
+      }
     }
   }
   // Sides of the stairwell between this floor's ceiling and the floor above
@@ -253,12 +289,16 @@ export function buildFloor(
   for (const [material, geometries] of doorFrames) group.add(mergedMesh(geometries, material, `door-frames:${frameIndex++}`));
 
   // Furniture (instanced per catalog item)
-  if (floor.objects.length > 0) group.add(furniture.build(floor.objects, selected));
+  const mounted = mountedLights(plan);
+  if (floor.objects.length > 0) group.add(furniture.build(mounted.objects, selected, plan));
+  if (context.mode === 'realistic') {
+    for (const mesh of ledMeshes(plan, !!context.lampsOn)) group.add(mesh);
+  }
 
   // Lamps as light sources (realistic view), with shadows so walls, floors and ceilings stop their light.
   // The viewer renders shadows only when the scene changes, not while the camera moves.
   if (context.mode === 'realistic' && context.lampsOn && context.maxLamps > 0) {
-    const lamps = mergeNearbyLamps(lampPositions(floor.objects).filter((lamp) => lamp.intensity > 0));
+    const lamps = mergeNearbyLamps(lampPositions(mounted.objects).filter((lamp) => lamp.intensity > 0));
     lamps.slice(0, context.maxLamps).forEach((lamp, index) => {
       group.add(...lampLights(lamp, context.lampShadowSize ?? 512, index));
     });
@@ -768,6 +808,9 @@ function windowGlass(wall: Wall, opening: Opening, material: THREE.Material): TH
 /** Disposes all geometries inside a group (materials are shared and disposed separately). */
 export function disposeGroup(group: THREE.Object3D): void {
   group.traverse((object) => {
+    if (object instanceof THREE.Mesh && object.material instanceof THREE.Material && object.material.userData.ownedLed) {
+      object.material.dispose();
+    }
     if (object instanceof THREE.InstancedMesh) object.dispose(); // frees the instance buffers
     if ((object instanceof THREE.Mesh || object instanceof THREE.Line) && !object.userData[SHARED_GEOMETRY]) {
       object.geometry.dispose();

@@ -5,6 +5,7 @@ import type { CatalogItem, Part } from '../catalog/types';
 import type { FrontProfile, FurnitureStyle } from '../model/types';
 import type { ModelPart } from './seating';
 import { pipe, seatPad, tableEdge } from './profiles';
+import { detailModel } from './furnitureOptions';
 import { modelParts } from './modelParts';
 
 // Cabinet panels stay within the catalog envelope. In particular, keep the
@@ -301,15 +302,19 @@ export function designedModel(
   visit: boolean,
   fine: boolean,
 ): readonly ModelPart[] {
+  return detailModel(item, parts, fine, (raw) => baseModel(item, raw, visit, fine));
+}
+function baseModel(item: CatalogItem, parts: readonly Part[], visit: boolean, fine: boolean): readonly ModelPart[] {
   const id = catalogBase(item);
   const style = item.design?.style;
   if (style) {
     if (id === 'pendant-lamp' && style !== 'atelier') return pendant(style);
-    if (id === 'chair' && style !== 'nordic') return chair(style, fine);
+    if (id === 'chair' && !item.design?.legs && style !== 'nordic') return chair(style, fine);
     if (id === 'bar-stool' && style !== 'loft' && style !== 'atelier') return stool(fine);
-    if (id === 'dining-table' && (style === 'loft' || style === 'atelier')) return table(style, fine);
+    if (id === 'dining-table' && !item.design?.legs && (style === 'loft' || style === 'atelier')) return table(style, fine);
   }
-  const profile = frontProfile(item.design);
+  if (id === 'chair' && item.design?.legs) return parts;
+  const profile = frontProfile(item.design) ?? (id === 'kitchen-island' && item.design?.handles ? 'fluted' : undefined);
   const render = (pieces: readonly Part[]) => (visit ? modelParts(item, pieces, fine) : pieces);
   if (!profile) return render(parts);
   const fronts = parts.filter((p) => isFront(item, p));

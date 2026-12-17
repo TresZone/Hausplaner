@@ -74,6 +74,7 @@ export interface DraftInfo {
 
 /** Editor/UI state. Not part of the project model and therefore not saved or undoable. */
 export interface EditorState {
+  readonly pickedDesign?: readonly import('../model/types').DesignEntry[];
   readonly tool: ToolId;
   /** Arrangement of tools and panel (see UiLayout). */
   readonly layout: UiLayout;

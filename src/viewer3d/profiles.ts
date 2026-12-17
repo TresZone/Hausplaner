@@ -59,11 +59,17 @@ export function place(g: THREE.BufferGeometry, p: Part) {
 
 // Sculpted boxing, recessed stitching and a rolled cord at both lips.
 // Distance from the edge is specified in cm, independent of cushion length.
-export function seatPad(p: Part, back: boolean, fine: boolean, tufts: boolean) {
+export function seatPad(
+  p: Part,
+  back: boolean,
+  fine: boolean,
+  tufts: boolean,
+  form?: import('../model/types').FurnitureDesign['padding'],
+) {
   const w = p.w / 2,
     l = (back ? p.h : p.d) / 2,
     t = (back ? p.d : p.h) / 2;
-  const r = Math.min(t * 0.66, w * 0.25, l * 0.25);
+  const r = Math.min(t * (form === 'box' ? 0.24 : form === 'cloud' ? 0.9 : 0.66), w * 0.25, l * 0.25);
   const rows: Ring[] = [
     [0, 0, -t, 0.65],
     [w - r, l - r, -t, 0.69],
@@ -84,25 +90,54 @@ export function seatPad(p: Part, back: boolean, fine: boolean, tufts: boolean) {
   if (fine) cord(-1);
   rows.push([w - 0.24, l - 0.24, 0, 0.91]);
   if (fine) cord(1);
-  rows.push([w - 0.13 * r, l - 0.13 * r, t * 0.69, 0.94], [w - 0.48 * r, l - 0.48 * r, t * 0.87, 1], [w - r, l - r, t * 0.96, 1]);
-  const n = fine ? 15 : 6;
+  rows.push(
+    [w - 0.13 * r, l - 0.13 * r, t * 0.69, 0.94],
+    [w - 0.48 * r, l - 0.48 * r, t * 0.87, 1],
+    [w - r, l - r, t * 0.96, 1],
+  );
+  const n = form === 'tuft' ? (fine ? 28 : 16) : fine ? 15 : 6;
   for (let i = 1; i <= n; i++) {
     const f = 1 - i / n;
-    rows.push([(w - r) * f, (l - r) * f, t * (0.96 + 0.12 * (1 - f * f)), 1]);
+    rows.push([
+      (w - r) * f,
+      (l - r) * f,
+      t * (0.96 + (form === 'cloud' ? 0.29 : form === 'box' ? 0.055 : 0.12) * (1 - f * f)),
+      1,
+    ]);
   }
   const seed = p.x * 0.13 + p.y * 0.23;
-  const g = loft(rows, fine ? 64 : 32, back ? 0.45 : 0.31, (x, y, z, _k, a) => {
-    const u = x / w,
-      v = z / l,
-      edge = Math.max(Math.abs(u), Math.abs(v));
-    const top = Math.max(y / t, 0);
-    const wrinkle = 0.31 * Math.sin(13 * a + seed + u * 5) + 0.19 * Math.sin(21 * a + v * 5 - seed);
-    const fold = wrinkle * Math.exp(-((edge - 0.81) ** 2) * 42);
-    let dent = 0;
-    if (tufts) for (const cx of [-0.46, 0.46]) dent += Math.exp(-((u - cx) ** 2 * 45 + (v + 0.06) ** 2 * 28)) * 1.8;
-    const sink = back ? 0 : 0.85 * Math.exp(-4 * (u * u + v * v));
-    return [x * (back ? 1 - 0.055 * v ** 4 : 1), y + top * (fold - dent - sink), z + (back ? 0.5 * Math.sin(5 * u + seed) * v ** 4 : 0)];
-  });
+  const g = loft(
+    rows,
+    form === 'tuft' ? (fine ? 96 : 64) : fine ? 64 : 32,
+    form === 'cloud' ? 0.62 : form === 'box' ? 0.16 : back ? 0.45 : 0.31,
+    (x, y, z, _k, a) => {
+      const u = x / w,
+        v = z / l,
+        edge = Math.max(Math.abs(u), Math.abs(v));
+      const top = Math.max(y / t, 0);
+      const wrinkle = 0.31 * Math.sin(13 * a + seed + u * 5) + 0.19 * Math.sin(21 * a + v * 5 - seed);
+      const fold = wrinkle * Math.exp(-((edge - 0.81) ** 2) * 42);
+      let dent = 0;
+      if (tufts) for (const cx of [-0.46, 0.46]) dent += Math.exp(-((u - cx) ** 2 * 45 + (v + 0.06) ** 2 * 28)) * 1.8;
+      if (form === 'tuft') {
+        const rows = Math.max(2, Math.round(l / 13));
+        const cols = Math.max(2, Math.round(w / 14));
+        const sx = Math.sin((Math.PI * (u + 1) * cols) / 2),
+          sy = Math.sin((Math.PI * (v + 1) * rows) / 2);
+        dent =
+          (1.62 * Math.exp(-7 * (sx * sx + sy * sy)) +
+            0.42 * Math.exp(-14 * Math.min(sx * sx, sy * sy)) -
+            0.5 * Math.abs(sx * sy)) *
+          (1 - edge ** 6);
+      }
+      const sink = back ? 0 : 0.85 * Math.exp(-4 * (u * u + v * v));
+      return [
+        x * (back ? 1 - 0.055 * v ** 4 : 1),
+        y + top * (fold - dent - sink),
+        z + (back ? 0.5 * Math.sin(5 * u + seed) * v ** 4 : 0),
+      ];
+    },
+  );
   if (back) g.rotateX(Math.PI / 2);
   return place(g, p);
 }

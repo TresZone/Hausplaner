@@ -1,3 +1,4 @@
+import { photoLines } from './ledMeshes';
 import { WIDE_SHADE_BEAM } from './sceneBuilder';
 import type { FloorLamp } from './lampChoice';
 import type { Floor } from '../model/types';
@@ -51,6 +52,10 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera, fixtures?: r
       return;
     }
     if (!(o instanceof THREE.Mesh) || o.userData.mirrorReflector) return;
+    if (o.userData.ledLines) {
+      photoLines(scene, o);
+      return;
+    }
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     if (!mats.some((m) => m instanceof THREE.MeshStandardMaterial && m.visible)) return;
     const count = o instanceof THREE.InstancedMesh ? o.count : 1;

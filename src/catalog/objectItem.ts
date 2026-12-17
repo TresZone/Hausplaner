@@ -1,11 +1,13 @@
 import type { OpenSides, PlacedObject } from '../model/types';
+import { box,C } from './parts';
+import { floating, hoverHeight } from './accents';
 import { designItem } from './design';
 import { findCatalogItem } from './catalog';
 import { isPlaceholderId } from './items/placeholder';
 import { CUSTOM_STAIR_ID, customStairItem } from './stairs';
 import type { CatalogItem, Part, StairRailPoint } from './types';
 
-type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides' | 'folded' | 'design'> & { readonly scale?: PlacedObject['scale'] };
+type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides' | 'folded' | 'design' | 'indirect'> & { readonly scale?: PlacedObject['scale'] };
 
 /**
  * The catalog item a placed object is drawn and built from (format 7). Mostly this is simply the catalog
@@ -16,6 +18,7 @@ type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair
  * - an open shelf without one or both side panels (format 16) is rebuilt without them,
  * - a folded folding table (format 17) is rebuilt in its folded state,
  * - a furniture design (format 18) applies surfaces and profiles to the resulting model,
+ * - an illuminated floating bed (format 19) has a recessed pedestal,
  * - a mirrored object (e.g. a corner sofa) gets every part mirrored left–right.
  * Variants get their own id, so 3D models are still built once and shared by all objects that look the same.
  */
@@ -30,6 +33,16 @@ export function objectItem(object: ItemSource): CatalogItem {
   }
   if (object.color && isPlaceholderId(object.catalogId)) item = recolored(item, object.color);
   if (object.mirrored) item = mirroredItem(item);
+  if (floating(object)) {
+    const parts = item.parts
+      .filter((p) => !(p.z === 0 && p.h <= 10 && p.w < 10 && p.d < 10))
+      .map((p) => (p.z <= 10 && p.d > 100 ? { ...p, z: hoverHeight, h: p.z + p.h - hoverHeight } : p));
+    // Recessed load-bearing pedestal. Mattress, seats and headboard stay put.
+    parts.push(
+      box(0, 0, 0, item.width * 0.56, item.depth * 0.66, hoverHeight, C.blackMetal, { zone: 'fixed', hideInPlan: true }),
+    );
+    item = { ...item, id: item.id + '|floating', parts };
+  }
   return designItem(item, object.design);
 }
 

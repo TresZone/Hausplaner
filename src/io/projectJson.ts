@@ -1,4 +1,6 @@
-import { readDesign } from '../catalog/design';
+import { readLibrary } from '../catalog/designLibrary';
+import { readIndirect, readCove } from '../catalog/accents';
+import { isUpper, readDesign } from '../catalog/design';
 import { UNKNOWN_ITEM, findCatalogItem } from '../catalog/catalog';
 import { isPlaceholderId } from '../catalog/items/placeholder';
 import { isHexColor, objectItem } from '../catalog/objectItem';
@@ -110,6 +112,21 @@ const migrations: Record<number, Migration> = {
   }),
   // Version 18 adds optional finishes to placed furniture.
   17: (data) => data,
+  // The compact kitchen and separate wall cabinets both used body in v18.
+  18: (data) => ({
+    ...data,
+    floors: Array.isArray(data.floors)
+      ? data.floors.map((floor) => {
+          if (!isObject(floor) || !Array.isArray(floor.objects)) return floor;
+          const objects = floor.objects.map((o: unknown) => {
+            if (!isObject(o) || typeof o.catalogId !== 'string' || !isObject(o.design) || !o.design.body || o.design.upper) return o;
+            if (o.catalogId !== 'kitchen-row' && !isUpper(findCatalogItem(o.catalogId))) return o;
+            return { ...o, design: { ...o.design, upper: o.design.body } };
+          });
+          return { ...floor, objects };
+        })
+      : data.floors,
+  }),
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -166,8 +183,10 @@ export function readProjectData(data: unknown): ParsedProject {
     const below = floors[floors.length - 1];
     floors.push(readFloor(value, index, below ? below.elevation + below.height : 0, ids, warnings));
   });
+  const designs = readLibrary(record.designs);
   return {
     project: {
+      ...(designs ? { designs } : {}),
       version: MODEL_VERSION,
       id: str(record.id, 'project_imported'),
       name: str(record.name, 'Projekt'),
@@ -328,11 +347,13 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
   if (moved > 0) warnings.push(`${where}: ${moved} Tür(en)/Fenster lagen neben der Wand und wurden auf die Wand gesetzt.`);
 
   const storedRooms: Room[] = list(value.rooms).flatMap((room, i) => {
+    const cove = readCove(room.cove);
     const polygon = Array.isArray(room.polygon) ? room.polygon.map((p, k) => point(p, `${where}, Raum ${i + 1}, Punkt ${k + 1}`)) : [];
     if (polygon.length < 3) return [];
     return [
       {
         id: uniqueId(room.id, 'room', ids),
+        ...(cove ? { cove } : {}),
         name: str(room.name, `Raum ${i + 1}`),
         polygon,
         ...(typeof room.floorMaterialId === 'string' ? { floorMaterialId: room.floorMaterialId } : {}),
@@ -642,6 +663,7 @@ function readObject(
   const mirrored = value.mirrored === true;
   const item = objectItem({ catalogId: value.catalogId, mirrored, ...(stair ? { stair } : {}) });
   const design = readDesign(findCatalogItem(value.catalogId), value.design);
+  const indirect = readIndirect(value.catalogId, value.indirect);
   // Stairs reach the floor above: without a stored height factor they follow the floor height
   const stairZ = item.stair ? floorHeight / item.height : 1;
   const id = uniqueId(value.id, 'object', ids);
@@ -666,6 +688,7 @@ function readObject(
       ...(stair ? { stair } : {}),
       ...(item.openSides && isOpenSides(value.openSides) ? { openSides: value.openSides } : {}),
       ...(design ? { design } : {}),
+      ...(indirect ? { indirect } : {}),
       ...(item.foldable && value.folded === true ? { folded: true } : {}),
     },
   ];

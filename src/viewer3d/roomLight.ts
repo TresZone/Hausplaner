@@ -1,3 +1,5 @@
+import { AccentField,ledCode,applyLed } from './accentField';
+import { mountedLights } from './accentLines';
 import * as THREE from 'three';
 import type { Floor } from '../model/types';
 import { DEFAULT_MATERIALS, findSurfaceMaterial } from '../catalog/materials';
@@ -71,7 +73,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
   const w = bounds.maxX - x + 40,
     h = bounds.maxY - z + 40;
   result.area.set(x / 100, z / 100, 100 / w, 100 / h);
-  const lamps = lampPositions(floor.objects, true).filter((l) => l.intensity > 0);
+  const lamps = lampPositions(mountedLights(floor).objects, true).filter((l) => l.intensity > 0);
   const walls = floor.walls;
   const occluders = floor.objects.flatMap((obj) => {
     if (obj.elevation > 22 || obj.folded !== undefined) return [];
@@ -395,6 +397,17 @@ for(int layer=0; layer<${LIMIT}; layer++) {
 type Mat = THREE.MeshStandardMaterial;
 export class RoomLight {
   private floors: Floor[] = [];
+  private readonly accents = new AccentField();
+  private useProbes = true;
+  get hasLines() {
+    return this.accents.active;
+  }
+  prepareLines(floors: readonly Floor[], useProbes: boolean) {
+    const wasActive = this.hasLines;
+    this.accents.prepare(floors);
+    if (wasActive !== this.hasLines || this.useProbes !== useProbes) this.detach();
+    this.useProbes = useProbes;
+  }
   private size = 0;
   private shadowKey = '';
   private texture: THREE.DataTexture | null = null;
@@ -471,12 +484,16 @@ export class RoomLight {
   }
 
   update(daylight: number, lamps: boolean): void {
+    // Keep the grid and sampler bindings intact through on/off and day/night.
+    this.accents.uniforms.ledOn.value = lamps;
     this.uniforms.hpSettings.value.set(daylight, lamps ? 1 : 0, this.floors.length);
   }
 
   // Compose with the anti-tiling shader, which can arrive asynchronously.
   attach(root: THREE.Object3D): void {
-    if (!this.texture) {
+    const baked = this.useProbes && !!this.texture;
+    const led = this.hasLines;
+    if (!baked && !led) {
       this.detach();
       return;
     }
@@ -490,17 +507,31 @@ export class RoomLight {
         const original = m.onBeforeCompile;
         const key = m.customProgramCacheKey;
         const base = key.call(m);
-        const polished = m.name.endsWith('|floor') && m instanceof THREE.MeshPhysicalMaterial;
+        const polished = baked && m.name.endsWith('|floor') && m instanceof THREE.MeshPhysicalMaterial;
         const patched: Mat['onBeforeCompile'] = (shader, renderer) => {
           original.call(m, shader, renderer);
-          Object.assign(shader.uniforms, this.uniforms);
-          if (polished) Object.assign(shader.uniforms,this.highlights.uniforms);
-          if (this.soft) shader.fragmentShader = softSpotShadows(shader.fragmentShader);
+          // A cached program reuses the material's most recent uniform dictionary.
+          // Keep the same bindings across probe, split-view and strip variants.
+          // Inactive uniforms do not consume WebGL texture slots.
+          Object.assign(shader.uniforms, this.uniforms, this.accents.uniforms, this.highlights.uniforms);
+          if (baked && this.soft) shader.fragmentShader = softSpotShadows(shader.fragmentShader);
+          const room = baked ? (polished ? shade.replace('// HP_WINDOW_HIGHLIGHT', windowHighlight) : shade) : '';
           shader.fragmentShader =
-            (polished?windowUniforms:'')+preamble + shader.fragmentShader.replace('#include <aomap_fragment>', (polished?shade.replace('// HP_WINDOW_HIGHLIGHT',windowHighlight):shade) + '\n#include <aomap_fragment>');
+            (polished ? windowUniforms : '') +
+            (baked ? preamble : '') +
+            (led ? ledCode : '') +
+            shader.fragmentShader.replace(
+              '#include <aomap_fragment>',
+              room + (led ? applyLed : '') + '\n#include <aomap_fragment>',
+            );
         };
         m.onBeforeCompile = patched;
-        m.customProgramCacheKey = () => base + (polished?'|polished':'') + (this.soft ? '|roomLightSoft' : '|roomLight');
+        m.customProgramCacheKey = () =>
+          base +
+          (led ? '|strip' : '') +
+          (baked ? '' : '|compact') +
+          (polished ? '|polished' : '') +
+          (this.soft ? '|roomLightSoft' : '|roomLight');
         m.needsUpdate = true;
         this.hooks.set(m, { original, patched, key });
       }
@@ -512,6 +543,9 @@ export class RoomLight {
     if (m.onBeforeCompile === hook.patched) {
       m.onBeforeCompile = hook.original;
       m.customProgramCacheKey = hook.key;
+      // Drop programs carrying the extra samplers when removing the hook.
+      // Shared textures and material values remain available to the planner.
+      m.dispose();
       m.needsUpdate = true;
     }
     this.hooks.delete(m);
@@ -521,6 +555,7 @@ export class RoomLight {
   }
   dispose(): void {
     this.detach();
+    this.accents.dispose();
     this.texture?.dispose();
     this.footprints?.dispose();
     this.footprints = null;

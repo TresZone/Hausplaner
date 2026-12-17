@@ -1,3 +1,4 @@
+import { mountedLights } from '../accentLines';
 import * as THREE from 'three';
 import { objectItem } from '../../catalog/objectItem';
 import { objectCorners } from '../../catalog/placement';
@@ -203,7 +204,7 @@ export interface LampHalo {
 export function lampHalos(project: Project): LampHalo[] {
   const halos: LampHalo[] = [];
   for (const floor of project.floors) {
-    for (const lamp of lampPositions(floor.objects)) {
+    for (const lamp of lampPositions(mountedLights(floor).objects)) {
       if (lamp.intensity <= 0) continue;
       // A 60 W bulb (70 cd) gets a glow of about 55 cm; brighter lamps a little more
       const relative = Math.sqrt(lamp.intensity / 70);

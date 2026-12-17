@@ -22,7 +22,7 @@ Dazugehörige Dateien:
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 18` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 19` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -31,7 +31,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 18,
+  "version": 19,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -125,7 +125,15 @@ Ein Unterschrank im Landhausstil mit gesonderter Arbeitsplatte und eigenen Griff
 - `style` wählt `nordic`, `country`, `loft`, `atelier` oder `coast`.
 - `profile` überschreibt die geschlossenen Fronten mit `plain`, `frame` oder `fluted`.
 - `body` (Fronten und Korpus), `top` (Arbeits- oder Tischplatte), `trim` (Griffe, Gestell und Armaturen), `appliance` (Geräte), `textile` (Bezug), `accent` (Textilakzente) und `ceramic` (Keramik) sind einzeln optional. Erlaubt sind je nach Oberfläche die Materialnamen im [Schema](plan-format.schema.json) oder eine eigene Farbe in der Form `#rrggbb`. Unbekannte oder nicht passende Werte werden ignoriert.
-- Eine separate Kopie für die Hauptversion lässt sich unter **Exportieren** im Format 17 ohne `design` speichern. Beim Öffnen in der Hauptversion können Katalogeinträge fehlen, die nur die Beta kennt.
+### Eigene Designs und Licht (ab Format 19)
+
+- `upper` enthält die Oberfläche der Oberschränke. Die Materialauswahl entspricht `body`. Die kompakte Küchenzeile erlaubt beide Felder.
+- `handles` wählt `push` (grifflos), `rail`, `button` oder `bridge`. `splash` wählt `glass`, `marble`, `tile` oder `oak`.
+- `legs` wählt `block`, `round`, `taper` oder `brass`. `padding` wählt `box`, `cloud` oder `tuft`.
+- Das Projekt enthält optional `designs`, eine Liste benannter Vorlagen. Beispiel für einen Eintrag ist `{"name":"Kücheninsel","entries":[{"catalogId":"kitchen-island","design":{"style":"atelier","handles":"rail"}}]}`. Die Reihenfolge zählt bei mehreren Objekten derselben Art. Ohne Design wird das Original gespeichert.
+- `indirect` am Objekt enthält je nach Modell `task` (Unterbau), `base` (Sockel, bei Betten zusätzlich zurückgesetztes Gestell), `step` (Treppe), `back` (TV, Spiegel) oder `strip` (Farbe einer einzelnen LED-Leiste). Der Wert ist jeweils ein Objekt wie `{"color":"#ffbc78","power":0.8}`. Die Lichtstärke geht von 0 bis 2. Die bestehende Lampeneinstellung schaltet die Lichtbänder mit.
+- Am Raum erzeugt `"cove":{"color":"#ffbc78","power":1,"drop":13,"gap":16}` eine abgehängte Decke mit Lichtvoute. Abhängung 8–35 cm, Wandabstand 8–45 cm. Bei schmalen Räumen verkleinert die Darstellung den Abstand bei Bedarf.
+- Eine separate Kopie für die Hauptversion lässt sich unter **Exportieren** im Format 17 ohne Vorlagen, Designanpassungen und indirekte Beleuchtung speichern. Beim Öffnen in der Hauptversion können Katalogeinträge fehlen, die nur die Beta kennt.
 
 ### Platzhalter (ab Format 7)
 

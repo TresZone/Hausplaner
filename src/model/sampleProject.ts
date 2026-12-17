@@ -31,8 +31,46 @@ export function createSampleProject(): Project {
   const upper = createSampleUpperFloor(stacked.floors[1]!);
   return {
     ...stacked,
-    floors: [stacked.floors[0]!, { ...upper, roof: sampleRoof(upper) }],
+    floors: [showLighting(stacked.floors[0]!), showLighting({ ...upper, roof: sampleRoof(upper) })],
     site: { areas: [...createSampleSurroundings(), ...createSampleGarden()], parcels: createSampleParcels() },
+  };
+}
+
+// Fixtures are opt-in for existing plans. Only a fresh example demonstrates
+// these settings without changing a user's previous copy.
+function showLighting(floor: Floor): Floor {
+  const warm = { color: '#ffbb76', power: 0.85 };
+  const neutral = { color: '#ffedd5', power: 0.86 };
+  return {
+    ...floor,
+    rooms: floor.rooms.map((room) =>
+      room.name === 'Wohnen / Essen / Kochen' ? { ...room, cove: { ...warm, power: 0.78, gap: 17, drop: 13 } } : room,
+    ),
+    objects: floor.objects.map((o) => {
+      switch (o.catalogId) {
+        case 'wall-cabinet':
+          return { ...o, indirect: { task: neutral } };
+        case 'tall-oven':
+          return { ...o, indirect: { base: warm } };
+        case 'kitchen-base':
+        case 'kitchen-sink':
+        case 'stove':
+        case 'kitchen-drawers':
+        case 'dishwasher':
+          return { ...o, design: { splash: 'marble' }, indirect: { base: warm } };
+        case 'kitchen-island':
+        case 'boxspring-bed':
+          return { ...o, indirect: { base: warm } };
+        case 'mirror-cabinet':
+          return { ...o, indirect: { back: neutral } };
+        case 'tv-board':
+          return { ...o, indirect: { back: { color: '#95caff', power: 0.88 }, base: warm } };
+        case 'stair-straight':
+          return { ...o, indirect: { step: warm } };
+        default:
+          return o;
+      }
+    }),
   };
 }
 
@@ -232,7 +270,6 @@ function createGroundFurniture(): PlacedObject[] {
     place('range-hood', 1058.75, 43.25),
     place('kitchen-base', 1118.75, 48.25),
     place('wall-cabinet', 1128.75, 35.75),
-    place('led-task', 1128.75, 43),
     place('coffee-machine', 848, 43),
     place('kitchen-island', 950, 230),
     place('bar-stool', 890, 300),
@@ -245,7 +282,6 @@ function createGroundFurniture(): PlacedObject[] {
     place('dining-table', 1300, 230),
     place('eucalyptus-vase', 1300, 230),
     ...[1220,1380].map(x=>({...place('curtain',x,25),scale:{x:.36,y:1,z:.996}})),
-    {...place('led-cove',1300,36,0,{elevation:227}),scale:{x:2.1,y:1,z:1}},
     place('chair', 1260, 160),
     place('chair', 1340, 160),
     place('chair', 1260, 300, 180),

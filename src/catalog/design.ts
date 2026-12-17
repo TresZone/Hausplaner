@@ -54,6 +54,7 @@ export const collections: Record<FurnitureStyle, Collection> = {
     profile: 'plain',
     colors: {
       body: 'ash',
+      upper: 'ash',
       top: 'marble',
       trim: 'steel',
       textile: 'boucle',
@@ -67,6 +68,7 @@ export const collections: Record<FurnitureStyle, Collection> = {
     profile: 'frame',
     colors: {
       body: 'sage',
+      upper: 'sage',
       top: 'oak',
       trim: 'brass',
       textile: 'linen',
@@ -80,6 +82,7 @@ export const collections: Record<FurnitureStyle, Collection> = {
     profile: 'plain',
     colors: {
       body: 'graphite',
+      upper: 'graphite',
       top: 'smoked',
       trim: 'black',
       textile: 'leather',
@@ -93,6 +96,7 @@ export const collections: Record<FurnitureStyle, Collection> = {
     profile: 'fluted',
     colors: {
       body: 'walnut',
+      upper: 'walnut',
       top: 'marble',
       trim: 'bronze',
       textile: 'petrol',
@@ -106,6 +110,7 @@ export const collections: Record<FurnitureStyle, Collection> = {
     profile: 'frame',
     colors: {
       body: 'ocean',
+      upper: 'ocean',
       top: 'stone',
       trim: 'chrome',
       textile: 'velvet',
@@ -120,6 +125,11 @@ export const profiles: Record<FrontProfile, string> = { plain: 'Glatt', frame: '
 export const zones: Record<FurnitureZone, { name: string; options: SampleId[]; custom: Finish }> = {
   body: {
     name: 'Korpus',
+    options: ['ash', 'oak', 'walnut', 'smoked', 'pearl', 'sand', 'sage', 'pine', 'clay', 'ocean', 'fog', 'graphite'],
+    custom: 'lacquer',
+  },
+  upper: {
+    name: 'Oberschränke',
     options: ['ash', 'oak', 'walnut', 'smoked', 'pearl', 'sand', 'sage', 'pine', 'clay', 'ocean', 'fog', 'graphite'],
     custom: 'lacquer',
   },
@@ -179,8 +189,54 @@ const protectedFinishes = new Set<Finish>(['glass', 'mirror', 'plant', 'water', 
 const ineligible = (item: CatalogItem) =>
   item.category === 'stairs' || item.category === 'placeholder' || item.id === 'unknown';
 
+export function isUpper(item: CatalogItem) {
+  return ['wall-cabinet', 'wall-cabinet-glass', 'wall-cabinet-corner', 'wall-shelf-kitchen'].includes(catalogBase(item));
+}
+export const detailOptions = {
+  handles: { label: 'Griffe', values: { push: 'Grifflos', rail: 'Griffleiste', button: 'Knopf', bridge: 'Bügel' } },
+  splash: { label: 'Rückwand', values: { glass: 'Glas', marble: 'Marmor', tile: 'Fliesen', oak: 'Eiche' } },
+  legs: { label: 'Möbelfüße', values: { block: 'Eckig', round: 'Rund', taper: 'Konisch', brass: 'Messingkappe' } },
+  padding: { label: 'Polsterform', values: { box: 'Geradlinig', cloud: 'Weich gerundet', tuft: 'Gesteppt' } },
+} as const;
+export type DetailKey = keyof typeof detailOptions;
+export const detailKeys = Object.keys(detailOptions) as DetailKey[];
+export function isPull(item: CatalogItem, p: Part) {
+  if (!p.pull) return false;
+  const id = catalogBase(item);
+  if (id === 'stove' || id.startsWith('fridge')) return false;
+  // Retain the handles that operate the oven and fridge.
+  if (id === 'kitchen-row' && ((Math.abs(p.x) > 93 && p.h >= 29) || (Math.abs(p.x) === 80 && p.w === 44))) return false;
+  return !(id === 'tall-oven' && p.w === 44);
+}
+const hasBack = new Set([
+  'kitchen-base',
+  'kitchen-drawers',
+  'kitchen-sink',
+  'dishwasher',
+  'stove',
+  'cooktop-induction',
+  'cooktop-downdraft',
+  'kitchen-corner',
+  'kitchen-corner-carousel',
+  'kitchen-row',
+]);
+export const isLeg = (p: Part) => p.z === 0 && p.h >= 5 && p.h <= 85 && p.w < 12 && p.d < 12 && !p.pitch;
+export function supportsDetail(item: CatalogItem, key: DetailKey) {
+  const id = catalogBase(item);
+  if (key === 'handles')
+    return id === 'kitchen-island-flush' || id === 'tv-board' || item.parts.some((p) => isPull(item, p));
+  if (key === 'splash') return hasBack.has(id);
+  if (key === 'padding') return softSeats.has(id) && item.parts.some((p) => p.z === 34 && p.shape === 'box');
+  return ['living', 'sleeping', 'office'].includes(item.category) && item.parts.filter(isLeg).length >= 4;
+}
+
 // Identify parts before tinting. Keep glass, food, displays, light emitters and foliage intact.
 export function zoneOf(item: CatalogItem, p: Part): FurnitureZone | undefined {
+  const zone = originalZone(item, p);
+  if (zone === 'body' && (isUpper(item) || (catalogBase(item) === 'kitchen-row' && p.z >= 139))) return 'upper';
+  return zone;
+}
+function originalZone(item: CatalogItem, p: Part): FurnitureZone | undefined {
   if (p.zone) return p.zone === 'fixed' ? undefined : p.zone;
   if (ineligible(item) || p.glow || (p.opacity !== undefined && p.opacity < 1) || p.role === 'plinth') return;
   const f = partFinish(p),
@@ -246,6 +302,7 @@ export function availableZones(item: CatalogItem): FurnitureZone[] {
   const old = zoneCache.get(item);
   if (old) return old;
   const found = new Set(item.parts.map((p) => zoneOf(item, p)));
+  if (item.design?.handles && item.design.handles !== 'push') found.add('trim');
   const result = zoneKeys.filter((z) => found.has(z));
   zoneCache.set(item, result);
   return result;
@@ -281,7 +338,11 @@ export function readDesign(item: CatalogItem, data: unknown): FurnitureDesign | 
   if (style) result.style = style;
   if (own(profiles, raw.profile) && hasProfiles(item) && raw.profile !== frontProfile({ style }))
     result.profile = raw.profile;
-  for (const zone of availableZones(item)) {
+  for (const key of detailKeys)
+    if (own(detailOptions[key].values, raw[key]) && supportsDetail(item, key)) result[key] = raw[key];
+  const eligible = availableZones(item);
+  const optionalTrim = !!result.handles && result.handles !== 'push' && !eligible.includes('trim');
+  for (const zone of optionalTrim ? [...eligible, 'trim' as const] : eligible) {
     const value = raw[zone];
     if (typeof value !== 'string') continue;
     if (/^#[0-9a-f]{6}$/i.test(value)) result[zone] = value.toLowerCase();
@@ -306,7 +367,10 @@ export function designPart(item: CatalogItem, p: Part): Part {
 const variants = new Map<string, CatalogItem>();
 export function designItem(item: CatalogItem, design: FurnitureDesign | undefined): CatalogItem {
   if (!design) return item;
-  const id = item.id + '|design=' + [design.style, design.profile, ...zoneKeys.map((z) => design[z])].join(':');
+  const id =
+    item.id +
+    '|design=' +
+    [design.style, design.profile, ...detailKeys.map((k) => design[k]), ...zoneKeys.map((z) => design[z])].join(':');
   let result = variants.get(id);
   if (!result) {
     result = { ...item, id, design };

@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { floating } from '../catalog/accents';
 import { findCatalogItem } from '../catalog/catalog';
 import {
   availableZones,
+  detailOptions,
+  detailKeys,
+  supportsDetail,
+  designItem,
   choices,
   collections,
   frontProfile,
@@ -18,6 +23,7 @@ import {
 import type { CatalogItem } from '../catalog/types';
 import { activeFloor, type EditorServices, kitchenSelection, setFurnitureDesign } from '../editor2d/actions';
 import type { FurnitureDesign, FurnitureStyle, FurnitureZone, FrontProfile, PlacedObject } from '../model/types';
+import { DesignTools } from './DesignTools';
 import { Icon } from './icons';
 import { PanelGroup } from './PanelGroup';
 import './furnitureDesign.css';
@@ -49,7 +55,7 @@ function Palette({ item, style }: { item: CatalogItem; style?: FurnitureStyle })
   const old = (zone: FurnitureZone) => item.parts.find((p) => zoneOf(item, p) === zone)?.color;
   const get = (zone: FurnitureZone, fallback: string) =>
     style ? resolveSample(sampleFor({ style }, zone, item)!, zone).color : (old(zone) ?? fallback);
-  const wood = get('body', '#976442'),
+  const wood = get(list.includes('upper') && !list.includes('body') ? 'upper' : 'body', '#976442'),
     edge = get('trim', '#6b6053'),
     fabric = get('textile', '#cbb9a5');
   const profile = frontProfile({ style }) ?? (item.id === 'kitchen-island' ? 'fluted' : undefined);
@@ -149,7 +155,7 @@ function Palette({ item, style }: { item: CatalogItem; style?: FurnitureStyle })
   );
 }
 
-function CustomColor({ value, onCommit }: { value: string; onCommit: (color: string) => void }) {
+export function CustomColor({ value, onCommit }: { value: string; onCommit: (color: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const [hex, setHex] = useState(value);
   // Native change fires on commit. Avoid creating a new geometry template
@@ -183,8 +189,8 @@ export function FurnitureDesignPicker({
   objects: readonly PlacedObject[];
 }) {
   const [selected, setSelected] = useState<FurnitureZone>();
-  const items = objects.map((o) => findCatalogItem(o.catalogId));
-  if (items.some((item) => !availableZones(item).length)) return null;
+  const items = objects.map((o) => designItem(findCatalogItem(o.catalogId), o.design));
+  if (!items.length || items.some((item) => !availableZones(item).length)) return null;
   const refs = objects.map((o, i) => ({ item: items[i]!, design: o.design }));
   const ids = objects.map((o) => o.id);
   const item = items.find((i) => hasProfiles(i) && availableZones(i).includes('top')) ?? items[0]!;
@@ -213,6 +219,7 @@ export function FurnitureDesignPicker({
             Küche im {scope.inRoom ? 'Raum' : 'Geschoss'} auswählen ({scope.ids.length})
           </button>
         )}
+        <DesignTools services={services} objects={objects} />
         <div className="design-styles" role="group" aria-label="Möbeldesign">
           {[undefined, ...styles].map((style) => {
             const name = style ? collections[style].name : 'Original';
@@ -224,7 +231,7 @@ export function FurnitureDesignPicker({
                 onClick={() => set(style ? { style } : {}, true)}
                 title={style ? name + ' mit passenden Oberflächen anwenden' : 'Design und eigene Farben zurücksetzen'}
               >
-                <Palette item={item} style={style} />
+                <Palette item={findCatalogItem(item.id.split('|')[0]!)} style={style} />
                 <span>{name}</span>
                 {active && (
                   <i>
@@ -248,11 +255,53 @@ export function FurnitureDesignPicker({
             ))}
           </div>
         )}
+        {detailKeys.map((k) => {
+          const applicable = refs.filter((r, i) => supportsDetail(r.item, k) && !(k === 'legs' && floating(objects[i]!)));
+          if (!applicable.length) return null;
+          const { values, label } = detailOptions[k];
+          const first = applicable[0]!.design?.[k];
+          const varied = applicable.some((r) => r.design?.[k] !== first);
+          return (
+            <label className="design-choice" key={k}>
+              <span>
+                {label}
+                {applicable.length !== refs.length && <small> · {applicable.length}</small>}
+              </span>
+              <select
+                aria-label={label}
+                value={varied ? 'mixed' : (first ?? '')}
+                onChange={(e) => set({ [k]: e.target.value || undefined })}
+              >
+                {varied && (
+                  <option value="mixed" disabled>
+                    Gemischt
+                  </option>
+                )}
+                <option value="">{k === 'splash' ? 'Keine' : 'Standard'}</option>
+                {Object.entries(values).map(([v, n]) => (
+                  <option key={v} value={v}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          );
+        })}
+        {options.includes('body') && options.includes('upper') && (
+          <div className="design-tools">
+            <button aria-pressed={zone === 'body'} onClick={() => setSelected('body')}>
+              Unten
+            </button>
+            <button aria-pressed={zone === 'upper'} onClick={() => setSelected('upper')}>
+              Oben
+            </button>
+          </div>
+        )}
         <div className="design-row">
           <select aria-label="Oberfläche" value={zone} onChange={(e) => setSelected(e.target.value as FurnitureZone)}>
             {options.map((z) => (
               <option key={z} value={z}>
-                {zoneName(z, item, kitchen)}
+                {z === 'body' && options.includes('upper') ? 'Unter- & Hochschränke' : zoneName(z, item, kitchen)}
               </option>
             ))}
           </select>

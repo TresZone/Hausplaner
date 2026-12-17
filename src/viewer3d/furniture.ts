@@ -1,4 +1,5 @@
 import { catalogBase, designItem, designPart, samples } from '../catalog/design';
+import { withSplash } from './furnitureOptions';
 import { designedModel } from './designModels';
 import type { ModelPart } from './seating';
 import { C } from '../catalog/parts';
@@ -21,7 +22,7 @@ import { localToPlan, objectSize, objectContains } from '../catalog/placement';
 import type { DetailPattern } from '../catalog/texturePixels';
 import { ARC_SEGMENTS, CUSHION_ROUNDNESS, hollowRings, prismCorners, rimBevel, roundedOutline, signedPow } from '../catalog/shapes';
 import type { CatalogItem, Finish, Part, PartFold } from '../catalog/types';
-import type { Id, PlacedObject } from '../model/types';
+import type { Floor, Id, PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import { CM } from './meshBuilder';
 import { applianceReflection, mirrorPlanes, mirrorFaces } from './mirrors';
@@ -173,7 +174,7 @@ export class FurnitureLibrary {
   }
 
   /** All furniture of a floor (relative to the floor's group). */
-  build(objects: readonly PlacedObject[], selected: ReadonlySet<string>): THREE.Group {
+  build(objects: readonly PlacedObject[], selected: ReadonlySet<string>, floor?: Floor): THREE.Group {
     const group = new THREE.Group();
     group.name = 'furniture';
     // Objects that look the same (same catalog item or the same variant) share one instanced model
@@ -187,7 +188,9 @@ export class FurnitureLibrary {
         group.add(this.foldRig(object, designItem(catalog, object.design)));
         continue;
       }
-      const item = joins.items.get(object.id) ?? objectItem(object);
+      let item = withSplash(joins.items.get(object.id) ?? objectItem(object), object, floor);
+      if (object.indirect?.strip && this.options.mode === 'realistic')
+        item = { ...item, id: item.id + '|tunable', parts: item.parts.filter((p) => !p.glow) };
       // A stretched cabinet still has real-size grain. Only distinct dimensions
       // need separate UVs. Repeated pieces of the same size stay instanced.
       const {x,y,z} = object.scale;
@@ -645,6 +648,7 @@ function objectMatrix(object: PlacedObject, target: THREE.Matrix4): THREE.Matrix
 export function lampPositions(objects: readonly PlacedObject[], distribute = false): LampPosition[] {
   const result: LampPosition[] = [];
   for (const object of objects) {
+    if (object.indirect?.strip) continue;
     const light = objectItem(object).light;
     if (!light) continue;
     const span = distribute ? (light.span ?? 0) : 0;

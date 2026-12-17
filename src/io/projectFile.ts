@@ -12,11 +12,16 @@ export function projectFile(project: Project): ExportFile {
 
 /** Export a copy for the previous release without changing the open design. */
 export function projectFileV17(project: Project): ExportFile {
-  const floors = project.floors.map(floor => ({
-    ...floor, objects: floor.objects.map(({design: _design, ...object}) => object),
+  const { designs: _designs, ...legacy } = project;
+  const floors = project.floors.map((floor) => ({
+    ...floor,
+    rooms: floor.rooms.map(({ cove: _cove, ...room }) => room),
+    objects: floor.objects.map(({ design: _design, indirect: _indirect, ...object }) => object),
   }));
-  const blob = new Blob([JSON.stringify({format:'hausplaner', ...project, floors, version:17}, null, 2)], {type:'application/json'});
-  return {blob, name: safeFileName(project.name) + '-v17' + FILE_EXTENSION};
+  const blob = new Blob([JSON.stringify({ format: 'hausplaner', ...legacy, floors, version: 17 }, null, 2)], {
+    type: 'application/json',
+  });
+  return { blob, name: safeFileName(project.name) + '-v17' + FILE_EXTENSION };
 }
 
 /** Opens a file dialog and reads the chosen project (with repair notes). Resolves with null if the user cancels. */
