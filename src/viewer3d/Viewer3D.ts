@@ -1403,7 +1403,7 @@ export class Viewer3D {
         ambientOcclusionSamples: profile.ambientOcclusionSamples,
         // The glow only catches lit lamp shades: without lamps it would cost time for nothing
         bloom: (this.mobileVisit || profile.bloom) && this.lampsOn,
-        antialiasSamples: profile.antialiasSamples,
+        antialiasSamples: this.mobileVisit && isWeakDevice() ? 0 : profile.antialiasSamples,
       }, this.qualityLevel);
     } else if (this.post instanceof MobilePost) {
       this.post.dispose();

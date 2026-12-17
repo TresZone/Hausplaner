@@ -66,15 +66,31 @@ vec3 reconstruct(vec3 c,vec2 uv){
   float middle=valueOf(c);
   float range=max(middle,max(max(l,r),max(t,b)))-min(middle,min(min(l,r),min(t,b)));
   vec3 average=.25*(left+right+top+bottom);
-  vec3 limit=max(vec3(.002),c*.19);
+  vec3 limit=max(vec3(.002),c*.16);
   vec3 sharp=c+clamp((c-average)*detail,-limit,limit);
   if(range>.04){
+    // Use the two existing extra taps along the edge. Frames, cables and
+    // counter tops have long, shallow steps that the nearest texel misses.
+    // Pull the taps back to subpixel distance at curves and corners.
     vec2 tangent=vec2(t-b,l-r);
-    tangent*=.78*sourcePixel/max(.015,max(abs(tangent.x),abs(tangent.y)));
-    vec3 smoothEdge=.5*(sampleScene(uv-tangent)+sampleScene(uv+tangent));
-    vec3 subpixel=clamp(average-c,-.7*c,.4*c+.08);
-    vec3 aa=mix(c,smoothEdge,.68)+.17*subpixel;
-    sharp=mix(sharp,aa,smoothstep(.04,.23,range));
+    float major=max(abs(tangent.x),abs(tangent.y));
+    tangent/=max(.012,major);
+    float aligned=1.-smoothstep(.10,.82,min(abs(tangent.x),abs(tangent.y)));
+    bool horizontal=abs(tangent.x)>abs(tangent.y);
+    vec2 axis=horizontal?sign(tangent.x)*dx:sign(tangent.y)*dy;
+    vec2 offset=mix(.58*tangent*sourcePixel,5.5*axis,aligned);
+    vec3 along=.5*(sampleScene(uv-offset)+sampleScene(uv+offset));
+
+    // Constrain the long taps to local colours so unrelated highlights
+    // cannot streak through thin dark objects.
+    vec3 lower=min(c,min(min(left,right),min(top,bottom)));
+    vec3 upper=max(c,max(max(left,right),max(top,bottom)));
+    float edge=smoothstep(.10,.65,major/range);
+    vec3 mid=.5*(horizontal?left+right:top+bottom);
+    vec3 aa=mix(c,clamp(along,lower,upper),mix(.77,.53,aligned)*edge);
+    aa=mix(aa,mid,aligned*.32*edge);
+    aa=mix(aa,average,mix(.32,.16,edge));
+    sharp=mix(sharp,min(aa,c*2.+.12),smoothstep(.04,.145,range));
   }
   if(withAccents){
     vec4 effects=texture2D(accents,uv);
@@ -83,6 +99,17 @@ vec3 reconstruct(vec3 c,vec2 uv){
   }
   return max(vec3(0.),sharp);
 }`;
+
+// Multisample color and depth must use the same sample count. Some mobile
+// drivers expose only 4x or none for half-float even if MAX_SAMPLES is high.
+function supportedSamples(renderer: THREE.WebGLRenderer): number[] {
+  const gl = renderer.getContext();
+  if (!('getInternalformatParameter' in gl) || gl.isContextLost()) return [];
+  const counts = (format: number): Int32Array | null => gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES);
+  const hdr = counts(gl.RGBA16F);
+  const depth = counts(gl.DEPTH_COMPONENT24);
+  return [2, 4].filter((n) => hdr?.includes(n) && depth?.includes(n));
+}
 
 function sceneTarget() {
   return new THREE.WebGLRenderTarget(1, 1, {
@@ -98,6 +125,8 @@ export class MobilePost {
   private readonly output = createGradedOutputPass();
   private readonly moving = sceneTarget();
   private readonly still = sceneTarget();
+  private supported?: number[];
+  private checkStill = false;
   private readonly effects = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.UnsignedByteType,
     depthBuffer: false,
@@ -148,6 +177,19 @@ export class MobilePost {
   }
   configure(options: PostProcessingOptions, level: QualityLevel) {
     this.level = level;
+    // Keep multisampling off the walk/drag path. Only the single frame drawn
+    // after settling needs the extra coverage buffer. Never allocate a second
+    // multisampled target for the effects or copy depth when AO is off.
+    const wanted = options.antialiasSamples;
+    const available = (this.supported ??= supportedSamples(this.renderer));
+    const samples = wanted < 2 ? 0 : (available.find((n) => n >= wanted) ?? available.at(-1) ?? 0);
+    if (this.still.samples !== samples) {
+      this.still.dispose();
+      this.still.samples = samples;
+      this.checkStill = samples > 0;
+    }
+    this.still.resolveDepthBuffer = options.ambientOcclusion;
+    this.still.storeMultisampledDepthBuffer = options.ambientOcclusion;
     this.data.occlusion.value = options.ambientOcclusion;
     this.data.glow.value = options.bloom;
     this.withAccents.value = options.ambientOcclusion || options.bloom;
@@ -159,7 +201,10 @@ export class MobilePost {
     this.width = width;
     this.height = height;
     this.displayRatio = ratio;
-    this.still.setSize(Math.max(1, Math.floor(width * ratio)), Math.max(1, Math.floor(height * ratio)));
+    const w = Math.max(1, Math.floor(width * ratio)),
+      h = Math.max(1, Math.floor(height * ratio));
+    if (this.still.width !== w || this.still.height !== h) this.checkStill = this.still.samples > 0;
+    this.still.setSize(w, h);
     this.effects.setSize(Math.max(1, Math.floor((width * ratio) / 4)), Math.max(1, Math.floor((height * ratio) / 4)));
     // Release the old orientation's buffer without allocating it until needed.
     const next = this.ratio();
@@ -187,6 +232,19 @@ export class MobilePost {
       prev = r.getRenderTarget();
     try {
       r.setRenderTarget(sceneTarget);
+      if (sceneTarget === this.still && this.checkStill) {
+        // Check the actual attachment combination once after allocation.
+        // Fall back to the spatial filter if the device cannot back this size.
+        this.checkStill = false;
+        const gl = r.getContext();
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
+          this.supported = [];
+          r.setRenderTarget(prev);
+          sceneTarget.dispose();
+          sceneTarget.samples = 0;
+          r.setRenderTarget(sceneTarget);
+        }
+      }
       r.render(this.scene, this.camera);
       const uniforms = this.data;
       uniforms.pixel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height);

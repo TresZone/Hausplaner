@@ -6,6 +6,7 @@ import { packLines } from '../viewer3d/accentField';
 import { accentLines } from '../viewer3d/accentLines';
 import { MobileFrames, mobileRatio } from '../viewer3d/mobileView';
 import { wallBlockers, MobileVisibility } from '../viewer3d/mobileVisibility';
+import { QUALITY_PROFILES } from '../viewer3d/renderSettings';
 import { MobilePost } from '../viewer3d/mobilePost';
 
 describe('Indirect light across rooms', () => {
@@ -105,6 +106,75 @@ describe('Mobile frame budget', () => {
     post.phase = 'still';
     expect(post.sourceSize).toBe(still);
     expect(still.height).toBe(817);
+    post.dispose();
+  });
+});
+
+describe('Antialiasing on mobile', () => {
+  function makePost(hdr: number[], depth: number[]) {
+    const gl = {
+      RENDERBUFFER: 1,
+      SAMPLES: 2,
+      RGBA16F: 3,
+      DEPTH_COMPONENT24: 4,
+      isContextLost: () => false,
+      getInternalformatParameter: (_target: number, format: number) => new Int32Array(format === 3 ? hdr : depth),
+    };
+    return new MobilePost(
+      { getContext: () => gl } as unknown as THREE.WebGLRenderer,
+      new THREE.Scene(),
+      new THREE.PerspectiveCamera(),
+    );
+  }
+
+  it.each(['low', 'medium', 'high'] as const)('uses the %s coverage setting only after settling', (level) => {
+    const post = makePost([4, 2], [4, 2]);
+    const profile = QUALITY_PROFILES[level];
+    post.configure(profile, level);
+    post.setSize(430, 818, mobileRatio(level, 'still', 3, 430, 818));
+    const still = post.sourceSize;
+    expect(still.samples).toBe(profile.antialiasSamples);
+    expect(still.resolveDepthBuffer).toBe(profile.ambientOcclusion);
+    post.phase = 'moving';
+    expect(post.sourceSize.samples).toBe(0);
+    post.phase = 'limited';
+    expect(post.sourceSize.samples).toBe(0);
+    post.phase = 'still';
+    expect(post.sourceSize).toBe(still);
+    post.dispose();
+  });
+  it('only picks a sample count supported by both color and depth', () => {
+    const post = makePost([4, 2], [2]);
+    post.configure(QUALITY_PROFILES.high, 'high');
+    expect(post.sourceSize.samples).toBe(2);
+    post.dispose();
+    const incompatible = makePost([4], [2]);
+    incompatible.configure(QUALITY_PROFILES.high, 'high');
+    expect(incompatible.sourceSize.samples).toBe(0);
+    incompatible.dispose();
+  });
+  it('uses the spatial filter alone for unsupported or memory-constrained devices', () => {
+    const post = makePost([], []);
+    post.configure(QUALITY_PROFILES.low, 'low');
+    expect(post.sourceSize.samples).toBe(0);
+    post.dispose();
+    const weak = makePost([4], [4]);
+    weak.configure({ ...QUALITY_PROFILES.high, antialiasSamples: 0 }, 'high');
+    expect(weak.sourceSize.samples).toBe(0);
+    weak.dispose();
+  });
+  it('does not reallocate when changing lamps, but releases obsolete multisample storage on quality changes', () => {
+    const post = makePost([4, 2], [4, 2]);
+    post.configure(QUALITY_PROFILES.high, 'high');
+    let released = 0;
+    post.sourceSize.addEventListener('dispose', () => {
+      released++;
+    });
+    post.configure({ ...QUALITY_PROFILES.high, bloom: false }, 'high');
+    expect(released).toBe(0);
+    post.configure(QUALITY_PROFILES.low, 'low');
+    expect(released).toBe(1);
+    expect(post.sourceSize.samples).toBe(2);
     post.dispose();
   });
 });
