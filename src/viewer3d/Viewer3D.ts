@@ -1254,7 +1254,7 @@ export class Viewer3D {
       if (this.mode !== 'realistic') this.roomLight.detach();
     } else if (entering && !this.walk.isActive && !this.vr.isActive) {
       this.loading = {total:0, final:false, percent:5};
-      this.notifyProgress(5,'Haus und Grundstück aufbauen');
+      this.notifyProgress(5, 'Haus und Grundstück');
     }
     this.lighting.configure(this.mode, state.timeOfDay, state.theme);
     this.updateHorizon();
@@ -1299,10 +1299,11 @@ export class Viewer3D {
   /** Busy line while textures are generated in the background, and the end of a finished slow update. */
   private updateBusy(): void {
     if (this.paintWait === 0 && this.busyEnd) {
-      // The graphics chip is still drawing the slow frame: keep the line a moment longer
       const end = this.busyEnd;
       this.busyEnd = null;
-      requestAnimationFrame(() => requestAnimationFrame(end));
+      // The sketch already covers the first frame. Don't flash a leftover line when it lifts.
+      if (this.loading) end();
+      else requestAnimationFrame(() => requestAnimationFrame(end));
     }
     if (!this.textures.busy) {
       this.textureBusySince = null;
@@ -1938,7 +1939,7 @@ export class Viewer3D {
       this.rebuild();
       if (this.loading) {
         this.loading.total = this.textures.pending;
-        this.notifyProgress(38, 'Raumlicht und Oberflächen vorbereiten');
+        this.notifyProgress(38, 'Licht und Oberflächen');
         this.requestRender();
         return;
       }
@@ -1951,13 +1952,13 @@ export class Viewer3D {
         const percent = Math.floor(40 + 46 * (1 - pending / job.total));
         if (percent > job.percent) {
           job.percent = percent;
-          this.notifyProgress(percent, 'Materialien laden · ' + (job.total-pending) + ' von ' + job.total);
+          this.notifyProgress(percent, 'Materialien');
         }
         this.updateBusy();
         return; // texture callbacks request the next frame
       }
       job.final = true;
-      this.notifyProgress(91, 'Schatten und Spiegelungen zeichnen');
+      this.notifyProgress(91, 'Schatten und Spiegelungen');
       this.requestRender();
       return;
     }
@@ -1984,13 +1985,12 @@ export class Viewer3D {
     }
     this.viewDirty = false;
     this.draw();
+    this.updateBusy();
     if (this.loading) {
       this.loading = null;
       this.onProgress(null);
-      this.updateBusy();
       return;
     }
-    this.updateBusy();
     // In Auto mode, give dynamic resolution first chance to recover the
     // frame rate. A single high resolution still is not a slow walking frame.
     if (!this.mobileVisit || this.mobileFrames.phase === 'limited') this.trackFrameTime();

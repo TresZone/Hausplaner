@@ -8,6 +8,7 @@ import { LightSettingsCard, PhotoDialog, type PhotoFormat, photoSize, RenderMode
 import type { QualityLevel } from './renderSettings';
 import { Joystick } from './Joystick';
 import { Viewer3D } from './Viewer3D';
+import { VisitLoading } from './VisitLoading';
 import type { WalkStatus } from './walk/WalkMode';
 import { isStandaloneHeadset, isVRSupported } from './xr/vrSupport';
 import { loadVRMirror, saveVRMirror } from '../ui/preferences';
@@ -144,19 +145,7 @@ export function Viewer3DView() {
       <div ref={containerRef} className="viewer3d-canvas" />
 
       {loading && viewMode === '3d' && !vrActive && (
-        <div className="visit-loading" role="status">
-          <div className="visit-progress">
-            <svg viewBox="0 0 240 110" fill="none" stroke="currentColor" strokeLinejoin="round" aria-hidden="true">
-              <g opacity=".35"><path d="M5 96h230M38 27h168M25 42h195M63 14v90m107-94v94M17 79h209"/></g>
-              <path d="M38 96V57l50-35 50 35v39H38Zm50-74 70-8 49 32v37l-69 13V57l69-11M56 96V64h24v32m10-30h31v17H90zM149 63l46-8v22l-46 8zM164 60v22m15-24v21" strokeWidth="1.7"/>
-              <path d="M29 63l59-41 56 39m-6-4 77-12M23 96h125" stroke="#f4c888" strokeWidth="2"/>
-            </svg>
-            <h2>Deine Hausbesichtigung</h2>
-            <div className="visit-stage"><span>{loading.label}</span><b>{loading.percent} %</b></div>
-            <progress aria-label="Besichtigung vorbereiten" max={100} value={loading.percent} />
-            <button onClick={()=>services.editor.showView('split')}>Zurück zu Beides</button>
-          </div>
-        </div>
+        <VisitLoading {...loading} onBack={() => services.editor.showView('split')} />
       )}
 
       {vrActive && (
