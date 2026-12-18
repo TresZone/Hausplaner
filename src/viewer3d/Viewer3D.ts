@@ -1708,8 +1708,8 @@ export class Viewer3D {
     content.add(siteGroup);
     if (this.presentation) {
       const compact = this.lowMemoryDevice || this.vr.isActive;
-      const level = compact && this.qualityLevel === 'high' ? 'medium' : this.premium ? 'ultra' : this.qualityLevel;
-      this.cover.configure(model, siteGroup, ground ? this.ground.geometry : undefined, level);
+      const level = this.premium ? 'ultra' : this.qualityLevel;
+      this.cover.configure(model, siteGroup, ground ? this.ground.geometry : undefined, level, compact);
     } else this.cover.dispose();
     if (ground) content.add(this.cachedGroup('plinth', `${this.cacheVersion}|${groundKey}`, used, () => this.buildPlinths(ground)));
     // Floors that are no longer shown (or were deleted) are freed

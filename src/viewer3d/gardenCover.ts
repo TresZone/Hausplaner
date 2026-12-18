@@ -6,44 +6,85 @@ import { gardenSurface } from './gardenSurface';
 import type { QualityLevel } from './renderSettings';
 
 const SPAN = 2; // metres per patch
-const profiles = {
-  low:    { grass: 16, density: 1520, chips: 26, reach: 3.85, stoneReach: 3.3 },
-  medium: { grass: 17, density: 1910, chips: 29, reach: 4.4, stoneReach: 3.8 },
-  high:   { grass: 18, density: 2520, chips: 33, reach: 5.25, stoneReach: 4.3 },
-  ultra:  { grass: 19, density: 3250, chips: 37, reach: 6.3, stoneReach: 4.9 },
-};
+const UPDATE_STEP = .24;
 type Level = QualityLevel | 'ultra';
+// Keep the near-field density and stone range independent of the grass horizon.
+// `near` is the limit for the full tuft. On high and ultra, a subset lives longer.
+const profiles = {
+  low:    { grass: 16, density: 1520, chips: 26, near: 3.85, reach: 3.85, stoneReach: 3.3 },
+  medium: { grass: 17, density: 1910, chips: 29, near: 5.25, reach: 5.25, stoneReach: 3.8 },
+  high:   { grass: 18, density: 2520, chips: 33, near: 5.25, reach: 10,   stoneReach: 4.3 },
+  ultra:  { grass: 19, density: 3250, chips: 37, near: 6.3,  reach: 15,   stoneReach: 4.9 },
+};
+const compactHigh = { ...profiles.medium, near: 4.4, reach: profiles.high.reach };
+type Profile = typeof profiles.low;
 type Surface = ReturnType<typeof gardenSurface>;
 type Patch = ReturnType<Surface>;
 
 /** A tuft is just tapered, opaque blades. No facing cards or straight seams
  * when looking into the turf from above. Every patch shares this geometry. */
-function blades(count: number, pitch: number) {
-  const pos: number[] = [], color: number[] = [], normals: number[] = [];
+function blades({ density, grass, near, reach }: Profile) {
+  const pitch = SPAN / grass;
+  const pos: number[] = [], color: number[] = [], normals: number[] = [], detail: number[] = [];
+  const count = Math.round(pitch * pitch * density);
+  const layered = near < reach;
+  const farCount = Math.round(count * .18), midCount = Math.round(count * .42);
+  const mid = reach * .69;
   const random = gardenRandom(5043);
-  const bladeCount = Math.round(pitch * pitch * count);
-  for (let i = 0; i < bladeCount; i++) {
+  for (let i = 0; i < count; i++) {
     const a = i * 2.4, r = Math.sqrt(random()) * pitch * .72;
     const px = Math.cos(a) * r, pz = Math.sin(a) * r;
-    const width = (.0041 + random() * .0057) * (count < 1800 ? 1.25 : 1);
+    const width = (.0041 + random() * .0057) * (density < 1800 ? 1.25 : 1);
     const h = .043 + random() * .051;
     const lean = random() * .63 + .28;
     const tilt = a + 1.8 * (random() - .5), dx = Math.cos(tilt), dz = Math.sin(tilt);
     const x = .5 * width * dz, z = -.5 * width * dx;
     pos.push(px - x, -.01, pz - z, px + x, -.01, pz + z, px + h * dx * lean + .018, h, pz + h * dz * lean);
+    if (layered) {
+      // All three vertices share the same end distance. The lateral offset
+      // widens subpixel blades in the distance without moving their roots.
+      const end = i < farCount ? reach : i < midCount ? mid : near;
+      detail.push(-x, -z, end, x, z, end, 0, 0, end);
+    }
     normals.push(dx * .26, .96, dz * .26, dx * .26, .96, dz * .26, dx * .79, .61, dz * .79);
     const l = .72 + .28 * random();
+    // A single straw-coloured tip would dominate a five-blade tuft at distance.
     const straw = random() < .036;
+    const warm = straw ? (layered && i < farCount ? .29 : 1) : 0;
     for (const f of [.09, .18, 1.58]) {
-      color.push((straw ? 102 : 33) * l * f, (straw ? 79 : 75) * l * f, (straw ? 35 : 15) * l * f);
+      color.push((33 + 69 * warm) * l * f, (75 + 4 * warm) * l * f, (15 + 20 * warm) * l * f);
     }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute('color', new THREE.Uint8BufferAttribute(color, 3, true));
-  geo.computeBoundingSphere();
-  return geo;
+  // The shorter buffers are exact prefixes. Swap only after the missing
+  // blades have completely faded for every tuft in the patch.
+  const variant = (n: number) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos.slice(0, n * 9), 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals.slice(0, n * 9), 3));
+    geo.setAttribute('color', new THREE.Uint8BufferAttribute(color.slice(0, n * 9), 3, true));
+    if (layered) geo.setAttribute('blade', new THREE.Float32BufferAttribute(detail.slice(0, n * 9), 3));
+    geo.computeBoundingSphere();
+    if (layered) geo.boundingSphere!.radius += .015;
+    return geo;
+  };
+  const full = variant(count);
+  const middle = layered ? variant(midCount) : undefined;
+  const far = layered ? variant(farCount) : undefined;
+  return {
+    full,
+    at(distance: number) {
+      // The centre needn't be updated for every step or for each eye in VR.
+      const closest = distance - UPDATE_STEP - .1;
+      if (far && closest > mid) return far;
+      if (middle && closest > near) return middle;
+      return full;
+    },
+    dispose() {
+      full.dispose();
+      middle?.dispose();
+      far?.dispose();
+    },
+  };
 }
 
 function lawn(geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, patch: Patch, random: () => number,
@@ -191,13 +232,25 @@ function stoneMaterial() {
 
 /** Sink the geometry into the matching ground texture before recycling the
  * patch. No alpha blending, screen-space dithering or animation loop. */
-function fade(material: THREE.MeshStandardMaterial, reach: number, drop: number) {
+function fade(material: THREE.MeshStandardMaterial, reach: number, drop: number, layered = false) {
   material.userData.coverRange = [reach, drop];
   const compile = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + '|ground-cover';
+  material.customProgramCacheKey = () => key + (layered ? '|layered-grass' : '|ground-cover');
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.coverRange = { value: new THREE.Vector2(reach, drop) };
+    if (layered) {
+      // Keep the density change gradual and coherent in both eyes. Match
+      // the baking of these offsets in the path-traced photo.
+      shader.vertexShader = 'uniform vec2 coverRange; attribute vec3 blade;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        float d = distance(cameraPosition, instanceMatrix[3].xyz);
+        float fade = smoothstep(blade.z * .68, blade.z, d);
+        transformed.xz += blade.xy * (1.4 * smoothstep(2.5, 8.5, d));
+        transformed.y -= coverRange.y * fade;
+      `);
+      return;
+    }
     shader.vertexShader = 'uniform vec2 coverRange;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       vec3 root = instanceMatrix[3].xyz;
@@ -243,11 +296,11 @@ export class GardenCover {
   private surface?: Surface;
   private source?: { project: Project; site: THREE.Group; terrain?: THREE.BufferGeometry };
   private aerial?: AerialCorners | null;
-  private level: Level = 'low';
+  private profile = profiles.low;
   private shadow?: THREE.ShaderMaterial;
   private footprint?: THREE.PlaneGeometry;
   private stone?: THREE.BufferGeometry;
-  private tuft?: THREE.BufferGeometry;
+  private tufts?: ReturnType<typeof blades>;
   private turf?: THREE.MeshStandardMaterial;
   private chips?: THREE.MeshStandardMaterial;
   private center = new THREE.Vector3(Infinity, Infinity, Infinity);
@@ -262,19 +315,20 @@ export class GardenCover {
     this.surface = undefined;
   }
 
-  configure(project: Project, site: THREE.Group, terrain: THREE.BufferGeometry | undefined, level: Level) {
-    if (level === this.level && project === this.source?.project && site === this.source.site && terrain === this.source.terrain) return;
-    if (level !== this.level) this.dispose();
+  configure(project: Project, site: THREE.Group, terrain: THREE.BufferGeometry | undefined, level: Level, compact = false) {
+    const profile = compact && level === 'high' ? compactHigh : profiles[level];
+    if (profile === this.profile && project === this.source?.project && site === this.source.site && terrain === this.source.terrain) return;
+    if (profile !== this.profile) this.dispose();
     else this.clear();
     this.source = { project, site, terrain };
-    this.level = level;
+    this.profile = profile;
     this.surface = undefined;
   }
 
   update(eye: THREE.Vector3) {
-    if (!this.source || this.center.distanceToSquared(eye) < .24 ** 2) return;
+    if (!this.source || this.center.distanceToSquared(eye) < UPDATE_STEP ** 2) return;
     this.center.copy(eye);
-    const profile = profiles[this.level];
+    const profile = this.profile;
     const { project, site, terrain } = this.source;
     const keep = new Set<string>();
     const reach = profile.reach + .5;
@@ -293,16 +347,22 @@ export class GardenCover {
             if (!grass && distance > profile.stoneReach + .5) continue;
             const key = i + ':' + j + ':' + grass;
             keep.add(key);
-            if (this.patches.has(key)) continue;
+            const existing = this.patches.get(key);
+            if (existing !== undefined) {
+              if (grass && existing && this.tufts) existing.geometry = this.tufts.at(distance);
+              continue;
+            }
             const patch = this.surface(x, z, SPAN);
             const random = gardenRandom(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ (grass ? 5813 : 671));
             let mesh: THREE.InstancedMesh | null;
             if (grass) {
-              this.tuft ??= blades(profile.density, SPAN / profile.grass);
-              this.turf ??= fade(foliageMaterial('turf'), profile.reach, .14);
-              mesh = lawn(this.tuft, this.turf, patch, random, x, z, profile.grass);
+              this.tufts ??= blades(profile);
+              const layered = profile.near < profile.reach;
+              this.turf ??= fade(foliageMaterial('turf'), profile.reach, layered ? .115 : .14, layered);
+              mesh = lawn(this.tufts.full, this.turf, patch, random, x, z, profile.grass);
+              if (mesh) mesh.geometry = this.tufts.at(distance);
             } else {
-              this.stone ??= chip(this.level === 'low' ? 6 : 7);
+              this.stone ??= chip(profile === profiles.low ? 6 : 7);
               this.chips ??= fade(stoneMaterial(), profile.stoneReach, 1.07);
               mesh = gravel(this.stone, this.chips, patch, random, x, z, profile.chips);
               if (mesh) {
@@ -345,8 +405,8 @@ export class GardenCover {
     this.shadow = this.footprint = undefined;
     this.stone?.dispose();
     this.stone = undefined;
-    this.tuft?.dispose();
-    this.tuft = undefined;
+    this.tufts?.dispose();
+    this.tufts = undefined;
     this.turf?.dispose();
     this.chips?.dispose();
     this.turf = this.chips = undefined;

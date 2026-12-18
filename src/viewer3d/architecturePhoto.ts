@@ -32,21 +32,32 @@ async function waitForGPU(gl: WebGL2RenderingContext, signal: AbortSignal, first
 /** The live viewer draws a few thousand instances in one patch. Keep that
  * patch as one mesh for path tracing too, baking its instance colours and
  * the distance fade into the vertices. Only spend the remaining photo budget. */
-function gardenPhoto(scene: THREE.Scene, patches: THREE.InstancedMesh[], eye: THREE.Vector3, budget: number) {
+function gardenPhoto(scene: THREE.Scene, patches: THREE.InstancedMesh[], camera: THREE.Camera, budget: number) {
   const instance = new THREE.Matrix4(), normal = new THREE.Matrix3(), p = new THREE.Vector3();
   const tint = new THREE.Color();
-  const distance = (mesh: THREE.InstancedMesh) => mesh.boundingSphere!.center.distanceToSquared(eye);
+  // Reserve the fixed triangle budget for patches in the photo first.
+  // Patches behind the camera can still appear in reflections if space allows.
+  camera.updateWorldMatrix(true, false);
+  const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+  const view = new THREE.Frustum().setFromProjectionMatrix(instance.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const order = patches.map(patch => ({
+    patch,
+    visible: view.intersectsSphere(patch.boundingSphere!),
+    distance: patch.boundingSphere!.center.distanceToSquared(eye),
+  }));
+  order.sort((a, b) => Number(b.visible) - Number(a.visible) || a.distance - b.distance);
   const materials = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
-  for (const patch of patches.sort((a, b) => distance(a) - distance(b))) {
+  for (const { patch } of order) {
     const source = patch.material as THREE.MeshStandardMaterial;
     const [range, drop] = source.userData.coverRange as [number, number];
     const g = patch.geometry, pos = g.getAttribute('position'), n = g.getAttribute('normal');
     const rgb = g.getAttribute('color'), uv = g.getAttribute('uv');
+    const blade = g.getAttribute('blade');
     const per = g.index?.count ?? pos.count;
     const ids: number[] = [];
     for (let i = 0; i < patch.count; i++) {
       patch.getMatrixAt(i, instance);
-      if (p.setFromMatrixPosition(instance).distanceTo(eye) < range * .91) ids.push(i);
+      if (p.setFromMatrixPosition(instance).distanceTo(eye) < range * (blade ? 1 : .91)) ids.push(i);
     }
     const triangles = ids.length * per / 3;
     if (!ids.length || budget < triangles) continue;
@@ -61,10 +72,16 @@ function gardenPhoto(scene: THREE.Scene, patches: THREE.InstancedMesh[], eye: TH
       normal.getNormalMatrix(instance);
       const d = p.setFromMatrixPosition(instance).distanceTo(eye);
       const sink = drop * THREE.MathUtils.smoothstep(d, range * .62, range);
+      const widen = blade ? 1.4 * THREE.MathUtils.smoothstep(d, 2.5, 8.5) : 0;
       for (let j = 0; j < pos.count; j++) {
         const k = i * pos.count + j;
         p.fromBufferAttribute(pos, j);
-        p.y -= sink;
+        if (blade) {
+          const end = blade.getZ(j);
+          p.x += blade.getX(j) * widen;
+          p.z += blade.getY(j) * widen;
+          p.y -= drop * THREE.MathUtils.smoothstep(d, end * .68, end);
+        } else p.y -= sink;
         p.applyMatrix4(instance).toArray(xyz, k * 3);
         p.fromBufferAttribute(n, j).applyNormalMatrix(normal).toArray(normals, k * 3);
         colors[k * 3] = 255 * Math.min(1, rgb.getX(j) * tint.r);
@@ -165,7 +182,7 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera, fixtures?: r
         add(geo, material);
       }
   });
-  if (garden.length) gardenPhoto(scene, garden, camera.position, Math.min(280_000, 2_500_000 - triangles));
+  if (garden.length) gardenPhoto(scene, garden, camera, Math.min(280_000, 2_500_000 - triangles));
   // The path tracer cannot read our raster light field. Recreate the actual
   // fixtures once, independently of live shadow slots and their reduced power.
   for (const { lamp, elevation } of fixtures ?? []) {
@@ -236,10 +253,10 @@ export async function renderArchitecture(
   fixtures?: readonly FloorLamp[],
 ): Promise<string> {
   signal.throwIfAborted();
-  const scene = snapshot(source, camera, fixtures);
   const lens = camera.clone();
   lens.aspect = width / height;
   lens.updateProjectionMatrix();
+  const scene = snapshot(source, lens, fixtures);
   const sky = new GradientEquirectTexture(256);
   sky.topColor.set('#a0c9ff').multiplyScalar(0.02 + daylight * 1.35);
   sky.bottomColor.set('#f5e5ce').multiplyScalar(0.01 + daylight * 0.64);

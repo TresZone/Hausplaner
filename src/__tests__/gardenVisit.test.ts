@@ -161,6 +161,95 @@ describe('garden visit', () => {
     cover.dispose();
   });
 
+  it('uses the limited photo budget for distant grass in front of the camera first', () => {
+    const cover = new GardenCover();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+    camera.position.set(0, 1.6, 0);
+    camera.lookAt(0, 0, -6);
+    scene.add(cover.root);
+    cover.configure(createEmptyProject(), new THREE.Group(), undefined, 'high');
+    cover.update(camera.position);
+    const photo = snapshot(scene, camera);
+    let far = 0;
+    let triangles = 0;
+    for (const mesh of photo.children) {
+      if (!(mesh instanceof THREE.Mesh) || mesh.name !== 'garden-turf') continue;
+      const pos = mesh.geometry.getAttribute('position');
+      triangles += mesh.geometry.index.count / 3;
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) > 0) far = Math.max(far, -pos.getZ(i));
+      }
+    }
+    expect(far).toBeGreaterThan(7.5);
+    expect(triangles).toBeLessThanOrEqual(280_000);
+    cover.dispose();
+  });
+
+  it('switches grass distance in place, keeping the full high range on compact devices and the original gravel ranges', () => {
+    const { project, meshes } = plot();
+    const cover = new GardenCover();
+    const eye = new THREE.Vector3(1, 1.6, 1);
+    for (const [level, compact, radius, stones] of [
+      ['low', true, 3.85, 3.3],
+      ['medium', true, 5.25, 3.8],
+      ['high', true, 10, 3.8],
+      ['high', false, 10, 4.3],
+      ['ultra', false, 15, 4.9],
+      ['medium', false, 5.25, 3.8],
+    ] as const) {
+      cover.configure(project, meshes, undefined, level, compact);
+      cover.update(eye);
+      const tuft = cover.root.getObjectByName('garden-turf') as THREE.InstancedMesh;
+      const stone = cover.root.getObjectByName('garden-stones') as THREE.InstancedMesh;
+      expect((tuft.material as THREE.Material).userData.coverRange[0]).toBe(radius);
+      expect((stone.material as THREE.Material).userData.coverRange[0]).toBe(stones);
+      const turf = cover.root.children.filter((m) => m.name === 'garden-turf') as THREE.InstancedMesh[];
+      const outermost = Math.max(...turf.map((m) => m.boundingSphere!.center.distanceTo(eye)));
+      expect(outermost).toBeGreaterThan(radius - 1);
+      // A boundary patch can straddle the fade. Above the preload margin
+      // the entire flat lawn is out of range, regardless of patch size.
+      cover.update(new THREE.Vector3(eye.x, radius + 0.51, eye.z));
+      expect(cover.root.children).toHaveLength(0);
+    }
+    cover.dispose();
+  });
+
+  it('keeps the same visible blades and transforms while approaching and leaving a distant grass patch', () => {
+    const cover = new GardenCover();
+    cover.configure(createEmptyProject(), new THREE.Group(), undefined, 'high', true);
+    const move = (x: number) => cover.update(new THREE.Vector3(x, 1.6, 1));
+    move(0);
+    const patch = cover.root.children.find((m) => {
+      const centre = (m as THREE.InstancedMesh).boundingSphere!.center;
+      return centre.x > 8 && centre.x < 10 && centre.z > 0 && centre.z < 2;
+    }) as THREE.InstancedMesh;
+    const matrices = patch.instanceMatrix.array.slice();
+    const far = patch.geometry;
+    move(2);
+    const mid = patch.geometry;
+    move(5);
+    const near = patch.geometry;
+    expect(far.getAttribute('position').count).toBeLessThan(mid.getAttribute('position').count);
+    expect(mid.getAttribute('position').count).toBeLessThan(near.getAttribute('position').count);
+    expect(far.getAttribute('blade').getZ(0)).toBe(10);
+    for (const name of ['position', 'color', 'normal', 'blade']) {
+      const full = near.getAttribute(name).array;
+      for (const smaller of [mid, far]) {
+        const array = smaller.getAttribute(name).array;
+        expect(array).toEqual(full.slice(0, array.length));
+      }
+    }
+    move(0);
+    expect(patch.parent).toBe(cover.root);
+    expect(patch.geometry).toBe(far);
+    expect(patch.instanceMatrix.array).toEqual(matrices);
+    const disposed = vi.fn();
+    for (const geo of [near, mid, far]) geo.addEventListener('dispose', disposed);
+    cover.dispose();
+    expect(disposed).toHaveBeenCalledTimes(3);
+  });
+
   it('streams a bounded set of fixed patches without replanting on turns or leaking on departure', () => {
     const { project, meshes } = plot();
     const cover = new GardenCover();
