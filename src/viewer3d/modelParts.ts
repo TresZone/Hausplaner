@@ -1,3 +1,4 @@
+import { toilet } from './sanitary';
 import { accentCushion } from './upholstery';
 import { botanical } from './botanicals';
 import { joinery, cabinetFinish } from './joinery';
@@ -168,6 +169,7 @@ function details(id: string, p: Part, fine: boolean, side: number): ModelPart[] 
 export function modelParts(item: CatalogItem, parts: readonly Part[], fine: boolean): readonly ModelPart[] {
   const side = item.id.includes('|mirrored') ? -1 : 1;
   const id = item.id.split(/[|+@]/)[0]!;
+  if (id === 'toilet-wall' || id === 'toilet') return toilet(id === 'toilet-wall', fine);
   const customItem = botanical(id,parts,fine) ?? joinery(id,parts,fine);
   if (customItem) return customItem;
   if (id === 'boxspring-bed' || id === 'double-bed') {

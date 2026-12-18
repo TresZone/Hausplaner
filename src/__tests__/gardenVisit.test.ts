@@ -161,14 +161,14 @@ describe('garden visit', () => {
     cover.dispose();
   });
 
-  it('uses the limited photo budget for distant grass in front of the camera first', () => {
+  it.each([['high', 7.5], ['ultra', 26]] as const)('spreads the photo budget over visible %s grass', (level, distance) => {
     const cover = new GardenCover();
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(48, 1.8, 0.1, 100);
     camera.position.set(0, 1.6, 0);
     camera.lookAt(0, 0, -6);
     scene.add(cover.root);
-    cover.configure(createEmptyProject(), new THREE.Group(), undefined, 'high');
+    cover.configure(createEmptyProject(), new THREE.Group(), undefined, level);
     cover.update(camera.position);
     const photo = snapshot(scene, camera);
     let far = 0;
@@ -181,7 +181,7 @@ describe('garden visit', () => {
         if (pos.getY(i) > 0) far = Math.max(far, -pos.getZ(i));
       }
     }
-    expect(far).toBeGreaterThan(7.5);
+    expect(far).toBeGreaterThan(distance);
     expect(triangles).toBeLessThanOrEqual(280_000);
     cover.dispose();
   });
@@ -195,7 +195,7 @@ describe('garden visit', () => {
       ['medium', true, 5.25, 3.8],
       ['high', true, 10, 3.8],
       ['high', false, 10, 4.3],
-      ['ultra', false, 15, 4.9],
+      ['ultra', false, 36, 4.9],
       ['medium', false, 5.25, 3.8],
     ] as const) {
       cover.configure(project, meshes, undefined, level, compact);
@@ -212,6 +212,28 @@ describe('garden visit', () => {
       cover.update(new THREE.Vector3(eye.x, radius + 0.51, eye.z));
       expect(cover.root.children).toHaveLength(0);
     }
+    cover.dispose();
+  });
+
+  it('keeps actual blade tips past 25 m on Ultra without drawing the full tuft across the garden', () => {
+    const cover = new GardenCover();
+    const eye = new THREE.Vector3(0, 1.65, 0);
+    cover.configure(createEmptyProject(), new THREE.Group(), undefined, 'ultra');
+    cover.update(eye);
+    const patches = cover.root.children.filter(o => o.name === 'garden-turf') as THREE.InstancedMesh[];
+    expect(patches.length).toBeLessThan(330);
+    const far = patches.find(p => p.boundingSphere!.center.distanceTo(eye) > 30)!;
+    const tips = far.geometry.getAttribute('blade');
+    expect(tips.getZ(0)).toBe(36);
+    expect(far.geometry.getAttribute('position').getY(2)).toBeGreaterThan(.04);
+    const near = patches.find(p => p.boundingSphere!.center.distanceTo(eye) < 4)!;
+    const blades = near.geometry.getAttribute('blade');
+    expect(new Set(patches.map(p => p.geometry)).size).toBe(6);
+    expect(tips.count).toBeLessThan(blades.count / 10);
+    expect(tips.array).toEqual(blades.array.slice(0, tips.count * 3));
+    const ends = new Set(Array.from({ length: blades.count / 3 }, (_, i) => blades.getZ(3 * i)));
+    expect(ends.size).toBeGreaterThan(50);
+    expect(Math.max(...ends)).toBe(36);
     cover.dispose();
   });
 

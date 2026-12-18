@@ -1,4 +1,5 @@
 import { catalogBase, designItem, designPart, samples } from '../catalog/design';
+import { MarbleBacks, marbleUVs } from './marble';
 import { withSplash } from './furnitureOptions';
 import { designedModel } from './designModels';
 import type { ModelPart } from './seating';
@@ -191,6 +192,7 @@ export class FurnitureLibrary {
     const byItem = new Map<string, { item: CatalogItem; list: PlacedObject[] }>();
     // Kitchen units side by side share one worktop and plinth (drawn below, left out of the units)
     const joins = kitchenJoins(objects);
+    const backs = this.options.finishSize ? new MarbleBacks() : undefined;
     for (const object of objects) {
       // Folding tables get their own model with hinges, so each one can fold on its own
       const catalog = findCatalogItem(object.catalogId);
@@ -198,7 +200,7 @@ export class FurnitureLibrary {
         group.add(this.foldRig(object, designItem(catalog, object.design)));
         continue;
       }
-      let item = withSplash(joins.items.get(object.id) ?? objectItem(object), object, floor);
+      let item = withSplash(joins.items.get(object.id) ?? objectItem(object), object, floor, backs);
       if (object.indirect?.strip && this.options.mode === 'realistic')
         item = { ...item, id: item.id + '|tunable', parts: item.parts.filter((p) => !p.glow) };
       // A stretched cabinet still has real-size grain. Only distinct dimensions
@@ -239,8 +241,15 @@ export class FurnitureLibrary {
       }
     }
 
+    if (backs) for (const { geometry, part, ids } of backs.slabs()) {
+      const mesh = new THREE.Mesh(geometry, this.material(materialKey(part, true), part));
+      mesh.name = 'kitchen-splash';
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData[JOINED_OBJECT_IDS] = ids;
+      group.add(mesh);
+    }
     for (const surface of joins.surfaces) {
-      const mesh = this.joinedSurfaceMesh(surface);
+      const mesh = this.joinedSurfaceMesh(surface, backs);
       if (mesh) group.add(mesh);
     }
 
@@ -316,7 +325,7 @@ export class FurnitureLibrary {
    * One continuous worktop or plinth over several kitchen units: their outline extruded, without joints.
    * In the detailed look the worktop gets a small rounded edge all around, like the single units.
    */
-  private joinedSurfaceMesh(surface: JoinedSurface): THREE.Mesh | null {
+  private joinedSurfaceMesh(surface: JoinedSurface, backs?: MarbleBacks): THREE.Mesh | null {
     const height = surface.top - surface.bottom;
     if (height <= 0 || surface.areas.length === 0) return null;
     const bevel = surface.role === 'worktop' && this.options.mode === 'realistic' && this.options.detailed ? Math.min(WORKTOP_BEVEL, height / 4) : 0;
@@ -342,7 +351,9 @@ export class FurnitureLibrary {
     const merged = geometries.length === 1 ? geometries[0]! : mergeGeometries(geometries);
     if (geometries.length > 1) for (const geometry of geometries) geometry.dispose();
     if (!merged) return null;
-    applyBoxUVs(merged);
+    if (backs && surface.role === 'worktop' && (surface.color === C.marble || surface.color === C.stone))
+      backs.worktop(merged, surface.objectIds);
+    else applyBoxUVs(merged);
     const part: Part = { shape: 'box', x: 0, y: 0, z: 0, w: 1, d: 1, h: 1, color: surface.color, ...(surface.finish ? { finish: surface.finish } : {}) };
     const mesh = new THREE.Mesh(merged, this.material(materialKey(part, this.options.mode === 'realistic'), part));
     mesh.name = `kitchen-${surface.role}`;
@@ -852,7 +863,9 @@ function partGeometry(part: Part, detailed: boolean, visit: boolean, chairBack =
   if (part.rotation) geometry.rotateY(-degToRad(part.rotation)); // clockwise in the plan, like objects
   // Cushions too: their sides are almost flat, so box mapping fits (the sphere's own mapping shows patches)
   if (part.shape === 'box' || part.shape === 'prism' || part.shape === 'cushion') {
-    applyBoxUVs(geometry.translate(part.x * CM, (part.z + part.h / 2) * CM, part.y * CM));
+    geometry.translate(part.x * CM, (part.z + part.h / 2) * CM, part.y * CM);
+    if (visit && (part.color === C.marble || (part.role === 'worktop' && part.color === C.stone)) && partFinish(part) === 'stone') marbleUVs(geometry);
+    else applyBoxUVs(geometry);
     // Veneer grain follows the longest side of the board.
     if (visit && partFinish(part) === 'wood') {
       const uv = geometry.getAttribute('uv');

@@ -14,7 +14,7 @@ const profiles = {
   low:    { grass: 16, density: 1520, chips: 26, near: 3.85, reach: 3.85, stoneReach: 3.3 },
   medium: { grass: 17, density: 1910, chips: 29, near: 5.25, reach: 5.25, stoneReach: 3.8 },
   high:   { grass: 18, density: 2520, chips: 33, near: 5.25, reach: 10,   stoneReach: 4.3 },
-  ultra:  { grass: 19, density: 3250, chips: 37, near: 6.3,  reach: 15,   stoneReach: 4.9 },
+  ultra:  { grass: 12, density: 3250, chips: 37, near: 9.5,  reach: 36,   stoneReach: 4.9 },
 };
 const compactHigh = { ...profiles.medium, near: 4.4, reach: profiles.high.reach };
 type Profile = typeof profiles.low;
@@ -23,18 +23,30 @@ type Patch = ReturnType<Surface>;
 
 /** A tuft is just tapered, opaque blades. No facing cards or straight seams
  * when looking into the turf from above. Every patch shares this geometry. */
-function blades({ density, grass, near, reach }: Profile) {
+function blades(profile: Profile) {
+  const { density, grass, near, reach } = profile;
   const pitch = SPAN / grass;
   const pos: number[] = [], color: number[] = [], normals: number[] = [], detail: number[] = [];
   const count = Math.round(pitch * pitch * density);
   const layered = near < reach;
   const farCount = Math.round(count * .18), midCount = Math.round(count * .42);
   const mid = reach * .69;
+  // Long views use fewer, larger tufts with the same blades per square metre.
+  // Entries give the prefix length and the last distance at which it contributes.
+  const bands = profile === profiles.ultra
+    ? [[3, reach], [6, 28], [12, 21.5], [24, 16.5], [45, 12.5], [count, near]] as const
+    : layered ? [[farCount, reach], [midCount, mid], [count, near]] as const : [[count, reach]] as const;
   const random = gardenRandom(5043);
   for (let i = 0; i < count; i++) {
     const a = i * 2.4, r = Math.sqrt(random()) * pitch * .72;
     const px = Math.cos(a) * r, pz = Math.sin(a) * r;
-    const width = (.0041 + random() * .0057) * (density < 1800 ? 1.25 : 1);
+    const band = bands.findIndex(([n]) => i < n);
+    const [last, limit] = bands[band]!;
+    const first = bands[band - 1]?.[0] ?? 0;
+    // Stagger the individual tips between adjacent bands. At long range
+    // spread their bases so they still cover pixels between the thin tips.
+    const extra = profile === profiles.ultra ? Math.max(0, limit - 13) / 23 : 0;
+    const width = (1 + extra) * (.0041 + random() * .0057) * (density < 1800 ? 1.25 : 1);
     const h = .043 + random() * .051;
     const lean = random() * .63 + .28;
     const tilt = a + 1.8 * (random() - .5), dx = Math.cos(tilt), dz = Math.sin(tilt);
@@ -43,7 +55,9 @@ function blades({ density, grass, near, reach }: Profile) {
     if (layered) {
       // All three vertices share the same end distance. The lateral offset
       // widens subpixel blades in the distance without moving their roots.
-      const end = i < farCount ? reach : i < midCount ? mid : near;
+      const end = profile === profiles.ultra
+        ? THREE.MathUtils.lerp(limit, bands[band + 1]?.[1] ?? near * .81, (i - first) / (last - first))
+        : limit;
       detail.push(-x, -z, end, x, z, end, 0, 0, end);
     }
     normals.push(dx * .26, .96, dz * .26, dx * .26, .96, dz * .26, dx * .79, .61, dz * .79);
@@ -64,32 +78,26 @@ function blades({ density, grass, near, reach }: Profile) {
     geo.setAttribute('color', new THREE.Uint8BufferAttribute(color.slice(0, n * 9), 3, true));
     if (layered) geo.setAttribute('blade', new THREE.Float32BufferAttribute(detail.slice(0, n * 9), 3));
     geo.computeBoundingSphere();
-    if (layered) geo.boundingSphere!.radius += .015;
+    if (layered) geo.boundingSphere!.radius += .025;
     return geo;
   };
-  const full = variant(count);
-  const middle = layered ? variant(midCount) : undefined;
-  const far = layered ? variant(farCount) : undefined;
+  const levels = bands.map(([n, limit]) => ({ geometry: variant(n), limit })).reverse();
   return {
-    full,
+    full: levels[0]!.geometry,
     at(distance: number) {
       // The centre needn't be updated for every step or for each eye in VR.
       const closest = distance - UPDATE_STEP - .1;
-      if (far && closest > mid) return far;
-      if (middle && closest > near) return middle;
-      return full;
+      return (levels.find(level => closest <= level.limit) ?? levels[levels.length - 1]!).geometry;
     },
     dispose() {
-      full.dispose();
-      middle?.dispose();
-      far?.dispose();
+      for (const level of levels) level.geometry.dispose();
     },
   };
 }
 
 function lawn(geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, patch: Patch, random: () => number,
-    x: number, z: number, count: number) {
-  const pitch = SPAN / count;
+    x: number, z: number, span: number, count: number) {
+  const pitch = span / count;
   const transform = new THREE.Matrix4(), tint = new THREE.Color();
   let mesh: THREE.InstancedMesh | null = null;
   let index = 0;
@@ -331,55 +339,56 @@ export class GardenCover {
     const profile = this.profile;
     const { project, site, terrain } = this.source;
     const keep = new Set<string>();
-    const reach = profile.reach + .5;
     if (terrain && !terrain.boundingBox) terrain.computeBoundingBox();
     const top = terrain?.boundingBox?.max.y ?? 0;
     const bottom = terrain?.boundingBox?.min.y ?? 0;
-    if (eye.y < top + reach && eye.y > bottom - reach) {
+    for (const grass of [true, false]) {
+      const reach = (grass ? profile.reach : profile.stoneReach) + .5;
+      if (eye.y >= top + reach || eye.y <= bottom - reach) continue;
       this.surface ??= gardenSurface(project, site, terrain, this.aerial);
-      for (let i = Math.floor((eye.x - reach) / SPAN); i <= Math.floor((eye.x + reach) / SPAN); i++) {
-        for (let j = Math.floor((eye.z - reach) / SPAN); j <= Math.floor((eye.z + reach) / SPAN); j++) {
-          const x = i * SPAN, z = j * SPAN;
-          const dx = Math.max(x - eye.x, 0, eye.x - x - SPAN), dz = Math.max(z - eye.z, 0, eye.z - z - SPAN);
+      // Batch the longer horizon in 4 m squares. Gravel keeps its original
+      // grid, placement and range when the lawn quality changes.
+      const span = grass && profile === profiles.ultra ? 2 * SPAN : SPAN;
+      for (let i = Math.floor((eye.x - reach) / span); i <= Math.floor((eye.x + reach) / span); i++) {
+        for (let j = Math.floor((eye.z - reach) / span); j <= Math.floor((eye.z + reach) / span); j++) {
+          const x = i * span, z = j * span;
+          const dx = Math.max(x - eye.x, 0, eye.x - x - span), dz = Math.max(z - eye.z, 0, eye.z - z - span);
           const distance = Math.sqrt(dx * dx + dz * dz + (terrain ? 0 : eye.y * eye.y));
           if (distance > reach) continue;
-          for (const grass of [true, false]) {
-            if (!grass && distance > profile.stoneReach + .5) continue;
-            const key = i + ':' + j + ':' + grass;
-            keep.add(key);
-            const existing = this.patches.get(key);
-            if (existing !== undefined) {
-              if (grass && existing && this.tufts) existing.geometry = this.tufts.at(distance);
-              continue;
-            }
-            const patch = this.surface(x, z, SPAN);
-            const random = gardenRandom(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ (grass ? 5813 : 671));
-            let mesh: THREE.InstancedMesh | null;
-            if (grass) {
-              this.tufts ??= blades(profile);
-              const layered = profile.near < profile.reach;
-              this.turf ??= fade(foliageMaterial('turf'), profile.reach, layered ? .115 : .14, layered);
-              mesh = lawn(this.tufts.full, this.turf, patch, random, x, z, profile.grass);
-              if (mesh) mesh.geometry = this.tufts.at(distance);
-            } else {
-              this.stone ??= chip(profile === profiles.low ? 6 : 7);
-              this.chips ??= fade(stoneMaterial(), profile.stoneReach, 1.07);
-              mesh = gravel(this.stone, this.chips, patch, random, x, z, profile.chips);
-              if (mesh) {
-                this.shadow ??= contactMaterial(profile.stoneReach);
-                this.footprint ??= new THREE.PlaneGeometry(2, 2);
-                const shade = new THREE.InstancedMesh(this.footprint, this.shadow, 0);
-                shade.instanceMatrix = mesh.instanceMatrix;
-                shade.count = mesh.count;
-                shade.boundingSphere = mesh.boundingSphere!.clone();
-                shade.boundingSphere.radius += .04;
-                mesh.add(shade);
-                mesh.addEventListener('dispose', () => shade.dispose());
-              }
-            }
-            if (mesh) this.root.add(mesh);
-            this.patches.set(key, mesh);
+          const key = i + ':' + j + ':' + grass;
+          keep.add(key);
+          const existing = this.patches.get(key);
+          if (existing !== undefined) {
+            if (grass && existing && this.tufts) existing.geometry = this.tufts.at(distance);
+            continue;
           }
+          const patch = this.surface(x, z, span);
+          const random = gardenRandom(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ (grass ? 5813 : 671));
+          let mesh: THREE.InstancedMesh | null;
+          if (grass) {
+            this.tufts ??= blades(profile);
+            const layered = profile.near < profile.reach;
+            this.turf ??= fade(foliageMaterial('turf'), profile.reach, layered ? .115 : .14, layered);
+            mesh = lawn(this.tufts.full, this.turf, patch, random, x, z, span, profile.grass * span / SPAN);
+            if (mesh) mesh.geometry = this.tufts.at(distance);
+          } else {
+            this.stone ??= chip(profile === profiles.low ? 6 : 7);
+            this.chips ??= fade(stoneMaterial(), profile.stoneReach, 1.07);
+            mesh = gravel(this.stone, this.chips, patch, random, x, z, profile.chips);
+            if (mesh) {
+              this.shadow ??= contactMaterial(profile.stoneReach);
+              this.footprint ??= new THREE.PlaneGeometry(2, 2);
+              const shade = new THREE.InstancedMesh(this.footprint, this.shadow, 0);
+              shade.instanceMatrix = mesh.instanceMatrix;
+              shade.count = mesh.count;
+              shade.boundingSphere = mesh.boundingSphere!.clone();
+              shade.boundingSphere.radius += .04;
+              mesh.add(shade);
+              mesh.addEventListener('dispose', () => shade.dispose());
+            }
+          }
+          if (mesh) this.root.add(mesh);
+          this.patches.set(key, mesh);
         }
       }
     }

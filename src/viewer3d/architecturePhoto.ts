@@ -40,29 +40,58 @@ function gardenPhoto(scene: THREE.Scene, patches: THREE.InstancedMesh[], camera:
   camera.updateWorldMatrix(true, false);
   const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
   const view = new THREE.Frustum().setFromProjectionMatrix(instance.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  const order = patches.map(patch => ({
-    patch,
-    visible: view.intersectsSphere(patch.boundingSphere!),
-    distance: patch.boundingSphere!.center.distanceToSquared(eye),
-  }));
+  // The Ultra lawn alone can exceed the photo budget several times over.
+  // Reserve space across the entire visible depth before filling reflections.
+  const tuft = new THREE.Sphere(p, .27);
+  let liveBlades = 0, fixedTriangles = 0;
+  const order = patches.map(patch => {
+    const visible = view.intersectsSphere(patch.boundingSphere!);
+    const [range] = (patch.material as THREE.Material).userData.coverRange as [number, number];
+    const g = patch.geometry, blade = g.getAttribute('blade');
+    const ids: number[] = [];
+    let closest = Infinity;
+    for (let i = 0; i < patch.count; i++) {
+      patch.getMatrixAt(i, instance);
+      const d = p.setFromMatrixPosition(instance).distanceTo(eye);
+      if (d >= range * (blade ? 1 : .91) || (visible && blade && !view.intersectsSphere(tuft))) continue;
+      ids.push(i);
+      closest = Math.min(closest, d);
+    }
+    // Grass triangles are ordered longest-lived first and are non-indexed.
+    let per = g.index?.count ?? g.getAttribute('position').count;
+    if (blade) while (per && blade.getZ(per - 1) <= closest) per -= 3;
+    if (visible) {
+      if (blade) liveBlades += ids.length * per / 3;
+      else fixedTriangles += ids.length * per / 3;
+    }
+    return { patch, visible, ids, per, distance: patch.boundingSphere!.center.distanceToSquared(eye) };
+  });
+  const fraction = Math.min(1, Math.max(0, budget - fixedTriangles) / Math.max(1, liveBlades));
   order.sort((a, b) => Number(b.visible) - Number(a.visible) || a.distance - b.distance);
   const materials = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
-  for (const { patch } of order) {
+  for (const batch of order) {
+    const { patch, ids, visible } = batch;
     const source = patch.material as THREE.MeshStandardMaterial;
     const [range, drop] = source.userData.coverRange as [number, number];
     const g = patch.geometry, pos = g.getAttribute('position'), n = g.getAttribute('normal');
     const rgb = g.getAttribute('color'), uv = g.getAttribute('uv');
     const blade = g.getAttribute('blade');
-    const per = g.index?.count ?? pos.count;
-    const ids: number[] = [];
-    for (let i = 0; i < patch.count; i++) {
-      patch.getMatrixAt(i, instance);
-      if (p.setFromMatrixPosition(instance).distanceTo(eye) < range * (blade ? 1 : .91)) ids.push(i);
+    // Keep at least one tip per tuft until even that would exceed the share.
+    let per = batch.per;
+    if (!ids.length || !per) continue;
+    if (visible && blade && fraction < 1) {
+      const share = Math.floor(ids.length * per / 3 * fraction);
+      per = 3 * Math.max(1, Math.floor(share / ids.length));
+      if (share < ids.length) {
+        for (let i = 0; i < share; i++) ids[i] = ids[Math.floor((i + .5) * ids.length / share)]!;
+        ids.length = share;
+      }
     }
     const triangles = ids.length * per / 3;
-    if (!ids.length || budget < triangles) continue;
+    if (!triangles || budget < triangles) continue;
     budget -= triangles;
-    const length = ids.length * pos.count;
+    const vertices = g.index ? pos.count : per;
+    const length = ids.length * vertices;
     const xyz = new Float32Array(length * 3), normals = new Float32Array(length * 3);
     const colors = new Uint8Array(length * 3), coords = new Float32Array(length * 2);
     const indices = new Uint32Array(ids.length * per);
@@ -73,8 +102,8 @@ function gardenPhoto(scene: THREE.Scene, patches: THREE.InstancedMesh[], camera:
       const d = p.setFromMatrixPosition(instance).distanceTo(eye);
       const sink = drop * THREE.MathUtils.smoothstep(d, range * .62, range);
       const widen = blade ? 1.4 * THREE.MathUtils.smoothstep(d, 2.5, 8.5) : 0;
-      for (let j = 0; j < pos.count; j++) {
-        const k = i * pos.count + j;
+      for (let j = 0; j < vertices; j++) {
+        const k = i * vertices + j;
         p.fromBufferAttribute(pos, j);
         if (blade) {
           const end = blade.getZ(j);
@@ -92,7 +121,7 @@ function gardenPhoto(scene: THREE.Scene, patches: THREE.InstancedMesh[], camera:
           coords[k * 2 + 1] = uv.getY(j) * .46 + instance.elements[14] * 5.3;
         }
       }
-      for (let j = 0; j < per; j++) indices[i * per + j] = i * pos.count + (g.index ? g.index.getX(j) : j);
+      for (let j = 0; j < per; j++) indices[i * per + j] = i * vertices + (g.index ? g.index.getX(j) : j);
     });
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(xyz, 3));

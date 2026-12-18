@@ -1,3 +1,4 @@
+import { windowProfiles } from './windowProfiles';
 import { ceilingInset, mountedLights } from './accentLines';
 import { ledMeshes } from './ledMeshes';
 import * as THREE from 'three';
@@ -26,6 +27,8 @@ import {
   type FrameColorInfo,
   doorFinishInfo,
   doorLayout,
+  doorSides,
+  isOuterDoor,
   frameColorInfo,
   frameColorsBySide,
   hasFrameColors,
@@ -229,6 +232,21 @@ export function buildFloor(
   const frameMaterial = (info: FrameColorInfo) => surfaces.door({ ...info, id: `frame-${info.id}` });
   /** Window-like frame of a window or terrace door, each side of the wall in its own color. */
   const addColoredFrame = (wall: Wall, opening: Opening, isSelected: boolean, door: boolean) => {
+    if (surfaces.visiting && !door && opening.width >= 18 && opening.height >= 18) {
+      const sides = doorSides(wall, opening, floor.rooms);
+      const outer = isOuterDoor(sides);
+      const a = axes(wall, opening);
+      const angle = Math.atan2(-a.direction.y, a.direction.x) + (outer && sides.right ? Math.PI : 0);
+      const transform = new THREE.Matrix4().makeRotationY(angle)
+        .setPosition(toWorld(a.center, opening.sillHeight + opening.height / 2));
+      const parts = windowProfiles(opening, wall.thickness, transform, outer);
+      const finish = (material: THREE.Material) => isSelected ? materials.openingSelected : material;
+      addWindowFrames(finish(frameMaterial(frameColorInfo(opening.frameInside))), parts.inside);
+      addWindowFrames(finish(frameMaterial(frameColorInfo(outer ? opening.frameOutside : opening.frameInside))), parts.outside);
+      addWindowFrames(finish(surfaces.door({ id: 'window-seal', color: '#323438', roughness: .8 })), parts.seals);
+      addWindowFrames(finish(materials.doorHandle), parts.fittings);
+      return;
+    }
     const halves = windowFrame(wall, opening, door);
     if (isSelected) {
       addWindowFrames(materials.openingSelected, [...halves.left, ...halves.right]);

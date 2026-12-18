@@ -5,6 +5,7 @@ import { C, rbox } from '../catalog/parts';
 import { localToPlan } from '../catalog/placement';
 import type { Floor, PlacedObject } from '../model/types';
 import { seatPad } from './profiles';
+import type { MarbleBacks } from './marble';
 import type { ModelPart } from './seating';
 
 export function detailModel(
@@ -40,7 +41,7 @@ const finishes = {
 } as const;
 // Each rear edge is clipped in its own local frame. Window sills and doors
 // split the panel, including the return on mirrored L shaped units.
-export function withSplash(item: CatalogItem, o: PlacedObject, floor?: Floor): CatalogItem {
+export function withSplash(item: CatalogItem, o: PlacedObject, floor?: Floor, backs?: MarbleBacks): CatalogItem {
   const kind = o.design?.splash;
   if (!kind) return item;
   const id = catalogBase(item),
@@ -98,14 +99,14 @@ export function withSplash(item: CatalogItem, o: PlacedObject, floor?: Floor): C
       r: number,
     ) => {
       const pos = xy(u, v);
-      panels.push(
-        rbox(pos.x, pos.y, z, side ? depth : length, side ? length : depth, height, tint, r, {
-          finish: material,
-          ...(material === 'glass' ? { opacity: 0.22 } : {}),
-          zone: 'fixed',
-          hideInPlan: true,
-        }),
-      );
+      const part = rbox(pos.x, pos.y, z, side ? depth : length, side ? length : depth, height, tint, r, {
+        finish: material,
+        ...(material === 'glass' ? { opacity: 0.22 } : {}),
+        zone: 'fixed',
+        hideInPlan: true,
+      });
+      if (kind === 'marble' && backs) backs.add(o, part, side);
+      else panels.push(part);
     };
     for (const span of run) {
       const { height } = span,
@@ -132,5 +133,6 @@ export function withSplash(item: CatalogItem, o: PlacedObject, floor?: Floor): C
   };
   draw(false, -w / 2 + (row ? 60 : 0), w / 2);
   if (corner) draw(true, -d / 2 + 1.6, d / 2);
+  if (!panels.length) return item;
   return { ...item, id: item.id + '|splash=' + key.join(','), parts: [...item.parts, ...panels] };
 }
