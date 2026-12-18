@@ -147,7 +147,7 @@ function objectGroundHeight(object: PlacedObject, ground: SceneGround): number {
 // ------------------------------------------------------------ ground mesh
 
 /** Size of the whole ground (m), like the flat ground plane. */
-const GROUND_EXTENT = 400;
+export const GROUND_EXTENT = 400;
 
 /**
  * Grid lines along one axis (cm): fine near the house, a little coarser over the terrain points and the plot,

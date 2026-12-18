@@ -29,12 +29,75 @@ async function waitForGPU(gl: WebGL2RenderingContext, signal: AbortSignal, first
   }
 }
 
+/** The live viewer draws a few thousand instances in one patch. Keep that
+ * patch as one mesh for path tracing too, baking its instance colours and
+ * the distance fade into the vertices. Only spend the remaining photo budget. */
+function gardenPhoto(scene: THREE.Scene, patches: THREE.InstancedMesh[], eye: THREE.Vector3, budget: number) {
+  const instance = new THREE.Matrix4(), normal = new THREE.Matrix3(), p = new THREE.Vector3();
+  const tint = new THREE.Color();
+  const distance = (mesh: THREE.InstancedMesh) => mesh.boundingSphere!.center.distanceToSquared(eye);
+  const materials = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
+  for (const patch of patches.sort((a, b) => distance(a) - distance(b))) {
+    const source = patch.material as THREE.MeshStandardMaterial;
+    const [range, drop] = source.userData.coverRange as [number, number];
+    const g = patch.geometry, pos = g.getAttribute('position'), n = g.getAttribute('normal');
+    const rgb = g.getAttribute('color'), uv = g.getAttribute('uv');
+    const per = g.index?.count ?? pos.count;
+    const ids: number[] = [];
+    for (let i = 0; i < patch.count; i++) {
+      patch.getMatrixAt(i, instance);
+      if (p.setFromMatrixPosition(instance).distanceTo(eye) < range * .91) ids.push(i);
+    }
+    const triangles = ids.length * per / 3;
+    if (!ids.length || budget < triangles) continue;
+    budget -= triangles;
+    const length = ids.length * pos.count;
+    const xyz = new Float32Array(length * 3), normals = new Float32Array(length * 3);
+    const colors = new Uint8Array(length * 3), coords = new Float32Array(length * 2);
+    const indices = new Uint32Array(ids.length * per);
+    ids.forEach((id, i) => {
+      patch.getMatrixAt(id, instance);
+      patch.getColorAt(id, tint);
+      normal.getNormalMatrix(instance);
+      const d = p.setFromMatrixPosition(instance).distanceTo(eye);
+      const sink = drop * THREE.MathUtils.smoothstep(d, range * .62, range);
+      for (let j = 0; j < pos.count; j++) {
+        const k = i * pos.count + j;
+        p.fromBufferAttribute(pos, j);
+        p.y -= sink;
+        p.applyMatrix4(instance).toArray(xyz, k * 3);
+        p.fromBufferAttribute(n, j).applyNormalMatrix(normal).toArray(normals, k * 3);
+        colors[k * 3] = 255 * Math.min(1, rgb.getX(j) * tint.r);
+        colors[k * 3 + 1] = 255 * Math.min(1, rgb.getY(j) * tint.g);
+        colors[k * 3 + 2] = 255 * Math.min(1, rgb.getZ(j) * tint.b);
+        if (uv) {
+          coords[k * 2] = uv.getX(j) * .46 + instance.elements[12] * 5.3;
+          coords[k * 2 + 1] = uv.getY(j) * .46 + instance.elements[14] * 5.3;
+        }
+      }
+      for (let j = 0; j < per; j++) indices[i * per + j] = i * pos.count + (g.index ? g.index.getX(j) : j);
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(coords, 2));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    const material = materials.get(source) ?? source.clone();
+    materials.set(source, material);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = patch.name;
+    scene.add(mesh);
+  }
+}
+
 /** Take a world-space snapshot. The WebGL path tracer works with uninstanced
  * geometry. Exclude shadow-only caps, helper lines, mirror passes and sky dome. */
 export function snapshot(source: THREE.Scene, camera: THREE.Camera, fixtures?: readonly FloorLamp[]): THREE.Scene {
   const scene = new THREE.Scene();
   const instance = new THREE.Matrix4();
   source.updateMatrixWorld(true);
+  const garden: THREE.InstancedMesh[] = [];
   let triangles = 0;
   source.traverseVisible((o) => {
     if (!camera.layers.test(o.layers)) return;
@@ -58,6 +121,10 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera, fixtures?: r
     }
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     if (!mats.some((m) => m instanceof THREE.MeshStandardMaterial && m.visible)) return;
+    if (o instanceof THREE.InstancedMesh && o.material instanceof THREE.MeshStandardMaterial && o.material.userData.coverRange) {
+      garden.push(o);
+      return;
+    }
     const count = o instanceof THREE.InstancedMesh ? o.count : 1;
     const positions = o.geometry.getAttribute('position');
     if (!positions?.count) return;
@@ -98,6 +165,7 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera, fixtures?: r
         add(geo, material);
       }
   });
+  if (garden.length) gardenPhoto(scene, garden, camera.position, Math.min(280_000, 2_500_000 - triangles));
   // The path tracer cannot read our raster light field. Recreate the actual
   // fixtures once, independently of live shadow slots and their reduced power.
   for (const { lamp, elevation } of fixtures ?? []) {

@@ -11,6 +11,7 @@ import { type Floor, type Id, type Project, SURROUNDING_KINDS } from '../model/t
 import type { Vec2 } from '../utils/vec2';
 import { FOLD_RIG, type FoldRigData, FurnitureLibrary, JOINED_OBJECT_IDS, OBJECT_IDS, applyFold } from './furniture';
 import { objectContains } from '../catalog/placement';
+import { GardenCover } from './gardenCover';
 import { Horizon } from './horizon';
 import { windowReflections } from './windowReflections';
 import { MirrorReflections } from './mirrors';
@@ -57,7 +58,7 @@ import { PAINT_FRAMES } from '../utils/busy';
 import { buildFloorRoof, roofBounds, roofRise } from './roofBuilder';
 import { buildSite } from './siteBuilder';
 import { AerialGround } from './aerialGround';
-import { GROUND_OFFSET, type SceneGround, groundGeometry, plinthGeometry, projectOnGround, sceneGround } from './terrainScene';
+import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, groundGeometry, plinthGeometry, projectOnGround, sceneGround } from './terrainScene';
 import { boxCorners, northRotation } from '../model/parcels';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
 import { SurfaceMaterials } from './surfaceMaterials';
@@ -124,8 +125,6 @@ function graphicsName(renderer: THREE.WebGLRenderer): string {
 
 const NO_SELECTION: ReadonlySet<string> = new Set();
 
-/** Size of the ground plane (m) and of one grass texture repeat (m). */
-const GROUND_SIZE = 400;
 /** Frames slower than this (ms) while the camera moves count as "slow". */
 const SLOW_FRAME_MS = 40;
 const SLOW_FRAMES_BEFORE_DOWNGRADE = 20;
@@ -239,6 +238,8 @@ export class Viewer3D {
   private readonly materials: Materials;
   private readonly lighting: SceneLighting;
   private readonly horizon = new Horizon();
+  private readonly cover = new GardenCover();
+  private readonly coverEye = new THREE.Vector3();
   private readonly ground: THREE.Mesh;
   /** The flat ground plane (no terrain); the sloped ground replaces it while the project has a terrain. */
   private readonly flatGround: THREE.BufferGeometry;
@@ -396,16 +397,16 @@ export class Viewer3D {
     this.furniture = new FurnitureLibrary(this.textures);
     this.lighting = new SceneLighting(this.scene, this.renderer, this.materials.ground);
 
-    const groundGeometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
+    const groundGeometry = new THREE.PlaneGeometry(GROUND_EXTENT, GROUND_EXTENT);
     // Texture coordinates in meters, like the garden areas: the lawn and the ground share one grass texture
     const uv = groundGeometry.getAttribute('uv');
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * GROUND_SIZE, uv.getY(i) * GROUND_SIZE);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * GROUND_EXTENT, uv.getY(i) * GROUND_EXTENT);
     this.flatGround = groundGeometry;
     this.ground = new THREE.Mesh(groundGeometry, this.materials.ground);
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.position.y = GROUND_OFFSET * CM; // a little below the room floors to avoid flickering
     this.ground.receiveShadow = true;
-    this.scene.add(this.ground);
+    this.scene.add(this.ground, this.cover.root);
     this.scene.add(this.aerialGround.mesh);
 
     // Orbit camera: left drag rotates, right/middle drag pans, wheel zooms
@@ -545,6 +546,7 @@ export class Viewer3D {
     this.surfaces.dispose();
     this.textures.dispose();
     this.horizon.dispose();
+    this.cover.dispose();
     this.lighting.dispose();
     this.post?.dispose();
     this.realisticGround?.dispose();
@@ -1272,7 +1274,6 @@ export class Viewer3D {
     this.furniture.setGlow(this.mode === 'realistic' ? (lampsOn ? (this.presentation ? 4.65 : 6) : 0.08) : 0.55);
     this.surfaces.setCeilingGlow(this.mode === 'realistic' ? (this.presentation ? 0.028 : 0.2) + (this.presentation ? 0.18 : 0.8) * this.lighting.current.daylight : 0.55);
     const rebuildAll = this.applyQuality();
-    this.ground.material = this.mode === 'realistic' ? this.groundMaterial() : this.materials.ground;
     // Lamps, materials and furniture detail depend on look, quality and whether lamps are lit
     const sceneKey = `${this.mode}|${this.qualityLevel}|${lampsOn}`;
     if (initial || rebuildAll || sceneKey !== this.sceneKey) {
@@ -1333,6 +1334,7 @@ export class Viewer3D {
     const aerial = this.services.editor.get().aerial;
     const geo = project.site.geo;
     const corners = aerial && geo && project.mode === 'online' ? boxCorners(geo, aerial.box) : null;
+    this.cover.setAerial(corners);
     this.aerialGround.update(aerial, corners, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), undefined, sceneGround(project));
     this.shadowsDirty = true;
     this.requestRender();
@@ -1391,6 +1393,9 @@ export class Viewer3D {
     // Taking a photo keeps the size of the quality level, so the photo does not wait for other files.
     const finishSize = this.presentation ? (this.lowMemoryDevice || this.qualityLevel !== 'high' ? 512 : this.premium ? 2048 : 1024) : undefined;
     this.surfaces.configure(this.mode, profile.textureSize, this.lowMemoryDevice ? 512 : QUALITY_PROFILES[this.qualityLevel].photoSize, finishSize);
+    this.ground.material = this.presentation
+      ? groundSurface(this.surfaces.get('grass', 'grass', 'ground'))
+      : realistic ? this.groundMaterial() : this.materials.ground;
     this.furniture.configure({
       mode: this.mode,
       textureSize: profile.textureSize,
@@ -1685,23 +1690,27 @@ export class Viewer3D {
     }
     const groundKey = this.updateGround(model, ground);
     const siteKey = `${this.cacheVersion}|${refId(project.site)}|${selectionKey}|${groundKey}`;
-    content.add(
-      this.cachedGroup('site', siteKey, used, () =>
-        buildSite(
-          project.site,
-          this.surfaces,
-          this.materials.water,
-          selected,
-          this.materials.siteSelected,
-          {
-            boundary: this.materials.plotBoundary,
-            stone: this.materials.boundaryStone,
-            neighbour: this.materials.neighbourBoundary,
-          },
-          ground,
-        ),
+    const siteGroup = this.cachedGroup('site', siteKey, used, () =>
+      buildSite(
+        project.site,
+        this.surfaces,
+        this.materials.water,
+        selected,
+        this.materials.siteSelected,
+        {
+          boundary: this.materials.plotBoundary,
+          stone: this.materials.boundaryStone,
+          neighbour: this.materials.neighbourBoundary,
+        },
+        ground,
       ),
     );
+    content.add(siteGroup);
+    if (this.presentation) {
+      const compact = this.lowMemoryDevice || this.vr.isActive;
+      const level = compact && this.qualityLevel === 'high' ? 'medium' : this.premium ? 'ultra' : this.qualityLevel;
+      this.cover.configure(model, siteGroup, ground ? this.ground.geometry : undefined, level);
+    } else this.cover.dispose();
     if (ground) content.add(this.cachedGroup('plinth', `${this.cacheVersion}|${groundKey}`, used, () => this.buildPlinths(ground)));
     // Floors that are no longer shown (or were deleted) are freed
     for (const [name, entry] of this.groupCache) {
@@ -2107,6 +2116,7 @@ export class Viewer3D {
   }
 
   private draw(): void {
+    if (this.presentation) this.cover.update(this.vr.isActive ? this.vr.viewerPosition(this.coverEye) : this.camera.position);
     if (this.lightDirty && (this.presentation || this.roomLight.hasLines) && this.content) this.roomLight.attach(this.content);
     this.lightDirty = false;
     this.fitNearPlane();

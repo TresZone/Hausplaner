@@ -4,7 +4,7 @@ import { NEIGHBOUR_HEIGHT, type Parcel, type Site, type SiteArea, type SiteAreaK
 import { CM } from './meshBuilder';
 import { polygonShape } from './sceneBuilder';
 import type { SurfaceMaterials } from './surfaceMaterials';
-import { GROUND_OFFSET, type SceneGround, drapeGeometry, groundRange } from './terrainScene';
+import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, drapeGeometry, groundRange } from './terrainScene';
 
 /** Surface material of each kind of garden area (see catalog/materials.ts). */
 export const SITE_MATERIAL: Record<Exclude<SiteAreaKind, 'water'>, string> = {
@@ -48,6 +48,11 @@ export function buildSite(
     const material = area.kind === 'water' ? water : surfaces.get(SITE_MATERIAL[area.kind], SPECIAL_MATERIALS.grass.id, area.kind === 'neighbour' ? 'wall' : 'floor');
     const roof = area.kind === 'neighbour' ? surfaces.get(NEIGHBOUR_ROOF, SPECIAL_MATERIALS.grass.id, 'floor') : null;
     const mesh = ground ? areaOnSlope(area, index, roof ? [roof, material] : material, ground) : areaMesh(area, index, roof ? [roof, material] : material);
+    if (mesh && area.kind === 'lawn' && surfaces.visiting) {
+      // Continue the same grass pattern across the edge of a drawn lawn.
+      const uv = mesh.geometry.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + GROUND_EXTENT / 2, uv.getY(i) + GROUND_EXTENT / 2);
+    }
     if (mesh) group.add(mesh);
     if (mesh && selected.has(area.id)) group.add(outline(area, highlight, ground));
   });

@@ -6,6 +6,8 @@ import { C } from '../catalog/parts';
 import { beddingCover, pillow, tailoredParts, textileGeometry } from './textiles';
 import { indicator, visitParts } from './appliances';
 import { dressing } from './dressing';
+import { hedgeGeometry } from './hedge';
+import { foliageMaterial } from './gardenFoliage';
 import { foliage, upholstered } from './organic';
 import { findSurfaceMaterial } from '../catalog/materials';
 import { applyFinishDetail, finishResponse } from './finishDetails';
@@ -429,6 +431,18 @@ export class FurnitureLibrary {
   private template(item: CatalogItem, keyId = item.id, scale?: PlacedObject['scale'], power = 1): TemplatePiece[] {
     const cached = this.templates.get(keyId);
     if (cached) return cached;
+    const base = catalogBase(item);
+    if (this.options.finishSize && scale && (base === 'hedge' || base === 'hedge-low' || base === 'shrub')) {
+      const meshes = hedgeGeometry(item, scale, base === 'hedge-low', this.options.detailed);
+      const pieces = (['crown', 'spray'] as const).map(kind => {
+        const key = 'garden-' + kind;
+        const material = this.materials.get(key) ?? foliageMaterial(kind);
+        this.materials.set(key, material);
+        return { geometry: meshes[kind], material, castShadow: kind === 'crown' };
+      });
+      this.templates.set(keyId, pieces);
+      return pieces;
+    }
     const realistic = this.options.mode === 'realistic';
     const groups = new Map<string, { part: Part; geometries: THREE.BufferGeometry[] }>();
     const parts = this.options.finishSize ? tailoredParts(item,visitParts(item),!!this.options.furnished) : item.parts;

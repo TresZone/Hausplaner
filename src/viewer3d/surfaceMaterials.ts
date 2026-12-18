@@ -16,7 +16,7 @@ import type { RenderMode } from './renderSettings';
 import type { PhotoSize } from '../catalog/photoTextures';
 import { applySurfaceTextures, type TextureCache } from './textureCache';
 
-export type SurfaceUsage = 'wall' | 'floor' | 'ceiling';
+export type SurfaceUsage = 'wall' | 'floor' | 'ceiling' | 'ground';
 
 /**
  * Three.js materials for the surface materials of walls, floors and ceilings.
@@ -151,7 +151,7 @@ export class SurfaceMaterials {
 
   private realistic(surface: SurfaceMaterial, usage: SurfaceUsage): THREE.MeshStandardMaterial {
     const wood = surface.pattern === 'wood' || surface.pattern === 'herringbone';
-    const glossy = surface.pattern === 'tiles' || surface.pattern === 'marble' || wood;
+    const glossy = !(this.visitSize && surface.group === 'garden') && (surface.pattern === 'tiles' || surface.pattern === 'marble' || wood);
     const finish = this.visitSize ? surfaceFinishes[surface.id] : undefined;
     const material: THREE.MeshStandardMaterial =
       glossy && usage === 'floor'
@@ -167,9 +167,23 @@ export class SurfaceMaterials {
       material.emissiveIntensity = this.ceilingEmissive();
     }
     const fallback = () =>
-      this.textures.useSurface(surface, this.textureSize, this.photoSize, material, (set, look) =>
-        applySurfaceTextures(material, set, look),
-      );
+      this.textures.useSurface(surface, this.textureSize, this.photoSize, material, (set, look) => {
+        const gardenRepeat = surface.id === 'grass' ? 1.16 : surface.id === 'garden-gravel' ? 1.32 : null;
+        applySurfaceTextures(material, set, this.visitSize && gardenRepeat && look.antiTiling
+          ? { ...look, antiTiling: { ...look.antiTiling, repeatSize: gardenRepeat } } : look);
+        if (!this.visitSize) return;
+        // Reduce the washed-out sky reflection on the soil below the blades.
+        if (surface.id === 'grass') {
+          material.color.multiply(new THREE.Color(.343, .425, .398));
+          material.normalScale.setScalar(1.38);
+          material.envMapIntensity = .22;
+        } else if (surface.group === 'garden') {
+          const loose = surface.id === 'garden-gravel' || surface.id === 'garden-soil';
+          material.color.multiplyScalar(surface.id === 'garden-gravel' ? .34 : .86);
+          material.normalScale.setScalar(loose ? 1.65 : 1.14);
+          material.envMapIntensity = .48;
+        }
+      });
     if (finish && this.visitSize) {
       const carpet = surface.pattern === 'carpet';
       if (material instanceof THREE.MeshPhysicalMaterial) {
@@ -202,7 +216,7 @@ export class SurfaceMaterials {
           fallback();
         },
       );
-    } else if (this.visitSize && (surface.pattern === 'tiles' || surface.pattern === 'paint')) {
+    } else if (this.visitSize && surface.group !== 'garden' && (surface.pattern === 'tiles' || surface.pattern === 'paint')) {
       // One shared neutral texture for all wall finishes. Tint at material level.
       const tile = surface.pattern === 'tiles';
       const spec = tile
