@@ -1,5 +1,7 @@
 import { trimGeometry } from './trim';
 import { RoomLight } from './roomLight';
+import { prepareVisitLight } from './visitLight';
+import { mountedLights } from './accentLines';
 import { CLOSE_NEAR, orbitNear } from './depthRange';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -222,7 +224,11 @@ export class Viewer3D {
    */
   private contextLost = false;
   private readonly roomLight = new RoomLight();
-  private loading: { total: number; final: boolean; percent: number } | null = null;
+  private loading: {
+    percent: number;
+    steps?: Generator<number>;
+    frame?: { gl: WebGL2RenderingContext; sync: WebGLSync; since: number };
+  } | null = null;
   private lightDirty = false;
   private notifyProgress(percent: number, label: string): void {
     this.onProgress({ percent, label });
@@ -516,6 +522,7 @@ export class Viewer3D {
   }
 
   dispose(): void {
+    this.cancelVisitWork();
     this.busyEnd?.();
     this.textureBusyEnd?.();
     void this.renderer.xr.getSession()?.end().catch(() => undefined);
@@ -1249,11 +1256,12 @@ export class Viewer3D {
     const entering = !this.loading && (initial || this.mode !== state.renderMode || this.buildKey.split('|')[0] !== state.viewMode);
     this.mode = state.renderMode;
     if (!this.presentation) {
+      this.cancelVisitWork();
       this.loading = null;
       this.onProgress(null);
       if (this.mode !== 'realistic') this.roomLight.detach();
     } else if (entering && !this.walk.isActive && !this.vr.isActive) {
-      this.loading = {total:0, final:false, percent:5};
+      this.loading = { percent: 5 };
       this.notifyProgress(5, 'Haus und Grundstück');
     }
     this.lighting.configure(this.mode, state.timeOfDay, state.theme);
@@ -1533,6 +1541,12 @@ export class Viewer3D {
   }
 
   private rebuild(): void {
+    // Editing, photographs and XR require the complete scene in the same call.
+    for (const _ of this.buildScene(false)) { /* no frame breaks outside a visit */ }
+  }
+
+  /** Only the visit yields between storeys and while the light worker runs. */
+  private *buildScene(progressive: boolean): Generator<number> {
     this.shadowsDirty = true;
     this.lampShadowsDirty = true;
     this.needsRebuild = false;
@@ -1551,11 +1565,36 @@ export class Viewer3D {
     // "Ganzes Haus" and the walk show every floor and the roof.
     const showAll = wholeHouse || this.walk.isActive || this.vr.isActive;
     const floors = floorsBottomUp(project).filter((floor) => showAll || floor.elevation <= active.elevation);
+    // Start with the light worker while the outline is being drawn. Texture
+    // downloads and the model batches can then run during the finer strokes.
+    // In the cut view the floors below the active one are covered by it: their lamps would light nothing
+    // you can see, but every lamp costs time for every pixel
+    this.lampFloors = floors;
+    this.roomLight.prepareLines(this.mode === 'realistic' ? floors : [], this.presentation);
+    const fixtures = this.mode === 'realistic' ? floorLamps(showAll ? floors : [active], !this.presentation) : [];
+    this.lampCandidates = this.lampsOn ? fixtures : [];
+    const shadows = this.presentation ? fixedShadows(fixtures, this.lampBudget()) : undefined;
+    if (shadows) {
+      // Keep the same bake across the lamp switch. An actual shadow map owns
+      // its direct light, while every fixture still contributes diffuse bounce.
+      const size = this.lowMemoryDevice || this.qualityLevel === 'low' ? 96 : this.premium ? 192 : 128;
+      const shadowIds = shadows.map(({ lamp }) => lamp.objectId);
+      if (progressive) {
+        for (const part of prepareVisitLight(project.floors, size, shadowIds)) {
+          yield 9 + Math.round(20 * part);
+        }
+      }
+      this.roomLight.prepare(project.floors, size, shadowIds,
+        !this.lowMemoryDevice && !this.vr.isActive && (this.qualityLevel === 'high' || this.photo));
+    }
+    if (progressive) yield 30;
+
     const content = new THREE.Group();
     content.name = 'house';
     this.activeContent = null;
     const used = new Set<string>();
     const ordered = [active, ...floors.filter((floor) => floor.id !== active.id)];
+    let builtFloors = 0;
     for (const floor of ordered) {
       if (!floors.includes(floor)) continue;
       const isActive = floor.id === active.id;
@@ -1582,14 +1621,27 @@ export class Viewer3D {
         // Racks on a flat roof face south: they turn with the north of the plot
         withRoof && (floor.roof?.solar?.mount || floor.annexRoofs?.some((roof) => roof.solar?.mount)) ? (northRotation(project.site) ?? 0) : '',
       ].join('|');
-      const group = this.cachedGroup(`floor:${floor.id}`, key, used, () => {
+      const name = `floor:${floor.id}`;
+      const selection = isActive ? selected : NO_SELECTION;
+      let preparedFurniture: THREE.Group | undefined;
+      if (progressive && floor.objects.length && this.groupCache.get(name)?.key !== key) {
+        const furniture = this.furniture.buildInSlices(mountedLights(floor).objects, selection, floor);
+        let step = furniture.next();
+        while (!step.done) {
+          yield 30 + Math.floor(30 * (builtFloors + step.value * 0.8) / floors.length);
+          step = furniture.next();
+        }
+        preparedFurniture = step.value;
+      }
+      const group = this.cachedGroup(name, key, used, () => {
         const built = buildFloor(
           floor,
-          isActive ? selected : NO_SELECTION,
+          selection,
           {
             materials: this.materials,
             surfaces: this.surfaces,
             furniture: this.furniture,
+            preparedFurniture,
             mode: this.mode,
             maxLamps: 0,
             lampShadowSize: this.profile.lampShadowSize,
@@ -1628,6 +1680,8 @@ export class Viewer3D {
       });
       if (isActive) this.activeContent = group;
       content.add(group);
+      builtFloors++;
+      if (progressive) yield 30 + Math.round(30 * builtFloors / floors.length);
     }
     const groundKey = this.updateGround(model, ground);
     const siteKey = `${this.cacheVersion}|${refId(project.site)}|${selectionKey}|${groundKey}`;
@@ -1685,20 +1739,6 @@ export class Viewer3D {
     });
     this.applyDoorAngles();
     this.applyFoldShares();
-    // In the cut view the floors below the active one are covered by it: their lamps would light nothing
-    // you can see, but every lamp costs time for every pixel
-    this.lampFloors = floors;
-    this.roomLight.prepareLines(this.mode === 'realistic' ? floors : [], this.presentation);
-    const fixtures = this.mode === 'realistic' ? floorLamps(showAll ? floors : [active], !this.presentation) : [];
-    this.lampCandidates = this.lampsOn ? fixtures : [];
-    const shadows = this.presentation ? fixedShadows(fixtures, this.lampBudget()) : undefined;
-    if (shadows) {
-      // Keep the same bake across the lamp switch. An actual shadow map owns
-      // its direct light, while every fixture still contributes diffuse bounce.
-      const size = this.lowMemoryDevice || this.qualityLevel === 'low' ? 96 : this.premium ? 192 : 128;
-      this.roomLight.prepare(project.floors, size, shadows.map(({ lamp }) => lamp.objectId),
-        !this.lowMemoryDevice && !this.vr.isActive && (this.qualityLevel === 'high' || this.photo));
-    }
     this.roomLight.attach(content);
     this.updateLamps(this.lampsOn ? shadows : undefined);
     this.lighting.fitTo(this.planBounds(true));
@@ -1927,6 +1967,59 @@ export class Viewer3D {
     this.groupCache.clear();
   }
 
+  private cancelVisitWork(): void {
+    const visit = this.loading;
+    if (!visit) return;
+    visit.steps?.return(undefined); // closes the light worker via its finally block
+    visit.steps = undefined;
+    if (visit.frame && !this.contextLost) visit.frame.gl.deleteSync(visit.frame.sync);
+    visit.frame = undefined;
+  }
+
+  private finishVisit(): void {
+    this.cancelVisitWork();
+    this.loading = null;
+    this.notifyProgress(100, '3D-Ansicht');
+  }
+
+  /** Only the first realistic view uses these stages. Keep the planner and VR render loops synchronous. */
+  private *prepareVisit(): Generator<number> {
+    yield* this.buildScene(true);
+    yield 63;
+    let total = this.textures.pending;
+    while (this.textures.pending) {
+      total = Math.max(total, this.textures.pending);
+      this.updateBusy();
+      yield Math.floor(65 + 21 * (1 - this.textures.pending / total));
+    }
+    yield 87;
+    this.lighting.updateEnvironment();
+    // Hand the house shaders to the driver in parallel where supported. Both
+    // post-processing paths use a linear offscreen target, not the sRGB canvas.
+    if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+      if (this.lightDirty && this.content) this.roomLight.attach(this.content);
+      const previous = this.renderer.getRenderTarget();
+      const linear = new THREE.WebGLRenderTarget(1, 1);
+      let programs: Set<THREE.Material>;
+      try {
+        this.renderer.setRenderTarget(linear);
+        programs = this.renderer.compile(this.scene, this.camera);
+      } finally {
+        this.renderer.setRenderTarget(previous);
+        linear.dispose();
+      }
+      const since = performance.now();
+      const count = programs.size;
+      while (programs.size && performance.now() - since < 10_000) {
+        const left = pendingPrograms(programs, (material) =>
+          (this.renderer.properties.get(material) as { currentProgram?: { isReady(): boolean } }).currentProgram);
+        if (!left) break;
+        yield 88 + Math.floor(6 * (count - left) / count);
+      }
+    }
+    yield 95;
+  }
+
   private renderFrame(): void {
     if (this.width === 0 || this.height === 0 || this.contextLost) return;
     if (this.paintWait > 0) {
@@ -1935,33 +2028,40 @@ export class Viewer3D {
       this.requestRender();
       return;
     }
-    if (this.needsRebuild) {
-      this.rebuild();
-      if (this.loading) {
-        this.loading.total = this.textures.pending;
-        this.notifyProgress(38, 'Licht und Oberflächen');
-        this.requestRender();
+    const visit = this.loading;
+    if (visit) {
+      if (this.needsRebuild) {
+        this.cancelVisitWork();
+        visit.steps = this.prepareVisit();
+      }
+      if (visit.steps) {
+        const step = visit.steps.next();
+        if (!step.done) {
+          const percent = step.value;
+          if (percent > visit.percent) {
+            visit.percent = percent;
+            const label = percent < 30 ? 'Raumlicht' : percent < 63 ? 'Haus und Einrichtung'
+              : percent < 87 ? 'Materialien' : 'Schatten und Spiegelungen';
+            this.notifyProgress(percent, label);
+          }
+          this.requestRender();
+          return;
+        }
+        visit.steps = undefined;
+      }
+      if (visit.frame) {
+        // The GL commands may have been submitted long before the GPU has
+        // finished the first image. Poll without blocking the browser.
+        const { gl, sync, since } = visit.frame;
+        if (performance.now() - since < 5000 && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) {
+          this.requestRender(false);
+          return;
+        }
+        this.finishVisit();
+        if (this.viewDirty || this.lightDirty || this.shadowsDirty) this.requestRender();
         return;
       }
-    }
-    if (this.loading && !this.loading.final) {
-      const job = this.loading;
-      const pending = this.textures.pending;
-      job.total = Math.max(job.total, pending);
-      if (pending) {
-        const percent = Math.floor(40 + 46 * (1 - pending / job.total));
-        if (percent > job.percent) {
-          job.percent = percent;
-          this.notifyProgress(percent, 'Materialien');
-        }
-        this.updateBusy();
-        return; // texture callbacks request the next frame
-      }
-      job.final = true;
-      this.notifyProgress(91, 'Schatten und Spiegelungen');
-      this.requestRender();
-      return;
-    }
+    } else if (this.needsRebuild) this.rebuild();
     const dt = this.timer.update().getDelta();
     this.stepDoors(dt);
     if (this.walk.isActive) {
@@ -1987,8 +2087,18 @@ export class Viewer3D {
     this.draw();
     this.updateBusy();
     if (this.loading) {
-      this.loading = null;
-      this.onProgress(null);
+      const gl = this.renderer.getContext();
+      if ('fenceSync' in gl) {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (sync) {
+          gl.flush();
+          this.loading.frame = { gl, sync, since: performance.now() };
+          this.notifyProgress(98, '3D-Ansicht');
+          this.requestRender(false);
+          return;
+        }
+      }
+      this.finishVisit();
       return;
     }
     // In Auto mode, give dynamic resolution first chance to recover the
@@ -2148,6 +2258,7 @@ export class Viewer3D {
     const lost = (event: Event) => {
       event.preventDefault(); // allows the browser to restore the context
       this.contextLost = true;
+      this.cancelVisitWork();
       if (document.visibilityState !== 'visible') return;
       this.services.editor.notify('Die 3D-Ansicht braucht gerade zu viel Grafikspeicher und wird neu aufgebaut …');
       if (restoreTimer !== null) clearTimeout(restoreTimer);

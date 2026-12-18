@@ -7,6 +7,9 @@ import type { Vector4 } from 'three';
 // chair legs need a finer grid than the diffuse light probes. One byte per
 // sample suffices and the map stays valid as the camera and sun move.
 const cache = new WeakMap<Floor, { size: number; data: Uint8Array }>();
+export function storeFloorContact(floor: Floor, size: number, data: Uint8Array) {
+  cache.set(floor, { size, data });
+}
 export function floorContact(floor: Floor, area: Vector4, size: number): Uint8Array {
   const prior = cache.get(floor);
   if (prior?.size === size) return prior.data;
@@ -73,6 +76,6 @@ export function floorContact(floor: Floor, area: Vector4, size: number): Uint8Ar
         }
     }
   }
-  cache.set(floor, { size, data });
+  storeFloorContact(floor, size, data);
   return data;
 }

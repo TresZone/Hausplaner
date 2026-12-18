@@ -22,7 +22,8 @@ export function Viewer3DView() {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<Viewer3D | null>(null);
   const services = useServices();
-  const [loading,setLoading] = useState<{percent:number;label:string}|null>(null);
+  const [loading, setLoading] = useState<{ percent: number; label: string } | null>(null);
+  const closeLoading = useCallback(() => setLoading((current) => current?.percent === 100 ? null : current), []);
   const [walk, setWalk] = useState<WalkStatus>(IDLE);
   const [vrSupported, setVRSupported] = useState(false);
   const [vrActive, setVRActive] = useState(false);
@@ -145,7 +146,12 @@ export function Viewer3DView() {
       <div ref={containerRef} className="viewer3d-canvas" />
 
       {loading && viewMode === '3d' && !vrActive && (
-        <VisitLoading {...loading} onBack={() => services.editor.showView('split')} />
+        <VisitLoading
+          {...loading}
+          origin={services.editor.visitOrigin}
+          onBack={() => services.editor.showView(services.editor.visitOrigin)}
+          onClosed={closeLoading}
+        />
       )}
 
       {vrActive && (

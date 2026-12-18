@@ -1,34 +1,69 @@
-import { memo, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import type { ViewMode } from '../editor2d/editorState';
 import { Icon } from '../ui/icons';
 import './visitLoading.css';
 
-// The roof and the outside walls use the same coordinates as the SVG below.
-// Each segment grows from one end using only transforms, so the browser can
-// keep the pen moving while the main thread builds meshes and compiles shaders.
-type Point = readonly [number, number];
-function trace(points: readonly Point[], start: number, pen = false) {
-  let delay = start;
-  return points.slice(1).map(([x, y], i) => {
-    const [left, top] = points[i]!;
-    const length = Math.hypot(x - left, y - top);
-    const duration = length * 1.35;
-    const style = {
-      left: left / 6 + '%',
-      top: top / 3.4 + '%',
-      width: length / 6 + '%',
-      transform: 'rotate(' + Math.atan2(y - top, x - left) + 'rad)',
-      '--start': delay + 'ms',
-      '--time': duration + 'ms',
-    } as CSSProperties;
-    delay += duration;
-    return <span key={i} className={pen ? 'visit-line with-pen' : 'visit-line'} style={style} />;
-  });
-}
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SKETCH_MS = 1420;
+const EXIT_MS = 440;
 
-const HouseDrawing = memo(function HouseDrawing() {
+const HouseDrawing = memo(function HouseDrawing({ onDrawn }: { onDrawn: () => void }) {
+  const drawing = useRef<SVGSVGElement>(null);
+
+  useLayoutEffect(() => {
+    const svg = drawing.current;
+    if (!svg || reducedMotion()) {
+      onDrawn();
+      return;
+    }
+    const ink = Array.from(svg.querySelectorAll<SVGPathElement>('.visit-ink path'));
+    const tip = svg.querySelector<SVGGElement>('.visit-pen')!;
+    const surface = svg.querySelector<SVGGElement>('.visit-surface')!;
+    const details = svg.querySelector<SVGGElement>('.visit-detail')!;
+    const light = svg.querySelector<SVGGElement>('.visit-lit')!;
+    const strokes = ink.map((path, i) => {
+      const length = path.getTotalLength();
+      const start = i === 0 ? 0 : i === 1 ? 145 : i === 2 ? 365 : 380 + (i - 3) * 55;
+      const duration = i === 0 ? 1170 : i === 1 ? 540 : 320;
+      path.style.strokeDasharray = String(length);
+      path.style.strokeDashoffset = String(length);
+      return { path, start, duration, length };
+    });
+    let time = 0;
+    let previous = performance.now();
+    let frame: number;
+    const phase = (start: number, duration: number) => Math.min(1, Math.max(0, (time - start) / duration));
+    function paint(now: number) {
+      // A long frame building meshes or compiling a shader must not skip the
+      // drawing. Resume from the last stroke with at most 1/30 s of movement.
+      time += Math.max(0, Math.min(1000 / 30, now - previous));
+      previous = now;
+      for (const { path, start, duration, length } of strokes) {
+        if (time < start || !path.style.strokeDasharray) continue;
+        const t = phase(start, duration);
+        if (t < 1) path.style.strokeDashoffset = String(length * (1 - t));
+        else {
+          path.style.strokeDasharray = '';
+          path.style.strokeDashoffset = '';
+        }
+      }
+      const roof = strokes[0]!;
+      const point = roof.path.getPointAtLength(roof.length * phase(0, roof.duration));
+      tip.setAttribute('transform', 'translate(' + point.x + ' ' + point.y + ')');
+      tip.style.opacity = String(1 - phase(roof.duration - 50, 100));
+      surface.style.opacity = String(phase(310, 490));
+      details.style.opacity = String(phase(895, 380));
+      light.style.opacity = String(phase(1030, SKETCH_MS - 1030));
+      if (time < SKETCH_MS) frame = requestAnimationFrame(paint);
+      else onDrawn();
+    }
+    paint(previous);
+    return () => cancelAnimationFrame(frame);
+  }, [onDrawn]);
+
   return (
     <div className="visit-sketch" aria-hidden="true">
-      <svg viewBox="0 0 600 340" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <svg ref={drawing} viewBox="0 0 600 340" fill="none" strokeLinecap="round" strokeLinejoin="round">
         <defs>
           <linearGradient id="visit-glass" x2="0" y2="1">
             <stop stopColor="#ffba69" stopOpacity=".09" />
@@ -102,27 +137,21 @@ const HouseDrawing = memo(function HouseDrawing() {
           <path fill="#fff0bd" d="M162 201h12q-6 7-12 0M202 194h10q-5 6-10 0" />
         </g>
         <g className="visit-ink" stroke="#e6f4ff" strokeWidth="2">
-          <path pathLength="1" d="M86 132V141L186 47L296 144V135" />
-          <path pathLength="1" d="M296 144L505 136V127" />
-          <path pathLength="1" d="M108 226L277 258L483 223" />
-          <path pathLength="1" d="M136 237V116L186 68L240 118V257" />
-          <path pathLength="1" d="M141 231V119L186 76L235 121V248Z" />
-          <path
-            pathLength="1"
-            d="M141 160L235 170M141 166L235 176M186 77V239M164 98V162M210 99V167M163 169V235M211 174V244"
-          />
-          <path pathLength="1" d="M300 259V198L370 192V247M306 254V203L364 198V243M336 201V248" />
-          <path pathLength="1" d="M301 153L325 152V180L301 182ZM345 151L368 150V177L345 179Z" />
-          <path pathLength="1" d="M382 195L491 185L511 190V197L402 208L382 202Z M402 208V201L382 195M402 201L511 190" />
-          <path pathLength="1" d="M402 208V248L511 227V197M407 207V242L505 224V198" />
-          <path
-            pathLength="1"
-            d="M386 195V150L414 148V192M433 190V147L462 145V187M386 203V240M419 208V238M446 205V233M474 201V228"
-          />
-          <path
-            pathLength="1"
-            d="M107 232L88 238L258 271L277 264M88 238V243L258 277L277 270V264M258 271V277M300 259L317 264L386 252L370 247"
-          />
+          <path strokeWidth="2.8" d="M108 232V121L86 141V132L186 38L296 135L505 127L395 51L186 38" />
+          <path strokeWidth="2.8" d="M108 232L277 264L483 228V136" />
+          <path strokeWidth="2.8" d="M277 264V127" />
+          <path d="M86 132V141L186 47L296 144V135" />
+          <path d="M296 144L505 136V127" />
+          <path d="M108 226L277 258L483 223" />
+          <path d="M136 237V116L186 68L240 118V257" />
+          <path d="M141 231V119L186 76L235 121V248Z" />
+          <path d="M141 160L235 170M141 166L235 176M186 77V239M164 98V162M210 99V167M163 169V235M211 174V244" />
+          <path d="M300 259V198L370 192V247M306 254V203L364 198V243M336 201V248" />
+          <path d="M301 153L325 152V180L301 182ZM345 151L368 150V177L345 179Z" />
+          <path d="M382 195L491 185L511 190V197L402 208L382 202Z M402 208V201L382 195M402 201L511 190" />
+          <path d="M402 208V248L511 227V197M407 207V242L505 224V198" />
+          <path d="M386 195V150L414 148V192M433 190V147L462 145V187M386 203V240M419 208V238M446 205V233M474 201V228" />
+          <path d="M107 232L88 238L258 271L277 264M88 238V243L258 277L277 270V264M258 271V277M300 259L317 264L386 252L370 247" />
         </g>
         <g className="visit-detail" stroke="#a2cde7" strokeWidth="1.2">
           <path d="M301 179l21-2v-25M345 176l20-2v-24M386 191l25-2v-41M433 187l26-2v-40M288 144V256M381 240l20 7M508 228l-20-6" />
@@ -142,38 +171,12 @@ const HouseDrawing = memo(function HouseDrawing() {
           <path d="M69 229V131m0 73-10-19m10 3 12-20m-12 4-6-15m6 60 11-13M63 212C39 204 60 109 69 102C78 109 96 205 74 212" />
           <path d="M543 225v-88m0 57 9-14m-9-2-9-15m9 44-7-11m2 13c-17-4-3-88 5-94 7 6 22 89 5 94" />
         </g>
+        <g className="visit-pen" opacity="0">
+          <circle r="16" fill="url(#visit-light)" />
+          <circle r="5" fill="#ffc178" />
+          <circle r="3" fill="#fff8da" />
+        </g>
       </svg>
-      {trace(
-        [
-          [108, 232],
-          [108, 121],
-          [86, 141],
-          [86, 132],
-          [186, 38],
-          [296, 135],
-          [505, 127],
-          [395, 51],
-          [186, 38],
-        ],
-        0,
-        true,
-      )}
-      {trace(
-        [
-          [108, 232],
-          [277, 264],
-          [483, 228],
-          [483, 136],
-        ],
-        180,
-      )}
-      {trace(
-        [
-          [277, 264],
-          [277, 127],
-        ],
-        435,
-      )}
     </div>
   );
 });
@@ -181,26 +184,84 @@ const HouseDrawing = memo(function HouseDrawing() {
 interface VisitLoadingProps {
   percent: number;
   label: string;
+  origin: Exclude<ViewMode, '3d'>;
   onBack: () => void;
+  onClosed: () => void;
 }
 
-export function VisitLoading({ percent, label, onBack }: VisitLoadingProps) {
+// Ease only towards progress the renderer has reported. Screen readers always get
+// the actual value, and no animation updates cause the house to be redrawn.
+function VisitPercent({ percent }: { percent: number }) {
+  const [shown, setShown] = useState(percent);
+  const current = useRef(percent);
+  useEffect(() => {
+    const from = current.current;
+    if (from === percent) return;
+    if (reducedMotion() || percent < from) {
+      current.current = percent;
+      setShown(percent);
+      return;
+    }
+    const start = performance.now();
+    const duration = Math.min(290, 65 + (percent - from) * 7);
+    function tick(now: number) {
+      const t = Math.max(0, Math.min(1, (now - start) / duration));
+      current.current = Math.round(from + (percent - from) * (1 - (1 - t) ** 2));
+      setShown(current.current);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    }
+    let frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [percent]);
   return (
-    <div className="visit-loading">
+    <b role="progressbar" aria-label="Dein Haus wird gezeichnet" aria-valuenow={percent}>
+      {shown} %
+    </b>
+  );
+}
+
+export function VisitLoading({ percent, label, origin, onBack, onClosed }: VisitLoadingProps) {
+  const [drawn, setDrawn] = useState(false);
+  const onDrawn = useCallback(() => setDrawn(true), []);
+  const ready = percent === 100 && drawn;
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    if (reducedMotion()) {
+      onClosed();
+      return;
+    }
+    // Both the sketch and the first rendered frame are complete.
+    const timer = window.setTimeout(() => setLeaving(true), 140);
+    return () => window.clearTimeout(timer);
+  }, [ready, onClosed]);
+  useEffect(() => {
+    if (!leaving) return;
+    // Also remove the overlay if animations are cancelled mid-fade.
+    const timer = window.setTimeout(onClosed, EXIT_MS + 120);
+    return () => window.clearTimeout(timer);
+  }, [leaving, onClosed]);
+
+  return (
+    <div
+      className={leaving ? 'visit-loading is-leaving' : drawn ? 'visit-loading is-drawn' : 'visit-loading'}
+      style={{ '--exit-time': EXIT_MS + 'ms' } as CSSProperties}
+      onAnimationEnd={(event) => {
+        if (leaving && event.target === event.currentTarget) onClosed();
+      }}
+    >
       <div className="visit-progress">
-        <HouseDrawing />
+        <HouseDrawing onDrawn={onDrawn} />
         <div className="visit-copy">
-          <h2>Dein Haus wird gezeichnet</h2>
+          <h2>{percent === 100 ? 'Dein Haus ist bereit' : 'Dein Haus wird gezeichnet'}</h2>
           <div className="visit-stage">
             <span role="status">{label}</span>
             <span aria-hidden="true">·</span>
-            <b role="progressbar" aria-label="Dein Haus wird gezeichnet" aria-valuenow={percent}>
-              {percent} %
-            </b>
+            <VisitPercent percent={percent} />
           </div>
           <button type="button" onClick={onBack}>
             <Icon name="chevronLeft" size={16} />
-            Zurück zu Beides
+            {origin === '2d' ? 'Zurück zum Plan' : 'Zurück zu Beides'}
           </button>
         </div>
       </div>

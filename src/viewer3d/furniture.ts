@@ -175,6 +175,14 @@ export class FurnitureLibrary {
 
   /** All furniture of a floor (relative to the floor's group). */
   build(objects: readonly PlacedObject[], selected: ReadonlySet<string>, floor?: Floor): THREE.Group {
+    const pending = this.buildInSlices(objects, selected, floor, Infinity);
+    let step = pending.next();
+    while (!step.done) step = pending.next();
+    return step.value;
+  }
+
+  /** Keep instancing across the whole floor, even when building over several frames. */
+  *buildInSlices(objects: readonly PlacedObject[], selected: ReadonlySet<string>, floor?: Floor, budgetMs = 7): Generator<number, THREE.Group> {
     const group = new THREE.Group();
     group.name = 'furniture';
     // Objects that look the same (same catalog item or the same variant) share one instanced model
@@ -206,7 +214,14 @@ export class FurnitureLibrary {
     }
 
     const matrix = new THREE.Matrix4();
+    let deadline = performance.now() + budgetMs;
+    let built = 0;
     for (const [catalogId, { item, list }] of byItem) {
+      if (built && budgetMs !== Infinity && performance.now() >= deadline) {
+        yield built / byItem.size;
+        deadline = performance.now() + budgetMs;
+      }
+      built++;
       const pieces = this.template(item, catalogId, this.options.finishSize ? list[0]?.scale : undefined, this.options.finishSize && item.light ? list[0]?.brightness : undefined);
       for (const piece of pieces) {
         const mesh = new THREE.InstancedMesh(piece.geometry, piece.material, list.length);

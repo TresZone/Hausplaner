@@ -244,17 +244,26 @@ export class EditorStore extends Store<EditorState> {
     });
   }
 
-  private priorView?: Pick<EditorState, 'renderMode' | 'wholeHouse' | 'renderQuality'>;
+  private priorView?: {
+    mode: Exclude<ViewMode, '3d'>;
+    settings: Pick<EditorState, 'renderMode' | 'wholeHouse' | 'renderQuality'>;
+  };
+
+  /** The plan is also the way back when there was no previous view (e.g. a direct start). */
+  get visitOrigin(): Exclude<ViewMode, '3d'> {
+    return this.priorView?.mode ?? '2d';
+  }
 
   /** The visit opens the entire building without changing the planner's cut or graphics settings. */
   showView(viewMode: ViewMode): void {
     const {viewMode: previous, renderMode, wholeHouse, renderQuality} = this.get();
-    if (previous === viewMode) return;
     if (viewMode === '3d') {
-      this.priorView = {renderMode, wholeHouse, renderQuality};
+      if (previous === '3d') return;
+      this.priorView = { mode: previous, settings: { renderMode, wholeHouse, renderQuality } };
       this.set({viewMode, renderMode: 'realistic', wholeHouse: true});
     } else {
-      const restore = previous === '3d' ? this.priorView : undefined;
+      if (previous === viewMode) return;
+      const restore = previous === '3d' ? this.priorView?.settings : undefined;
       this.priorView = undefined;
       this.set({viewMode, ...restore, ultra: false});
     }

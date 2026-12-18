@@ -40,6 +40,8 @@ export interface SceneContext {
   readonly materials: Materials;
   readonly surfaces: SurfaceMaterials;
   readonly furniture: FurnitureLibrary;
+  /** Furniture assembled in slices by the visit, using the same library. */
+  readonly preparedFurniture?: THREE.Group;
   readonly mode: RenderMode;
   /** Lamps that give light (realistic view only); 0 = none. */
   readonly maxLamps: number;
@@ -290,7 +292,7 @@ export function buildFloor(
 
   // Furniture (instanced per catalog item)
   const mounted = mountedLights(plan);
-  if (floor.objects.length > 0) group.add(furniture.build(mounted.objects, selected, plan));
+  if (floor.objects.length > 0) group.add(context.preparedFurniture ?? furniture.build(mounted.objects, selected, plan));
   if (context.mode === 'realistic') {
     for (const mesh of ledMeshes(plan, !!context.lampsOn)) group.add(mesh);
   }

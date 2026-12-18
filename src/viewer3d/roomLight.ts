@@ -15,9 +15,12 @@ import { objectItem } from '../catalog/objectItem';
 // A horizontal irradiance field per storey. Channels stay independent so the sun,
 // lamps and exposure can change without recomputing the architectural part.
 const LIMIT = 12;
+export const lightFloors = (floors: readonly Floor[]) => floors.filter((f) => f.rooms.length).slice(0, LIMIT);
 // Six intervals between floor and ceiling. RGB stores incident direction,
 // alpha stores HDR irradiance. Use the same sampler as window light and AO.
 const LEVELS = 7;
+export const contactResolution = (size: number, floors: number) =>
+  Math.min(size * 6, Math.floor(2048 / Math.ceil(Math.sqrt(floors))));
 const PANELS = 3 + LEVELS * 2;
 const heightOf = (f: Floor) => (f.walls.reduce((h, w) => Math.max(h, w.height), 0) || f.height) / 100;
 interface Emitter {
@@ -55,11 +58,26 @@ interface Field {
   surface: Uint8Array;
 }
 const byte = (n: number) => Math.round(255 * THREE.MathUtils.clamp(n, 0, 1));
-export function bakeLight(floor: Floor, size: number, shadowIds: readonly string[] = []): Field {
+function lightKey(floor: Floor, shadowIds: readonly string[]) {
   const shadowed = new Set(shadowIds);
-  const key = JSON.stringify(floor.objects.filter((o) => shadowed.has(o.id)).map((o) => o.id));
+  return JSON.stringify(floor.objects.filter((o) => shadowed.has(o.id)).map((o) => o.id));
+}
+
+export function cachedLight(floor: Floor, size: number, shadowIds: readonly string[]) {
   const prior = cache.get(floor)?.get(size);
-  if (prior?.key === key) return prior.field;
+  return prior && prior.key === lightKey(floor, shadowIds) ? prior.field : undefined;
+}
+
+export function storeLight(floor: Floor, size: number, shadowIds: readonly string[], field: Field) {
+  const sizes = cache.get(floor) ?? new Map<number, { key: string; field: Field }>();
+  sizes.set(size, { key: lightKey(floor, shadowIds), field });
+  cache.set(floor, sizes);
+}
+
+export function bakeLight(floor: Floor, size: number, shadowIds: readonly string[] = []): Field {
+  const prior = cachedLight(floor, size, shadowIds);
+  if (prior) return prior;
+  const shadowed = new Set(shadowIds);
   const pixels = new Uint8Array(size * size * 4);
   const bounds = boundsOf(floor.rooms.flatMap((r) => r.polygon));
   const direction = new Uint8Array(pixels.length);
@@ -272,9 +290,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
       for (const panel of direct) panel.fill(128, i * 4, i * 4 + 3);
     }
   result.diffuse = bakeVolume(floor,result.area,size,LEVELS,heightOf(floor),labels,emitters);
-  const sizes = cache.get(floor) ?? new Map<number, { key: string; field: Field }>();
-  sizes.set(size, { key, field: result });
-  cache.set(floor, sizes);
+  storeLight(floor, size, shadowIds, result);
   return result;
 }
 
@@ -433,7 +449,7 @@ export class RoomLight {
       this.soft = soft;
     }
     const key = JSON.stringify(shadowIds);
-    const ordered = floors.filter((f) => f.rooms.length).slice(0, LIMIT);
+    const ordered = lightFloors(floors);
     if (
       key === this.shadowKey &&
       size === this.size &&
@@ -456,7 +472,7 @@ export class RoomLight {
     const data = new Uint8Array(size * size * ordered.length * PANELS * 4);
     const cols = Math.ceil(Math.sqrt(ordered.length));
     const rows = Math.ceil(ordered.length / cols);
-    const res = Math.min(size * 6, Math.floor(2048 / cols));
+    const res = contactResolution(size, ordered.length);
     const atlas = new Uint8Array(cols * rows * res * res);
     this.uniforms.hpTiles.value.set(cols, rows);
     ordered.forEach((f, i) => {
