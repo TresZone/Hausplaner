@@ -47,6 +47,7 @@ import { wallLength } from '../model/queries';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { DoorDesignPicker } from './DoorDesignPicker';
+import { WindowPicker } from './WindowPicker';
 import { FrameColorPicker } from './FrameColorPicker';
 import { StairRailingPicker } from './StairRailingPicker';
 import { ShelfSidesPicker } from './ShelfSidesPicker';
@@ -513,6 +514,7 @@ function OpeningProperties({
         </div>
       )}
       {allDoors && <DoorDesignPicker services={services} doors={openings} />}
+      {allWindows && <WindowPicker services={services} openings={openings} />}
       {allWindows && <FrameColorPicker services={services} openings={openings} />}
     </>
   );

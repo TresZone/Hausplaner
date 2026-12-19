@@ -13,6 +13,7 @@ import { FOLD_RIG, type FoldRigData, FurnitureLibrary, JOINED_OBJECT_IDS, OBJECT
 import { objectContains } from '../catalog/placement';
 import { GardenCover } from './gardenCover';
 import { Horizon } from './horizon';
+import { WindowMotion } from './windowMotion';
 import { windowReflections } from './windowReflections';
 import { MirrorReflections } from './mirrors';
 import { boundsOf, type Bounds } from '../utils/geometry';
@@ -355,6 +356,7 @@ export class Viewer3D {
   private readonly mirrors = new MirrorReflections();
   private readonly drawingSize = new THREE.Vector2();
   private readonly doorStates = new DoorStates();
+  private readonly windows = new WindowMotion();
   private doorPivots: Array<{ readonly object: THREE.Object3D; readonly data: DoorPivotData }> = [];
   private garageDoors: Array<{ readonly object: THREE.Object3D; readonly data: GarageDoorData }> = [];
   /** Folding tables in the scene: how far each is folded lives in foldStates (view state, like doors). */
@@ -438,7 +440,7 @@ export class Viewer3D {
       if (spot && spot !== services.editor.get().walkSpot) services.editor.set({ walking: false, walkSpot: spot });
       else services.editor.set({ walking: status.active });
       onWalkStatus(status);
-    }, this.doorStates, this.foldStates);
+    }, this.doorStates, this.foldStates, this.windows);
 
     this.vr = new VRMode(
       this.renderer,
@@ -458,6 +460,7 @@ export class Viewer3D {
         this.raycaster.set(origin, direction);
         return this.tableAt(this.raycaster, maxDistance);
       },
+      this.windows,
     );
 
     // Look speed while walking (settings); follows changes right away
@@ -956,6 +959,7 @@ export class Viewer3D {
 
   /** Turns every door leaf in the scene to its current angle. */
   private applyDoorAngles(): void {
+    this.windows.apply(this.doorStates);
     for (const { object, data } of this.doorPivots) object.rotation.y = data.sign * this.doorStates.angle(data.id);
     for (const { object, data } of this.garageDoors) {
       applyMovingDoor(object, data.layout, this.doorStates.angle(data.id) / DOOR_OPEN_ANGLE);
@@ -982,15 +986,17 @@ export class Viewer3D {
 
   /** Id of the door leaf under the pointer (any floor shown). */
   private pickDoor(event: PointerEvent): string | null {
-    if (!this.content || this.doorPivots.length + this.garageDoors.length === 0) return null;
+    if (!this.content) return null;
     this.setPointerFromEvent(event);
     return this.doorAt(this.raycaster);
   }
 
-  /** Id of the first door leaf or garage door the ray hits. */
+  /** Closest moving leaf under the cursor or a controller ray. */
   private doorAt(raycaster: THREE.Raycaster, maxDistance = Infinity): string | null {
     const targets = [...this.doorPivots.map((pivot) => pivot.object), ...this.garageDoors.map((door) => door.object)];
     const hit = raycaster.intersectObjects(targets, true)[0];
+    const pane = this.windows.pick(raycaster.ray, Math.min(maxDistance, hit?.distance ?? Infinity));
+    if (pane) return pane.id;
     if (!hit || hit.distance > maxDistance) return null;
     let object: THREE.Object3D | null = hit.object;
     while (object && !object.userData[DOOR_PIVOT] && !object.userData[GARAGE_DOOR]) object = object.parent;
@@ -1724,6 +1730,7 @@ export class Viewer3D {
     this.furnitureMeshes = null;
     this.scene.add(this.content);
     this.mirrors.collect(content);
+    this.windows.collect(content, this.doorStates);
     if (this.mobileVisit) this.mobileVisibility.collect(content, floors);
     else this.mobileVisibility.clear();
     this.doorPivots = [];

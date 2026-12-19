@@ -1,9 +1,11 @@
+import { bindWindowParts, floorWindows, type WindowLeaf } from './windowMotion';
 import { windowProfiles } from './windowProfiles';
 import { ceilingInset, mountedLights } from './accentLines';
 import { ledMeshes } from './ledMeshes';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { windowPanes } from '../catalog/windows';
 import { DEFAULT_MATERIALS } from '../catalog/materials';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Opening, Room, Wall } from '../model/types';
@@ -220,6 +222,7 @@ export function buildFloor(
   const wallById = new Map(floor.walls.map((wall) => [wall.id, wall]));
   // Door linings and casings and window frames, merged per finish or color (one draw call each)
   const doorFrames = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const leaves: WindowLeaf[] = [];
   const windowFrames = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const addTo = (frames: Map<THREE.Material, THREE.BufferGeometry[]>, material: THREE.Material, geometries: readonly THREE.BufferGeometry[]) => {
     if (geometries.length === 0) return;
@@ -232,14 +235,19 @@ export function buildFloor(
   const frameMaterial = (info: FrameColorInfo) => surfaces.door({ ...info, id: `frame-${info.id}` });
   /** Window-like frame of a window or terrace door, each side of the wall in its own color. */
   const addColoredFrame = (wall: Wall, opening: Opening, isSelected: boolean, door: boolean) => {
-    if (surfaces.visiting && !door && opening.width >= 18 && opening.height >= 18) {
+    if (surfaces.visiting && !door) {
       const sides = doorSides(wall, opening, floor.rooms);
       const outer = isOuterDoor(sides);
       const a = axes(wall, opening);
       const angle = Math.atan2(-a.direction.y, a.direction.x) + (outer && sides.right ? Math.PI : 0);
       const transform = new THREE.Matrix4().makeRotationY(angle)
         .setPosition(toWorld(a.center, opening.sillHeight + opening.height / 2));
-      const parts = windowProfiles(opening, wall.thickness, transform, outer);
+      const parts = windowProfiles(opening, wall.thickness, transform, outer, floor.elevation);
+      leaves.push(...parts.leaves);
+      const glass = mergedMesh(parts.glass, clearPane, `window-glass:${opening.id}`);
+      glass.castShadow = false;
+      bindWindowParts(parts.glass, glass.geometry);
+      group.add(glass);
       const finish = (material: THREE.Material) => isSelected ? materials.openingSelected : material;
       addWindowFrames(finish(frameMaterial(frameColorInfo(opening.frameInside))), parts.inside);
       addWindowFrames(finish(frameMaterial(frameColorInfo(outer ? opening.frameOutside : opening.frameInside))), parts.outside);
@@ -262,7 +270,7 @@ export function buildFloor(
     const isSelected = selected.has(opening.id);
     if (opening.kind === 'window') {
       addColoredFrame(wall, opening, isSelected, false);
-      group.add(windowGlass(wall, opening, clearPane));
+      if (!surfaces.visiting) group.add(windowGlass(wall, opening, clearPane));
       // Floor-to-ceiling windows have no sill block: without a floor strip the ground (lawn) shows through
       // the wall's thickness below the frame
       if (opening.sillHeight <= FLOOR_LEVEL_SILL) {
@@ -300,9 +308,12 @@ export function buildFloor(
       }
     }
   }
+  if (leaves.length) floorWindows.set(group, leaves);
   let windowFrameIndex = 0;
   for (const [material, geometries] of windowFrames) {
-    group.add(mergedMesh(geometries, material, windowFrameIndex === 0 ? 'window-frames' : `window-frames:${windowFrameIndex}`));
+    const frames = mergedMesh(geometries, material, windowFrameIndex === 0 ? 'window-frames' : `window-frames:${windowFrameIndex}`);
+    bindWindowParts(geometries, frames.geometry);
+    group.add(frames);
     windowFrameIndex += 1;
   }
   let frameIndex = 0;
@@ -801,7 +812,7 @@ function windowFrame(wall: Wall, opening: Opening, door = false): { left: THREE.
     { along: f, height: h - bottom - f, at: w / 2 - f / 2, bottom: s + bottom },
   ];
   // Middle mullion for wide windows
-  if (!door && w > 110) boxes.push({ along: f, height: h - 2 * f, at: 0, bottom: s + f });
+  if (!door && windowPanes(opening).length === 2) boxes.push({ along: f, height: h - 2 * f, at: 0, bottom: s + f });
   const half = (side: 1 | -1) =>
     boxes.map((piece) =>
       doorUVs(localBox(a, { along: piece.along, height: piece.height, across: depth / 2 }, { along: piece.at, bottom: piece.bottom, across: (side * depth) / 4 })),

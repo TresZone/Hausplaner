@@ -239,6 +239,8 @@ describe('sitting down in VR without crouching', () => {
     expect(Object.values(TRIGGER_HINT_TEXT)).toEqual([
       'Trigger: Tür öffnen',
       'Trigger: Tür schließen',
+      'Trigger: Fenster öffnen',
+      'Trigger: Fenster schließen',
       'Trigger: Tisch zuklappen',
       'Trigger: Tisch aufklappen',
       'Trigger: hinsetzen',

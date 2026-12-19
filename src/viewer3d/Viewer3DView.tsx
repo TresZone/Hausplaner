@@ -25,6 +25,11 @@ export function Viewer3DView() {
   const [loading, setLoading] = useState<{ percent: number; label: string } | null>(null);
   const closeLoading = useCallback(() => setLoading((current) => current?.percent === 100 ? null : current), []);
   const [walk, setWalk] = useState<WalkStatus>(IDLE);
+  const leaf = walk.windowSide === 'left' ? 'Fenster links' : walk.windowSide === 'right' ? 'Fenster rechts' : walk.windowSide ? 'Fenster' : 'Tür';
+  const verb = walk.door === 'open' ? 'schließen' : 'öffnen';
+  const action = leaf + ' ' + verb;
+  const touchAction = walk.windowSide === 'left' ? 'Links ' + verb : walk.windowSide === 'right' ? 'Rechts ' + verb
+    : walk.door === 'open' ? 'Schließen' : 'Öffnen';
   const [vrSupported, setVRSupported] = useState(false);
   const [vrActive, setVRActive] = useState(false);
   const [vrStarting, setVRStarting] = useState(false);
@@ -329,7 +334,7 @@ export function Viewer3DView() {
           <div className="crosshair" aria-hidden="true" />
           {walk.door ? (
             <div className="walk-door-hint" role="status">
-              <kbd>F</kbd> {walk.door === 'open' ? 'Tür schließen' : 'Tür öffnen'}
+              <kbd>F</kbd> {action}
             </div>
           ) : walk.table ? (
             <div className="walk-door-hint" role="status">
@@ -340,7 +345,7 @@ export function Viewer3DView() {
               <kbd>F</kbd> {walk.seat === 'sitting' ? 'Aufstehen (oder einfach loslaufen)' : 'Hinsetzen'}
             </div>
           ) : null}
-          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür, Klapptisch oder Hinsetzen · Esc beenden</div>
+          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür, Fenster, Klapptisch oder Hinsetzen · Esc beenden</div>
         </>
       )}
 
@@ -372,10 +377,11 @@ export function Viewer3DView() {
                 viewerRef.current?.toggleDoor();
               }}
               onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.toggleDoor()}
-              title={walk.door === 'open' ? 'Tür schließen' : 'Tür öffnen'}
+              aria-label={action}
+              title={action}
             >
-              <Icon name="door" size={22} />
-              {walk.door === 'open' ? 'Schließen' : 'Öffnen'}
+              <Icon name={walk.windowSide ? "window" : "door"} size={22} />
+              {touchAction}
             </button>
           )}
           {!walk.door && walk.table && (

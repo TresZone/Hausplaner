@@ -236,7 +236,7 @@ export class MirrorReflections {
     for (const reflector of this.reflectors) {
       reflector.visible = false;
       if (reflector.userData.appliance && !settings.appliances) continue;
-      if (reflector.userData.glazing && !settings.glazing) continue;
+      if (reflector.userData.glazing && (!settings.glazing || reflector.userData.emptyGlazing)) continue;
       if (!reflector.parent || !isShown(reflector.parent)) continue;
       reflector.updateWorldMatrix(true, false);
       this.position.setFromMatrixPosition(reflector.matrixWorld);

@@ -1,3 +1,5 @@
+import { windowPanes } from '../catalog/windows';
+import { WindowLeaf, sashId } from './windowMotion';
 import * as THREE from 'three';
 import { TERRACE_FRAME_DEPTH } from '../catalog/doors';
 import type { Opening } from '../model/types';
@@ -50,16 +52,18 @@ function lever() {
   }).scale(100, 100, 100);
 }
 
-/** Closed tilt-and-turn casements. The right leaf of a double window
- * carries the handle. The passive leaf has its own seals and hinge covers. */
-export function windowProfiles(o: Opening, wallDepth: number, toWorld: THREE.Matrix4, external: boolean) {
+/** Common surround with a permanent mullion only between two separate fields.
+ * A fixed field is glazed directly into the frame, without a second sash. */
+export function windowProfiles(o: Opening, wallDepth: number, toWorld: THREE.Matrix4, external: boolean, elevation: number) {
   const inside: Geometry[] = [], outside: Geometry[] = [], seals: Geometry[] = [], fittings: Geometry[] = [];
+  const glass: Geometry[] = [], leaves: WindowLeaf[] = [];
   const w = o.width, h = o.height;
   const depth = Math.min(TERRACE_FRAME_DEPTH, wallDepth) / 2;
   const f = Math.min(1, w / 36, h / 36);
-  const border = 4.35 * f, sash = 6.45 * f, gap = .42 * f, face = depth + 1.72 * f;
-  const count = w > 110 ? 2 : 1;
-  const sw = (w - 2 * border - gap * (count + 1)) / count, sh = h - 2 * (border + gap);
+  const border = 4.35 * f, gap = .42 * f, face = depth + 1.72 * f;
+  const panes = windowPanes(o);
+  const post = panes.length === 2 ? 3.6 * f : 0;
+  const field = (w - 2 * border - post) / panes.length;
   const place = (g: Geometry, x = 0, y = 0, z = 0) => {
     g.translate(x, y, z).scale(CM, CM, CM);
     return doorUVs(g).applyMatrix4(toWorld);
@@ -69,55 +73,58 @@ export function windowProfiles(o: Opening, wallDepth: number, toWorld: THREE.Mat
 
   for (const outer of [false, true]) {
     const group = outer ? outside : inside;
-    const lip = outer ? depth * .81 : face;
     group.push(place(profile(w, h, [
       [0, 0], [0, depth - .18], [.18 * f, depth], [border - .24 * f, depth],
       [border, depth - .28], [border, 0],
     ], outer)));
-    for (let i = 0; i < count; i++) {
-      const x = (i - (count - 1) / 2) * (sw + gap);
-      // Sloped glazing bead, a narrow rebate and a bevel on the sash.
+    if (post) group.push(place(box(post, h - 2 * border, depth), 0, 0, (outer ? -1 : 1) * depth / 2));
+  }
+  for (const { side, opens } of panes) {
+    const sign = side === 'right' ? 1 : -1;
+    const cx = side === 'single' ? 0 : sign * (post + field) / 2;
+    const sw = field - (opens ? gap * 2 : 0), sh = h - 2 * border - (opens ? gap * 2 : 0);
+    const sash = (opens ? 6.45 : 1.85) * f;
+    const x = cx - sign * (sw / 2 - 2.55 * f);
+    const y = THREE.MathUtils.clamp(112 - o.sillHeight - h / 2, Math.max(-h * .14, -sh / 2 + 15 * f), h * .14);
+    const leaf = new WindowLeaf(opens ? sashId(o.id, side) : null, side, toWorld, elevation,
+      cx, sw, sh, face + .51 * f, x, y);
+    leaves.push(leaf);
+    glass.push(leaf.part(place(box(sw - 2 * sash, sh - 2 * sash, 1), cx)));
+    for (const outer of [false, true]) {
+      const group = outer ? outside : inside;
+      const lip = outer ? depth * .81 : face;
       const bead = sash - 1.65 * f;
-      group.push(place(profile(sw, sh, [
+      group.push(leaf.part(place(profile(sw, sh, opens ? [
         [0, 0], [0, lip - .34], [.32 * f, lip], [bead - .16 * f, lip],
         [bead, lip - .18], [bead + .13 * f, lip - .13], [sash, 1.48], [sash, 0],
-      ], outer), x));
-      seals.push(place(profile(sw, sh, [
+      ] : [[0, 0], [0, depth - .32], [sash, 1.48], [sash, 0]], outer), cx)));
+      seals.push(leaf.part(place(profile(sw, sh, [
         [sash - .05 * f, 1.34], [sash + .31 * f, 1.29], [sash + .58 * f, .86], [sash + .58 * f, .38],
-      ], outer), x));
+      ], outer), cx)));
     }
-  }
-
-  // Gaps between moving leaves and frame have a recessed rubber backing.
-  const rebate = border - .10 * f;
-  seals.push(place(profile(w - 2 * rebate, h - 2 * rebate, [
-    [0, depth * .65], [gap + .2 * f, depth * .65], [gap + .2 * f, -depth * .55], [0, -depth * .55],
-  ])));
-  if (count === 2) seals.push(place(box(gap + .16, sh + gap * 2, depth * 1.34)));
-
-  if (h >= 37 && w >= 28) {
-    for (let i = 0; i < count; i++) {
-      const x = (i === 0 ? -1 : 1) * (w / 2 - border - gap / 2);
-      for (const end of [-1, 1]) {
-        const y = end * (sh / 2 - 7);
-        inside.push(place(box(2.2, 6.9, 1.8), x, y, depth + .81));
-        inside.push(place(pin(.77, 7.8), x, y, face + .51));
-        seals.push(place(pin(.793, .18), x, y + end * 1.7, face + .51));
-      }
+    if (!opens) continue;
+    // The gasket on the reveal and hinge pins remain on the stationary frame.
+    seals.push(place(profile(field, h - 2 * border, [
+      [0, depth * .65], [gap, depth * .65], [gap, -depth * .55], [0, -depth * .55],
+    ]), cx));
+    const hinge = cx + sign * (sw + gap) / 2;
+    for (const end of [-1, 1]) {
+      const height = end * (sh / 2 - 7 * f);
+      inside.push(place(box(1.7 * f, 6.9 * f, 1.8 * f), hinge + sign * .72 * f, height, depth + .81 * f));
+      inside.push(place(pin(.77 * f, 7.8 * f), hinge, height, face + .51 * f));
+      seals.push(place(pin(.793 * f, .18 * f), hinge, height + end * 1.7 * f, face + .51 * f));
     }
-    const x = count === 1 ? sw / 2 - 2.55 * f : gap / 2 + 2.55 * f;
-    const y = THREE.MathUtils.clamp(112 - o.sillHeight - h / 2, Math.max(-h * .14, -sh / 2 + 15), h * .14);
     const rosette = loft([[0, 0, 0], [1.46, 3.33, 0], [1.54, 3.41, .15],
       [1.54, 3.41, .78], [1.38, 3.25, .97], [0, 0, .97]], 24, .45)
-      .scale(100, 100, 100).rotateX(Math.PI / 2);
-    fittings.push(place(rosette, x, y, face - .02));
-    seals.push(place(pin(1.24, .32).rotateX(Math.PI / 2), x, y, face + 1.07));
-    fittings.push(place(lever(), x, y, face));
+      .scale(100 * f, 100 * f, 100 * f).rotateX(Math.PI / 2);
+    fittings.push(leaf.part(place(rosette, x, y, face - .02)));
+    seals.push(leaf.part(place(pin(1.24 * f, .32 * f).rotateX(Math.PI / 2), x, y, face + 1.07 * f)));
+    fittings.push(leaf.part(place(lever().scale(f, f, f), x, y, face), true));
   }
   if (external && o.sillHeight > 10) {
     const length = wallDepth / 2 + 4 - depth;
     outside.push(place(box(w - .3, .48, length).rotateX(-.045), 0, -h / 2 + .38, -depth - length / 2));
     outside.push(place(box(w - .3, 2, .5), 0, -h / 2 - .53 - length * .0225, -depth - length + .13));
   }
-  return { inside, outside, seals, fittings };
+  return { inside, outside, seals, fittings, glass, leaves };
 }

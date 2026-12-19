@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { PaneSide } from '../../catalog/windows';
+import type { WindowMotion } from '../windowMotion';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import type { Floor, Project } from '../../model/types';
 import { labelPoint, pointInPolygon, polygonArea } from '../../utils/geometry';
@@ -31,6 +33,7 @@ export interface WalkStatus {
   readonly touch: boolean;
   /** A door is within reach in front of the player: is it open (so the action closes it) or closed? */
   readonly door?: 'open' | 'closed' | null;
+  readonly windowSide?: PaneSide | null;
   /** A folding table is within reach in front of the player (when no door is): open or folded? */
   readonly table?: 'open' | 'folded' | null;
   /** A seat within reach ('free': the action sits down) or the player sits ('sitting': the action gets up). */
@@ -109,7 +112,8 @@ export class WalkMode {
   private obstacles: readonly Obstacle[] = [];
   private doors: readonly WalkDoor[] = [];
   /** Door within reach in front of the player (shown in the UI, opened with F, a click or the button). */
-  private targetedDoor: WalkDoor | null = null;
+  private targetedDoor: string | null = null;
+  private windowSide: PaneSide | null = null;
   private doorStatus: WalkStatus['door'] = null;
   private foldables: readonly WalkFoldable[] = [];
   /** Folding table within reach in front of the player (when no door is). */
@@ -144,6 +148,7 @@ export class WalkMode {
     private readonly onStatus: (status: WalkStatus) => void,
     private readonly doorStates: DoorStates = new DoorStates(),
     private readonly foldStates: FoldStates = new FoldStates(),
+    private readonly windows?: WindowMotion,
   ) {
     this.lockControls = new PointerLockControls(camera, element);
     this.lockControls.pointerSpeed = POINTER_SPEED;
@@ -299,6 +304,7 @@ export class WalkMode {
     this.jumpHeld = false;
     this.lookPointer = null;
     this.targetedDoor = null;
+    this.windowSide = null;
     this.doorStatus = null;
     this.targetedTable = null;
     this.tableStatus = null;
@@ -351,7 +357,7 @@ export class WalkMode {
   /** Opens or closes the door in front of the player (key F, a click, or the door button on touch screens). */
   toggleDoor(): boolean {
     if (!this.active || !this.targetedDoor || this.sitting) return false;
-    this.doorStates.toggle(this.targetedDoor.layout.openingId);
+    this.doorStates.toggle(this.targetedDoor);
     this.updateDoorStatus();
     return true;
   }
@@ -393,6 +399,7 @@ export class WalkMode {
   private sitDown(seat: WalkSeat): void {
     this.sitting = { seat, standing: { ...this.body, velocityY: 0, onGround: true } };
     this.targetedDoor = null;
+    this.windowSide = null;
     this.doorStatus = null;
     this.targetedTable = null;
     this.tableStatus = null;
@@ -418,21 +425,25 @@ export class WalkMode {
 
   /** Obstacles of the walk right now: walls and furniture, the door leaves near the player, the folding tables. */
   private currentObstacles(): readonly Obstacle[] {
-    if (this.doors.length === 0 && this.foldables.length === 0) return this.obstacles;
-    return [...this.obstacles, ...this.doorObstacles(), ...foldableObstacles(this.foldables, this.foldStates)];
+    const glass = this.windows?.obstacles() ?? [];
+    if (!glass.length && !this.doors.length && !this.foldables.length) return this.obstacles;
+    return [...this.obstacles, ...glass, ...this.doorObstacles(), ...foldableObstacles(this.foldables, this.foldStates)];
   }
 
   /** What the action (F, click, buttons) would do now: door in front, table in front, seat in front, or getting up. */
   private updateDoorStatus(): void {
     const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
     const { position, feet } = this.body;
-    this.targetedDoor = this.sitting ? null : targetDoor(this.doors, this.doorStates, position, feet, yaw);
+    const pane = this.sitting ? null : this.windows?.target(this.camera);
+    const side = pane?.side ?? null;
+    this.targetedDoor = this.sitting ? null : pane?.id ?? targetDoor(this.doors, this.doorStates, position, feet, yaw)?.layout.openingId ?? null;
     this.targetedTable = this.sitting || this.targetedDoor ? null : targetFoldable(this.foldables, this.foldStates, position, feet, yaw);
     this.targetedSeat = this.sitting || this.targetedDoor || this.targetedTable ? null : targetSeat(this.seats, position, feet, yaw);
-    const status = this.targetedDoor ? (this.doorStates.isOpen(this.targetedDoor.layout.openingId) ? 'open' : 'closed') : null;
+    const status = this.targetedDoor ? (this.doorStates.isOpen(this.targetedDoor) ? 'open' : 'closed') : null;
     const table = this.targetedTable ? (this.foldStates.isFolded(this.targetedTable.id) ? 'folded' : 'open') : null;
     const seat = this.sitting ? 'sitting' : this.targetedSeat ? 'free' : null;
-    if (status !== this.doorStatus || table !== this.tableStatus || seat !== this.seatStatus) {
+    if (side !== this.windowSide || status !== this.doorStatus || table !== this.tableStatus || seat !== this.seatStatus) {
+      this.windowSide = side;
       this.doorStatus = status;
       this.tableStatus = table;
       this.seatStatus = seat;
@@ -519,6 +530,7 @@ export class WalkMode {
       locked: locked && this.active,
       touch: this.touch,
       door: this.active ? this.doorStatus : null,
+      windowSide: this.active ? this.windowSide : null,
       table: this.active ? this.tableStatus : null,
       seat: this.active ? this.seatStatus : null,
     });

@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import type { Floor } from '../model/types';
-import { TERRACE_FRAME_WIDTH } from '../catalog/doors';
+import { windowPanes } from '../catalog/windows';
+import { glazingUpdates, sashId, SWING_START } from './windowMotion';
+import { doorSides, TERRACE_FRAME_WIDTH } from '../catalog/doors';
 import { createReflector, type MirrorFace } from './mirrors';
 import { CM } from './meshBuilder';
 
-// Group all fixed panes along each wall. A single reflected view serves the
+// Group all panes in the plane of a wall. A single reflected view serves the
 // whole run and only one of the two faces can ever face the camera.
 export function windowReflections(floor: Floor): THREE.Group {
   const group = new THREE.Group();
   group.name = 'window-reflections';
   for (const wall of floor.walls) {
-    const windows = floor.openings.filter((o) => o.wallId === wall.id && o.kind === 'window');
+    const windows = floor.openings.filter(o => o.wallId === wall.id && o.kind === 'window'
+      && o.width > 2 * TERRACE_FRAME_WIDTH && o.height > 2 * TERRACE_FRAME_WIDTH);
     if (!windows.length) continue;
     const dx = wall.end.x - wall.start.x,
       dz = wall.end.y - wall.start.y;
@@ -24,10 +27,39 @@ export function windowReflections(floor: Floor): THREE.Group {
           z: o.sillHeight + o.height / 2,
           w: o.width - 2 * TERRACE_FRAME_WIDTH,
           h: o.height - 2 * TERRACE_FRAME_WIDTH,
-        }))
-        .filter((f) => f.w > 0 && f.h > 0);
-      if (!faces.length) continue;
+        }));
       const pane = createReflector(faces[0]!, faces.slice(1));
+      // Keep one planar reflection per wall. Clip its individual quads to
+      // the glass that remains in the wall when a casement swings inward.
+      const pos = pane.geometry.getAttribute('position');
+      const quads = windows.map((o, i) => {
+        const sides = doorSides(wall, o, floor.rooms);
+        const direction = sign * (sides.right && !sides.left ? -1 : 1);
+        const parts = windowPanes(o);
+        const ids = parts.map(p => p.opens ? sashId(o.id, p.side) : null);
+        const lo = pos.getX(i * 4), hi = pos.getX(i * 4 + 1);
+        return { lo, hi, left: ids[direction === 1 ? 0 : ids.length - 1],
+          right: ids[direction === 1 ? ids.length - 1 : 0], mask: 0 };
+      });
+      glazingUpdates.set(pane, states => {
+        let anyGlass = false;
+        quads.forEach((q, i) => {
+          const left = !!q.left && states.angle(q.left) > SWING_START;
+          const right = !!q.right && states.angle(q.right) > SWING_START;
+          anyGlass ||= !left || !right;
+          const mask = Number(left) + 2 * Number(right);
+          if (mask === q.mask) return;
+          q.mask = mask;
+          const center = (q.lo + q.hi) / 2;
+          for (const j of [4 * i, 4 * i + 2]) {
+            pos.setX(j, left ? center : q.lo);
+            pos.setX(j + 1, right ? center : q.hi);
+          }
+          pos.needsUpdate = true;
+          pane.geometry.boundingSphere = null;
+        });
+        pane.userData.emptyGlazing = !anyGlass;
+      });
       pane.name = 'glazing';
       pane.rotation.y = angle + (sign === 1 ? 0 : Math.PI);
       pane.position.applyQuaternion(pane.quaternion);

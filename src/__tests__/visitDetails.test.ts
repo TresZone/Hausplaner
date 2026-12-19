@@ -98,7 +98,10 @@ describe('details in a visit', () => {
       expect(bounds.min.z).toBeGreaterThan(.04);
       expect(bounds.max.z).toBeGreaterThan(.11);
       expect(bounds.max.y - bounds.min.y).toBeGreaterThan(.14);
-      expect(bounds.min.x).toBeGreaterThan(width > 110 ? 2 : 2.2);
+      if (width > 110) {
+        expect(bounds.min.x).toBeLessThan(1.95);
+        expect(bounds.max.x).toBeGreaterThan(2.05);
+      } else expect(bounds.min.x).toBeGreaterThan(2.2);
       const outer = frames.find(mesh => mesh.material.name === 'door-frame-black|door')!;
       expect(new THREE.Box3().setFromObject(outer).max.z).toBeLessThan(.0001);
       expect(group.getObjectByName('window-glass:' + opening.id)).toBeDefined();

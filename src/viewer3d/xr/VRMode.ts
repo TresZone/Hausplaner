@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isSash, type WindowMotion } from '../windowMotion';
 import type { Floor, Project } from '../../model/types';
 import type { Vec2 } from '../../utils/vec2';
 import { type DoorStates, ensureDoorStart, nearbyDoorObstacles, targetDoor } from '../walk/doors';
@@ -126,6 +127,7 @@ export class VRMode {
     private readonly foldStates: FoldStates = new FoldStates(),
     /** Finds the folding table a controller ray points at (its object id). */
     private readonly pickTable: DoorPicker = () => null,
+    private readonly windows?: WindowMotion,
   ) {
     this.rig.name = 'vr-rig';
     for (let i = 0; i < 2; i++) {
@@ -313,9 +315,9 @@ export class VRMode {
       const hint: TriggerHint | null = !action
         ? null
         : action.kind === 'door'
-          ? this.doorStates.isOpen(action.id)
-            ? 'close'
-            : 'open'
+          ? isSash(action.id)
+            ? this.doorStates.isOpen(action.id) ? 'closeWindow' : 'openWindow'
+            : this.doorStates.isOpen(action.id) ? 'close' : 'open'
           : action.kind === 'table'
             ? this.foldStates.isFolded(action.id)
               ? 'unfold'
@@ -529,9 +531,10 @@ export class VRMode {
 
   /** Obstacles right now: walls and furniture, the door leaves near the player, the folding tables. */
   private currentObstacles(): readonly Obstacle[] {
-    if (this.doors.length === 0 && this.foldables.length === 0) return this.obstacles;
+    const glass = this.windows?.obstacles() ?? [];
+    if (!glass.length && !this.doors.length && !this.foldables.length) return this.obstacles;
     return [
-      ...this.obstacles,
+      ...this.obstacles, ...glass,
       ...nearbyDoorObstacles(this.doors, this.doorStates, this.body.position),
       ...foldableObstacles(this.foldables, this.foldStates),
     ];

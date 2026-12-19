@@ -123,7 +123,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'door',
     view: 'plan',
     text: (c) =>
-      `${inBuild(c, 'Tür')}${click(c)} auf eine Wand: Die Tür öffnet zu der Seite, auf der du ${tap(c)}. Fenster gehen genauso, die Größe wählst du oben.`,
+      `${inBuild(c, 'Tür')}${click(c)} auf eine Wand. Die Tür öffnet zur Seite, auf der du ${tap(c)}. Bei Fenstern wählst du oben die Größe und nach dem Einsetzen unter „Fensterart“ die beweglichen Flügel.`,
   },
   {
     id: 'rooms',
@@ -234,8 +234,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     view: '3d',
     text: (c) =>
       c.touch
-        ? '„Begehen“ stellt dich ins Haus: Joystick links zum Laufen, wischen zum Umsehen, der Tür-Knopf öffnet Türen und das Garagentor, × beendet.'
-        : '„Begehen“ stellt dich ins Haus: W A S D zum Laufen, Maus zum Umsehen, F öffnet Türen und das Garagentor, Esc beendet.',
+        ? 'Im Haus läufst du mit dem Joystick und schaust dich durch Wischen um. Die Taste rechts öffnet Türen, Garagentore und in „Realistisch“ auch Fenster. Mit × beendest du die Begehung.'
+        : 'Im Haus läufst du mit W A S D und schaust dich mit der Maus um. F öffnet Türen, Garagentore und in „Realistisch“ auch Fenster. Esc beendet die Begehung.',
   },
   {
     id: 'photo',
@@ -305,7 +305,7 @@ export const AREA_TOUR_STEPS: readonly TourStep[] = [
     tool: 'door',
     view: 'plan',
     area: 'build',
-    text: (c) => `${click(c)} auf eine Wand: Die Tür öffnet zu der Seite, auf der du ${tap(c)}. Fenster gehen genauso, die Größe wählst du oben.`,
+    text: (c) => `${click(c)} auf eine Wand. Die Tür öffnet zur Seite, auf der du ${tap(c)}. Bei Fenstern wählst du oben die Größe und nach dem Einsetzen unter „Fensterart“ die beweglichen Flügel.`,
   },
   {
     id: 'stairs',

@@ -160,6 +160,7 @@
         "hingeFlipped": { "type": "boolean" },
         "doorStyle": { "enum": ["flat", "panels", "country", "glass", "entrance", "garage", "terrace", "sliding", "lift-slide"] },
         "doorFinish": { "enum": ["white", "grey", "oak", "walnut", "anthracite"] },
+        "windowMode": { "enum": ["openable", "fixed", "left", "right"], "description": "Fensterart von innen gesehen. Standardmäßig lassen sich alle Flügel öffnen. Links oder rechts gilt für Fenster über 110 cm Breite." },
         "frameInside": { "enum": ["white", "grey", "anthracite", "black", "oak"], "description": "Ab Format 8: Rahmenfarbe innen (Fenster, Terrassentür, Hebeschiebetür)." },
         "frameOutside": { "enum": ["white", "grey", "anthracite", "black", "oak"], "description": "Ab Format 8: Rahmenfarbe außen." }
       }

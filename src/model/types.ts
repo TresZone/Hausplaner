@@ -308,6 +308,8 @@ export type FrameColor = 'white' | 'grey' | 'anthracite' | 'black' | 'oak';
 /** Surface of door leaf and frame (see catalog/doors.ts). Missing = default of the style. */
 export type DoorFinish = 'white' | 'grey' | 'oak' | 'walnut' | 'anthracite';
 
+export type WindowMode = 'openable' | 'fixed' | 'left' | 'right';
+
 /** Door or window cut into a wall. */
 export interface Opening {
   readonly id: Id;
@@ -337,6 +339,8 @@ export interface Opening {
   readonly frameInside?: FrameColor;
   /** Frame color on the outside of the house (format 8). Missing = white. */
   readonly frameOutside?: FrameColor;
+  /** Windows only. Left/right are viewed from the room. Absent = all casements openable. */
+  readonly windowMode?: WindowMode;
 }
 
 /**

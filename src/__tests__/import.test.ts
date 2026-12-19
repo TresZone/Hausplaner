@@ -144,7 +144,7 @@ describe('editing with Claude via the clipboard', () => {
     // Fields of the model that Claude may write (all others are written by the app itself)
     const fields = [
       'elevation', 'height', 'thickness', 'materialLeftId', 'materialRightId', 'wallId', 'offset', 'sillHeight',
-      'swingFlipped', 'hingeFlipped', 'doorStyle', 'doorFinish', 'frameInside', 'frameOutside', 'floorMaterialId',
+      'swingFlipped', 'hingeFlipped', 'doorStyle', 'doorFinish', 'frameInside', 'frameOutside', 'windowMode', 'floorMaterialId',
       'ceilingMaterialId', 'catalogId', 'rotation', 'scale', 'mirrored', 'label', 'color', 'brightness', 'railing',
       'stair', 'construction', 'landingAfter', 'landingDepth', 'gap', 'roof', 'pitch', 'overhang', 'ridge', 'flipped',
       'materialId', 'solar', 'mount', 'terrain', 'points', 'openSides', 'folded',

@@ -338,6 +338,8 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
         ...(hingeFlipped ? { hingeFlipped: true } : {}),
         ...(isDoorStyle(opening.doorStyle) ? { doorStyle: opening.doorStyle } : {}),
         ...(isDoorFinish(opening.doorFinish) ? { doorFinish: opening.doorFinish } : {}),
+        ...(window && (opening.windowMode === 'fixed' || opening.windowMode === 'left' || opening.windowMode === 'right' || opening.windowMode === 'openable')
+          ? { windowMode: opening.windowMode } : {}),
         ...(isFrameColor(opening.frameInside) ? { frameInside: opening.frameInside } : {}),
         ...(isFrameColor(opening.frameOutside) ? { frameOutside: opening.frameOutside } : {}),
       },
