@@ -113,6 +113,8 @@ export function applianceReflection(item: CatalogItem): Reflector | undefined {
   surface.position.set(first.x * CM, z * CM, (first.y + first.d / 2 + (metal ? 0.06 : 0.23)) * CM);
   surface.userData[MIRROR_REFLECTOR] = true;
   surface.userData.appliance = true;
+  // Leave the full bilinear footprint of the coarsest sampled mip level.
+  surface.userData.reflectionPadding = metal ? 64 : 5;
   surface.visible = false;
   // Sample the lower mip levels for satin steel. The captured room follows
   // the camera even when the light sources themselves are off screen.
@@ -145,6 +147,42 @@ export interface MirrorSettings {
   readonly width: number;
   readonly height: number;
 }
+
+/**
+ * A planar reflection is sampled only inside its projected outline. Keep
+ * the full pixel density but restrict drawing to that part of the target.
+ * Reflector mirrors horizontal clip coordinates. A surface crossing the
+ * eye plane must fall back to the full view (division by w is unbounded).
+ */
+export function clipReflection(reflector: Reflector, projectionView: THREE.Matrix4) {
+  const target = reflector.getRenderTarget();
+  target.scissorTest = false;
+  const { width, height } = target;
+  target.scissor.set(0, 0, width, height);
+  const position = reflector.geometry.getAttribute('position');
+  const transform = projectionWorld.multiplyMatrices(projectionView, reflector.matrixWorld);
+  const pad = reflector.userData.reflectionPadding ?? 3;
+  let left = width, right = 0, bottom = height, top = 0;
+  for (let i = 0; i < position.count; i++) {
+    vertex.set(position.getX(i), position.getY(i), position.getZ(i), 1).applyMatrix4(transform);
+    if (!(vertex.w > .001)) return;
+    const x = (1 - vertex.x / vertex.w) * width * .5;
+    const y = (1 + vertex.y / vertex.w) * height * .5;
+    left = Math.min(left, x);
+    bottom = Math.min(bottom, y);
+    right = Math.max(right, x);
+    top = Math.max(top, y);
+  }
+  left = Math.max(0, Math.floor(left) - pad);
+  bottom = Math.max(0, Math.floor(bottom) - pad);
+  right = Math.min(width, Math.ceil(right) + pad);
+  top = Math.min(height, Math.ceil(top) + pad);
+  if (right <= left || top <= bottom) return;
+  target.scissor.set(left, bottom, right - left, top - bottom);
+  target.scissorTest = right - left < width || top - bottom < height;
+}
+const vertex = new THREE.Vector4();
+const projectionWorld = new THREE.Matrix4();
 
 /** Mirrors farther away than this (m) are not worth a reflection. */
 const MAX_DISTANCE = 25;
@@ -269,6 +307,8 @@ export class MirrorReflections {
       const target = reflector.getRenderTarget();
       const scale = reflector.userData.glazing || reflector.userData.appliance ? Math.min(0.6, 1024 / Math.max(width, height)) : 1;
       target.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+      if (settings.glazing) clipReflection(reflector, this.matrix);
+      else target.scissorTest = false;
       reflector.visible = true;
     }
     // A house can have dozens of windows. Reclaim inactive targets after a

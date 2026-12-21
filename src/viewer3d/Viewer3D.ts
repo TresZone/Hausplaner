@@ -1,6 +1,7 @@
 import { trimGeometry } from './trim';
 import { RoomLight } from './roomLight';
 import { prepareVisitLight } from './visitLight';
+import { DesktopWalkFrames, visitTextures } from './visitPreparation';
 import { mountedLights } from './accentLines';
 import { CLOSE_NEAR, orbitNear } from './depthRange';
 import * as THREE from 'three';
@@ -253,7 +254,12 @@ export class Viewer3D {
   private readonly furniture: FurnitureLibrary;
   private post: PostProcessing | MobilePost | null = null;
   private readonly mobileFrames = new MobileFrames();
-  private readonly mobileVisibility = new MobileVisibility();
+  private readonly desktopFrames = new DesktopWalkFrames();
+  private appliedUltra = false;
+  private readonly visibility = new MobileVisibility();
+  private get desktopVisit(): boolean {
+    return this.presentation && !this.lowMemoryDevice && !this.photo && !this.vr.isActive;
+  }
   private viewDirty = true;
   private get mobileVisit(): boolean {
     return this.presentation && this.lowMemoryDevice && !this.photo && !this.vr?.isActive &&
@@ -960,7 +966,10 @@ export class Viewer3D {
   /** Turns every door leaf in the scene to its current angle. */
   private applyDoorAngles(): void {
     this.windows.apply(this.doorStates);
-    for (const { object, data } of this.doorPivots) object.rotation.y = data.sign * this.doorStates.angle(data.id);
+    for (const { object, data } of this.doorPivots) {
+      object.rotation.y = data.sign * this.doorStates.angle(data.id);
+      data.press(this.doorStates.leverAngle(data.id));
+    }
     for (const { object, data } of this.garageDoors) {
       applyMovingDoor(object, data.layout, this.doorStates.angle(data.id) / DOOR_OPEN_ANGLE);
     }
@@ -1263,14 +1272,17 @@ export class Viewer3D {
     }
     const entering = !this.loading && (initial || this.mode !== state.renderMode || this.buildKey.split('|')[0] !== state.viewMode);
     this.mode = state.renderMode;
+    // The quality slider can enable Ultra after the initial visit, even during a walk.
+    const upgrade = !this.appliedUltra && this.premium;
+    this.appliedUltra = this.premium;
     if (!this.presentation) {
       this.cancelVisitWork();
       this.loading = null;
       this.onProgress(null);
       if (this.mode !== 'realistic') this.roomLight.detach();
-    } else if (entering && !this.walk.isActive && !this.vr.isActive) {
+    } else if ((entering && !this.walk.isActive && !this.vr.isActive) || (upgrade && !this.loading)) {
       this.loading = { percent: 5 };
-      this.notifyProgress(5, 'Haus und Grundstück');
+      this.notifyProgress(5, upgrade && !entering ? 'Ultra-Details' : 'Haus und Grundstück');
     }
     this.lighting.configure(this.mode, state.timeOfDay, state.theme);
     this.updateHorizon();
@@ -1731,8 +1743,8 @@ export class Viewer3D {
     this.scene.add(this.content);
     this.mirrors.collect(content);
     this.windows.collect(content, this.doorStates);
-    if (this.mobileVisit) this.mobileVisibility.collect(content, floors);
-    else this.mobileVisibility.clear();
+    if (this.mobileVisit || this.desktopVisit) this.visibility.collect(content, floors);
+    else this.visibility.clear();
     this.doorPivots = [];
     this.garageDoors = [];
     this.foldRigs = [];
@@ -1744,7 +1756,10 @@ export class Viewer3D {
         this.foldRigs.push({ object, data: rig });
       }
       const data = object.userData[DOOR_PIVOT] as DoorPivotData | undefined;
-      if (data) this.doorPivots.push({ object, data });
+      if (data) {
+        this.doorStates.ensureHinged(data.id);
+        this.doorPivots.push({ object, data });
+      }
       const garage = object.userData[GARAGE_DOOR] as GarageDoorData | undefined;
       if (garage) {
         // Garage doors start closed (a garage seen from outside) and move slowly, like a motor-driven door;
@@ -1998,21 +2013,35 @@ export class Viewer3D {
     this.notifyProgress(100, '3D-Ansicht');
   }
 
-  /** Only the first realistic view uses these stages. Keep the planner and VR render loops synchronous. */
+  /** Prepare the first realistic view and upgrades to Ultra. Keep the planner and VR synchronous. */
   private *prepareVisit(): Generator<number> {
     yield* this.buildScene(true);
     yield 63;
+    const upload = this.premium;
     let total = this.textures.pending;
     while (this.textures.pending) {
       total = Math.max(total, this.textures.pending);
       this.updateBusy();
-      yield Math.floor(65 + 21 * (1 - this.textures.pending / total));
+      yield Math.floor(65 + (upload ? 12 : 21) * (1 - this.textures.pending / total));
+    }
+    if (upload) {
+      this.cover.update(this.camera.position);
+      const maps = visitTextures(this.scene);
+      let done = 0, start = performance.now();
+      for (const map of maps) {
+        this.renderer.initTexture(map);
+        done++;
+        if (performance.now() - start > 6) {
+          yield 78 + Math.floor(8 * done / maps.size);
+          start = performance.now();
+        }
+      }
     }
     yield 87;
     this.lighting.updateEnvironment();
     // Hand the house shaders to the driver in parallel where supported. Both
     // post-processing paths use a linear offscreen target, not the sRGB canvas.
-    if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+    if (upload || this.renderer.extensions.has('KHR_parallel_shader_compile')) {
       if (this.lightDirty && this.content) this.roomLight.attach(this.content);
       const previous = this.renderer.getRenderTarget();
       const linear = new THREE.WebGLRenderTarget(1, 1);
@@ -2064,6 +2093,7 @@ export class Viewer3D {
           return;
         }
         visit.steps = undefined;
+        if (this.walk.isActive) this.timer.update();
       }
       if (visit.frame) {
         // The GL commands may have been submitted long before the GPU has
@@ -2074,7 +2104,8 @@ export class Viewer3D {
           return;
         }
         this.finishVisit();
-        if (this.viewDirty || this.lightDirty || this.shadowsDirty) this.requestRender();
+        if (this.walk.isActive) this.timer.update();
+        if (this.walk.isActive || this.viewDirty || this.lightDirty || this.shadowsDirty) this.requestRender();
         return;
       }
     } else if (this.needsRebuild) this.rebuild();
@@ -2089,6 +2120,11 @@ export class Viewer3D {
       this.controls.update();
     }
     this.followLamps();
+    if (this.desktopVisit && this.walk.isActive && !this.desktopFrames.update(this.camera,
+      this.viewDirty || this.lightDirty || this.shadowsDirty || this.renderer.shadowMap.needsUpdate || !!this.loading)) {
+      this.updateBusy();
+      return;
+    }
     if (this.post instanceof MobilePost && this.mobileVisit) {
       const redraw = this.mobileFrames.update(this.camera, performance.now(),
         this.viewDirty || this.lightDirty || this.shadowsDirty || !!this.loading);
@@ -2161,8 +2197,8 @@ export class Viewer3D {
       this.lighting.updateEnvironment();
       this.updateMirrors();
       // The light's camera needs all potential casters when refreshing shadows.
-      if (this.post instanceof MobilePost && !this.renderer.shadowMap.needsUpdate && this.mobileVisit) {
-        this.mobileVisibility.render(this.scene, this.camera, () => this.post!.render());
+      if (!this.renderer.shadowMap.needsUpdate && (this.mobileVisit || this.desktopVisit)) {
+        this.visibility.render(this.scene, this.camera, () => this.post!.render(), this.desktopVisit ? this.cover.root : undefined);
       } else this.post.render();
     } else this.renderer.render(this.scene, this.camera);
   }
@@ -2298,7 +2334,7 @@ export class Viewer3D {
       this.requestRender();
     };
     const resume = () => {
-      if (document.visibilityState === 'visible' && this.mobileVisit) this.requestRender();
+      if (document.visibilityState === 'visible' && (this.mobileVisit || this.desktopVisit)) this.requestRender();
     };
     document.addEventListener('visibilitychange', resume);
     canvas.addEventListener('webglcontextlost', lost);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { PaneSide } from '../catalog/windows';
+import { pose, type VertexRange } from './meshMotion';
 import { CM } from './meshBuilder';
 import type { DoorStates } from './walk/doors';
 import type { Obstacle } from './walk/physics';
@@ -9,14 +10,7 @@ export const SWING_START = .29;
 export const sashId = (id: string, side: PaneSide) => 'casement:' + side + ':' + id;
 export const isSash = (id: string) => id.startsWith('casement:');
 
-interface Range {
-  geometry: THREE.BufferGeometry;
-  start: number;
-  count: number;
-  grip: boolean;
-  position?: Float32Array;
-  normal?: Float32Array;
-}
+interface Range extends VertexRange { grip: boolean }
 
 const vector = new THREE.Vector3();
 const localRay = new THREE.Ray();
@@ -35,23 +29,6 @@ export function bindWindowParts(geometries: THREE.BufferGeometry[], merged: THRE
     if (tag) tag.leaf.ranges.push({ geometry: merged, start, count, grip: tag.grip });
     start += count;
   }
-}
-
-function pose(range: Range, matrix: THREE.Matrix4) {
-  const { geometry, start, count } = range;
-  for (const key of ['position', 'normal'] as const) {
-    const attr = geometry.getAttribute(key) as THREE.BufferAttribute;
-    const rest = range[key] ??= (attr.array as Float32Array).slice(start * 3, (start + count) * 3);
-    for (let i = 0; i < count; i++) {
-      vector.fromArray(rest, i * 3);
-      if (key === 'position') vector.applyMatrix4(matrix);
-      else vector.transformDirection(matrix);
-      attr.setXYZ(start + i, vector.x, vector.y, vector.z);
-    }
-    attr.addUpdateRange(start * 3, count * 3);
-    attr.needsUpdate = true;
-  }
-  geometry.boundingSphere = geometry.boundingBox = null;
 }
 
 export class WindowLeaf {

@@ -1,10 +1,17 @@
-import { DOOR_OPEN_ANGLE, type DoorLayout, doorLeafFootprint, doorMovesSlowly, doorStartsOpen } from '../../catalog/doors';
+import { DOOR_OPEN_ANGLE, type DoorLayout, doorLeafFootprint, doorMovesSlowly, doorStartsOpen, isMovingHolderStyle } from '../../catalog/doors';
 import { projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, scale } from '../../utils/vec2';
 import { type Obstacle, PLAYER, type WalkDoor, doorObstacle } from './physics';
 
 /** Seconds a door needs to open or close completely. */
 const SWING_SECONDS = 0.6;
+// The spindle retracts the latch before the leaf moves. The same continuous
+// path runs backwards on closing, even if the user reverses it mid-swing.
+const LATCH = .2;
+const ease = (x: number) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
 /** Garage doors are motor-driven and take their time. */
 const GARAGE_SECONDS = 3;
 /** How far away (m) a door can be reached to open or close it. */
@@ -21,9 +28,27 @@ export class DoorStates {
   /** Doors that move slowly (garage doors). */
   private readonly slow = new Set<string>();
 
-  /** Current opening angle (radians, 0 = closed). */
-  angle(id: string): number {
+  private readonly hinged = new Set<string>();
+
+  private travel(id: string): number {
     return this.doors.get(id)?.angle ?? DOOR_OPEN_ANGLE;
+  }
+
+  /** Actual leaf angle, shared by rendering, targeting and collision. */
+  angle(id: string): number {
+    const travel = this.travel(id);
+    return this.hinged.has(id) ? DOOR_OPEN_ANGLE * ease((travel / DOOR_OPEN_ANGLE - LATCH) / (1 - LATCH)) : travel;
+  }
+
+  leverAngle(id: string): number {
+    if (!this.hinged.has(id)) return 0;
+    const t = this.travel(id) / DOOR_OPEN_ANGLE;
+    return (Math.PI / 6) * ease(t / LATCH) * (1 - ease((t - .31) / .34));
+  }
+
+  ensureHinged(id: string): void {
+    this.ensure(id, true);
+    this.hinged.add(id);
   }
 
   /**
@@ -31,6 +56,7 @@ export class DoorStates {
    * Doors the player already moved keep their state.
    */
   ensure(id: string, open: boolean, slow = false): void {
+    this.hinged.delete(id);
     if (slow) this.slow.add(id);
     else this.slow.delete(id);
     if (this.doors.has(id)) return;
@@ -48,7 +74,7 @@ export class DoorStates {
   }
 
   set(id: string, open: boolean): void {
-    const angle = this.angle(id);
+    const angle = this.travel(id);
     this.doors.set(id, { angle, target: open ? DOOR_OPEN_ANGLE : 0 });
   }
 
@@ -120,6 +146,7 @@ export function targetDoor(
  * lift-and-slide doors closed; garage doors move slowly.
  */
 export function ensureDoorStart(states: DoorStates, layout: DoorLayout): void {
+  if (!isMovingHolderStyle(layout.style)) return states.ensureHinged(layout.openingId);
   states.ensure(layout.openingId, doorStartsOpen(layout.style), doorMovesSlowly(layout.style));
 }
 

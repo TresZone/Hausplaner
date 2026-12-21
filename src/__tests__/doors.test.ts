@@ -10,8 +10,8 @@ import { FurnitureLibrary } from '../viewer3d/furniture';
 import { buildFloor } from '../viewer3d/sceneBuilder';
 import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
 import { TextureCache } from '../viewer3d/textureCache';
-import { DOOR_PIVOT, type DoorPivotData } from '../viewer3d/doors';
-import { DoorStates, targetDoor } from '../viewer3d/walk/doors';
+import { DOOR_PIVOT, type DoorPivotData, buildDoorLeaf } from '../viewer3d/doors';
+import { DoorStates, ensureDoorStart, targetDoor } from '../viewer3d/walk/doors';
 import { buildDoors, buildObstacles, doorObstacle, moveWithCollisions } from '../viewer3d/walk/physics';
 import { walkInput } from '../viewer3d/walk/WalkMode';
 
@@ -130,6 +130,44 @@ describe('opening and closing doors while walking', () => {
     expect(states.step(0.1)).toBe(false);
   });
 
+  it('unlatches first, reverses in place and releases after closing', () => {
+    const states = new DoorStates();
+    const floor = floorWithDoor();
+    const layout = doorLayout(floor.walls[0]!, floor.openings[0]!, [])!;
+    const id = layout.openingId;
+    ensureDoorStart(states, layout);
+    states.set(id, false);
+    states.step(1);
+    expect(states.leverAngle(id)).toBe(0);
+    states.toggle(id);
+    states.step(.11);
+    expect(states.angle(id)).toBe(0);
+    expect(states.leverAngle(id)).toBeGreaterThan(.5);
+    states.step(.13);
+    const swing = states.angle(id);
+    const pressed = states.leverAngle(id);
+    expect(swing).toBeGreaterThan(0);
+    expect(pressed).toBeGreaterThan(0);
+    states.toggle(id);
+    expect(states.angle(id)).toBe(swing);
+    expect(states.leverAngle(id)).toBe(pressed);
+    states.step(.13);
+    expect(states.angle(id)).toBe(0);
+    expect(states.leverAngle(id)).toBeGreaterThan(.5);
+    states.step(.12);
+    expect(states.leverAngle(id)).toBe(0);
+    states.toggle(id);
+    states.step(.61);
+    expect(states.angle(id)).toBe(DOOR_OPEN_ANGLE);
+    expect(states.leverAngle(id)).toBe(0);
+    // Reusing the opening for a different style must remove the latch.
+    ensureDoorStart(states, { ...layout, style: 'garage' });
+    states.toggle(id);
+    states.step(2.7);
+    expect(states.angle(id)).toBeCloseTo(.1 * DOOR_OPEN_ANGLE);
+    expect(states.leverAngle(id)).toBe(0);
+  });
+
   it('finds the door in front of the player, not one behind or on another floor', () => {
     const floor = floorWithDoor();
     const doors = buildDoors(floor);
@@ -173,6 +211,35 @@ describe('3D doors', () => {
       expect(names.filter((name) => name === 'door-handle')).toHaveLength(count);
       expect(names).toContain('door-frames');
       expect(names.includes('door-glass')).toBe(style === 'glass' || style === 'entrance');
+    }
+  });
+
+  it('lowers both levers on mirrored doors but leaves the outside pull and hardware stationary', () => {
+    const { frame: leaf, glass, doorHandle: handle } = createMaterials();
+    for (const style of ['flat', 'entrance'] as const) {
+      for (const swingFlipped of [false, true]) {
+        const floor = floorWithDoor({ swingFlipped });
+        const layout = doorLayout(floor.walls[0]!, floor.openings[0]!, [])!;
+        const group = buildDoorLeaf({ ...layout, style, outside: 1 }, { leaf, glass, handle }, 0);
+        const mesh = group.getObjectByName('door-handle') as THREE.Mesh;
+        const data = mesh.parent!.userData[DOOR_PIVOT] as DoorPivotData;
+        const attr = mesh.geometry.getAttribute('position');
+        const rest = attr.array.slice();
+        data.press(Math.PI / 6);
+        const sides = new Set<number>();
+        for (let i = 0; i < attr.count; i++) {
+          const y = rest[i * 3 + 1]!, z = rest[i * 3 + 2]!;
+          if (y - attr.getY(i) > .055) sides.add(Math.sign(z));
+          // Includes the hinges, spindle and the entrance pull.
+          if (Math.abs(y - 1.05) > .011 || Math.abs(z) < .04) {
+            if (attr.getX(i) !== rest[i * 3] || attr.getY(i) !== y) throw Error('stationary hardware moved');
+          }
+        }
+        expect(sides.size).toBe(style === 'entrance' ? 1 : 2);
+        data.press(.21);
+        data.press(0);
+        expect(attr.array).toEqual(rest);
+      }
     }
   });
 

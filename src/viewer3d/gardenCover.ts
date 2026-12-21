@@ -98,6 +98,7 @@ function blades(profile: Profile) {
 function lawn(geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, patch: Patch, random: () => number,
     x: number, z: number, span: number, count: number) {
   const pitch = span / count;
+  let lowest = Infinity, highest = -Infinity;
   const transform = new THREE.Matrix4(), tint = new THREE.Color();
   let mesh: THREE.InstancedMesh | null = null;
   let index = 0;
@@ -110,6 +111,8 @@ function lawn(geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, patch:
       mesh.name = 'garden-turf';
       mesh.receiveShadow = true;
     }
+    lowest = Math.min(lowest, root.y);
+    highest = Math.max(highest, root.y);
     const patchiness = .5 * (Math.cos(px * 5 + Math.sin(pz * 7)) + Math.sin(pz * 4 + px * 6));
     const a = 6.28 * random();
     const h = (.71 + random() * .47) * (1 + .19 * patchiness);
@@ -123,6 +126,12 @@ function lawn(geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, patch:
   if (mesh) {
     mesh.count = index;
     mesh.computeBoundingSphere();
+    // Roots are in world space. Include the longest lean, the widened
+    // distant tips and the vertical fade, independent of the current LOD.
+    mesh.boundingBox = new THREE.Box3(
+      new THREE.Vector3(x - .26, lowest - .22, z - .26),
+      new THREE.Vector3(x + span + .26, highest + .16, z + span + .26),
+    );
   }
   return mesh;
 }

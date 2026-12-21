@@ -104,6 +104,8 @@ export class MobileVisibility {
   private active: Occluder[] = [];
   private targets: { mesh: THREE.InstancedMesh; box: THREE.Box3 }[] = [];
   private hidden: THREE.InstancedMesh[] = [];
+  private reflectedHidden: THREE.InstancedMesh[] = [];
+  private crop = new THREE.Matrix4();
   private frustum = new THREE.Frustum();
   private matrix = new THREE.Matrix4();
 
@@ -135,36 +137,69 @@ export class MobileVisibility {
     this.hidden.length = 0;
   }
 
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, draw: () => void) {
+  /** Grass patches are replaced as the player walks. Read the current
+   * children directly so that recycling a patch cannot leave stale boxes. */
+  private filter(garden: THREE.Group | undefined, reflected: boolean) {
+    const hide = (mesh: THREE.InstancedMesh, box: THREE.Box3) => {
+      if (!mesh.visible) return;
+      if (this.frustum.intersectsBox(box)) {
+        // Never test room occlusion from behind the glass. The reflected
+        // camera can be outside the house or behind a sister panel.
+        if (reflected || !this.active.some(patch => patch.covers(box))) return;
+      }
+      (reflected ? this.reflectedHidden : this.hidden).push(mesh);
+      mesh.visible = false;
+    };
+    for (const { mesh, box } of this.targets) hide(mesh, box);
+    if (garden) for (const mesh of garden.children) {
+      if (mesh instanceof THREE.InstancedMesh && mesh.name === 'garden-turf' && mesh.boundingBox) hide(mesh, mesh.boundingBox);
+    }
+  }
+
+  private restoreReflection() {
+    for (const mesh of this.reflectedHidden) mesh.visible = true;
+    this.reflectedHidden.length = 0;
+  }
+
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, draw: () => void, garden?: THREE.Group) {
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.active.length = 0;
     for (const patch of this.patches) if (patch.prepare(camera.position, camera.near)) this.active.push(patch);
-    for (const { mesh, box } of this.targets) {
-      if (!mesh.visible) continue;
-      if (this.frustum.intersectsBox(box)) {
-        let hidden = false;
-        for (const patch of this.active)
-          if (patch.covers(box)) {
-            hidden = true;
-            break;
-          }
-        if (!hidden) continue;
-      }
-      this.hidden.push(mesh);
-      mesh.visible = false;
-    }
-    // Reflections use a different eye. Their nested render starts after the
-    // main draw list has been built, so they can use the full furniture set.
-    const original = scene.onBeforeRender;
+    this.filter(garden, false);
+    // Each reflection has its own camera and scissor rectangle. Clip its
+    // geometry to the same rectangle before Three builds the nested draw
+    // list, then restore the main view for the ambient occlusion pass.
+    const before = scene.onBeforeRender, after = scene.onAfterRender;
     scene.onBeforeRender = (...args) => {
-      if (args[2] !== camera) this.restore();
-      original.apply(scene, args);
+      const view = args[2];
+      if (view !== camera) {
+        for (const mesh of this.hidden) mesh.visible = true;
+        const target = garden && args[0].getRenderTarget();
+        if (target?.scissorTest) {
+          const {x, y, z: w, w: h} = target.scissor;
+          const sx = target.width / w, sy = target.height / h;
+          this.crop.makeScale(sx, sy, 1).setPosition(sx - 1 - 2 * x / w, sy - 1 - 2 * y / h, 0);
+          this.matrix.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse).premultiply(this.crop);
+          this.frustum.setFromProjectionMatrix(this.matrix);
+          this.filter(garden, true);
+        }
+      }
+      before.apply(scene, args);
+    };
+    scene.onAfterRender = (...args) => {
+      if (args[2] !== camera) {
+        this.restoreReflection();
+        for (const mesh of this.hidden) mesh.visible = false;
+      }
+      after.apply(scene, args);
     };
     try {
       draw();
     } finally {
-      scene.onBeforeRender = original;
+      scene.onBeforeRender = before;
+      scene.onAfterRender = after;
+      this.restoreReflection();
       this.restore();
     }
   }

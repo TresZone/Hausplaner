@@ -10,6 +10,7 @@ import {
   slideTravel,
 } from '../catalog/doors';
 import { perp } from '../utils/vec2';
+import { pose, type VertexRange } from './meshMotion';
 import { CM } from './meshBuilder';
 
 /**
@@ -39,6 +40,7 @@ export interface DoorPivotData {
   readonly id: string;
   /** Rotation of the pivot for an opening angle a is `sign * a` (depends on the leaf's mirror side). */
   readonly sign: 1 | -1;
+  readonly press: (angle: number) => void;
 }
 
 export interface DoorMaterials {
@@ -56,16 +58,20 @@ const CASING_DEPTH = 1.2;
 /** Height of door handles above the floor (cm), as usual in Germany. */
 const HANDLE_HEIGHT = 105;
 const HANDLE_FROM_EDGE = 6.5;
+function spindle(layout: DoorLayout) {
+  return { x: layout.width - HANDLE_FROM_EDGE, y: Math.min(HANDLE_HEIGHT, layout.bottom + layout.height - 20) };
+}
 
 export interface Parts {
   leaf: THREE.BufferGeometry[];
   glass: THREE.BufferGeometry[];
   metal: THREE.BufferGeometry[];
+  levers: THREE.BufferGeometry[];
   /** Frame parts on the outside of the house (glass doors with frame colors), in the outside color. */
   outer: THREE.BufferGeometry[];
 }
 
-const emptyParts = (): Parts => ({ leaf: [], glass: [], metal: [], outer: [] });
+const emptyParts = (): Parts => ({ leaf: [], glass: [], metal: [], levers: [], outer: [] });
 
 /** Box between two corners (cm), with texture coordinates in meters and the wood grain running up. */
 function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): THREE.BufferGeometry {
@@ -264,7 +270,7 @@ function lever(parts: Parts, x: number, y: number, face: number, out: 1 | -1): v
   const z = (d: number) => face + out * d;
   parts.metal.push(cylinder(2.6, 1, 'z', x, y, z(0.5)));
   parts.metal.push(cylinder(1, 5.2, 'z', x, y, z(3.4)));
-  parts.metal.push(cylinder(1, 13, 'x', x - 6, y, z(5.6)));
+  parts.levers.push(cylinder(1, 13, 'x', x - 6, y, z(5.6)));
   parts.metal.push(cylinder(2.2, 0.8, 'z', x, y - 8.5, z(0.4)));
 }
 
@@ -306,8 +312,7 @@ export function leafParts(layout: DoorLayout): Parts {
     default:
       flatLeaf(parts, w, b, h, t);
   }
-  const handleX = w - HANDLE_FROM_EDGE;
-  const handleY = Math.min(HANDLE_HEIGHT, b + h - 20);
+  const { x: handleX, y: handleY } = spindle(layout);
   if (layout.style === 'entrance' && layout.outside !== 0) {
     // Bar outside, lever inside
     const outsideFront = layout.outside === 1;
@@ -377,9 +382,8 @@ export function buildDoorLeaf(layout: DoorLayout, materials: DoorMaterials, angl
 
   const pivot = new THREE.Group();
   pivot.name = `door-pivot:${layout.openingId}`;
-  const data: DoorPivotData = { id: layout.openingId, sign: sign === 1 ? -1 : 1 };
-  pivot.userData[DOOR_PIVOT] = data;
-  pivot.rotation.y = data.sign * angle;
+  const direction = sign === 1 ? -1 : 1;
+  pivot.rotation.y = direction * angle;
   holder.add(pivot);
 
   const parts = leafParts(layout);
@@ -401,11 +405,31 @@ export function buildDoorLeaf(layout: DoorLayout, materials: DoorMaterials, angl
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
     pivot.add(mesh);
+    return geometry;
   };
   add(parts.leaf, materials.leaf, 'door-panel', true);
   add(parts.outer, materials.outer ?? materials.leaf, 'door-panel-outside', true);
   add(parts.glass, materials.glass, 'door-glass', false);
-  add(parts.metal, materials.handle, 'door-handle', false);
+  // Both lever arms share one spindle, including mirrored doors. The roses,
+  // keyholes, hinge pins and outside pull of an entrance stay on the leaf.
+  const metal = add([...parts.levers, ...parts.metal], materials.handle, 'door-handle', false)!;
+  const count = parts.levers.reduce((n, g) => n + g.getAttribute('position').count, 0);
+  const arms: VertexRange = { geometry: metal, start: 0, count };
+  const center = spindle(layout);
+  const x = center.x * CM, y = center.y * CM;
+  const turn = new THREE.Matrix4();
+  let current = 0;
+  const data: DoorPivotData = {
+    id: layout.openingId, sign: direction,
+    press(angle) {
+      if (current === angle) return;
+      current = angle;
+      const sin = Math.sin(angle), cos = Math.cos(angle);
+      turn.makeRotationZ(angle).setPosition(x * (1 - cos) + y * sin, y * (1 - cos) - x * sin, 0);
+      pose(arms, turn);
+    },
+  };
+  pivot.userData[DOOR_PIVOT] = data;
   return holder;
 }
 

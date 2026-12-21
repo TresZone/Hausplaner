@@ -1,0 +1,88 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { createReflector, clipReflection } from '../viewer3d/mirrors';
+import { MobileVisibility } from '../viewer3d/mobileVisibility';
+import { DesktopWalkFrames, visitTextures } from '../viewer3d/visitPreparation';
+
+describe('desktop walks', () => {
+  it('prepares shared maps once, including surfaces behind the camera, and skips reflection targets', () => {
+    const scene = new THREE.Scene();
+    const map = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    const normalMap = map.clone();
+    const target = new THREE.WebGLRenderTarget();
+    const material = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: target.texture });
+    const behind = new THREE.Mesh(new THREE.BoxGeometry(), [material, new THREE.MeshBasicMaterial({ map })]);
+    behind.position.z = 5;
+    const hidden = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ map: map.clone() }));
+    hidden.visible = false;
+    scene.add(behind, hidden, new THREE.Mesh(new THREE.BoxGeometry(), material));
+    const textures = visitTextures(scene);
+    expect(textures.size).toBe(2);
+    expect(textures.has(map) && textures.has(normalMap)).toBe(true);
+    target.dispose();
+  });
+
+  it('keeps the settled view until a step, a turn, or an external change', () => {
+    const frames = new DesktopWalkFrames(), eye = new THREE.PerspectiveCamera();
+    const draw = (dirty = false) => frames.update(eye, dirty);
+    expect([draw(), draw(), draw(), draw()]).toEqual([true, true, false, false]);
+    eye.rotation.y += .001;
+    expect([draw(), draw(), draw()]).toEqual([true, true, false]);
+    eye.position.z += .01;
+    expect([draw(), draw(), draw()]).toEqual([true, true, false]);
+    expect([draw(true), draw(true), draw(), draw()]).toEqual([true, true, true, false]);
+  });
+
+  it('scissors the horizontally mirrored projection with a safety margin or falls back at the eye plane', () => {
+    const camera = new THREE.PerspectiveCamera(90, 1, .01, 50);
+    const mirror = createReflector({ shape: 'rect', x: 100, y: -200, z: 0, w: 80, h: 80 });
+    const target = mirror.getRenderTarget();
+    target.setSize(400, 400);
+    mirror.updateMatrixWorld();
+    clipReflection(mirror, camera.projectionMatrix);
+    expect(target.scissorTest).toBe(true);
+    expect(target.scissor.x).toBeCloseTo(57, -1);
+    expect(target.scissor.z).toBeGreaterThanOrEqual(86);
+    expect(target.scissor.x + target.scissor.z).toBeLessThan(150);
+    expect(target.scissor.y + target.scissor.w / 2).toBeCloseTo(200);
+    mirror.position.set(0, 0, 0);
+    mirror.rotation.y = Math.PI / 3;
+    mirror.updateMatrixWorld();
+    clipReflection(mirror, camera.projectionMatrix);
+    expect(target.scissorTest).toBe(false);
+    expect(target.scissor.toArray()).toEqual([0, 0, 400, 400]);
+    mirror.dispose();
+  });
+
+  it('clips turf in a reflection independently of the eye, then restores it for the next pass', () => {
+    const scene = new THREE.Scene(), garden = new THREE.Group();
+    scene.add(garden);
+    const patch = (x: number) => {
+      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 1);
+      mesh.name = 'garden-turf';
+      mesh.boundingBox = new THREE.Box3(new THREE.Vector3(x, 0, -3), new THREE.Vector3(x + .2, .1, -2.7));
+      garden.add(mesh);
+      return mesh;
+    };
+    const left = patch(-1), right = patch(1), behind = patch(-4);
+    const view = new THREE.PerspectiveCamera(90, 1, .01, 50);
+    const mirror = view.clone();
+    mirror.position.x = -2;
+    mirror.updateMatrixWorld();
+    const target = new THREE.WebGLRenderTarget(400, 400);
+    target.scissorTest = true;
+    target.scissor.set(0, 0, 200, 400);
+    const renderer = { getRenderTarget: () => target } as THREE.WebGLRenderer;
+    const visible = () => [left.visible, right.visible, behind.visible];
+    const visibility = new MobileVisibility();
+    visibility.render(scene, view, () => {
+      expect(visible()).toEqual([true, true, false]);
+      scene.onBeforeRender(renderer, scene, mirror, null!, null!, null!);
+      expect(visible()).toEqual([false, false, true]);
+      scene.onAfterRender(renderer, scene, mirror, null!, null!, null!);
+      expect(visible()).toEqual([true, true, false]);
+    }, garden);
+    expect(visible()).toEqual([true, true, true]);
+    target.dispose();
+  });
+});
