@@ -516,6 +516,14 @@ function shadowHull(floor: Floor, ceilingHeight: number, layout: FloorLayout): T
       // the visible top of the wall (in the cut view the sun would draw its shadow there as dark stripes)
       const top = piece.top >= wall.height - 1e-6 ? wall.height + HULL_CAP : piece.top;
       builder.addPrism([at(from, half), at(to, half), at(to, -half), at(from, -half)], bottom, top);
+      // A shadow map records the back face at the plaster. Near the
+      // skirting, the PCF footprint can then reach in front of this face
+      // and admit sun through a solid wall. Seal the core in both directions
+      // without changing the wall silhouette, its openings or the bias.
+      const a = at(from, 0), b = at(to, 0);
+      const core = [toWorld(a, bottom), toWorld(b, bottom), toWorld(b, top), toWorld(a, top)];
+      builder.addQuad(core, toWorld(at(from, half), bottom));
+      builder.addQuad(core, toWorld(at(from, -half), bottom));
     }
   }
   const parts: THREE.BufferGeometry[] = [];

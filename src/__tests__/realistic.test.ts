@@ -20,7 +20,7 @@ import {
 import { EditorStore } from '../editor2d/editorState';
 import { parseProject, serializeProject } from '../io/projectJson';
 import { movePoints } from '../model/commands';
-import { createEmptyProject, createSampleFloor } from '../model/factory';
+import { createEmptyProject, createOpening, createSampleFloor, createWall } from '../model/factory';
 import { ProjectStore } from '../model/projectStore';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor } from '../model/types';
@@ -314,6 +314,30 @@ describe('lamp light', () => {
     furniture.configure({ mode: 'realistic', textureSize: 32, detailed: false });
     return { materials: createMaterials(), surfaces, furniture, mode: 'realistic' as const, maxLamps: 8, lampsOn: true };
   }
+
+  it('blocks both shadow directions inside the wall while leaving windows and doors open', () => {
+    const wall = createWall({ x: 0, y: 0 }, { x: 500, y: 0 }, { thickness: 36 });
+    const floor = {
+      ...createEmptyProject().floors[0]!, walls: [wall],
+      openings: [createOpening('window', wall.id, 150), createOpening('door', wall.id, 350)],
+    };
+    const group = buildFloor(floor, new Set(), realisticContext());
+    const hull = group.getObjectByName('shadow-hull') as THREE.Mesh;
+    // The PCF pass culls the front face. A ray must meet a blocker
+    // inside the wall before it could reach the opposite skirting.
+    const caster = new THREE.Mesh(hull.geometry, new THREE.MeshBasicMaterial({ side: THREE.BackSide }));
+    for (const sign of [-1, 1]) {
+      const depth = (x: number, height: number) => {
+        const ray = new THREE.Raycaster(new THREE.Vector3(x, height, sign), new THREE.Vector3(0, 0, -sign));
+        return ray.intersectObject(caster, false)[0]?.distance;
+      };
+      expect(depth(1.5, .04)).toBeCloseTo(1);
+      expect(depth(1.5, 1.4)).toBeUndefined();
+      expect(depth(3.5, .04)).toBeUndefined();
+      expect(depth(3.5, 2.4)).toBeCloseTo(1);
+    }
+    caster.material.dispose();
+  });
 
   it('casts shadows from lamps so walls block their light, and glass receives them', () => {
     const floor = floorOf(sampleServices());

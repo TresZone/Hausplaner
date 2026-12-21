@@ -6,6 +6,7 @@ import { DEFAULT_MATERIALS, findSurfaceMaterial } from '../catalog/materials';
 import { boundsOf, pointInPolygon, projectOnSegment, segmentIntersection } from '../utils/geometry';
 import { SpecularWindows, windowHighlight, windowUniforms } from './specularWindows';
 import { bakeVolume, type RadiantSource } from './probeVolume';
+import { padRoomLight } from './probeBorders';
 import { floorContact } from './floorContact';
 import { softSpotShadows } from './softShadows';
 import { lampPositions } from './furniture';
@@ -290,6 +291,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
       for (const panel of direct) panel.fill(128, i * 4, i * 4 + 3);
     }
   result.diffuse = bakeVolume(floor,result.area,size,LEVELS,heightOf(floor),labels,emitters);
+  padRoomLight(floor, size, result.area, labels, pixels, direction, result.diffuse);
   storeLight(floor, size, shadowIds, result);
   return result;
 }
@@ -299,7 +301,7 @@ uniform sampler2D hpField;
 uniform sampler2D hpFootprints;
 uniform vec2 hpTiles;
 uniform vec4 hpArea[${LIMIT}];
-uniform vec2 hpRange[${LIMIT}];
+uniform vec3 hpRange[${LIMIT}];
 uniform vec3 hpSettings;
 `;
 const shade = `
@@ -307,8 +309,10 @@ vec3 hpWorld = cameraPosition - vViewPosition * mat3(viewMatrix);
 vec3 hpNormal = normal * mat3(viewMatrix);
 for(int layer=0; layer<${LIMIT}; layer++) {
   if(float(layer)>=hpSettings.z) break;
-  vec2 limits = hpRange[layer];
-  if(hpWorld.y < limits.x - .001 || hpWorld.y > limits.y+.001) continue;
+  vec2 limits = hpRange[layer].xy;
+  // MSAA can interpolate the centre of a partially covered wall pixel
+  // a few millimetres beyond the ceiling. Keep it on its own storey.
+  if(hpWorld.y < limits.x - .001 || hpWorld.y > hpRange[layer].z) continue;
   vec4 region = hpArea[layer];
   vec2 coord = (hpWorld.xz + hpNormal.xz*.105 - region.xy)*region.zw;
   if(any(lessThanEqual(coord,vec2(0.))) || any(greaterThanEqual(coord,vec2(1.)))) break;
@@ -434,7 +438,7 @@ export class RoomLight {
     hpFootprints: { value: null as THREE.DataTexture | null },
     hpTiles: { value: new THREE.Vector2(1, 1) },
     hpField: { value: null as THREE.DataTexture | null },
-    hpRange: { value: Array.from({ length: LIMIT }, () => new THREE.Vector2()) },
+    hpRange: { value: Array.from({ length: LIMIT }, () => new THREE.Vector3()) },
     hpArea: { value: Array.from({ length: LIMIT }, () => new THREE.Vector4()) },
     hpSettings: { value: new THREE.Vector3() },
   };
@@ -487,7 +491,11 @@ export class RoomLight {
         panels.forEach((panel, j) => data.set(panel.subarray(start, start + size * 4), offset + j * size * 4));
       }
       this.uniforms.hpArea.value[i]!.copy(field.area);
-      this.uniforms.hpRange.value[i]!.set(f.elevation / 100, f.elevation / 100 + heightOf(f));
+      const bottom = f.elevation / 100, top = bottom + heightOf(f);
+      // A storey without a slab gap must not capture the next floor.
+      const next = ordered.reduce((end, other) =>
+        other.elevation > f.elevation ? Math.min(end, other.elevation / 100) : end, Infinity);
+      this.uniforms.hpRange.value[i]!.set(bottom, top, Math.max(top + .001, Math.min(top + .015, next - .001)));
     });
     this.footprints = new THREE.DataTexture(atlas, cols * res, rows * res, THREE.RedFormat);
     this.footprints.minFilter = this.footprints.magFilter = THREE.LinearFilter;
