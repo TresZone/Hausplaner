@@ -275,7 +275,8 @@ function garageDoorLayout(
   const side = opening.swingFlipped ? -roomSide : roomSide;
   const swing = scale(normal, side);
   const thickness = doorStyleInfo('garage').thickness;
-  const bottom = DOOR_FLOOR_GAP;
+  // The bottom seal sits on the floor when closed and rises with the first panel.
+  const bottom = 0;
   return {
     openingId: opening.id,
     style: 'garage',

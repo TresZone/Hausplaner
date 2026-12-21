@@ -7,6 +7,7 @@ import { boundsOf, pointInPolygon, projectOnSegment, segmentIntersection } from 
 import { SpecularWindows, windowHighlight, windowUniforms } from './specularWindows';
 import { bakeVolume, type RadiantSource } from './probeVolume';
 import { padRoomLight } from './probeBorders';
+import { stairLight } from './stairLight';
 import { floorContact } from './floorContact';
 import { softSpotShadows } from './softShadows';
 import { lampPositions } from './furniture';
@@ -22,7 +23,7 @@ export const lightFloors = (floors: readonly Floor[]) => floors.filter((f) => f.
 const LEVELS = 7;
 export const contactResolution = (size: number, floors: number) =>
   Math.min(size * 6, Math.floor(2048 / Math.ceil(Math.sqrt(floors))));
-const PANELS = 3 + LEVELS * 2;
+const PANELS = 4 + LEVELS * 2;
 const heightOf = (f: Floor) => (f.walls.reduce((h, w) => Math.max(h, w.height), 0) || f.height) / 100;
 interface Emitter {
   axis: number;
@@ -301,7 +302,8 @@ uniform sampler2D hpField;
 uniform sampler2D hpFootprints;
 uniform vec2 hpTiles;
 uniform vec4 hpArea[${LIMIT}];
-uniform vec3 hpRange[${LIMIT}];
+uniform vec4 hpRange[${LIMIT}];
+uniform vec4 hpStairs[${LIMIT}];
 uniform vec3 hpSettings;
 `;
 const shade = `
@@ -309,34 +311,60 @@ vec3 hpWorld = cameraPosition - vViewPosition * mat3(viewMatrix);
 vec3 hpNormal = normal * mat3(viewMatrix);
 for(int layer=0; layer<${LIMIT}; layer++) {
   if(float(layer)>=hpSettings.z) break;
-  vec2 limits = hpRange[layer].xy;
+  vec4 storey = hpRange[layer];
+  vec2 limits = storey.xy;
   // MSAA can interpolate the centre of a partially covered wall pixel
   // a few millimetres beyond the ceiling. Keep it on its own storey.
-  if(hpWorld.y < limits.x - .001 || hpWorld.y > hpRange[layer].z) continue;
+  if(hpWorld.y < limits.x - .001 || hpWorld.y > storey.z) continue;
   vec4 region = hpArea[layer];
   vec2 coord = (hpWorld.xz + hpNormal.xz*.105 - region.xy)*region.zw;
-  if(any(lessThanEqual(coord,vec2(0.))) || any(greaterThanEqual(coord,vec2(1.)))) break;
+  if(any(lessThanEqual(coord,vec2(0.))) || any(greaterThanEqual(coord,vec2(1.)))) continue;
   vec2 panel = vec2(1./${PANELS}.,0.);
   vec2 uvField = vec2(coord.x*panel.x,(coord.y+float(layer))/hpSettings.z);
   vec4 probe = texture2D(hpField,uvField);
-  if(probe.a <= .08) break;
+  if(probe.a <= .08) continue;
   vec4 dir = texture2D(hpField,uvField+panel);
+  vec4 box = hpStairs[layer];
+  vec2 shaft = vec2(0.);
+  if(all(greaterThan(coord,box.xy)) && all(lessThan(coord,box.zw)))
+    shaft = smoothstep(vec2(.02),vec2(.89),texture2D(hpField,uvField+panel*${PANELS-1}.).rg);
+  if(hpWorld.y > limits.y+.015 && shaft.x<=0.) continue;
+  // The soffit faces away from the aperture. It receives a weak bounce,
+  // never the bright landing light that reaches the treads and walls.
+  shaft.x *= 1.-.94*smoothstep(.35,.95,-hpNormal.y);
+  // Only in the stairwell, carry daylight, window direction and warm
+  // lamp light down from the landing. Use the other storey's own UVs.
+  float blend = 0.;
+  vec2 landingUV = vec2(0.);
+  if(shaft.x>0. && storey.w>0.){
+    int aboveLayer = int(storey.w)-1;
+    vec4 area = hpArea[aboveLayer];
+    vec2 upper = (hpWorld.xz + hpNormal.xz*.105 - area.xy)*area.zw;
+    if(all(greaterThan(upper,vec2(0.))) && all(lessThan(upper,vec2(1.)))){
+      landingUV = vec2(upper.x*panel.x,(upper.y+float(aboveLayer))/hpSettings.z);
+      vec4 landing = texture2D(hpField,landingUV);
+      float drop = max(0.,hpRange[aboveLayer].x-hpWorld.y);
+      blend = shaft.x*smoothstep(.08,.47,landing.a)/(1.+1.45*drop*drop);
+      probe = mix(probe,landing,blend);
+      dir = mix(dir,texture2D(hpField,landingUV+panel),blend);
+    }
+  }
   float inside = smoothstep(.08,.47,probe.a);
   vec2 toWindow = (dir.rg*2.-1.)*inside;
   float facing = dot(hpNormal.xz,toWindow);
   float daylight = hpSettings.x;
-  vec4 surfaceInfo=texture2D(hpField,uvField+panel*${PANELS-1}.);
+  vec4 surfaceInfo=texture2D(hpField,uvField+panel*${PANELS-2}.);
   float wallEdge = 1.-smoothstep(.0,.82,dir.b);
 
-  float nearFloor = 1.-smoothstep(.01,.32,hpWorld.y-limits.x);
-  float nearCeiling = 1.-smoothstep(.01,.36,limits.y-hpWorld.y);
+  float nearFloor = (1.-shaft.y)*(1.-smoothstep(.01,.32,hpWorld.y-limits.x));
+  float nearCeiling = (1.-shaft.x)*(1.-smoothstep(.01,.36,limits.y-hpWorld.y));
   float edge = (1.-abs(hpNormal.y)) * max(nearFloor,nearCeiling);
   float contact = (1.-max(0.,probe.a-.502)*nearFloor*.72)*(1.-.39*edge);
   if(nearFloor>0.){
     vec2 tile = vec2(mod(float(layer),hpTiles.x), floor(float(layer)/hpTiles.x));
     vec2 place = (hpWorld.xz + hpNormal.xz*.012 - region.xy)*region.zw;
     float footprint = texture2D(hpFootprints,(tile+clamp(place,.002,.998))/hpTiles).r;
-    contact *= 1.-footprint*(1.-smoothstep(.0,.145,hpWorld.y-limits.x))*.78;
+    contact *= 1.-(1.-shaft.y)*footprint*(1.-smoothstep(.0,.145,hpWorld.y-limits.x))*.78;
   }
   contact *= 1.-.38*wallEdge*abs(hpNormal.y);
   float warmth = (probe.b-.45)*(1.-hpNormal.y*.5);
@@ -352,6 +380,7 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   float lower = min(floor(probeY),${LEVELS-2}.);
   vec2 indirectUV = uvField + panel*(lower+${LEVELS+2}.);
   vec4 transport = mix(texture2D(hpField,indirectUV),texture2D(hpField,indirectUV+panel),probeY-lower);
+  if(blend>0.) transport = mix(transport,texture2D(hpField,landingUV+panel*${LEVELS+2}.),blend);
   vec2 irradiance = transport.rg/max(vec2(.12),1.-transport.rg);
   float openSky = transport.a;
   float shelter = 1.-.53*smoothstep(.04,.77,transport.b);
@@ -365,6 +394,7 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   float baseLevel = min(floor(level),${LEVELS - 2}.);
   vec2 directUV = uvField + panel * (baseLevel + 2.);
   vec4 incident = mix(texture2D(hpField,directUV), texture2D(hpField,directUV+panel),level-baseLevel);
+  if(blend>0.) incident = mix(incident,texture2D(hpField,landingUV+panel*2.),blend);
   vec3 incoming = incident.xyz * 2. - 1.;
   float energy = hpSettings.y * incident.a / max(.1,1.-incident.a);
   float lambert = max(0.,dot(hpNormal,incoming));
@@ -377,7 +407,7 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   // illuminate the ceiling indirectly above their pools of light.
   float up = max(0.,-hpNormal.y);
   float pool = max(0.,dir.a*2.-1.)*hpSettings.y;
-  float wash = exp(-3.6 * max(0.,limits.y-hpWorld.y));
+  float wash = (1.-shaft.x)*exp(-3.6 * max(0.,limits.y-hpWorld.y));
   float cornice = wash * (.22+.78*wallEdge) * (.8+.2*up);
   fill += vec3(1.,.76,.56)*(bulb*(.041+.089*probe.g+.58*cornice)+hpSettings.y*.52*irradiance.g);
   fill += vec3(1.,.84,.69)*up*(.24*daylight*probe.r+.16*bulb+.14*pool);
@@ -438,7 +468,8 @@ export class RoomLight {
     hpFootprints: { value: null as THREE.DataTexture | null },
     hpTiles: { value: new THREE.Vector2(1, 1) },
     hpField: { value: null as THREE.DataTexture | null },
-    hpRange: { value: Array.from({ length: LIMIT }, () => new THREE.Vector3()) },
+    hpRange: { value: Array.from({ length: LIMIT }, () => new THREE.Vector4()) },
+    hpStairs: { value: Array.from({ length: LIMIT }, () => new THREE.Vector4()) },
     hpArea: { value: Array.from({ length: LIMIT }, () => new THREE.Vector4()) },
     hpSettings: { value: new THREE.Vector3() },
   };
@@ -479,23 +510,28 @@ export class RoomLight {
     const res = contactResolution(size, ordered.length);
     const atlas = new Uint8Array(cols * rows * res * res);
     this.uniforms.hpTiles.value.set(cols, rows);
+    const fields = ordered.map(floor => bakeLight(floor, size, shadowIds));
+    const stairs = stairLight(ordered, fields.map(field => field.area), size);
     ordered.forEach((f, i) => {
-      const field = bakeLight(f, size, shadowIds);
+      const field = fields[i]!;
+      const stair = stairs[i]!;
       const contact = floorContact(f, field.area, res);
       const tile = (Math.floor(i / cols) * cols * res + (i % cols)) * res;
       for (let y = 0; y < res; y++) atlas.set(contact.subarray(y * res, (y + 1) * res), tile + y * cols * res);
-      const panels = [field.pixels, field.direction, ...field.direct, ...field.diffuse, field.surface];
+      const panels = [field.pixels, field.direction, ...field.direct, ...field.diffuse, field.surface, stair.mask];
       for (let row = 0; row < size; row++) {
         const offset = (i * size + row) * size * 4 * PANELS;
         const start = row * size * 4;
         panels.forEach((panel, j) => data.set(panel.subarray(start, start + size * 4), offset + j * size * 4));
       }
       this.uniforms.hpArea.value[i]!.copy(field.area);
+      this.uniforms.hpStairs.value[i]!.copy(stair.bounds);
       const bottom = f.elevation / 100, top = bottom + heightOf(f);
       // A storey without a slab gap must not capture the next floor.
       const next = ordered.reduce((end, other) =>
         other.elevation > f.elevation ? Math.min(end, other.elevation / 100) : end, Infinity);
-      this.uniforms.hpRange.value[i]!.set(bottom, top, Math.max(top + .001, Math.min(top + .015, next - .001)));
+      const reach = stair.above >= 0 ? next - .001 : Math.max(top + .001, Math.min(top + .015, next - .001));
+      this.uniforms.hpRange.value[i]!.set(bottom, top, reach, stair.above + 1);
     });
     this.footprints = new THREE.DataTexture(atlas, cols * res, rows * res, THREE.RedFormat);
     this.footprints.minFilter = this.footprints.magFilter = THREE.LinearFilter;

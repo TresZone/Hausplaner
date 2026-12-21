@@ -568,7 +568,7 @@ function flipWinding(geometry: THREE.BufferGeometry): void {
 
 // ---------------------------------------------------------------- garage doors
 
-/** Gap between two sections of a garage door (cm): the joints you see from outside. */
+/** Half the width of the visible recess between sections (cm). */
 const SECTION_JOINT = 0.25;
 
 /**
@@ -582,10 +582,28 @@ export function garageSectionParts(layout: DoorLayout, sectionHeight: number, lo
   const t = layout.thickness;
   const h = sectionHeight;
   const groove = Math.min(0.7, h / 20);
-  parts.leaf.push(box(-w, w, SECTION_JOINT, h / 2 - groove, 0, t));
-  parts.leaf.push(box(-w, w, h / 2 + groove, h - SECTION_JOINT, 0, t));
-  // Groove: the core shows between the two halves
-  parts.leaf.push(box(-w, w, h / 2 - groove - 0.1, h / 2 + groove + 0.1, 0.8, t - 0.8));
+  parts.leaf.push(box(-w, w, SECTION_JOINT, h / 2 - groove, 0, t - .2));
+  parts.leaf.push(box(-w, w, h / 2 + groove, h - SECTION_JOINT, 0, t - .2));
+  // Recessed core behind both the centre groove and the joint. Its lip
+  // overlaps the skin of the panel below by 1 mm, so even a grazing ray
+  // cannot see through. The seal follows the panel around the bend.
+  const lip = lowest ? 0 : -SECTION_JOINT - .1;
+  parts.leaf.push(box(-w + .05, w - .05, lip, h - SECTION_JOINT - .2, .8, t - .16));
+  // The inside sheet has bevelled edges instead of horizontal ledges
+  // that catch a bright line of sun through the filtered shadow map.
+  const sheet = box(-w, w, SECTION_JOINT, h - SECTION_JOINT, t - .2, t);
+  const positions = sheet.getAttribute('position');
+  for (let i = 0; i < positions.count; i++) {
+    if (positions.getZ(i) < (t - .1) * CM) continue;
+    const y = positions.getY(i);
+    positions.setY(i, y + (y < h * CM / 2 ? .5 : -.5) * CM);
+  }
+  sheet.computeVertexNormals();
+  parts.leaf.push(sheet);
+  // The sun shadow pass sees back faces. Give it a continuous inner
+  // face just behind the outer skin, also under the recessed grooves.
+  const liner = new THREE.PlaneGeometry((layout.width - .12) * CM, h * CM);
+  parts.leaf.push(liner.translate(0, h * CM / 2, .85 * CM));
   if (lowest) {
     const y = Math.min(h - 8, 18);
     for (const [z0, z1] of [[-2.6, 0], [t, t + 2.6]] as const) {

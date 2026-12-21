@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Raycaster, Vector3 } from 'three';
 import { CATALOG, CATEGORIES, itemsInCategory } from '../catalog/catalog';
 import {
   DOOR_OPEN_ANGLE,
@@ -80,6 +81,29 @@ describe('garage door', () => {
     for (const section of door.children) expect(section.rotation.x).toBeCloseTo(Math.PI / 2, 2);
     applyGarageDoor(door, layout, 0);
     expect(door.children[0]!.position.y).toBeCloseTo(layout.bottom / 100);
+  });
+
+  it.each([false, true])('seals every joint from both sides while moving with the door (flipped %s)', swingFlipped => {
+    const layout = layoutOf(garageFloor({ swingFlipped }));
+    const materials = createMaterials();
+    const door = buildGarageDoor(layout, { leaf: materials.frame, glass: materials.doorGlass, handle: materials.doorHandle });
+    const step = layout.height / garageSectionCount(layout);
+    // Rays across and along the seams, at the centre grooves and just above the floor.
+    const hit = (cm: number, side: number, slope: number) => {
+      const start = door.localToWorld(new Vector3(-.31, cm / 100 - slope, side + .02));
+      const end = door.localToWorld(new Vector3(.31, cm / 100 + slope, -side + .02));
+      return new Raycaster(start, end.sub(start).normalize()).intersectObject(door, true).length > 0;
+    };
+    for (const open of [false, true, false]) {
+      applyGarageDoor(door, layout, open ? 1 : 0);
+      door.updateMatrixWorld(true);
+      for (const side of [-1, 1]) {
+        expect(hit(.1, side, 0)).toBe(!open);
+        for (let h = step / 2; h < layout.openingHeight; h += step / 2) {
+          for (const slope of [-.055, 0, .055]) expect(hit(h, side, slope)).toBe(!open);
+        }
+      }
+    }
   });
 
   it('blocks the way when closed and lets the player through when open', () => {
