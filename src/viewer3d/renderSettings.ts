@@ -47,6 +47,10 @@ export interface QualityProfile {
   readonly mirrors: number;
   /** Resolution of a mirror's reflection relative to the picture. */
   readonly mirrorScale: number;
+  /** Planes of window glass that reflect at the same time, besides the mirrors (visit on PCs only). */
+  readonly glazing: number;
+  /** Resolution of the reflections in window glass relative to the picture. */
+  readonly glazingScale: number;
 }
 
 /**
@@ -59,21 +63,21 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
     pixelRatio: 1.25, walkPixelRatio: 1, antialiasSamples: 2, shadowMapSize: 1024, shadowRadius: 2,
     ambientOcclusion: false, ambientOcclusionScale: 0.5, ambientOcclusionSamples: 8, bloom: false,
     textureSize: 256, detailedFurniture: false, maxLamps: 3, lampShadowSize: 256, anisotropy: 2, photoSize: 512,
-    mirrors: 0, mirrorScale: 0.4,
+    mirrors: 0, mirrorScale: 0.4, glazing: 0, glazingScale: 0.5,
   },
   medium: {
     pixelRatio: 1.5, walkPixelRatio: 1.25, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 4,
     // AO at 3/4 resolution: at half resolution thin creases (toilet seat on the bowl) became dotted lines
     ambientOcclusion: true, ambientOcclusionScale: 0.75, ambientOcclusionSamples: 8, bloom: true,
     textureSize: 512, detailedFurniture: true, maxLamps: 4, lampShadowSize: 512, anisotropy: 4, photoSize: 512,
-    mirrors: 1, mirrorScale: 0.45,
+    mirrors: 1, mirrorScale: 0.45, glazing: 0, glazingScale: 0.5,
   },
   high: {
     pixelRatio: 2, walkPixelRatio: 1.5, antialiasSamples: 4, shadowMapSize: 2048, shadowRadius: 5,
     ambientOcclusion: true, ambientOcclusionScale: 1, ambientOcclusionSamples: 12, bloom: true,
     // Enough lamps for a whole floor: on PCs with a graphics card the lamps cost far less than the effects
     textureSize: 512, detailedFurniture: true, maxLamps: 20, lampShadowSize: 512, anisotropy: 8, photoSize: 1024,
-    mirrors: 3, mirrorScale: 0.6,
+    mirrors: 3, mirrorScale: 0.6, glazing: 3, glazingScale: 0.8,
   },
 };
 
@@ -97,6 +101,8 @@ export const PHOTO_PROFILE: QualityProfile = {
   // Rendered once: every mirror in view may reflect, in full resolution
   mirrors: 8,
   mirrorScale: 1,
+  glazing: 6,
+  glazingScale: 1,
 };
 
 /**
@@ -111,6 +117,7 @@ export const PHOTO_PROFILE_LOW_MEMORY: QualityProfile = {
   maxLamps: LOW_MEMORY_MAX_LAMPS,
   mirrors: 2,
   mirrorScale: 0.75,
+  glazing: 0,
 };
 
 /** Photo settings for the device: the full photo profile on PCs, the lighter one on phones and tablets. */
@@ -165,7 +172,7 @@ export function photoRenderPlan(
 export const ULTRA_PROFILE: QualityProfile = {
   ...QUALITY_PROFILES.high,
   shadowMapSize: 4096, shadowRadius: 6, ambientOcclusionSamples: 16,
-  mirrorScale: 1, walkPixelRatio: 1.75, anisotropy: 12,
+  mirrorScale: 1, glazing: 4, glazingScale: 1, walkPixelRatio: 1.75, anisotropy: 12,
 };
 
 export const QUALITY_ORDER: readonly QualityLevel[] = ['high', 'medium', 'low'];

@@ -113,3 +113,12 @@ export function groundSurface<T extends THREE.Material>(material: T): T {
   material.polygonOffsetUnits = 4;
   return material;
 }
+
+/**
+ * The soft corner shadows (ambient occlusion) are worked out from the depth of the picture. Clear glass
+ * normally leaves no depth, so the shade between the blades of grass outside was painted on top of the
+ * reflection in the window: a pattern of dark dots. With its own depth the glass counts as a smooth surface.
+ */
+export function keepShadeBehindGlass(materials: Pick<ReturnType<typeof createMaterials>, 'visitGlass' | 'visitFrosted'>, on: boolean): void {
+  materials.visitGlass.depthWrite = materials.visitFrosted.depthWrite = on;
+}

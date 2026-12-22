@@ -98,14 +98,14 @@ describe('rotation and shadow regressions', () => {
     expect(source).toContain('hpSpotShadow( spotShadowMap[');
     expect(source).toContain('getShadow( directionalShadowMap[');
   });
-  it('shares each glazing pass across panes on a wall and leaves the reflection budget to visible mirrors', () => {
+  it('shares each glazing pass across panes on a wall and keeps its budget apart from the mirrors', () => {
     const wall = createWall({ x: 0, y: 0 }, { x: 500, y: 0 });
     const openings = [120, 360].map((x) => createOpening('window', wall.id, x, { width: 120, height: 130, sillHeight: 90 }));
     const scene = windowReflections({ ...floor, walls: [wall], openings });
     const camera = new THREE.PerspectiveCamera(68, 1, 0.04, 100);
     camera.position.set(2.4, 1.55, 3);
     const mirrors = new MirrorReflections();
-    const options = { width: 400, height: 400, count: 1, scale: 0.5, glazing: true };
+    const options = { width: 400, height: 400, count: 1, scale: 0.5, glazing: 1 };
     mirrors.collect(scene);
     mirrors.update(camera, options);
     expect(mirrors.active).toHaveLength(1);
@@ -114,7 +114,8 @@ describe('rotation and shadow regressions', () => {
     scene.add(mirror);
     mirrors.collect(scene);
     mirrors.update(camera, options);
-    expect(mirrors.active).toEqual([mirror]);
+    expect(mirrors.active).toHaveLength(2);
+    expect(mirrors.active).toContain(mirror);
     const barrier = new THREE.Mesh(new THREE.BoxGeometry(6, 4, 0.2), new THREE.MeshBasicMaterial());
     barrier.name = 'walls';
     barrier.position.set(2.4, 1.5, 2);

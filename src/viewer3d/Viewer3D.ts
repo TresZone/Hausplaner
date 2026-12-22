@@ -18,9 +18,11 @@ import { GardenCover } from './gardenCover';
 import { Horizon } from './horizon';
 import { WindowMotion } from './windowMotion';
 import { windowReflections } from './windowReflections';
+import { liveLampBudget, LiveLampShadows, type LampShadow, type Mover } from './liveShadows';
 import { MirrorReflections } from './mirrors';
+import { Sightlines } from './sightlines';
 import { boundsOf, type Bounds } from '../utils/geometry';
-import { createMaterials, disposeMaterials, groundSurface, type Materials } from './materials';
+import { createMaterials, disposeMaterials, groundSurface, keepShadeBehindGlass, type Materials } from './materials';
 import { SPECIAL_MATERIALS } from '../catalog/materials';
 import { SceneLighting } from './lighting';
 import { CM } from './meshBuilder';
@@ -335,6 +337,12 @@ export class Viewer3D {
   /** Inputs of the materials and lamps all floors were built with (see applyQuality). */
   private buildKey = '';
   private readonly doorShadows = new DoorShadowWatch();
+  /** Visit on PCs: lamp shadows follow doors and windows while they move. */
+  private readonly liveShadows = new LiveLampShadows();
+  private liveShadowPicture = 0;
+  /** Draws nothing but shadow maps (see drawShadowMaps). */
+  private shadowTarget: THREE.WebGLRenderTarget | null = null;
+  private readonly shadowEye = new THREE.PerspectiveCamera(1, 1, 0.1, 0.2);
   private shownProjectId: string | null = null;
   private fittedProjectId: string | null = null;
   private width = 0;
@@ -373,10 +381,13 @@ export class Viewer3D {
   private vrMirror = false;
   private mirrorCamera: THREE.PerspectiveCamera | null = null;
   private mirrorFrame = 0;
-  /** How far each door is open (view state, not saved) and the turning parts of the doors in the scene. */
   /** Real reflections of the mirrors in the realistic view (see mirrors.ts). */
-  private readonly mirrors = new MirrorReflections();
+  private readonly sight = new Sightlines();
+  private readonly mirrors = new MirrorReflections(this.sight);
+  /** When (performance.now) the reflections were last chosen. */
+  private lastReflections = 0;
   private readonly drawingSize = new THREE.Vector2();
+  /** How far each door is open (view state, not saved) and the turning parts of the doors in the scene. */
   private readonly doorStates = new DoorStates();
   private readonly windows = new WindowMotion();
   private doorPivots: Array<{ readonly object: THREE.Object3D; readonly data: DoorPivotData }> = [];
@@ -650,6 +661,7 @@ export class Viewer3D {
     this.horizon.dispose();
     this.cover.dispose();
     this.solids.dispose();
+    this.shadowTarget?.dispose();
     this.lighting.dispose();
     this.post?.dispose();
     this.realisticGround?.dispose();
@@ -1020,12 +1032,67 @@ export class Viewer3D {
     const tableMoved = this.foldStates.step(Math.min(dt, 0.1));
     if (tableMoved) this.applyFoldShares();
     const refresh = this.doorShadows.update(doorMoved || tableMoved);
+    if (this.desktopVisit) {
+      this.followWithShadows(doorMoved || tableMoved, dt);
+      return;
+    }
     if (refresh) {
       // Door leaves cast shadows: the sun's follow at once, the lamps' once the door has stopped
       this.shadowsDirty = true;
       if (refresh.lamps) this.lampShadowsDirty = true;
       this.requestRender();
     }
+  }
+
+  /** Visit on PCs: the shadows of the sun and of the lamps nearby follow what moves, picture by picture. */
+  private followWithShadows(moved: boolean, dt: number): void {
+    if (!moved && !this.liveShadows.pending) return;
+    const most = this.premium ? 3 : this.qualityLevel === 'high' ? 2 : 1;
+    const budget = moved ? liveLampBudget(most, dt, this.liveShadowPicture++) : Math.max(1, liveLampBudget(most, dt, 0));
+    const lamps = this.liveShadows.step(moved, this.lampShadows(), budget);
+    for (const light of lamps) light.shadow.needsUpdate = true;
+    if (moved || lamps.length) {
+      this.shadowsDirty = true;
+      // On a slow PC the usual pause between two shadow updates stays
+      if (dt < 1 / 25 || lamps.length) this.lastShadowUpdate = Number.NEGATIVE_INFINITY;
+    }
+    this.requestRender();
+  }
+
+  private lampShadows(): LampShadow[] {
+    const lamps: LampShadow[] = [];
+    for (const { holder } of this.lampHolders.values()) {
+      holder.traverse((light) => {
+        if (!(light instanceof THREE.PointLight || light instanceof THREE.SpotLight) || !light.castShadow) return;
+        lamps.push({ light, position: light.getWorldPosition(new THREE.Vector3()), reach: light.distance || Infinity });
+      });
+    }
+    return lamps;
+  }
+
+  /** Everything in the house whose movement changes shadows. */
+  private movers(): Mover[] {
+    const mover = (object: THREE.Object3D, value: () => number): Mover => ({ value, bounds: (box) => box.setFromObject(object) });
+    return [
+      ...this.doorPivots.map(({ object, data }) => mover(object, () => this.doorStates.angle(data.id))),
+      ...this.garageDoors.map(({ object, data }) => mover(object, () => this.doorStates.angle(data.id))),
+      ...this.foldRigs.map(({ object, data }) => mover(object, () => this.foldStates.share(data.id))),
+      ...this.windows.movers(this.doorStates),
+    ];
+  }
+
+  /**
+   * Draws the shadow maps that are due, without a picture. The picture afterwards can then leave out what
+   * the eye does not see (see mobileVisibility.ts), although a lamp behind a wall still needs it.
+   */
+  private drawShadowMaps(): void {
+    const target = (this.shadowTarget ??= new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }));
+    // Far away from everything: only the lights matter
+    this.shadowEye.position.set(0, 1e6, 0);
+    const previous = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(this.scene, this.shadowEye);
+    this.renderer.setRenderTarget(previous);
   }
 
   /** Desktop: capture the mouse again after the browser released it. */
@@ -1876,6 +1943,7 @@ export class Viewer3D {
     });
     this.applyDoorAngles();
     this.applyFoldShares();
+    this.liveShadows.collect(this.desktopVisit ? this.movers() : [], this.sight);
     this.roomLight.attach(content);
     this.updateLamps(this.lampsOn ? shadows : undefined);
     this.lighting.fitTo(this.planBounds(true));
@@ -2230,6 +2298,7 @@ export class Viewer3D {
       this.controls.update();
     }
     this.followLamps();
+    if (this.mirrors.fading) this.requestRender();
     if (this.desktopVisit && !this.loading) {
       if (this.resolution.update(this.camera, performance.now())) this.viewDirty = true;
       // Come back for the sharp picture at rest
@@ -2301,6 +2370,7 @@ export class Viewer3D {
         }, wait);
       }
     }
+    keepShadeBehindGlass(this.materials, this.post instanceof PostProcessing && !this.renderer.xr.isPresenting);
     if (this.renderer.xr.isPresenting) {
       if (!this.shadowsDirty) this.drawNextLampShadow();
       // VR: the effects (ambient occlusion, bloom) work on one flat image and cannot be used for two eyes
@@ -2316,6 +2386,7 @@ export class Viewer3D {
         this.post.setSharpness(this.sharpness);
       }
       // The light's camera needs all potential casters when refreshing shadows.
+      if (this.renderer.shadowMap.needsUpdate && this.desktopVisit) this.drawShadowMaps();
       if (!this.renderer.shadowMap.needsUpdate && (this.mobileVisit || this.desktopVisit)) {
         this.visibility.render(this.scene, this.camera, () => this.post!.render(), this.desktopVisit ? this.cover.root : undefined);
       } else this.post.render();
@@ -2339,9 +2410,15 @@ export class Viewer3D {
     }
     // While the view moves with fewer pixels, its reflections need no more either
     this.drawingSize.multiplyScalar(this.sharpness.picture);
+    // After a pause without pictures a transition starts with a normal step instead of jumping to its end
+    const now = performance.now();
+    const elapsed = Math.min((now - this.lastReflections) / 1000, 0.05);
+    this.lastReflections = now;
     this.mirrors.update(this.camera, {
       count, appliances: this.presentation && !this.lowMemoryDevice && !compact,
-      glazing: this.presentation && !this.lowMemoryDevice && this.qualityLevel === 'high',
+      glazing: this.presentation && !this.lowMemoryDevice ? profile.glazing : 0,
+      glazingScale: profile.glazingScale,
+      elapsed: this.photo ? undefined : elapsed,
       daylight: this.lighting.current.daylight,
       scale: compact ? 0.35 : profile.mirrorScale, width: this.drawingSize.x, height: this.drawingSize.y,
     });

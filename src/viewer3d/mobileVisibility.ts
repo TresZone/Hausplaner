@@ -35,6 +35,16 @@ export class Occluder {
     }
     return true;
   }
+  /** Whether it reaches into the room in front of the plane; `slack` (m) lets it begin inside the wall there. */
+  isInFront(plane: THREE.Plane, slack: number) {
+    let farthest = 0;
+    for (const point of this.points) {
+      const distance = plane.distanceToPoint(point);
+      if (distance < -slack) return false;
+      farthest = Math.max(farthest, distance);
+    }
+    return farthest > slack;
+  }
   covers(box: THREE.Box3) {
     if (!inside(this.face, box, !this.forward)) return false;
     for (const side of this.sides) if (!inside(side, box, true)) return false;
@@ -99,9 +109,14 @@ function slab(mesh: THREE.Mesh, up: boolean) {
   return new Occluder(points, true);
 }
 
+/** Half the thickness of a thick outer wall (m): inner walls are measured up to its middle. */
+const WALL_SLACK = 0.3;
+
 export class MobileVisibility {
   private patches: Occluder[] = [];
   private active: Occluder[] = [];
+  private reflectedActive: Occluder[] = [];
+  private reflectedEye = new THREE.Vector3();
   private targets: { mesh: THREE.InstancedMesh; box: THREE.Box3 }[] = [];
   private hidden: THREE.InstancedMesh[] = [];
   private reflectedHidden: THREE.InstancedMesh[] = [];
@@ -130,7 +145,7 @@ export class MobileVisibility {
 
   clear() {
     this.restore();
-    this.patches.length = this.active.length = this.targets.length = 0;
+    this.patches.length = this.active.length = this.reflectedActive.length = this.targets.length = 0;
   }
   private restore() {
     for (const mesh of this.hidden) mesh.visible = true;
@@ -143,9 +158,7 @@ export class MobileVisibility {
     const hide = (mesh: THREE.InstancedMesh, box: THREE.Box3) => {
       if (!mesh.visible) return;
       if (this.frustum.intersectsBox(box)) {
-        // Never test room occlusion from behind the glass. The reflected
-        // camera can be outside the house or behind a sister panel.
-        if (reflected || !this.active.some(patch => patch.covers(box))) return;
+        if (!(reflected ? this.reflectedActive : this.active).some(patch => patch.covers(box))) return;
       }
       (reflected ? this.reflectedHidden : this.hidden).push(mesh);
       mesh.visible = false;
@@ -153,6 +166,17 @@ export class MobileVisibility {
     for (const { mesh, box } of this.targets) hide(mesh, box);
     if (garden) for (const mesh of garden.children) {
       if (mesh instanceof THREE.InstancedMesh && mesh.name === 'garden-turf' && mesh.boundingBox) hide(mesh, mesh.boundingBox);
+    }
+  }
+
+  /** The mirrored eye looks through its own wall and whatever is behind that one: only walls on the
+   * visible side of the glass hide something. The near plane of a reflection is the glass itself. */
+  private selectReflected(view: THREE.Camera) {
+    const glass = this.frustum.planes[5]!;
+    this.reflectedEye.setFromMatrixPosition(view.matrixWorld);
+    this.reflectedActive.length = 0;
+    for (const patch of this.patches) {
+      if (patch.isInFront(glass, WALL_SLACK) && patch.prepare(this.reflectedEye, 0)) this.reflectedActive.push(patch);
     }
   }
 
@@ -182,6 +206,7 @@ export class MobileVisibility {
           this.crop.makeScale(sx, sy, 1).setPosition(sx - 1 - 2 * x / w, sy - 1 - 2 * y / h, 0);
           this.matrix.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse).premultiply(this.crop);
           this.frustum.setFromProjectionMatrix(this.matrix);
+          this.selectReflected(view);
           this.filter(garden, true);
         }
       }

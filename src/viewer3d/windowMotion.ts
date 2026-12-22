@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PaneSide } from '../catalog/windows';
 import { pose, type VertexRange } from './meshMotion';
+import type { Mover } from './liveShadows';
 import { CM } from './meshBuilder';
 import type { DoorStates } from './walk/doors';
 import type { Obstacle } from './walk/physics';
@@ -42,6 +43,8 @@ export class WindowLeaf {
   private readonly axis: THREE.Vector3;
   private readonly sign: number;
   private angle = 0;
+  /** How the leaf has turned from its closed position (in the coordinates of its floor). */
+  readonly swing = new THREE.Matrix4();
   obstacle!: Obstacle;
 
   constructor(readonly id: string | null, readonly side: PaneSide, frame: THREE.Matrix4,
@@ -86,6 +89,7 @@ export class WindowLeaf {
     const turn = this.sign * THREE.MathUtils.smoothstep(angle, 0, .34) * Math.PI / 2;
     rotation.makeRotationY(swing);
     rotation.setPosition(vector.copy(this.hinge).applyMatrix4(rotation).negate().add(this.hinge));
+    this.swing.copy(rotation);
     handle.makeRotationAxis(this.axis, turn);
     handle.setPosition(vector.copy(this.spindle).applyMatrix4(handle).negate().add(this.spindle));
     handle.premultiply(rotation);
@@ -108,11 +112,14 @@ export class WindowLeaf {
 }
 
 export const floorWindows = new WeakMap<THREE.Object3D, WindowLeaf[]>();
-export const glazingUpdates = new WeakMap<THREE.Object3D, (states: DoorStates) => void>();
+/** Lets the reflections of a wall's windows follow their casements. */
+export type GlazingUpdate = (states: DoorStates, swing: (id: string) => THREE.Matrix4 | undefined) => void;
+export const glazingUpdates = new WeakMap<THREE.Object3D, GlazingUpdate>();
 
 export class WindowMotion {
   private leaves: WindowLeaf[] = [];
-  private reflections: ((states: DoorStates) => void)[] = [];
+  private reflections: GlazingUpdate[] = [];
+  private readonly byId = new Map<string, WindowLeaf>();
   private blockers: Obstacle[] = [];
   private walls: THREE.Object3D[] = [];
   private sight = new THREE.Raycaster();
@@ -132,14 +139,19 @@ export class WindowMotion {
       const update = glazingUpdates.get(object);
       if (update) this.reflections.push(update);
     });
-    for (const leaf of this.leaves) if (leaf.id) states.ensure(leaf.id, false);
+    this.byId.clear();
+    for (const leaf of this.leaves) {
+      if (!leaf.id) continue;
+      states.ensure(leaf.id, false);
+      this.byId.set(leaf.id, leaf);
+    }
     this.apply(states);
   }
 
   apply(states: DoorStates) {
     for (const leaf of this.leaves) if (leaf.id) leaf.apply(states.angle(leaf.id));
     this.blockers = this.leaves.map(leaf => leaf.obstacle);
-    for (const update of this.reflections) update(states);
+    for (const update of this.reflections) update(states, (id) => this.byId.get(id)?.swing);
   }
 
   pick(ray: THREE.Ray, reach: number) {
@@ -160,6 +172,23 @@ export class WindowMotion {
     camera.getWorldPosition(this.ray.origin);
     camera.getWorldDirection(this.ray.direction);
     return this.pick(this.ray, Math.min(2.1, limit(this.ray)));
+  }
+
+  /** The casements that can open, for the shadows that follow them (see liveShadows.ts). */
+  movers(states: DoorStates): Mover[] {
+    return this.leaves.flatMap((leaf) => {
+      const { id } = leaf;
+      if (!id) return [];
+      return [{
+        value: () => states.angle(id),
+        bounds: (box: THREE.Box3) => {
+          const { polygon, bottom, top } = leaf.obstacle;
+          box.makeEmpty();
+          for (const { x, y } of polygon) box.expandByPoint(vector.set(x, bottom, y));
+          return box.expandByPoint(vector.setY(top));
+        },
+      }];
+    });
   }
 
   obstacles() {

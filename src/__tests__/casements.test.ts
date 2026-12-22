@@ -42,7 +42,7 @@ function sample(windowMode?: WindowMode, width = 160, partition = false) {
 }
 
 describe('windows in the house', () => {
-  it('lets both leaves of existing windows swing independently and removes reflections only from the opened side', () => {
+  it('lets both leaves of existing windows swing independently and moves the reflection of the opened side from the wall to the leaf', () => {
     const { motion, toggle, pick, glass, id, reflections, dispose } = sample();
     const left = sashId(id, 'left'), right = sashId(id, 'right');
     expect(pick(1.6)?.id).toBe(left);
@@ -50,26 +50,33 @@ describe('windows in the house', () => {
     expect(pick(1.6, 1.55)).toBeNull();
     const position = glass.geometry.getAttribute('position');
     const before = position.array.slice();
-    const front = (reflections.children[0] as THREE.Mesh).geometry.getAttribute('position');
-    const back = (reflections.children[1] as THREE.Mesh).geometry.getAttribute('position');
+    const panes = reflections.children.filter(p => p.name === 'glazing') as THREE.Mesh[];
+    const leaves = reflections.children.filter(p => p.name === 'glazing-leaf');
+    const [front, back] = panes.map(p => p.geometry.getAttribute('position')) as [THREE.BufferAttribute, THREE.BufferAttribute];
+    const onLeaves = () => leaves.filter(p => !p.userData.emptyGlazing).length;
+    expect(leaves).toHaveLength(4); // two casements, two faces
+    expect(onLeaves()).toBe(0);
     const width = front.getX(1);
     toggle(left);
     expect(front.getX(0)).toBe(0);
     expect(front.getX(1)).toBe(width);
     expect(back.getX(1)).toBe(0);
     expect(back.getX(0)).toBe(-width);
+    expect(onLeaves()).toBe(2);
     expect(new THREE.Box3().setFromObject(glass).max.z).toBeGreaterThan(.6);
     expect(position.array.slice(before.length / 2)).toEqual(before.slice(before.length / 2));
     expect(motion.obstacles()[0]!.polygon.some(p => p.y > .6)).toBe(true);
     expect(pick(1.6)?.id).toBe(left); // can close an edge-on leaf
     toggle(right);
-    expect(reflections.children.every(p => p.userData.emptyGlazing)).toBe(true);
+    expect(panes.every(p => p.userData.emptyGlazing)).toBe(true);
+    expect(onLeaves()).toBe(4);
     toggle(left);
     expect(front.getX(0)).toBe(-width);
     expect(front.getX(1)).toBe(0);
     toggle(right);
     expect(front.getX(1)).toBe(width);
     expect(position.array).toEqual(before);
+    expect(onLeaves()).toBe(0);
     dispose();
   });
 

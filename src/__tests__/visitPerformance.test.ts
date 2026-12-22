@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { createEmptyProject, createWall } from '../model/factory';
 import { createReflector, clipReflection } from '../viewer3d/mirrors';
 import { MobileVisibility } from '../viewer3d/mobileVisibility';
 import { DesktopWalkFrames, visitTextures } from '../viewer3d/visitPreparation';
@@ -52,6 +53,42 @@ describe('desktop walks', () => {
     expect(target.scissorTest).toBe(false);
     expect(target.scissor.toArray()).toEqual([0, 0, 400, 400]);
     mirror.dispose();
+  });
+
+  it('leaves out rooms behind a wall in a reflection, but never uses the walls behind the glass for that', () => {
+    const wall = (y: number) => createWall({ x: -1000, y }, { x: 1000, y });
+    // The glass lies in the wall at z = 0; the mirrored eye is behind it, at z = -2
+    const floor = { ...createEmptyProject().floors[0]!, elevation: 0, height: 250, walls: [wall(-100), wall(0), wall(400)], openings: [] };
+    const scene = new THREE.Scene(), content = new THREE.Group(), group = new THREE.Group();
+    group.name = 'furniture';
+    scene.add(content.add(group));
+    const chair = (z: number) => {
+      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial(), 1);
+      mesh.name = 'furniture:chair';
+      mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 0.5, z));
+      group.add(mesh);
+      return mesh;
+    };
+    const near = chair(2), far = chair(6);
+    const visibility = new MobileVisibility();
+    visibility.collect(content, [floor]);
+    const eye = new THREE.PerspectiveCamera(75, 1, 0.04, 50);
+    eye.position.set(0, 1.5, 2);
+    eye.updateMatrixWorld();
+    const mirrored = new THREE.PerspectiveCamera(75, 1, 2, 50);
+    mirrored.position.set(0, 1.5, -2);
+    mirrored.rotation.y = Math.PI;
+    mirrored.updateMatrixWorld();
+    const target = new THREE.WebGLRenderTarget(400, 400);
+    target.scissorTest = true;
+    target.scissor.set(10, 10, 380, 380);
+    const renderer = { getRenderTarget: () => target } as THREE.WebGLRenderer;
+    visibility.render(scene, eye, () => {
+      scene.onBeforeRender(renderer, scene, mirrored, null!, null!, null!);
+      expect([near.visible, far.visible]).toEqual([true, false]);
+      scene.onAfterRender(renderer, scene, mirrored, null!, null!, null!);
+    }, new THREE.Group());
+    expect([near.visible, far.visible]).toEqual([true, true]);
   });
 
   it('clips turf in a reflection independently of the eye, then restores it for the next pass', () => {
