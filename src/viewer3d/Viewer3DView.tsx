@@ -9,7 +9,9 @@ import type { QualityLevel } from './renderSettings';
 import { Joystick } from './Joystick';
 import { Viewer3D } from './Viewer3D';
 import { VisitLoading } from './VisitLoading';
+import { type ViewRole, viewServices } from './viewServices';
 import type { WalkStatus } from './walk/WalkMode';
+import { isHandheld } from '../utils/device';
 import { isStandaloneHeadset, isVRSupported } from './xr/vrSupport';
 import { loadVRMirror, saveVRMirror } from '../ui/preferences';
 import { VR_HELP_LINES } from './xr/vrScenery';
@@ -17,8 +19,11 @@ import { type VRInfo, VR_INFO_IDLE } from './xr/vrLoading';
 
 const IDLE: WalkStatus = { active: false, locked: false, touch: false };
 
-/** React wrapper around the Three.js viewer plus the overlays for orbit and walk mode. */
-export function Viewer3DView() {
+/**
+ * React wrapper around the Three.js viewer plus the overlays for orbit and walk mode. Without a role it serves
+ * the split view and the visit; with one it stays alive out of sight while the other one is shown.
+ */
+export function Viewer3DView({ role }: { role?: ViewRole }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<Viewer3D | null>(null);
   const services = useServices();
@@ -41,23 +46,30 @@ export function Viewer3DView() {
   const wholeHouse = useStore(services.editor, (s) => s.wholeHouse);
   const photoPending = useStore(services.editor, (s) => s.photoPending);
   const viewMode = useStore(services.editor, (s) => s.viewMode);
+  const active = !role || (role === 'visit') === (viewMode === '3d');
+  const activeRef = useRef(active);
+  const [attempt, setAttempt] = useState(0);
 
   // "Foto" in the export dialog: open the photo dialog as soon as the 3D view is there
   useEffect(() => {
-    if (!photoPending) return;
+    if (!photoPending || !active) return;
     services.editor.set({ photoPending: false });
     setLightOpen(false);
     setPhotoOpen(true);
-  }, [photoPending, services]);
+  }, [photoPending, active, services]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     let viewer: Viewer3D;
     try {
-      viewer = new Viewer3D(container, services, setWalk, setVRActive, setVRInfo, setLoading);
+      viewer = new Viewer3D(container, role ? viewServices(services, role) : services, setWalk, setVRActive, setVRInfo, setLoading, {
+        hidden: !activeRef.current,
+        prepare: role === 'visit',
+      });
     } catch (error) {
       console.error(error);
+      if (!activeRef.current) return; // only prepared: opening the visit tries again and explains the problem
       services.editor.set({viewMode:'2d', walking:false, photoPending:false});
       services.editor.notify('3D konnte nicht starten. Prüfe, ob WebGL verfügbar ist. Dein Plan bleibt geöffnet.', 'error');
       return;
@@ -71,7 +83,17 @@ export function Viewer3DView() {
       setVRActive(false);
       setVRInfo(VR_INFO_IDLE);
     };
-  }, [services]);
+  }, [services, role, attempt]);
+
+  useEffect(() => {
+    if (activeRef.current === active) return;
+    activeRef.current = active;
+    if (viewerRef.current) viewerRef.current.setShown(active);
+    else if (active) setAttempt((count) => count + 1);
+    if (active) return;
+    setLightOpen(false);
+    setPhotoOpen(false);
+  }, [active]);
 
   // VR button only when the browser finds a headset (checked again when one is plugged in or out)
   useEffect(() => {
@@ -130,7 +152,7 @@ export function Viewer3DView() {
     const compact = window.matchMedia(COMPACT_QUERY).matches || window.matchMedia('(pointer: coarse)').matches;
     const size = photoSize(format, container.clientWidth, container.clientHeight, compact);
     // Phones and tablets (also an iPad with a trackpad) reload the page when a photo needs too much memory
-    const lowMemory = compact || window.matchMedia('(any-pointer: coarse)').matches;
+    const lowMemory = compact || isHandheld();
     // The busy line and "wird berechnet" show before the (blocking) render starts
     return services.editor.busy.run(() => viewer.capturePhoto({ ...size, lowMemory }));
   }, [services]);
@@ -146,10 +168,8 @@ export function Viewer3DView() {
     viewerRef.current?.startWalk(touch);
   };
 
-  return (
-    <div className={`viewer3d${walk.active || vrActive ? ' walking' : ''}`} data-tour="view3d">
-      <div ref={containerRef} className="viewer3d-canvas" />
-
+  const overlays = active && (
+    <>
       {loading && viewMode === '3d' && !vrActive && (
         <VisitLoading
           {...loading}
@@ -251,7 +271,7 @@ export function Viewer3DView() {
         </div>
       )}
 
-      {photoOpen && <PhotoDialog trace={viewMode==='3d' && !window.matchMedia('(any-pointer: coarse)').matches && !isStandaloneHeadset(navigator.userAgent) ? trace : undefined} capture={capture} onClose={closePhoto} />}
+      {photoOpen && <PhotoDialog trace={viewMode==='3d' && !isHandheld() ? trace : undefined} capture={capture} onClose={closePhoto} />}
 
       {/* In "3D" alone the plan with its floor bar is hidden: offer the floors here (Phase 8) */}
       {!walk.active && !vrActive && viewMode === '3d' && <FloorBar readOnly />}
@@ -431,6 +451,13 @@ export function Viewer3DView() {
           </button>
         </>
       )}
+    </>
+  );
+
+  return (
+    <div className={`viewer3d${walk.active || vrActive ? ' walking' : ''}${active ? '' : ` waiting ${role}`}`} data-tour="view3d" aria-hidden={!active}>
+      <div ref={containerRef} className="viewer3d-canvas" />
+      {overlays}
     </div>
   );
 }

@@ -314,7 +314,7 @@ function baseModel(item: CatalogItem, parts: readonly Part[], visit: boolean, fi
     if (id === 'dining-table' && !item.design?.legs && (style === 'loft' || style === 'atelier')) return table(style, fine);
   }
   if (id === 'chair' && item.design?.legs) return parts;
-  const profile = frontProfile(item.design) ?? (id === 'kitchen-island' && item.design?.handles ? 'fluted' : undefined);
+  const profile = frontProfile(item.design);
   const render = (pieces: readonly Part[]) => (visit ? modelParts(item, pieces, fine) : pieces);
   if (!profile) return render(parts);
   const fronts = parts.filter((p) => isFront(item, p));

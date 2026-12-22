@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PUBLIC_FILES, serviceWorkerSource } from '../../serviceWorkerPlugin';
+import { PUBLIC_FILES, serviceWorkerPlugin, serviceWorkerSource } from '../../serviceWorkerPlugin';
 
 describe('service worker', () => {
   it('precaches the given files with relative paths and a versioned cache', () => {
@@ -20,6 +20,18 @@ describe('service worker', () => {
     expect(beta).toContain("const TEXTURE_CACHE = 'hausplanerBeta-textures-v1'");
     expect(beta).not.toContain("k.startsWith('hausplaner-')");
     expect(beta).toContain('cacheName: store');
+  });
+
+  it('stores the code of the path-traced photo too, so that it works offline and after an update', () => {
+    let source = '';
+    const plugin = serviceWorkerPlugin(true);
+    const generate = plugin.generateBundle as unknown as (options: object, bundle: object) => void;
+    generate.call({ emitFile: (file: { source: string }) => (source = file.source) } as never, {}, {
+      'assets/index-a.js': {}, 'assets/architecturePhoto-b.js': {}, 'assets/index-a.js.map': {},
+    });
+    expect(source).toContain('"./assets/architecturePhoto-b.js"');
+    expect(source).not.toContain('.map"');
+    expect(source).toContain('"./beta.webmanifest"');
   });
 
   it('lists every icon the manifest needs', () => {

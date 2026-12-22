@@ -5,7 +5,7 @@ import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockCont
 import type { Floor, Project } from '../../model/types';
 import { labelPoint, pointInPolygon, polygonArea } from '../../utils/geometry';
 import type { Vec2 } from '../../utils/vec2';
-import { DoorStates, ensureDoorStart, nearbyDoorObstacles, targetDoor } from './doors';
+import { DoorStates, doorAhead, ensureDoorStart, nearbyDoorObstacles, targetDoor } from './doors';
 import { FoldStates, foldableObstacles, targetFoldable } from './folding';
 import {
   type BodyState,
@@ -434,7 +434,7 @@ export class WalkMode {
   private updateDoorStatus(): void {
     const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
     const { position, feet } = this.body;
-    const pane = this.sitting ? null : this.windows?.target(this.camera);
+    const pane = this.sitting ? null : this.windows?.target(this.camera, (ray) => doorAhead(this.doors, this.doorStates, ray));
     const side = pane?.side ?? null;
     this.targetedDoor = this.sitting ? null : pane?.id ?? targetDoor(this.doors, this.doorStates, position, feet, yaw)?.layout.openingId ?? null;
     this.targetedTable = this.sitting || this.targetedDoor ? null : targetFoldable(this.foldables, this.foldStates, position, feet, yaw);

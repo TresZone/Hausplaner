@@ -1,7 +1,7 @@
 import { toilet } from './sanitary';
 import { accentCushion } from './upholstery';
 import { botanical } from './botanicals';
-import { joinery, cabinetFinish } from './joinery';
+import { joinery } from './joinery';
 import { C, box, cyl, disc, rbox } from '../catalog/parts';
 import type { CatalogItem, Part } from '../catalog/types';
 import { seating, type ModelPart } from './seating';
@@ -170,7 +170,7 @@ export function modelParts(item: CatalogItem, parts: readonly Part[], fine: bool
   const side = item.id.includes('|mirrored') ? -1 : 1;
   const id = item.id.split(/[|+@]/)[0]!;
   if (id === 'toilet-wall' || id === 'toilet') return toilet(id === 'toilet-wall', fine);
-  const customItem = botanical(id,parts,fine) ?? joinery(id,parts,fine);
+  const customItem = botanical(id,parts,fine) ?? joinery(id,parts,fine,!!item.design?.style);
   if (customItem) return customItem;
   if (id === 'boxspring-bed' || id === 'double-bed') {
     // Keep the existing runner, quilt and tailored sleeping pillows.
@@ -194,7 +194,7 @@ export function modelParts(item: CatalogItem, parts: readonly Part[], fine: bool
   const factor = anchor ? anchor.h / 20.4 : 1;
   return parts.flatMap((original): ModelPart[] => {
     const p = factor === 1 ? original : { ...original, z: original.z / factor, h: original.h / factor };
-    const custom = cabinetFinish(id,p) ?? details(id, p, fine, side) ?? fittings(id, p, fine, side) ?? seating(id, p, fine, side);
+    const custom = details(id, p, fine, side) ?? fittings(id, p, fine, side) ?? seating(id, p, fine, side);
     if (custom)
       return factor === 1
         ? custom

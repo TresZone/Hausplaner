@@ -131,23 +131,11 @@ function picture(): ModelPart[] {
   ];
 }
 
-const cabinetIds = new Set(['kitchen-base','kitchen-drawers','kitchen-sink','dishwasher','wall-cabinet','kitchen-row','tall-oven']);
-export function joinery(id: string, parts: readonly Part[], fine: boolean): ModelPart[] | undefined {
+/** Detailed models that replace a whole catalogue item. `styled`: the item carries one of the design collections. */
+export function joinery(id: string, parts: readonly Part[], fine: boolean, styled = false): ModelPart[] | undefined {
   if (id==='picture') return picture();
   if (id==='chair') return wishbone(fine);
   if (id==='pendant-lamp') return pendant(fine);
-  if (id==='kitchen-island') return parts.flatMap(p=>island(p,fine));
-}
-
-export function cabinetFinish(id: string,p: Part): ModelPart[] | undefined {
-  if (!cabinetIds.has(id)) return;
-  if (p.color===C.chrome && p.d===2 && p.shape==='box' && p.h===1.5) {
-    return [{...p,color:bronze,finish:'chrome',radius:.33}];
-  }
-  if (p.color!==C.offWhite || p.shape!=='box' || p.d!==2) return;
-  const veneer = id==='wall-cabinet'||id==='tall-oven'||(id==='kitchen-row'&&p.z>=140);
-  return [
-    {...p,color:veneer?ash:'#b9ad9b',finish:veneer?'wood':'lacquer',radius:.31},
-    box(p.x,p.y-.72,p.z-.32,p.w+.59,.15,p.h+.64,reveal,{sharp:true}),
-  ];
+  // Without a design the island keeps its catalogue colours, like every other kitchen unit.
+  if (id==='kitchen-island' && styled) return parts.flatMap(p=>island(p,fine));
 }

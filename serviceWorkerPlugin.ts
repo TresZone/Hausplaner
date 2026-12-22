@@ -21,7 +21,7 @@ export function serviceWorkerPlugin(beta = false): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const files = new Set<string>(['./', 'index.html']);
-      for (const name of Object.keys(bundle)) if (!name.endsWith('.map') && !name.includes('architecturePhoto-')) files.add(name);
+      for (const name of Object.keys(bundle)) if (!name.endsWith('.map')) files.add(name);
       for (const file of PUBLIC_FILES) files.add(beta && file === 'manifest.webmanifest' ? 'beta.webmanifest' : file);
       const version = new Date().toISOString();
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: serviceWorkerSource([...files], version, beta) });

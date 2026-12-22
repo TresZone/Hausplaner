@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { designItem } from '../catalog/design';
 import { findCatalogItem } from '../catalog/catalog';
 import { createPlacedObject } from '../catalog/placement';
 import { createEmptyProject, createOpening, createWall } from '../model/factory';
@@ -74,7 +75,7 @@ describe('Interior visit', () => {
   });
 
   it('uses an indexed front with more than a single flat face per rib', () => {
-    const item=findCatalogItem('kitchen-island');
+    const item=designItem(findCatalogItem('kitchen-island'),{style:'atelier'});
     const fronts=modelParts(item,visitParts(item),true).filter(p=>p.mesh);
     expect(fronts).toHaveLength(5);
     for(const part of fronts){

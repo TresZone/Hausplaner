@@ -49,16 +49,18 @@ function showLighting(floor: Floor): Floor {
     objects: floor.objects.map((o) => {
       switch (o.catalogId) {
         case 'wall-cabinet':
-          return { ...o, indirect: { task: neutral } };
+          return { ...o, design: { upper: 'walnut', trim: 'black' }, indirect: { task: neutral } };
         case 'tall-oven':
-          return { ...o, indirect: { base: warm } };
+          return { ...o, design: { body: 'walnut', trim: 'black' }, indirect: { base: warm } };
+        case 'stove':
+          return { ...o, design: { splash: 'marble' }, indirect: { base: warm } };
         case 'kitchen-base':
         case 'kitchen-sink':
-        case 'stove':
         case 'kitchen-drawers':
         case 'dishwasher':
-          return { ...o, design: { splash: 'marble' }, indirect: { base: warm } };
+          return { ...o, design: { body: 'sand', trim: 'black', splash: 'marble' }, indirect: { base: warm } };
         case 'kitchen-island':
+          return { ...o, design: { style: 'atelier', trim: 'black' }, indirect: { base: warm } };
         case 'boxspring-bed':
           return { ...o, indirect: { base: warm } };
         case 'mirror-cabinet':

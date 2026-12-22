@@ -4,30 +4,11 @@ import type { FloorLamp } from './lampChoice';
 import type { Floor } from '../model/types';
 import { pointInPolygon } from '../utils/geometry';
 import * as THREE from 'three';
+import { AwakeTimer, waitForGPU } from './gpuFence';
 import { filterPhoto } from './photoFilter';
 import { GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-// Limit GPU queue depth. Counting only submitted frames can report 100 % while
-// a slow device is still rendering the very first samples and cannot cancel.
-async function waitForGPU(gl: WebGL2RenderingContext, signal: AbortSignal, firstBatch: boolean) {
-  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-  if (!sync) throw Error('GPU nicht verfügbar.');
-  gl.flush();
-  const start = performance.now();
-  try {
-    while (true) {
-      signal.throwIfAborted();
-      const state = gl.clientWaitSync(sync, 0, 0);
-      if (state === gl.WAIT_FAILED || performance.now() - start > (firstBatch ? 150000 : 90000)) throw Error('GPU-Zeitlimit erreicht.');
-      if (state !== gl.TIMEOUT_EXPIRED) return;
-      await frame();
-    }
-  } finally {
-    gl.deleteSync(sync);
-  }
-}
 
 /** The live viewer draws a few thousand instances in one patch. Keep that
  * patch as one mesh for path tracing too, baking its instance colours and
@@ -320,17 +301,18 @@ export async function renderArchitecture(
     let completed = 0;
     tracer.setScene(scene, lens);
     onProgress(5);
-    const start = performance.now();
+    const compiling = new AwakeTimer();
     while (tracer.samples < samples) {
       await frame();
       signal.throwIfAborted();
       tracer.renderSample();
-      if (shaderError || renderer.getContext().isContextLost() || (!tracer.samples && performance.now() - start > 60000)) {
+      const waited = compiling.tick();
+      if (shaderError || renderer.getContext().isContextLost() || (!tracer.samples && waited > 60000)) {
         throw Error('Path Tracing auf diesem Gerät nicht verfügbar.');
       }
       if (tracer.samples >= completed + 3 || tracer.samples >= samples) {
         // The first fence also waits for shader compilation.
-        await waitForGPU(gl, signal, completed === 0);
+        await waitForGPU(gl, signal, completed === 0 ? 150000 : 90000);
         completed = tracer.samples;
         onProgress(Math.min(98, 5 + Math.floor((93 * completed) / samples)));
       }

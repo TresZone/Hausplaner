@@ -2,7 +2,7 @@
 
 [Beta öffnen](https://treszone.github.io/Hausplaner/beta/)
 
-Deine bestehenden Pläne behalten ihr bisheriges Aussehen. Du kannst im Plan einzelne Möbel, mehrere zusammen oder eine ganze Küche gestalten. In der geteilten Ansicht siehst du die Wirkung direkt im Raum.
+Möbel ohne Design zeigen in Plan und 3D dieselben Katalogfarben. Das gilt auch für alle Küchenschränke, sodass eine Zeile einheitlich aussieht. Das neu geladene Beispielhaus hat fertig gestaltete Küchenschränke. Du kannst im Plan einzelne Möbel, mehrere zusammen oder eine ganze Küche gestalten. In der geteilten Ansicht siehst du die Wirkung direkt im Raum.
 
 | Vorlage | Küche | Polster und Textilien |
 | --- | --- | --- |

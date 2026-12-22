@@ -92,6 +92,8 @@ export const LANDSCAPE_PHONE_QUERY = '(max-height: 500px) and (orientation: land
 export interface ViewPreferences {
   readonly renderMode: RenderMode;
   readonly renderQuality: QualitySetting;
+  /** Quality chosen in the visit ("3D"); missing: the visit follows the planner's. */
+  readonly visitQuality?: QualitySetting;
   readonly timeOfDay: number;
   readonly lampMode: LampMode;
   /** Aerial photo under the plan and on the 3D ground (online projects with a real plot). */
@@ -100,14 +102,16 @@ export interface ViewPreferences {
 
 const VIEW_KEY = 'hausplaner.view3d';
 
+const isQualitySetting = (value: unknown): value is QualitySetting =>
+  value === 'auto' || value === 'low' || value === 'medium' || value === 'high';
+
 export function loadViewPreferences(): Partial<ViewPreferences> {
   try {
     const data = JSON.parse(read(VIEW_KEY) ?? '{}') as Record<string, unknown>;
     const result: { -readonly [K in keyof ViewPreferences]?: ViewPreferences[K] } = {};
     if (data.renderMode === 'planning' || data.renderMode === 'realistic') result.renderMode = data.renderMode;
-    if (data.renderQuality === 'auto' || data.renderQuality === 'low' || data.renderQuality === 'medium' || data.renderQuality === 'high') {
-      result.renderQuality = data.renderQuality;
-    }
+    if (isQualitySetting(data.renderQuality)) result.renderQuality = data.renderQuality;
+    if (isQualitySetting(data.visitQuality)) result.visitQuality = data.visitQuality;
     if (typeof data.timeOfDay === 'number' && data.timeOfDay >= 0 && data.timeOfDay <= 24) result.timeOfDay = data.timeOfDay;
     if (data.lampMode === 'auto' || data.lampMode === 'on' || data.lampMode === 'off') result.lampMode = data.lampMode;
     if (typeof data.showAerial === 'boolean') result.showAerial = data.showAerial;

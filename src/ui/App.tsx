@@ -9,7 +9,9 @@ import { createEmptyProject } from '../model/factory';
 import { ProjectStore } from '../model/projectStore';
 import { useStore } from '../utils/store';
 import { Viewer3DView } from '../viewer3d/Viewer3DView';
-import { AppContext } from './AppContext';
+import { canPrepareVisit } from '../viewer3d/viewServices';
+import { isHandheld } from '../utils/device';
+import { AppContext, useServices } from './AppContext';
 import { BusyBar } from './BusyBar';
 import { FileReadySheet } from './FileReadySheet';
 import { useEntrance, useExitTransition, WELCOME_EXIT_MS } from './motion';
@@ -125,12 +127,11 @@ export function App({ updates }: { updates: UpdateService }) {
   useEffect(() => {
     let previous = '';
     return services.editor.subscribe(() => {
-      if (services.editor.get().viewMode === '3d') return;
-      const { renderMode, renderQuality, timeOfDay, lampMode, showAerial } = services.editor.get();
-      const key = `${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}|${showAerial}`;
+      const preferences = services.editor.viewPreferences;
+      const key = JSON.stringify(preferences);
       if (key === previous) return;
       previous = key;
-      saveViewPreferences({ renderMode, renderQuality, timeOfDay, lampMode, showAerial });
+      saveViewPreferences(preferences);
     });
   }, [services]);
   const closeWelcome = useCallback(() => {
@@ -262,6 +263,43 @@ export function App({ updates }: { updates: UpdateService }) {
   );
 }
 
+const VISIT_START_DELAY_MS = 1500;
+
+/**
+ * The 3D views. Phones, tablets and small PCs have one, which is the split view or the visit. Other PCs keep
+ * a visit of its own ready behind the plan, so the tab "3D" opens without waiting.
+ */
+function Views3D() {
+  const { editor } = useServices();
+  const viewMode = useStore(editor, (s) => s.viewMode);
+  const [prepared] = useState(() =>
+    canPrepareVisit({
+      handheld: isHandheld(),
+      memory: (navigator as { deviceMemory?: number }).deviceMemory,
+      cores: navigator.hardwareConcurrency,
+      mode: import.meta.env.MODE,
+    }),
+  );
+  const [visitWanted, setVisitWanted] = useState(false);
+  useEffect(() => {
+    if (!prepared || visitWanted) return;
+    if (viewMode === '3d') {
+      setVisitWanted(true);
+      return;
+    }
+    // The start of the app comes first
+    const timer = setTimeout(() => setVisitWanted(true), VISIT_START_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [prepared, visitWanted, viewMode]);
+  if (!prepared) return viewMode === '2d' ? null : <Viewer3DView />;
+  return (
+    <>
+      {(viewMode === 'split' || (viewMode === '3d' && editor.visitOrigin === 'split')) && <Viewer3DView key="planner" role="planner" />}
+      {(visitWanted || viewMode === '3d') && <Viewer3DView key="visit" role="visit" />}
+    </>
+  );
+}
+
 function Workspace({ services, compact, children }: { services: EditorServices; compact: boolean; children: React.ReactNode }) {
   const viewMode = useStore(services.editor, (s) => s.viewMode);
   const tool = useStore(services.editor, (s) => s.tool);
@@ -275,7 +313,7 @@ function Workspace({ services, compact, children }: { services: EditorServices; 
       <div className="views">
         <BusyBar busy={services.editor.busy} />
         <Editor2D />
-        {viewMode !== '2d' && <Viewer3DView />}
+        <Views3D />
         {viewMode !== '3d' && <div className="overlay-top">{children}</div>}
       </div>
     </main>

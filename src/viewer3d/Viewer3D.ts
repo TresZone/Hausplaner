@@ -1,10 +1,12 @@
 import { trimGeometry } from './trim';
 import { RoomLight } from './roomLight';
 import { prepareVisitLight } from './visitLight';
-import { DesktopWalkFrames, visitTextures } from './visitPreparation';
+import { DesktopResolution, DesktopWalkFrames, FULL_SHARPNESS, visitTextures } from './visitPreparation';
 import { mountedLights } from './accentLines';
 import { CLOSE_NEAR, orbitNear } from './depthRange';
 import * as THREE from 'three';
+import { isHandheld } from '../utils/device';
+import { QuietTime } from '../utils/quiet';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { type EditorServices, activeFloor, snapObjectTo } from '../editor2d/actions';
 import { updateObjects } from '../model/commands';
@@ -22,6 +24,7 @@ import { createMaterials, disposeMaterials, groundSurface, type Materials } from
 import { SPECIAL_MATERIALS } from '../catalog/materials';
 import { SceneLighting } from './lighting';
 import { CM } from './meshBuilder';
+import { SolidSurfaces } from './solidFirst';
 import { MobileVisibility } from './mobileVisibility';
 import { MobileFrames, mobileRatio } from './mobileView';
 import { MobilePost } from './mobilePost';
@@ -137,6 +140,17 @@ const CONTEXT_RESTORE_TIMEOUT_MS = 5000;
  * e.g. while furniture is dragged. Lamp shadows render the scene six times each, so this keeps dragging smooth.
  */
 const SHADOW_INTERVAL_MS = 120;
+
+/** Preparing a hidden visit: how long the user must pause (ms) before it starts, after later changes, and between its steps. */
+const PREPARE_QUIET_MS = { first: 2500, again: 6000, step: 700 } as const;
+const PREPARE_POLL_MS = 400;
+
+export interface ViewerOptions {
+  /** Starts out of sight (see setShown). */
+  readonly hidden?: boolean;
+  /** Keep the scene ready while hidden, whenever the user pauses. */
+  readonly prepare?: boolean;
+}
 /** Frames to wait before a slow update, so the busy line is drawn before the page blocks for a moment. */
 const SLOW_UPDATE_PAINT_FRAMES = PAINT_FRAMES;
 /** Textures are made in many small steps; show the busy line only when that takes longer than this (ms). */
@@ -255,8 +269,10 @@ export class Viewer3D {
   private post: PostProcessing | MobilePost | null = null;
   private readonly mobileFrames = new MobileFrames();
   private readonly desktopFrames = new DesktopWalkFrames();
+  private readonly resolution = new DesktopResolution();
   private appliedUltra = false;
   private readonly visibility = new MobileVisibility();
+  private readonly solids = new SolidSurfaces();
   private get desktopVisit(): boolean {
     return this.presentation && !this.lowMemoryDevice && !this.photo && !this.vr.isActive;
   }
@@ -277,7 +293,7 @@ export class Viewer3D {
   /** Light sources of the lamps nearest to the viewer (see lampChoice.ts), kept apart from the cached floors. */
   private lampGroup: THREE.Group | null = null;
   /** Phones and tablets: little graphics memory for lamp shadows (see LOW_MEMORY_MAX_LAMPS). */
-  private readonly lowMemoryDevice = isStandaloneHeadset(navigator.userAgent) || window.matchMedia('(any-pointer: coarse)').matches;
+  private readonly lowMemoryDevice = isHandheld();
   /** The light of each chosen lamp (by lampKey) and the layer of its shade cap; kept while the lamp stays chosen. */
   private lampHolders = new Map<string, { holder: THREE.Group; layer: number }>();
   private lampKey = '';
@@ -377,6 +393,14 @@ export class Viewer3D {
   /** Press on empty space: a click without dragging clears the selection. */
   private emptyPress: { readonly pointerId: number; readonly x: number; readonly y: number } | null = null;
   private dragCounter = 0;
+  private shown = true;
+  /** Only for a visit that is prepared while hidden. */
+  private quiet: QuietTime | null = null;
+  private prepareTimer: ReturnType<typeof setTimeout> | null = null;
+  private preparedOnce = false;
+  /** Look or time of day changed while hidden; the plan changed since the scene was built. */
+  private settingsStale = false;
+  private modelStale = true;
 
   constructor(
     private readonly container: HTMLElement,
@@ -385,7 +409,10 @@ export class Viewer3D {
     private readonly onVRStatus: (active: boolean) => void = () => undefined,
     private readonly onVRInfo: (info: VRInfo) => void = () => undefined,
     private readonly onProgress: (progress: {percent:number; label:string} | null) => void = () => undefined,
+    options: ViewerOptions = {},
   ) {
+    this.shown = !options.hidden;
+    if (options.prepare) this.quiet = new QuietTime(window);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     // VR (WebXR): only used once a session starts; until then rendering is unchanged
     this.renderer.xr.enabled = true;
@@ -476,10 +503,11 @@ export class Viewer3D {
     this.applyViewSettings(true);
     this.shownProjectId = services.project.project.id;
     // Test hook for automated screenshots (open the app with #debug3d)
-    if (window.location.hash === '#debug3d') (window as unknown as { viewer3d?: Viewer3D }).viewer3d = this;
+    if (this.shown && window.location.hash === '#debug3d') (window as unknown as { viewer3d?: Viewer3D }).viewer3d = this;
 
     this.cleanups.push(
       services.project.subscribe(() => {
+        this.modelStale = true;
         // Another house was opened: building it takes a moment
         if (services.project.project.id !== this.shownProjectId) {
           this.shownProjectId = services.project.project.id;
@@ -494,7 +522,11 @@ export class Viewer3D {
         const key = this.settingsKey();
         if (key !== previousSettings) {
           previousSettings = key;
-          this.applyViewSettings(false);
+          if (this.shown) this.applyViewSettings(false);
+          else {
+            this.settingsStale = true;
+            this.requestRender();
+          }
         }
       }),
     );
@@ -531,7 +563,68 @@ export class Viewer3D {
     this.onResize();
   }
 
+  /**
+   * Hides or shows the viewer while it stays alive. Hidden it draws nothing; a visit that is prepared gets
+   * its rooms, light and shaders ready in the pauses of the user, so that opening "3D" shows it at once.
+   */
+  setShown(shown: boolean): void {
+    if (shown === this.shown) return;
+    if (!shown) {
+      if (this.vr.isActive) this.stopVR();
+      if (this.walk.isActive) this.stopWalk();
+    }
+    this.shown = shown;
+    if (this.frameHandle !== null) cancelAnimationFrame(this.frameHandle);
+    this.frameHandle = null;
+    this.stopPreparing();
+    this.resolution.reset();
+    if (!shown) {
+      this.requestRender();
+      return;
+    }
+    if (window.location.hash === '#debug3d') (window as unknown as { viewer3d?: Viewer3D }).viewer3d = this;
+    if (this.settingsStale) this.applyStaleSettings();
+    if (this.presentation && this.needsRebuild && this.modelStale) this.loading ??= { percent: 5 };
+    if (this.loading) this.notifyProgress(this.loading.percent, 'Haus und Grundstück');
+    this.timer.update();
+    this.requestRender();
+  }
+
+  private applyStaleSettings(): void {
+    this.settingsStale = false;
+    this.applyViewSettings(false);
+    // Another look or quality builds everything again: worth the loading screen, like a change of the plan
+    if (this.needsRebuild) this.modelStale = true;
+  }
+
+  private stopPreparing(): void {
+    if (this.prepareTimer !== null) clearTimeout(this.prepareTimer);
+    this.prepareTimer = null;
+  }
+
+  /** The next step of the hidden preparation, as soon as the user pauses. */
+  private prepareSoon(): void {
+    const { quiet } = this;
+    if (!quiet || this.prepareTimer !== null) return;
+    const running = !this.needsRebuild && !!(this.loading?.steps || this.loading?.frame);
+    this.prepareTimer = setTimeout(() => {
+      this.prepareTimer = null;
+      if (this.contextLost) return;
+      const pause = running && !this.needsRebuild ? PREPARE_QUIET_MS.step
+        : this.preparedOnce ? PREPARE_QUIET_MS.again : PREPARE_QUIET_MS.first;
+      if (document.visibilityState !== 'visible' || quiet.elapsed < pause) {
+        this.prepareSoon();
+        return;
+      }
+      if (this.settingsStale) this.applyStaleSettings();
+      if (this.needsRebuild && this.modelStale) this.loading ??= { percent: 5 };
+      this.renderFrame();
+    }, running && quiet.elapsed > PREPARE_QUIET_MS.step ? 0 : PREPARE_POLL_MS);
+  }
+
   dispose(): void {
+    this.stopPreparing();
+    this.quiet?.dispose();
     this.cancelVisitWork();
     this.busyEnd?.();
     this.textureBusyEnd?.();
@@ -556,6 +649,7 @@ export class Viewer3D {
     this.textures.dispose();
     this.horizon.dispose();
     this.cover.dispose();
+    this.solids.dispose();
     this.lighting.dispose();
     this.post?.dispose();
     this.realisticGround?.dispose();
@@ -1441,6 +1535,7 @@ export class Viewer3D {
       this.post.dispose();
       this.post = null;
     }
+    this.resolution.reset();
     if (this.width > 0) this.resizeTargets();
     return rebuildAll;
   }
@@ -1550,11 +1645,19 @@ export class Viewer3D {
     this.walk.fitFov();
     // e.g. switching from "Beides" to "3D": keep the whole house in view unless the user moved the camera
     if (!this.cameraTouched && this.fittedProjectId !== null && !this.walk.isActive) this.resetCamera();
-    this.requestRender();
+    // A prepared visit comes into view with another size: draw at once, or it would flash empty for a moment
+    if (this.quiet && this.shown && !this.loading && !this.needsRebuild && !this.renderer.xr.isPresenting) {
+      this.viewDirty = true;
+      this.renderFrame();
+    } else this.requestRender();
   }
 
   private requestRender(dirty = true): void {
     if (dirty) this.viewDirty = true;
+    if (!this.shown) {
+      this.prepareSoon();
+      return;
+    }
     // In VR the headset asks for every frame itself
     if (this.frameHandle !== null || this.renderer.xr.isPresenting) return;
     this.frameHandle = requestAnimationFrame(() => {
@@ -1573,6 +1676,7 @@ export class Viewer3D {
     this.shadowsDirty = true;
     this.lampShadowsDirty = true;
     this.needsRebuild = false;
+    this.modelStale = false;
     if (this.content) this.scene.remove(this.content);
     // The project as shown: garden furniture stands on the slope (see terrainScene.ts)
     const model = this.services.project.project;
@@ -1745,6 +1849,8 @@ export class Viewer3D {
     this.windows.collect(content, this.doorStates);
     if (this.mobileVisit || this.desktopVisit) this.visibility.collect(content, floors);
     else this.visibility.clear();
+    if (this.desktopVisit) this.solids.collect(content);
+    else this.solids.clear();
     this.doorPivots = [];
     this.garageDoors = [];
     this.foldRigs = [];
@@ -2010,14 +2116,18 @@ export class Viewer3D {
   private finishVisit(): void {
     this.cancelVisitWork();
     this.loading = null;
-    this.notifyProgress(100, '3D-Ansicht');
+    this.preparedOnce = true;
+    // Finished out of sight: no loading screen to lift later
+    if (this.shown) this.notifyProgress(100, '3D-Ansicht');
+    else this.onProgress(null);
   }
 
   /** Prepare the first realistic view and upgrades to Ultra. Keep the planner and VR synchronous. */
   private *prepareVisit(): Generator<number> {
     yield* this.buildScene(true);
     yield 63;
-    const upload = this.premium;
+    // Out of sight there is time to hand over every texture bit by bit, so the first picture does not block
+    const upload = this.premium || !this.shown;
     let total = this.textures.pending;
     while (this.textures.pending) {
       total = Math.max(total, this.textures.pending);
@@ -2120,7 +2230,12 @@ export class Viewer3D {
       this.controls.update();
     }
     this.followLamps();
-    if (this.desktopVisit && this.walk.isActive && !this.desktopFrames.update(this.camera,
+    if (this.desktopVisit && !this.loading) {
+      if (this.resolution.update(this.camera, performance.now())) this.viewDirty = true;
+      // Come back for the sharp picture at rest
+      if (this.resolution.moving && !this.walk.isActive) this.requestRender(false);
+    }
+    if (this.desktopVisit && !this.desktopFrames.update(this.camera,
       this.viewDirty || this.lightDirty || this.shadowsDirty || this.renderer.shadowMap.needsUpdate || !!this.loading)) {
       this.updateBusy();
       return;
@@ -2155,7 +2270,7 @@ export class Viewer3D {
     }
     // In Auto mode, give dynamic resolution first chance to recover the
     // frame rate. A single high resolution still is not a slow walking frame.
-    if (!this.mobileVisit || this.mobileFrames.phase === 'limited') this.trackFrameTime();
+    if (this.mobileVisit ? this.mobileFrames.phase === 'limited' : !this.desktopVisit || this.resolution.exhausted) this.trackFrameTime();
   }
 
   private draw(): void {
@@ -2196,11 +2311,19 @@ export class Viewer3D {
     } else if (this.mode === 'realistic' && this.post) {
       this.lighting.updateEnvironment();
       this.updateMirrors();
+      if (this.post instanceof PostProcessing) {
+        this.post.solids = this.desktopVisit ? this.solids : null;
+        this.post.setSharpness(this.sharpness);
+      }
       // The light's camera needs all potential casters when refreshing shadows.
       if (!this.renderer.shadowMap.needsUpdate && (this.mobileVisit || this.desktopVisit)) {
         this.visibility.render(this.scene, this.camera, () => this.post!.render(), this.desktopVisit ? this.cover.root : undefined);
       } else this.post.render();
     } else this.renderer.render(this.scene, this.camera);
+  }
+
+  private get sharpness() {
+    return this.desktopVisit ? this.resolution.current : FULL_SHARPNESS;
   }
 
   /** Chooses the mirrors that reflect in this frame: the nearest ones in view, as many as the quality allows. */
@@ -2214,6 +2337,8 @@ export class Viewer3D {
       const ratio = mobileRatio(this.qualityLevel, 'moving', this.renderer.getPixelRatio(), this.width, this.height);
       this.drawingSize.set(this.width * ratio, this.height * ratio);
     }
+    // While the view moves with fewer pixels, its reflections need no more either
+    this.drawingSize.multiplyScalar(this.sharpness.picture);
     this.mirrors.update(this.camera, {
       count, appliances: this.presentation && !this.lowMemoryDevice && !compact,
       glazing: this.presentation && !this.lowMemoryDevice && this.qualityLevel === 'high',

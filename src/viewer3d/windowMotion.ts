@@ -155,10 +155,11 @@ export class WindowMotion {
     return this.sight.intersectObjects(this.walls, false).length ? null : best;
   }
 
-  target(camera: THREE.Camera) {
+  /** The casement the camera looks at within reach; `limit` gives how far the view is free (doors in front). */
+  target(camera: THREE.Camera, limit: (ray: THREE.Ray) => number = () => Infinity) {
     camera.getWorldPosition(this.ray.origin);
     camera.getWorldDirection(this.ray.direction);
-    return this.pick(this.ray, 2.1);
+    return this.pick(this.ray, Math.min(2.1, limit(this.ray)));
   }
 
   obstacles() {

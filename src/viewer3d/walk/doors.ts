@@ -1,3 +1,4 @@
+import type { Ray } from 'three';
 import { DOOR_OPEN_ANGLE, type DoorLayout, doorLeafFootprint, doorMovesSlowly, doorStartsOpen, isMovingHolderStyle } from '../../catalog/doors';
 import { projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, scale } from '../../utils/vec2';
@@ -139,6 +140,27 @@ export function targetDoor(
     }
   }
   return best;
+}
+
+/**
+ * How far (m) the view ray gets before it crosses a doorway or a door leaf (Infinity: no door ahead).
+ * Whatever lies behind, e.g. a window, is not what the player means.
+ */
+export function doorAhead(doors: readonly WalkDoor[], states: DoorStates, { origin, direction }: Ray): number {
+  let nearest = Infinity;
+  for (const door of doors) {
+    for (const [a, b] of doorSegments(door, states.angle(door.layout.openingId))) {
+      const edge = { x: b.x - a.x, y: b.y - a.y };
+      const determinant = edge.x * direction.z - edge.y * direction.x;
+      if (Math.abs(determinant) < 1e-9) continue;
+      const dx = a.x - origin.x, dy = a.y - origin.z;
+      const distance = (edge.x * dy - edge.y * dx) / determinant;
+      const along = (direction.x * dy - direction.z * dx) / determinant;
+      const height = origin.y + direction.y * distance - door.base;
+      if (distance > 0 && along >= 0 && along <= 1 && height >= 0 && height <= door.layout.openingHeight / 100) nearest = Math.min(nearest, distance);
+    }
+  }
+  return nearest;
 }
 
 /**

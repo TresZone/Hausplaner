@@ -78,11 +78,12 @@ describe('Reusable designs and independent details', () => {
     const wall = activeFloor(s).objects.find((o) => o.catalogId === 'wall-cabinet')!;
     const ids = [base.id, wall.id];
     const current = (id: string) => activeFloor(s).objects.find((o) => o.id === id)!.design;
-    setFurnitureDesign(s, ids, { body: 'walnut' });
-    expect(current(wall.id)).toBeUndefined();
+    const before = current(wall.id);
+    setFurnitureDesign(s, ids, { body: 'pine' });
+    expect(current(wall.id)).toEqual(before);
     setFurnitureDesign(s, ids, { upper: 'sage' });
-    expect(current(wall.id)).toEqual({ upper: 'sage' });
-    expect(current(base.id)?.body).toBe('walnut');
+    expect(current(wall.id)).toEqual({ ...before, upper: 'sage' });
+    expect(current(base.id)?.body).toBe('pine');
     expect(current(base.id)?.upper).toBeUndefined();
   });
   it('keeps upper and lower doors distinct even in one compact fitted kitchen', () => {
@@ -110,7 +111,8 @@ describe('Reusable designs and independent details', () => {
     const row = geometry('kitchen-row', { handles: 'push' });
     // Standard fridge pulls become round rails with separate mounts in the visit.
     expect(row.filter((p) => p.x === -144 && p.w === 1.18).map((p) => p.h)).toEqual([50, 30]);
-    expect(row.filter((p) => p.pull).map((p) => p.x)).toEqual([80]);
+    expect(row.filter((p) => p.x === 80 && p.w === 1.18).map((p) => p.h)).toEqual([44]);
+    expect(row.some((p) => p.pull)).toBe(false);
     const c = objectItem(piece('kitchen-base', { design: { handles: 'push' } }));
     expect(planParts(c).some((p) => p.pull)).toBe(false);
     for (const handles of ['button', 'rail', 'bridge'] as const) {

@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { SolidFirstRenderPass, type SolidSurfaces } from './solidFirst';
+import { FULL_SHARPNESS, type Sharpness } from './visitPreparation';
 
 /** Only very bright spots glow: lit lamp shades, not the daylight sky through windows. */
 const BLOOM_THRESHOLD = 4;
@@ -59,14 +61,150 @@ export function createGradedOutputPass(): OutputPass {
   return pass;
 }
 
-/** Ambient occlusion that can work at a lower resolution than the image (it is blurred anyway). */
-class ScaledAmbientOcclusionPass extends GTAOPass {
+/**
+ * Surface directions from the depth of the finished picture. On each axis the neighbour that continues the
+ * surface best is used, so edges stay clean.
+ */
+const normalsFromDepth = /* glsl */ `
+uniform highp sampler2D depthMap;
+uniform mat4 unproject;
+varying vec2 uv0;
+vec3 eyePosition(vec2 uv, float depth) {
+  vec4 p = unproject * vec4(vec3(uv, depth) * 2. - 1., 1.);
+  return p.xyz / p.w;
+}
+float depthAt(ivec2 p) { return texelFetch(depthMap, p, 0).r; }
+vec3 slope(ivec2 p, vec2 uv, vec2 size, ivec2 dir, float here, vec3 centre) {
+  float before = depthAt(p - dir), after = depthAt(p + dir);
+  float errorBefore = abs(2. * before - depthAt(p - 2 * dir) - here);
+  float errorAfter = abs(2. * after - depthAt(p + 2 * dir) - here);
+  vec2 d = vec2(dir) / size;
+  return errorBefore < errorAfter ? centre - eyePosition(uv - d, before) : eyePosition(uv + d, after) - centre;
+}
+void main() {
+  vec2 size = vec2(textureSize(depthMap, 0));
+  ivec2 p = ivec2(uv0 * size);
+  vec2 uv = (vec2(p) + .5) / size;
+  float here = depthAt(p);
+  if (here >= 1.) { gl_FragColor = vec4(.5, .5, 1., 1.); return; }
+  vec3 centre = eyePosition(uv, here);
+  vec3 n = cross(slope(p, uv, size, ivec2(1, 0), here, centre), slope(p, uv, size, ivec2(0, 1), here, centre));
+  gl_FragColor = vec4(normalize(n) * .5 + .5, 1.);
+}`;
+
+/**
+ * Darkens the finished picture by the ambient occlusion. The occlusion may be computed in a much lower
+ * resolution: of its four pixels around a point only those on the same surface count, so the edges of
+ * furniture and thin creases stay as clean as in full resolution.
+ */
+const occludePicture = /* glsl */ `
+uniform sampler2D picture;
+uniform sampler2D occlusion;
+uniform sampler2D normalMap;
+uniform highp sampler2D depthMap;
+uniform mat4 unproject;
+uniform float strength;
+varying vec2 uv0;
+vec3 eyePosition(vec2 uv, float depth) {
+  vec4 p = unproject * vec4(vec3(uv, depth) * 2. - 1., 1.);
+  return p.xyz / p.w;
+}
+float light(ivec2 p) { return texelFetch(occlusion, clamp(p, ivec2(0), textureSize(occlusion, 0) - 1), 0).r; }
+// A single bright pixel between two darker ones is an outline the occlusion could not judge, not light
+float steadyLight(ivec2 p) {
+  float across = max(light(p - ivec2(1, 0)), light(p + ivec2(1, 0)));
+  float upright = max(light(p - ivec2(0, 1)), light(p + ivec2(0, 1)));
+  return min(light(p), min(across, upright));
+}
+void main() {
+  vec4 color = textureLod(picture, uv0, 0.);
+  float here = textureLod(depthMap, uv0, 0.).r;
+  if (here < 1.) {
+    vec3 centre = eyePosition(uv0, here);
+    float tolerance = .003 - .003 * centre.z;
+    ivec2 size = textureSize(occlusion, 0);
+    vec2 at = uv0 * vec2(size) - .5;
+    ivec2 corner = ivec2(floor(at));
+    vec2 part = at - floor(at);
+    float sum = 0., total = 0.;
+    for (int i = 0; i < 4; i++) {
+      ivec2 step = ivec2(i & 1, i >> 1);
+      ivec2 p = clamp(corner + step, ivec2(0), size - 1);
+      vec2 uv = (vec2(p) + .5) / vec2(size);
+      vec3 n = texelFetch(normalMap, p, 0).xyz * 2. - 1.;
+      float gap = dot(n, eyePosition(uv, textureLod(depthMap, uv, 0.).r) - centre) / tolerance;
+      vec2 share = mix(1. - part, part, vec2(step));
+      float weight = share.x * share.y / (1. + gap * gap) + 1e-6;
+      sum += weight * steadyLight(p);
+      total += weight;
+    }
+    color.rgb *= mix(1., sum / total, strength);
+  }
+  gl_FragColor = color;
+}`;
+
+const fullScreenVertex = 'varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+
+/**
+ * Ambient occlusion from the depth of the picture itself. three.js would draw the whole house a second time
+ * just to get depth and surface directions. It can also work at a lower resolution than the image (it is
+ * blurred anyway).
+ */
+class DepthAmbientOcclusionPass extends GTAOPass {
   resolutionScale = 1;
+  private readonly normals: THREE.WebGLRenderTarget;
+  private readonly normalQuad: FullScreenQuad;
+  private readonly blendQuad: FullScreenQuad;
+  private readonly unproject = { value: new THREE.Matrix4() };
+  private readonly blend: Record<'picture' | 'occlusion' | 'strength', THREE.IUniform>;
+
+  constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture) {
+    const normals = new THREE.WebGLRenderTarget(1, 1, {
+      depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+    });
+    super(scene, camera, 1, 1, { depthTexture: depth, normalTexture: normals.texture });
+    this.normals = normals;
+    this.output = GTAOPass.OUTPUT.Off;
+    const depthMap = { value: depth };
+    this.blend = { picture: { value: null }, occlusion: { value: this.pdRenderTarget.texture }, strength: { value: 1 } };
+    this.normalQuad = this.createQuad(normalsFromDepth, { depthMap });
+    this.blendQuad = this.createQuad(occludePicture, { ...this.blend, depthMap, normalMap: { value: normals.texture } });
+  }
+
+  private createQuad(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): FullScreenQuad {
+    return new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, unproject: this.unproject },
+      vertexShader: fullScreenVertex, fragmentShader,
+      depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+    }));
+  }
 
   override setSize(width: number, height: number): void {
-    // Called from the base constructor before the field above is set
+    // Called from the base constructor before the fields above are set
     const scale = this.resolutionScale ?? 1;
-    super.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+    const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+    super.setSize(w, h);
+    this.normals?.setSize(w, h);
+  }
+
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
+    this.unproject.value.copy(this.camera.projectionMatrixInverse);
+    renderer.setRenderTarget(this.normals);
+    this.normalQuad.render(renderer);
+    super.render(renderer, writeBuffer, readBuffer, 0, false);
+    this.blend.picture.value = readBuffer.texture;
+    this.blend.strength.value = this.blendIntensity;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.blendQuad.render(renderer);
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.normals.dispose();
+    for (const quad of [this.normalQuad, this.blendQuad]) {
+      (quad.material as THREE.Material).dispose();
+      quad.dispose();
+    }
   }
 }
 
@@ -87,18 +225,27 @@ export interface PostProcessingOptions {
  */
 export class PostProcessing {
   private readonly composer: EffectComposer;
-  private readonly ambientOcclusion: ScaledAmbientOcclusionPass;
+  private readonly picture: SolidFirstRenderPass;
+  /** The only multisampled buffer: the scene is drawn here, the effects work on its smoothed result. */
+  private readonly sceneTarget: THREE.WebGLRenderTarget;
+  private readonly ambientOcclusion: DepthAmbientOcclusionPass;
   private readonly bloom: UnrealBloomPass;
   private readonly output: OutputPass;
   private aoSamples = 0;
   private size = { width: 1, height: 1, pixelRatio: 1 };
+  private occlusionScale = 1;
+  private sharpness: Sharpness = FULL_SHARPNESS;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     // Multisampled target: smooth edges (the canvas' own antialiasing does not apply to effect passes)
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(renderer, target);
-    this.composer.addPass(new RenderPass(scene, camera));
-    this.ambientOcclusion = new ScaledAmbientOcclusionPass(scene, camera, 1, 1);
+    const depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
+    this.composer.renderTarget2.dispose();
+    this.sceneTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: depth });
+    this.composer.renderTarget2 = this.sceneTarget;
+    this.picture = new SolidFirstRenderPass(scene, camera);
+    this.composer.addPass(this.picture);
+    this.ambientOcclusion = new DepthAmbientOcclusionPass(scene, camera, depth);
     this.ambientOcclusion.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.5, thickness: 1.2, scale: 1.1, samples: 16 });
     this.ambientOcclusion.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
     this.ambientOcclusion.blendIntensity = 0.85;
@@ -120,17 +267,11 @@ export class PostProcessing {
       ao.updateGtaoMaterial({ samples: options.ambientOcclusionSamples });
       ao.updatePdMaterial({ samples: options.ambientOcclusionSamples });
     }
-    let resize = false;
-    if (ao.resolutionScale !== options.ambientOcclusionScale) {
-      ao.resolutionScale = options.ambientOcclusionScale;
-      resize = true;
-    }
-    const targets = [this.composer.renderTarget1, this.composer.renderTarget2];
-    if (targets.some((target) => target.samples !== options.antialiasSamples)) {
-      for (const target of targets) {
-        target.samples = options.antialiasSamples;
-        target.dispose(); // allocated again with the new sample count on the next frame
-      }
+    const resize = this.occlusionScale !== options.ambientOcclusionScale;
+    this.occlusionScale = options.ambientOcclusionScale;
+    if (this.sceneTarget.samples !== options.antialiasSamples) {
+      this.sceneTarget.samples = options.antialiasSamples;
+      this.sceneTarget.dispose(); // allocated again with the new sample count on the next frame
     }
     if (resize) this.setSize(this.size.width, this.size.height, this.size.pixelRatio);
   }
@@ -142,11 +283,28 @@ export class PostProcessing {
 
   setSize(width: number, height: number, pixelRatio: number): void {
     this.size = { width, height, pixelRatio };
-    this.composer.setPixelRatio(pixelRatio);
+    const { picture, occlusion } = this.sharpness;
+    this.ambientOcclusion.resolutionScale = Math.min(1, this.occlusionScale * occlusion);
+    this.composer.setPixelRatio(pixelRatio * picture);
     this.composer.setSize(width, height);
   }
 
+  /** Fewer pixels while the view moves (see DesktopResolution); the last step enlarges them to the canvas. */
+  setSharpness(sharpness: Sharpness): void {
+    if (sharpness.picture === this.sharpness.picture && sharpness.occlusion === this.sharpness.occlusion) return;
+    this.sharpness = sharpness;
+    this.setSize(this.size.width, this.size.height, this.size.pixelRatio);
+  }
+
+  /** Surfaces whose depth is drawn first, so hidden ones are not shaded (null = draw everything as it comes). */
+  set solids(solids: SolidSurfaces | null) {
+    this.picture.solids = solids;
+  }
+
   render(): void {
+    // Every frame starts with the same buffers, whatever number of effects swapped them last time
+    this.composer.writeBuffer = this.composer.renderTarget1;
+    this.composer.readBuffer = this.sceneTarget;
     this.composer.render();
   }
 

@@ -184,6 +184,7 @@ export interface EditorStoreOptions {
   readonly viewMode?: ViewMode;
   readonly renderMode?: RenderMode;
   readonly renderQuality?: QualitySetting;
+  readonly visitQuality?: QualitySetting;
   readonly timeOfDay?: number;
   readonly lampMode?: LampMode;
   readonly showAerial?: boolean;
@@ -242,7 +243,11 @@ export class EditorStore extends Store<EditorState> {
       aerial: null,
       aerialStatus: 'idle',
     });
+    if (options.visitQuality) this.visitLook = { renderQuality: options.visitQuality, ultra: false };
   }
+
+  /** Quality chosen in the visit, used again for the next one; missing until something was chosen there. */
+  private visitLook?: Pick<EditorState, 'renderQuality' | 'ultra'>;
 
   private priorView?: {
     mode: Exclude<ViewMode, '3d'>;
@@ -260,13 +265,35 @@ export class EditorStore extends Store<EditorState> {
     if (viewMode === '3d') {
       if (previous === '3d') return;
       this.priorView = { mode: previous, settings: { renderMode, wholeHouse, renderQuality } };
-      this.set({viewMode, renderMode: 'realistic', wholeHouse: true});
+      this.set(this.visitState);
     } else {
       if (previous === viewMode) return;
+      this.visitLook = this.chosenVisitLook();
       const restore = previous === '3d' ? this.priorView?.settings : undefined;
       this.priorView = undefined;
       this.set({viewMode, ...restore, ultra: false});
     }
+  }
+
+  /** The state the visit has, or would have if it were opened now. */
+  get visitState(): EditorState {
+    const state = this.get();
+    return state.viewMode === '3d' ? state : { ...state, viewMode: '3d', renderMode: 'realistic', wholeHouse: true, ...this.visitLook };
+  }
+
+  private chosenVisitLook() {
+    const { viewMode, renderQuality, ultra } = this.get();
+    const planner = this.priorView?.settings;
+    if (viewMode !== '3d' || !planner) return this.visitLook;
+    return this.visitLook || ultra || renderQuality !== planner.renderQuality ? { renderQuality, ultra } : undefined;
+  }
+
+  /** What is kept for the next start: the planner's own look, plus what was chosen in the visit. */
+  get viewPreferences() {
+    const { timeOfDay, lampMode, showAerial, ...state } = this.get();
+    const { renderMode, renderQuality } = this.priorView?.settings ?? state;
+    const visitQuality = this.chosenVisitLook()?.renderQuality;
+    return { renderMode, renderQuality, timeOfDay, lampMode, showAerial, ...(visitQuality && { visitQuality }) };
   }
 
   /** Sends a request to whoever handles it (the 2D editor controller). */

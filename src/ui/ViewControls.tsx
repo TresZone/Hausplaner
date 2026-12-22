@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LampMode, QualityLevel, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
-import { isStandaloneHeadset } from '../viewer3d/xr/vrSupport';
+import { isHandheld } from '../utils/device';
 import { formatTime, SUNRISE, SUNSET } from '../viewer3d/daylight';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
@@ -71,7 +71,7 @@ export function LightSettingsCard({
   const ultra = useStore(editor, s => s.ultra);
   const night = timeOfDay < SUNRISE + 0.5 || timeOfDay > SUNSET - 0.5;
   const planning = renderMode === 'planning';
-  const desktop = full && !planning && !isStandaloneHeadset(navigator.userAgent) && !window.matchMedia('(any-pointer: coarse)').matches;
+  const desktop = full && !planning && !isHandheld();
   const choices = desktop ? DESKTOP_QUALITY_OPTIONS : QUALITY_OPTIONS;
   const selected = desktop && ultra && renderQuality === 'high' ? 'ultra' : renderQuality;
 
