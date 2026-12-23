@@ -596,6 +596,33 @@ details.help b { color: var(--text); }
 .solar-mounts { margin-bottom: 10px; }
 .solar-faces button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .field select { flex: 0 1 auto; min-width: 0; min-height: 40px; max-width: 75%; }
+/* Yield of the solar modules: causes of shade, months, modules from above */
+.solar-yield { transition: opacity 0.15s var(--ease); }
+.solar-stale .solar-yield { opacity: 0.5; }
+.solar-yield h4 { margin: 14px 0 4px; font-size: 14px; font-weight: 600; }
+.solar-causes { margin: 0; padding: 0; list-style: none; }
+.solar-causes li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.solar-causes li > span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.solar-yield figure { margin: 18px 0 0; }
+.solar-yield figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; margin-bottom: 8px; }
+.solar-yield figcaption strong { font-weight: 600; }
+.solar-yield figcaption span { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.solar-bars { display: grid; grid-template-columns: repeat(12, 1fr); height: 112px; touch-action: pan-y; }
+.solar-bars > div { display: grid; grid-template-rows: minmax(0, 1fr) 20px; justify-items: center; align-items: end; transition: opacity 0.12s var(--ease); }
+.solar-bars > .dimmed { opacity: 0.45; }
+.solar-bars span { width: 14px; min-height: 2px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.solar-bars small { align-self: stretch; width: 100%; padding-top: 3px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; text-align: center; }
+.solar-map-area { position: relative; padding: 10px 30px 10px 10px; background: var(--surface-2); border-radius: var(--radius-small); }
+.solar-map svg { display: block; width: 100%; max-height: 200px; }
+.solar-map polygon { stroke: var(--surface-2); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.solar-map polygon.active { stroke: var(--text); }
+.solar-north { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border: 1px solid var(--border); border-radius: 50%; color: var(--muted); font-size: 11px; text-align: center; line-height: 20px; }
+.solar-north::before { position: absolute; top: -5px; left: 50%; border: 4px solid transparent; border-top: 0; border-bottom-color: var(--muted); content: ''; transform: translateX(-50%); }
+.solar-north span { display: block; }
+.solar-scale { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 12px; }
+.solar-scale i { flex: 1; max-width: 120px; height: 6px; background: linear-gradient(to right, color-mix(in srgb, var(--accent) 12%, var(--surface-2)), var(--accent)); border-radius: 3px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* Label above, the choice across the whole width (long names like the solar modules) */
 .field.stacked { flex-direction: column; align-items: stretch; gap: 6px; }
 .field.stacked select { max-width: none; width: 100%; }

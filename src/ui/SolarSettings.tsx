@@ -7,10 +7,11 @@ import type { Floor, Roof, RoofFaceId, RoofSolar, SolarMount } from '../model/ty
 import { useStore } from '../utils/store';
 import { Icon } from './icons';
 import { NumberField } from './NumberField';
+import { InfoNote } from './PanelGroup';
+import { SolarYieldDetails, percent, roundKwh } from './SolarYieldDetails';
+import { useRoofYield } from './useRoofYield';
 
-const kwhFormat = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
 const kwpFormat = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
-const percent = (share: number) => `${Math.round(share * 100)} %`;
 
 const MOUNTS: ReadonlyArray<{ id: SolarMount; label: string; title: string }> = [
   { id: 'flat', label: 'Liegend', title: 'Flach auf dem Dach: am wenigsten Aufbau, etwas weniger Ertrag' },
@@ -39,7 +40,7 @@ export function applyAutoSolar(
 
 /**
  * Solar modules on a roof (format 10): which faces are covered, module type, upright or lying, distance to the
- * edges, and what it brings (modules, kWp, yearly yield estimated for Hessen). By default the roof of the top
+ * edges, and what it brings (modules, kWp, yearly yield from the path of the sun with the shade around the roof). By default the roof of the top
  * floor; `roofSite` and `onSet` point it at the roof of a single-storey part (format 15).
  */
 export function SolarSettings({
@@ -55,8 +56,9 @@ export function SolarSettings({
   roofSite?: RoofSite | null;
   onSet?: (roof: Roof) => void;
 }) {
-  const site = useStore(services.project, (s) => s.project.site);
-  const north = northRotation(site);
+  const project = useStore(services.project, (s) => s.project);
+  const north = northRotation(project.site);
+  const { result, current } = useRoofYield(project, floor, roof, roofSite);
   const solar = roof.solar;
   const set = onSet ?? ((next: Roof) => setRoof(services, next));
   const update = (values: Partial<RoofSolar>) => solar && set({ ...roof, solar: { ...solar, ...values } });
@@ -80,6 +82,7 @@ export function SolarSettings({
   }
 
   const layout = solarLayout(floor, roof, north ?? 0, roofSite);
+  const lost = result && result.openKwh > 0 ? 1 - result.kwh / result.openKwh : 0;
   const faces = roofFaces(floor, roof, roofSite);
   const presetId = MODULE_TYPES.find((type) => type.module.length === solar.module.length && type.module.width === solar.module.width && type.module.watts === solar.module.watts)?.id;
   const typeId = customOpen || !presetId ? 'custom' : presetId;
@@ -167,13 +170,31 @@ export function SolarSettings({
         <dt>Leistung</dt>
         <dd>{kwpFormat.format(layout.kwp)} kWp</dd>
         <dt>Ertrag</dt>
-        <dd>ca. {kwhFormat.format(Math.round(layout.yearlyKwh / 10) * 10)} kWh im Jahr</dd>
+        <dd aria-live="polite">{result ? `ca. ${roundKwh(result.kwh)} kWh im Jahr` : layout.count > 0 ? 'wird berechnet …' : '0 kWh'}</dd>
+        {result && layout.count > 0 && (
+          <>
+            <dt>Schatten</dt>
+            <dd>{lost < 0.005 ? 'fast keiner' : `−${percent(lost)}`}</dd>
+          </>
+        )}
       </dl>
-      <p className="note">
-        Schätzung für Hessen nach Ausrichtung und Neigung, ohne Schatten von Bäumen, Gauben oder Nachbarhäusern.{' '}
-        {flat && mount !== 'flat' && `Aufgeständert mit ${RACK_TILT[mount]}°${mount === 'south' ? ', Reihenabstand 3 × Aufbauhöhe gegen Schatten' : ', paarweise Rücken an Rücken'}. `}
-        {north === null ? 'Ohne geladenes Grundstück gilt: oben im Plan ist Norden.' : 'Die Nordrichtung kommt vom Grundstück.'}
-      </p>
+      {result && layout.count > 0 && (
+        <div className={current ? undefined : 'solar-stale'}>
+          <SolarYieldDetails result={result} north={north ?? 0} />
+        </div>
+      )}
+      {north === null && <p className="note">Ohne geladenes Grundstück gilt: oben im Plan ist Norden.</p>}
+      {flat && mount !== 'flat' && (
+        <p className="note">
+          Aufgeständert mit {RACK_TILT[mount]}°{mount === 'south' ? ', Reihenabstand 3 × Aufbauhöhe gegen Schatten' : ', paarweise Rücken an Rücken'}.
+        </p>
+      )}
+      <InfoNote label="So wird gerechnet">
+        Die Sonne läuft für jeden Monat über dein Grundstück, mit dem typischen Wetter in Hessen. Schatten kommt von Nachbarhäusern, Bäumen
+        und Hecken im Garten und vom eigenen Haus, so wie sie im Plan stehen; Laubbäume sind im Winter halb durchlässig. Berge und Wald
+        rundherum kennt der Plan nicht. In echten Jahren schwankt der Ertrag um etwa 10 %, und Schatten auf einem Teil eines Moduls kann mehr kosten als
+        hier gerechnet.
+      </InfoNote>
       <button
         className="danger"
         onClick={() => {

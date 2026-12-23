@@ -16,15 +16,13 @@ import {
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Roof } from '../model/types';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
-import { FLAT_THICKNESS, PARAPET_WIDTH, ROOF_THICKNESS, roofBase, roofBounds, roofRise, roofTurn } from '../model/roofShape';
+import { FLAT_THICKNESS, PARAPET_HEIGHT, PARAPET_WIDTH, ROOF_THICKNESS, roofBase, roofBounds, roofRise, roofTurn } from '../model/roofShape';
 import { offsetPolygon, polygonArea } from '../utils/geometry';
 import type { Vec2 } from '../utils/vec2';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import type { SurfaceMaterials } from './surfaceMaterials';
 import { buildSolarModules, type SolarMaterials } from './solarBuilder';
 
-/** Height of the parapet of a flat roof (cm); thicknesses and parapet width are in model/roofShape.ts. */
-const PARAPET_HEIGHT = 35;
 /** How far the covering of an automatic flat roof lies above the wall tops (cm). */
 const COVER_LIFT = 0.3;
 /** Flat roofs with at least this much overhang (cm) have no parapet. */

@@ -40,3 +40,5 @@ export const ROOF_THICKNESS = 22;
 /** Thickness of a flat roof slab and width of its parapet (cm). */
 export const FLAT_THICKNESS = 30;
 export const PARAPET_WIDTH = 20;
+/** Height of the parapet of a flat roof (cm). */
+export const PARAPET_HEIGHT = 35;
