@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import houseExample from '../../docs/beispiel-haus-komplett.hausplan.json?raw';
+import { parseProject } from '../io/projectJson';
 import { buildingProject, isLoft } from '../model/building';
 import type { Project } from '../model/types';
 import { FoldStates, LADDER_SECONDS, foldableObstacles, targetFoldable } from '../viewer3d/walk/folding';
@@ -68,6 +70,19 @@ describe('attic ladder', () => {
       w.put(hinge.x + out.x * (run + 0.6), hinge.y + out.y * (run + 0.6), w.base);
       w.go(-out.x, -out.y, 5);
       expect(w.body.feet, `rotation ${rotation}`).toBeCloseTo(w.ladders[0]!.upper, 3);
+    }
+  });
+
+  it('gets past the lamp under the ridge and keeps the eyes away from the slopes (big example house)', () => {
+    const w = walker(parseProject(houseExample));
+    const { hinge, out, run, upper } = w.ladders[0]!;
+    w.put(hinge.x + out.x * (run + 0.6), hinge.y + out.y * (run + 0.6), w.base);
+    for (let i = 0; i < 50 && w.body.feet < upper; i++) w.go(-out.x, -out.y, 0.1);
+    expect(w.body.feet).toBeCloseTo(upper, 3);
+    const { position, feet } = w.body;
+    const eyes = feet + eyeHeight(w.world.roof, position, feet);
+    for (const [x, y] of [[0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2]] as const) {
+      expect(w.world.roof!({ x: position.x + x, y: position.y + y }, feet)).toBeGreaterThan(eyes + 0.05);
     }
   });
 

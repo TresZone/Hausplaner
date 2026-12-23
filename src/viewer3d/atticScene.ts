@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { frameColorInfo } from '../catalog/doors';
 import { DEFAULT_MATERIALS } from '../catalog/materials';
-import { type Attic, type AtticFloor, atticOf, type CeilingPiece, ceilingPieces, type Dormer, LINING, roofSlopes, type RoofWindow } from '../model/attic';
+import { type Attic, type AtticFloor, atticOf, type CeilingPiece, ceilingPieces, type Dormer, LINING, RAFTER_DEPTH, roofSlopes, type RoofWindow } from '../model/attic';
 import { sideOverhangs } from '../model/buildingParts';
 import { planeAt, type Plane } from '../model/roofWall';
 import type { Roof, Room } from '../model/types';
@@ -127,7 +127,7 @@ export function buildAtticRoof(floor: AtticFloor, roof: Roof, { surfaces, fascia
   if (attic.loft) {
     const rafters = raftersOf(floor, attic);
     if (rafters) {
-      const mesh = new THREE.Mesh(rafters, surfaces.door({ id: 'rafter', color: '#b98f60', roughness: 0.8, wood: true }));
+      const mesh = new THREE.Mesh(rafters, surfaces.door({ id: 'rafter', color: '#dcbf95', roughness: 0.8, wood: true }));
       mesh.name = 'rafters';
       mesh.receiveShadow = true;
       group.add(mesh);
@@ -290,7 +290,7 @@ function addRing(builder: MeshBuilder, at: WindowPoint, w: number, l: number, ba
 
 // ------------------------------------------------------------ rafters
 
-const RAFTER = { width: 8, depth: 14, spacing: 78 } as const;
+const RAFTER = { width: 8, depth: RAFTER_DEPTH, spacing: 78 } as const;
 
 /** Rafters and the ridge beam under the roof of the loft; they end at windows and dormers. */
 function raftersOf(floor: AtticFloor, attic: Attic): THREE.BufferGeometry | null {

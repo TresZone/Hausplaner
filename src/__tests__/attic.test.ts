@@ -13,6 +13,7 @@ import { objectCorners } from '../catalog/placement';
 import { polygonArea } from '../utils/geometry';
 import { EditorStore } from '../editor2d/editorState';
 import { ProjectStore } from '../model/projectStore';
+import { withSharedCorners } from '../viewer3d/atticScene';
 import { shadeSources } from '../viewer3d/solarObstacles';
 import houseExample from '../../docs/beispiel-haus-komplett.hausplan.json?raw';
 import { ATTIC_ROOF, atticHouse, placed, topFloor } from './atticHouse';
@@ -137,6 +138,24 @@ describe('the house as built', () => {
     expect(top.walls.length).toBe(topFloor(project).walls.length + 3);
     // The stored project is not touched
     expect(topFloor(project).walls).toHaveLength(5);
+  });
+
+  it('ends the cheeks of a gable dormer where its roof runs into the slope, so nothing shows in the ceiling', () => {
+    const project = atticHouse({ elements: [['dormer-gable', 300, 650]] });
+    const { position, scale } = objectsOf(project, 'dormer-gable')[0]!;
+    const cheeks = buildingProject(project).floors[1]!.walls.filter((wall) => /:(left|right)$/.test(wall.id));
+    expect(cheeks).toHaveLength(2);
+    const ridgeEnd = position.y - (200 * scale.y) / 2;
+    for (const cheek of cheeks) expect(Math.min(cheek.start.y, cheek.end.y)).toBeGreaterThan(ridgeEnd + 30);
+  });
+
+  it('joins pieces of a ceiling whose corners differ by rounding only', () => {
+    const [a, b] = withSharedCorners([
+      [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }],
+      [{ x: 100.004, y: 0 }, { x: 200, y: 0 }, { x: 99.996, y: 100.003 }],
+    ]);
+    expect(b).toContain(a![1]);
+    expect(b).toContain(a![2]);
   });
 
   it('keeps windows in the gable and drops or lowers those under the eave', () => {

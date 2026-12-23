@@ -4,8 +4,8 @@ import type { CatalogItem, Part } from '../../catalog/types';
 import { objectItem } from '../../catalog/objectItem';
 import { type FootprintRect, solidFootprint } from '../../catalog/collisionShape';
 import { localToPlan, objectCorners, objectSize } from '../../catalog/placement';
-import { atticOf, ceilingPieces, keepWhere, LINING, roofAt } from '../../model/attic';
-import { isAtticLadder } from '../../model/building';
+import { atticOf, ceilingPieces, keepWhere, LINING, RAFTER_DEPTH, roofAt } from '../../model/attic';
+import { isAtticLadder, isLoft } from '../../model/building';
 import { roofWall } from '../../model/roofWall';
 import { floorAbove, floorBelow, HANDRAIL_HEIGHT, RAILING_HEIGHT, stairCutouts, stairRailings, stairSideRailings } from '../../model/stairs';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
@@ -113,7 +113,8 @@ export function buildWorld(project: Project): WalkWorld {
   const foldables: WalkFoldable[] = [];
   const ladders: WalkLadder[] = [];
   for (const floor of project.floors) {
-    obstacles.push(...buildObstacles(floor), ...slopeObstacles(floor));
+    // The lamp under the ridge of a loft hangs in the way of everybody who climbs up there: one bends past it
+    obstacles.push(...buildObstacles(isLoft(floor) ? { ...floor, objects: [] } : floor), ...slopeObstacles(floor));
     doors.push(...buildDoors(floor));
     foldables.push(...buildFoldables(floor));
     const above = floorAbove(project, floor);
@@ -183,20 +184,24 @@ function roofHeight(project: Project): RoofHeight | null {
     const plan = { x: p.x * 100, y: p.y * 100 };
     for (const { attic, elevation, rooms } of floors) {
       if (feet * 100 < elevation - 30 || !rooms.some((room) => pointInPolygon(plan, room.polygon))) continue;
-      return (elevation + roofAt(attic, plan) - (attic.loft ? 0 : LINING)) / 100;
+      return (elevation + roofAt(attic, plan) - (attic.loft ? RAFTER_DEPTH : LINING)) / 100;
     }
     return Infinity;
   };
 }
 
 /** Space kept between the eyes and a roof overhead (m), and the lowest the eyes get when ducking. */
-const HEAD_ROOM = 0.14;
+const HEAD_ROOM = 0.1;
 const LOWEST_EYES = 0.5;
+const HEAD_WIDTH = 0.22;
+const HEAD_AROUND: readonly Vec2[] = [{ x: 0, y: 0 }, { x: HEAD_WIDTH, y: 0 }, { x: -HEAD_WIDTH, y: 0 }, { x: 0, y: HEAD_WIDTH }, { x: 0, y: -HEAD_WIDTH }];
 
 /** Height of the eyes above the feet: under a sloped roof one ducks. */
 export function eyeHeight(roof: RoofHeight | undefined, p: Vec2, feet: number, standing: number = PLAYER.eyeHeight): number {
   if (!roof) return standing;
-  return Math.min(standing, Math.max(LOWEST_EYES, roof(p, feet) - feet - HEAD_ROOM));
+  // Also away from the slope beside the head, or the view would look through it
+  const overhead = Math.min(...HEAD_AROUND.map(({ x, y }) => roof({ x: p.x + x, y: p.y + y }, feet)));
+  return Math.min(standing, Math.max(LOWEST_EYES, overhead - feet - HEAD_ROOM));
 }
 
 /** An attic ladder as something to fold: pointed at in front of its foot, or upstairs at the edge of the hatch. */

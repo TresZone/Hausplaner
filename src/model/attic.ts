@@ -17,6 +17,8 @@ import type { Floor, FrameColor, Id, PlacedObject, Roof, RoofFaceId, Room } from
 
 /** The lining of the slopes and the front of rafters lie this far below the underside of the roof (cm). */
 export const LINING = 2;
+/** Depth of the bare rafters in the loft, below the underside of the roof (cm). */
+export const RAFTER_DEPTH = 14;
 /** Thickness of the front wall and the cheeks of a dormer (cm). */
 export const DORMER_WALL = 14;
 
