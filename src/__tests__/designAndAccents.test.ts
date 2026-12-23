@@ -32,7 +32,8 @@ const piece = (id: string, options: Partial<PlacedObject> = {}): PlacedObject =>
 });
 const floorOf = (...objects: PlacedObject[]) => ({ ...createEmptyProject().floors[0]!, objects });
 const setup = (): EditorServices => {
-  const project = createSampleProject();
+  // Without the template the example house brings along
+  const { designs: _designs, ...project } = createSampleProject();
   return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
 };
 const geometry = (id: string, design: FurnitureDesign) => {

@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { findCatalogItem, UNKNOWN_ITEM } from '../catalog/catalog';
 import { doorLayout } from '../catalog/doors';
+import { objectItem } from '../catalog/objectItem';
 import { localToPlan } from '../catalog/placement';
 import { parseProject, serializeProject } from '../io/projectJson';
+import { atticShape, isRoofElement, roofAt } from '../model/attic';
+import { tooHighForSlope } from '../model/atticPlan';
+import { buildingProject, isLoft } from '../model/building';
+import { annexParts, annexRoofOf } from '../model/buildingParts';
 import { mainParcel } from '../model/parcels';
+import { overlappingRoofElements } from '../model/roofElements';
 import { SAMPLE_STAIR_CENTER, createSampleProject } from '../model/sampleProject';
 import { floorsBottomUp, stairSideRailings, stairwellRailings } from '../model/stairs';
 import { SURROUNDING_KINDS, type Floor, type PlacedObject, type Vec2 } from '../model/types';
 import { pointInPolygon, polygonCentroid, signedArea } from '../utils/geometry';
+import { FoldStates, foldableObstacles, LADDER_SECONDS } from '../viewer3d/walk/folding';
+import { hatchGround, openLadders, walkStep } from '../viewer3d/walk/ladder';
+import { buildWorld, type BodyState, worldGround } from '../viewer3d/walk/physics';
 
 const sample = createSampleProject();
 const [ground, upper] = floorsBottomUp(sample) as [Floor, Floor];
@@ -25,14 +34,17 @@ function corners(object: PlacedObject, inset = 1): Vec2[] {
   ].map((point) => localToPlan(object, point));
 }
 
-/** Objects inside the house (the house covers 0 … 1500 × 0 … 1000 plus the outer walls). */
-const insideHouse = (object: PlacedObject) =>
-  object.position.x > -18 && object.position.x < 1518 && object.position.y > -18 && object.position.y < 1018;
+/** Furniture inside the house (0 … 1500 × 0 … 1000) or its annex (-330 … 0 × 0 … 300), each plus the outer walls. */
+const insideHouse = (object: PlacedObject) => {
+  const { x, y } = object.position;
+  if (isRoofElement(object)) return false;
+  return y > -18 && ((x > -18 && x < 1518 && y < 1018) || (x > -348 && x <= -18 && y < 318));
+};
 
 const area = (floor: Floor) => floor.rooms.reduce((sum, room) => sum + Math.abs(signedArea(room.polygon)), 0) / 10000;
 
 describe('sample house', () => {
-  it('is a bigger family house on two floors with many rooms and pieces of furniture', () => {
+  it('is a bigger family house with an attic floor, many rooms and pieces of furniture', () => {
     expect(sample.floors).toHaveLength(2);
     expect(area(ground) + area(upper)).toBeGreaterThan(250);
     expect(ground.rooms.length + upper.rooms.length).toBeGreaterThanOrEqual(13);
@@ -111,6 +123,23 @@ describe('sample house', () => {
         const wall = floor.walls.find((candidate) => candidate.id === opening.wallId)!;
         const layout = doorLayout(wall, opening, floor.rooms);
         if (!layout || layout.style === 'garage') continue;
+        if (layout.style === 'sliding' || layout.style === 'lift-slide') {
+          // The leaf runs along the wall: nothing stands within 10 cm of it, one door width to each side
+          const dx = (wall.end.x - wall.start.x) / Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+          const dy = (wall.end.y - wall.start.y) / Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+          const inPath = (point: Vec2) => {
+            const along = (point.x - wall.start.x) * dx + (point.y - wall.start.y) * dy - opening.offset;
+            const left = -(point.x - wall.start.x) * dy + (point.y - wall.start.y) * dx;
+            // A sliding leaf hangs on one side of the wall, a lift-and-slide door needs both sides free
+            const across = (layout.style === 'lift-slide' ? Math.abs(left) : opening.swingFlipped ? -left : left) - wall.thickness / 2;
+            const travel = layout.style === 'sliding' ? 1.5 : 0.5;
+            return along > -travel * opening.width + 2 && along < 0.5 * opening.width - 2 && across > -2 && across < 10;
+          };
+          for (const object of standing) {
+            expect([...corners(object), object.position].some(inPath), `${floor.name}: ${layout.style} door blocked by ${object.catalogId}`).toBe(false);
+          }
+          continue;
+        }
         // The square the leaf sweeps through (a little smaller, so neighbours of the door may touch it)
         const reach = layout.width - 4;
         const inSweep = (point: Vec2) => {
@@ -174,5 +203,89 @@ describe('sample house walls', () => {
     }
     // The bathroom still gets its tiles where it has a wall of its own
     expect(upper.walls.some((wall) => wall.materialLeftId === 'tiles-white' || wall.materialRightId === 'tiles-white')).toBe(true);
+  });
+});
+
+describe('sample house shows what the app can do', () => {
+  const house = buildingProject(sample);
+  const attic = atticShape(upper)!;
+  const objects = [...ground.objects, ...upper.objects];
+  const has = (catalogId: string) => objects.some((object) => object.catalogId === catalogId);
+
+  it('has an attic floor with every kind of dormer, roof windows and solar modules between them', () => {
+    expect(upper.name).toBe('Dachgeschoss');
+    expect(upper.roof!.knee).toBeGreaterThan(100);
+    expect(new Set(attic.dormers.map((dormer) => dormer.kind))).toEqual(new Set(['gable', 'shed', 'flat']));
+    expect(attic.dormers.every((dormer) => dormer.window)).toBe(true);
+    expect(attic.windows.length).toBeGreaterThanOrEqual(5);
+    expect(overlappingRoofElements(upper)).toEqual([]);
+    expect(upper.roof!.solar).toBeDefined();
+  });
+
+  it('has furniture, doors and windows that fit under the slopes', () => {
+    for (const object of upper.objects) expect(tooHighForSlope(upper, object), `${object.catalogId} at ${object.position.x}/${object.position.y}`).toBeNull();
+    const built = house.floors.find((floor) => floor.id === upper.id)!;
+    for (const opening of upper.openings) {
+      expect(built.openings.find((entry) => entry.id === opening.id)?.height, `${opening.kind} at ${opening.offset}`).toBe(opening.height);
+    }
+    // Upright where one steps off the stair, thanks to the dormer above it
+    for (const x of [600, 641, 680]) for (const y of [890, 930, 970]) expect(roofAt(attic, { x, y })).toBeGreaterThan(210);
+  });
+
+  it('has light from outside in every room of the attic floor', () => {
+    const lights = [...attic.windows.map((window) => polygonCentroid(window.corners)), ...attic.dormers.map((dormer) => polygonCentroid(dormer.outline))];
+    for (const room of upper.rooms) expect(lights.some((point) => pointInPolygon(point, room.polygon)), room.name).toBe(true);
+  });
+
+  it('can be walked from the hallway up the stair, over the attic floor and up the ladder into the loft', () => {
+    const loft = house.floors.find(isLoft)!;
+    const world = buildWorld(house);
+    const states = new FoldStates();
+    const ladders = world.ladders ?? [];
+    expect(ladders).toHaveLength(1);
+    states.sync(upper.objects.find((object) => object.catalogId === 'attic-ladder')!.id, false, LADDER_SECONDS);
+    const floorHeight = hatchGround(worldGround(world), ladders, states);
+    let body: BodyState = { position: { x: 6.41, y: 4.4 }, feet: 0, velocityY: 0, onGround: true };
+    const walkTo = (x: number, y: number) => {
+      for (let i = 0; i < 900 && Math.hypot(x - body.position.x, y - body.position.y) > 0.08; i++) {
+        const length = Math.hypot(x - body.position.x, y - body.position.y);
+        const direction = { x: (x - body.position.x) / length, y: (y - body.position.y) / length };
+        const obstacles = [...world.obstacles, ...foldableObstacles(world.foldables ?? [], states)];
+        body = walkStep(body, { direction, run: false, jump: false }, obstacles, 1 / 60, floorHeight, openLadders(ladders, states));
+      }
+      expect(Math.hypot(x - body.position.x, y - body.position.y), `reaches ${x}/${y}`).toBeLessThan(0.1);
+    };
+    walkTo(6.41, 9.3);
+    expect(body.feet).toBeCloseTo(upper.elevation / 100, 2);
+    // Around the stairwell, past the ladder and up from its foot
+    walkTo(4.9, 9.3);
+    walkTo(4.9, 4.75);
+    walkTo(9.6, 4.62);
+    walkTo(9.6, 5.36);
+    walkTo(7.2, 5.36);
+    expect(body.feet).toBeCloseTo(loft.elevation / 100, 2);
+  });
+
+  it('has a single-storey annex with its own roof for the technical equipment', () => {
+    const parts = annexParts(ground, upper);
+    expect(parts).toHaveLength(1);
+    expect(annexRoofOf(ground, parts[0]!)?.kind).toBe('shed');
+    const room = ground.rooms.find((entry) => entry.name === 'Technik')!;
+    for (const id of ['heat-pump-indoor', 'hot-water-tank', 'home-battery', 'inverter', 'meter-cabinet', 'ventilation-unit']) {
+      expect(ground.objects.some((object) => object.catalogId === id && pointInPolygon(object.position, room.polygon)), id).toBe(true);
+    }
+  });
+
+  it('shows the special kinds of doors, windows and objects', () => {
+    const openings = [...ground.openings, ...upper.openings];
+    for (const style of ['garage', 'glass', 'sliding', 'lift-slide', 'entrance']) expect(openings.some((opening) => opening.doorStyle === style), style).toBe(true);
+    expect(openings.filter((opening) => opening.kind === 'window').every((opening) => opening.frameOutside === 'anthracite')).toBe(true);
+    expect(openings.some((opening) => opening.windowMode === 'fixed')).toBe(true);
+    expect(objects.some((object) => object.openSides)).toBe(true);
+    expect(objects.some((object) => object.folded && objectItem(object).foldable)).toBe(true);
+    expect(objects.some((object) => object.label)).toBe(true);
+    expect(has('heat-pump') && has('pergola-slat') && has('e-bike')).toBe(true);
+    expect(sample.designs).toHaveLength(1);
+    expect(sample.site.terrain!.points.some((point) => point.height > 0)).toBe(true);
   });
 });

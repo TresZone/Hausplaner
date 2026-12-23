@@ -30,7 +30,7 @@ Kostenlos · keine Anmeldung · funktioniert offline · auf Wunsch mit deinem ec
 - **Echtes Grundstück (Online-Modus, nur Hessen):** Adresse oder Flurstück eingeben, die amtliche Grenze, Nachbarhäuser, Straßen, Luftbild und Geländehöhen kommen in den Plan. Ein kleiner Assistent führt durch Grundstück, Geländehöhen und Luftbild; jede Seite zeigt deine Eingabe und das gefundene Flurstück zur Bestätigung, der Pfeil oben links geht einen Schritt zurück
 - **Speichern:** automatisch im Browser, als Datei, Export als PNG, PDF oder 3D-Modell (glTF)
 - **Zwei Ansichten:** „Klassisch“ (alle Werkzeuge in einer Leiste) oder „Arbeitsbereiche“ (Bauen, Einrichten, Garten, Grundstück, jeweils nur die passenden Werkzeuge). Die App fragt beim ersten Start (am Handy mit eigenen Skizzen und Texten); umstellen unter Menü › Einstellungen › Ansicht
-- **Leicht einsteigen:** Startbildschirm, Tutorial für jede Ansicht und ein eingerichtetes Beispielhaus (Menü › Beispielhaus laden)
+- **Leicht einsteigen:** Startbildschirm, Tutorial für jede Ansicht und ein eingerichtetes Beispielhaus (Menü › Beispielhaus laden). Es zeigt fast alles, was die App kann: Dachgeschoss mit Schrägen, Gauben und Dachfenstern, Dachbodentreppe mit begehbarem Dachboden, Technik-Anbau mit eigenem Dach, Solarmodule, Schiebe- und Hebeschiebetür, Garage, leichte Hanglage
 
 <table>
   <tr>
@@ -145,7 +145,7 @@ npm run build:portable # zusätzlich Hausplaner-3D.html mit allen Fototexturen f
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/model` | Datenmodell, Befehle, Raumerkennung, Grundstück, Gelände, Dach, Räume unter dem Dach (`attic.ts`, `roofElements.ts`, `atticPlan.ts`), das Haus wie gebaut mit Dachboden (`building.ts`), Solar, Sonnenstand, Solar-Ertrag (`solarYield.ts`), Beispielhaus |
+| `src/model` | Datenmodell, Befehle, Raumerkennung, Grundstück, Gelände, Dach, Räume unter dem Dach (`attic.ts`, `roofElements.ts`, `atticPlan.ts`), das Haus wie gebaut mit Dachboden (`building.ts`), Solar, Sonnenstand, Solar-Ertrag (`solarYield.ts`), Beispielhaus (`sampleProject.ts`; neue Funktionen bitte dort mit einbauen) |
 | `src/editor2d` | 2D-Editor: Ansicht, Einrasten, Zeichnen, Grundstück und Luftbild im Plan |
 | `src/viewer3d` | 3D-Szene, Licht, Materialien und Texturen, Türen, Gelände, schräge Decken, Dachfenster und Gauben (`atticScene.ts`, `atticClip.ts`), Schattenwerfer für den Solar-Ertrag (`solarObstacles.ts`); `walk/` Begehen (Dachbodentreppe in `ladder.ts`), `xr/` VR |
 | `src/catalog` | Möbel aus Grundformen, Türen, Treppen, Materialien, Texturen |

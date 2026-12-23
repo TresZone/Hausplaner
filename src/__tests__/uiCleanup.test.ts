@@ -75,7 +75,7 @@ describe('panel in groups (UI variant A)', () => {
     expect(floorSummaryLine(createEmptyProject().floors[0]!)).toMatch(/noch leer$/);
     expect(roofSummary(undefined)).toBe('Kein Dach');
     expect(roofSummary({ ...sample.floors.find((floor) => floor.roof)!.roof!, kind: 'flat' })).toBe('Flachdach');
-    expect(roofSummary({ ...sample.floors.find((floor) => floor.roof)!.roof!, kind: 'gable', pitch: 35 })).toBe('Satteldach, 35°');
+    expect(roofSummary({ ...sample.floors.find((floor) => floor.roof)!.roof!, kind: 'gable', pitch: 35 })).toBe('Satteldach, 35°, Kniestock 120 cm');
     expect(plotSummary(createEmptyProject().site)).toBe('Noch nicht geladen');
     expect(terrainSummary(undefined)).toBe('Eben');
     expect(surroundingsSummary(createEmptyProject().site, true, true)).toBe('keine Nachbarhäuser');

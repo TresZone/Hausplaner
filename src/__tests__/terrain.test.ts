@@ -151,7 +151,8 @@ describe('terrain in the file and in commands', () => {
 });
 
 describe('terrain in 3D', () => {
-  const sample = createSampleProject();
+  const house = createSampleProject();
+  const sample: Project = { ...house, site: { ...house.site, terrain: undefined } };
   // Sample house: walls from (0, 0) to (1500, 1000); the ground rises 2 m from front to back, 20 cm below ±0 in the middle
   const terrain = terrainOf(point('a', -800, -800, -160), point('b', 2300, -800, -160), point('c', -800, 1800, 140), point('d', 2300, 1800, 140));
   const project: Project = { ...sample, site: { ...sample.site, terrain } };

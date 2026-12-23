@@ -15,6 +15,7 @@ import {
   setRoof,
   stackFloors,
 } from '../model/projectCommands';
+import { buildingProject } from '../model/building';
 import { createSampleProject } from '../model/sampleProject';
 import { ceilingUnderside, floorsBottomUp, STAIR_HEADROOM, stairCutouts, stairRailings } from '../model/stairs';
 import type { Project, Vec2 } from '../model/types';
@@ -168,7 +169,7 @@ describe('stairs', () => {
   });
 
   it('can be walked up to the upper floor', () => {
-    const project = createSampleProject();
+    const project = buildingProject(createSampleProject());
     const world = buildWorld(project);
     const ground = worldGround(world);
     // Start in front of the bottom step (stair runs from y = 510 up to y = 885 at x = 641, the hallway's east wall)
