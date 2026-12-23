@@ -60,12 +60,11 @@ export class SceneLighting {
   private readonly pmrem: THREE.PMREMGenerator;
   private environment: THREE.WebGLRenderTarget | null = null;
   private mode: RenderMode = 'planning';
-  private hours = 14;
   private theme: 'light' | 'dark' = 'light';
   private radius = 10;
   private center = new THREE.Vector3();
   private environmentDirty = true;
-  current: Daylight = daylightAt(14);
+  current: Daylight = daylightAt(180, 45);
 
   /** Exposure for the tone mapping of the realistic view at the current time of day. */
   get exposure(): number {
@@ -99,12 +98,12 @@ export class SceneLighting {
     scene.background = new THREE.Color();
   }
 
-  configure(mode: RenderMode, hours: number, theme: 'light' | 'dark'): void {
-    if (mode !== this.mode || Math.abs(hours - this.hours) > 1e-6) this.environmentDirty = true;
+  /** `sun`: where it stands over the plan (see model/sun.ts). */
+  configure(mode: RenderMode, sun: { readonly bearing: number; readonly elevation: number }, theme: 'light' | 'dark'): void {
+    if (mode !== this.mode) this.environmentDirty = true;
     this.mode = mode;
-    this.hours = hours;
     this.theme = theme;
-    this.current = daylightAt(hours);
+    this.current = daylightAt(sun.bearing, sun.elevation);
     this.apply();
   }
 

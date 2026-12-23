@@ -67,6 +67,7 @@ import { buildSite } from './siteBuilder';
 import { AerialGround } from './aerialGround';
 import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, groundGeometry, plinthGeometry, projectOnGround, sceneGround } from './terrainScene';
 import { boxCorners, northRotation } from '../model/parcels';
+import { sunInPlan } from '../model/sun';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
 import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache, applySurfaceTextures } from './textureCache';
@@ -528,19 +529,19 @@ export class Viewer3D {
       }),
     );
     let previousSettings = this.settingsKey();
-    this.cleanups.push(
-      services.editor.subscribe(() => {
-        const key = this.settingsKey();
-        if (key !== previousSettings) {
-          previousSettings = key;
-          if (this.shown) this.applyViewSettings(false);
-          else {
-            this.settingsStale = true;
-            this.requestRender();
-          }
+    const updateSettings = () => {
+      const key = this.settingsKey();
+      if (key !== previousSettings) {
+        previousSettings = key;
+        if (this.shown) this.applyViewSettings(false);
+        else {
+          this.settingsStale = true;
+          this.requestRender();
         }
-      }),
-    );
+      }
+    };
+    // The plan matters, too: the sun turns with the north of the plot
+    this.cleanups.push(services.editor.subscribe(updateSettings), services.project.subscribe(updateSettings));
     // Aerial photo: a new photo arrived, it was switched off, or the plan was turned against north
     let previousAerial = services.editor.get().aerial;
     let previousGeo = services.project.project.site.geo;
@@ -1381,8 +1382,15 @@ export class Viewer3D {
   }
 
   private settingsKey(): string {
-    const { theme, renderMode, renderQuality, timeOfDay, lampMode, viewMode, furnished, ultra } = this.services.editor.get();
-    return `${viewMode}|${furnished}|${ultra}|${theme}|${renderMode}|${renderQuality}|${timeOfDay}|${lampMode}`;
+    const { theme, renderMode, renderQuality, lampMode, viewMode, furnished, ultra } = this.services.editor.get();
+    const { bearing, elevation } = this.sunPosition;
+    return `${viewMode}|${furnished}|${ultra}|${theme}|${renderMode}|${renderQuality}|${bearing.toFixed(2)}|${elevation.toFixed(2)}|${lampMode}`;
+  }
+
+  /** The sun over the plan at the chosen date and time, for the place and the north of the plot. */
+  private get sunPosition() {
+    const { timeOfDay, sunDay } = this.services.editor.get();
+    return sunInPlan(this.services.project.project.site, timeOfDay, sunDay);
   }
 
   private initialQuality(): QualityLevel {
@@ -1445,7 +1453,7 @@ export class Viewer3D {
       this.loading = { percent: 5 };
       this.notifyProgress(5, upgrade && !entering ? 'Ultra-Details' : 'Haus und Grundstück');
     }
-    this.lighting.configure(this.mode, state.timeOfDay, state.theme);
+    this.lighting.configure(this.mode, this.sunPosition, state.theme);
     this.updateHorizon();
     const lampsOn = this.lampsOn;
     this.roomLight.update(this.lighting.current.daylight, lampsOn);

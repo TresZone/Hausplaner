@@ -224,7 +224,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: 'Planung oder Realistisch',
     targets: ['render-mode'],
     view: '3d',
-    text: '„Realistisch“ zeigt echte Materialien, Sonne und Schatten. Im Zahnrad daneben stellst du Tageszeit, Lampen und Qualität ein.',
+    text: '„Realistisch“ zeigt echte Materialien, Sonne und Schatten. Im Zahnrad daneben stellst du Datum, Tageszeit, Lampen und Qualität ein.',
   },
   {
     id: 'walk',

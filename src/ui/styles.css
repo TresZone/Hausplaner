@@ -476,7 +476,7 @@ details.help b { color: var(--text); }
 .light-row input[type='range'] { width: 100%; height: var(--touch); margin: 0; accent-color: var(--accent); }
 .light-row .segmented { width: 100%; }
 .light-row .segmented button { flex: 1; }
-.light-row .detail-level button { min-width: 0; padding: 0 3px; }
+.light-row .detail-level button, .light-row .sun-days button { min-width: 0; padding: 0 3px; }
 .link-button {
   display: inline; min-height: 0; min-width: 0; padding: 0; border: none; background: none; color: var(--accent);
   font-size: inherit; text-decoration: underline; cursor: pointer;
@@ -692,7 +692,7 @@ details.help b { color: var(--text); }
   .topbar { gap: 2px; padding: 0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left)); }
   .topbar .segmented button { padding: 0 8px; }
   .viewer3d-overlay .hint { display: none; }
-  .light-card { max-height: calc(100dvh - 260px); overflow-y: auto; overscroll-behavior: contain; }
+  .light-card { max-height: 56dvh; overflow-y: auto; overscroll-behavior: contain; }
   .tool-hint { max-height: 40dvh; overflow-y: auto; }
   .walk-legend.top { font-size: 11px; }
 }
@@ -1655,6 +1655,8 @@ body { background-color: var(--status-bar); }
 .viewing .topbar { min-height: 56px; padding-block: 4px; }
 .viewing .viewer3d { border: 0; }
 .viewing .light-card { max-height: calc(100dvh - 146px); overflow: auto; overscroll-behavior: contain; }
+/* Phones: the house stays in sight below the card while the sun moves */
+@media (max-width: 760px) { .viewing .light-card { max-height: 56dvh; } }
 @media (max-height:490px) { .viewing .topbar { min-height:46px; } }
 
 /* Keep the test channel visible without using another slot in the mobile toolbar. */

@@ -215,16 +215,24 @@ describe('surface materials', () => {
 
 describe('daylight', () => {
   it('follows the sun through the day', () => {
-    expect(daylightAt(13).elevation).toBeGreaterThan(daylightAt(9).elevation);
-    expect(daylightAt(13).elevation).toBeGreaterThan(daylightAt(18).elevation);
-    expect(daylightAt(3).dark).toBe(true);
-    expect(daylightAt(23).dark).toBe(true);
-    expect(daylightAt(12).dark).toBe(false);
-    expect(daylightAt(12).daylight).toBeCloseTo(1, 1);
-    expect(daylightAt(2).sunIntensity).toBeLessThan(0.01);
+    const morning = daylightAt(100, 20);
+    const noon = daylightAt(180, 60);
+    const evening = daylightAt(270, 10);
+    const night = daylightAt(350, -40);
+    expect(noon.sunIntensity).toBeGreaterThan(evening.sunIntensity);
+    expect(noon.dark).toBe(false);
+    expect(noon.daylight).toBeCloseTo(1, 1);
+    expect(night.dark).toBe(true);
+    expect(night.sunIntensity).toBeLessThan(0.01);
+    // A winter morning with a low sun is a day, not a night
+    const winterMorning = daylightAt(140, 4);
+    expect(winterMorning.dark).toBe(false);
+    expect(winterMorning.daylight).toBeGreaterThan(0.4);
+    // The night sky does not change any more once the sun is far below the horizon
+    expect(night.elevation).toBe(-12);
     // Morning sun in the east (+x), evening sun in the west (−x)
-    expect(daylightAt(8).direction.x).toBeGreaterThan(0);
-    expect(daylightAt(18).direction.x).toBeLessThan(0);
+    expect(morning.direction.x).toBeGreaterThan(0);
+    expect(evening.direction.x).toBeLessThan(0);
     expect(formatTime(7.25)).toBe('07:15');
   });
 });

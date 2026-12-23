@@ -121,6 +121,7 @@ describe('settings of the visit', () => {
       renderQuality: 'medium',
       visitQuality: 'high',
       timeOfDay: 21,
+      sunDay: null,
       lampMode: 'on',
       showAerial: true,
     });

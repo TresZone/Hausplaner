@@ -1,6 +1,7 @@
 import { storageKey } from '../pwa/storage';
 import { DEFAULT_TOOL, type Theme, type ToolId, type UiLayout, type ViewMode } from '../editor2d/editorState';
 import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
+import { isDayOfYear } from '../model/sun';
 
 /** Small user preferences kept in the browser (not part of the project file). */
 const THEME_KEY = 'hausplaner.theme';
@@ -95,6 +96,8 @@ export interface ViewPreferences {
   /** Quality chosen in the visit ("3D"); missing: the visit follows the planner's. */
   readonly visitQuality?: QualitySetting;
   readonly timeOfDay: number;
+  /** Day of the year for the sun; null follows today. */
+  readonly sunDay: number | null;
   readonly lampMode: LampMode;
   /** Aerial photo under the plan and on the 3D ground (online projects with a real plot). */
   readonly showAerial: boolean;
@@ -113,6 +116,7 @@ export function loadViewPreferences(): Partial<ViewPreferences> {
     if (isQualitySetting(data.renderQuality)) result.renderQuality = data.renderQuality;
     if (isQualitySetting(data.visitQuality)) result.visitQuality = data.visitQuality;
     if (typeof data.timeOfDay === 'number' && data.timeOfDay >= 0 && data.timeOfDay <= 24) result.timeOfDay = data.timeOfDay;
+    if (data.sunDay === null || isDayOfYear(data.sunDay)) result.sunDay = data.sunDay;
     if (data.lampMode === 'auto' || data.lampMode === 'on' || data.lampMode === 'off') result.lampMode = data.lampMode;
     if (typeof data.showAerial === 'boolean') result.showAerial = data.showAerial;
     return result;

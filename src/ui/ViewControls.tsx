@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { LampMode, QualityLevel, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
 import { isHandheld } from '../utils/device';
-import { formatTime, SUNRISE, SUNSET } from '../viewer3d/daylight';
+import { formatTime } from '../viewer3d/daylight';
+import { compassName } from '../model/solar';
+import { DAYS_PER_YEAR, dayOfYear, resolveSunDate, sunAt, sunPlace, sunTimes } from '../model/sun';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { dataUrlFile, deliverFile } from './deliverFile';
@@ -51,7 +53,91 @@ export function RenderModeSwitch() {
   );
 }
 
-/** Card with time of day, lamps and quality of the 3D view. */
+/** Typical days for the sun; spring and autumn are alike. */
+const SUN_DAYS: readonly { day: number | null; label: string; title: string }[] = [
+  { day: null, label: 'Heute', title: 'Das heutige Datum, jeden Tag neu' },
+  { day: 79, label: 'Frühling', title: '20. März, Tag und Nacht gleich lang (im Herbst am 23. September ebenso)' },
+  { day: 172, label: 'Sommer', title: '21. Juni, längster Tag' },
+  { day: 355, label: 'Winter', title: '21. Dezember, kürzester Tag' },
+];
+
+const dateFormat = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long' });
+
+/** Time of day and date of the sun, and where it stands then at the place of the plot. */
+function SunSettings({ disabled }: { disabled: boolean }) {
+  const { editor, project } = useServices();
+  const timeOfDay = useStore(editor, (s) => s.timeOfDay);
+  const sunDay = useStore(editor, (s) => s.sunDay);
+  const site = useStore(project, (s) => s.project.site);
+  const date = resolveSunDate(sunDay);
+  const place = sunPlace(site);
+  const sun = sunAt(date, timeOfDay, place);
+  const { sunrise, sunset } = sunTimes(date, place);
+  const up = timeOfDay >= sunrise && timeOfDay <= sunset;
+  return (
+    <>
+      <label className="light-row">
+        <span className="light-label">
+          <Icon name={up ? 'sun' : 'moon'} size={18} /> Tageszeit
+          <output className="light-value">{formatTime(timeOfDay)} Uhr</output>
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={23.75}
+          step={0.25}
+          value={timeOfDay}
+          disabled={disabled}
+          onChange={(e) => editor.set({ timeOfDay: Number(e.target.value) })}
+          aria-label="Tageszeit"
+        />
+      </label>
+      <div className="light-row">
+        <span className="light-label">
+          <Icon name="calendar" size={18} /> Datum
+          <output className="light-value">
+            {dateFormat.format(new Date(date.year, date.month - 1, date.day))}
+            {sunDay === null && ' (heute)'}
+          </output>
+        </span>
+        <input
+          type="range"
+          min={1}
+          max={DAYS_PER_YEAR}
+          step={1}
+          value={dayOfYear(date)}
+          disabled={disabled}
+          onChange={(e) => editor.set({ sunDay: Number(e.target.value) })}
+          aria-label="Datum"
+        />
+        <div className="segmented small sun-days" role="radiogroup" aria-label="Datum wählen">
+          {SUN_DAYS.map((option) => (
+            <button
+              key={option.label}
+              role="radio"
+              aria-checked={sunDay === option.day}
+              className={sunDay === option.day ? 'active' : undefined}
+              disabled={disabled}
+              onClick={() => editor.set({ sunDay: option.day })}
+              title={option.title}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!disabled && (
+        <p className="light-card-note">
+          {up ? `Sonne im ${compassName(sun.azimuth)}en, ${Math.max(0, Math.round(sun.elevation))}° hoch.` : 'Die Sonne steht unter dem Horizont.'} Aufgang{' '}
+          {formatTime(sunrise)}, Untergang {formatTime(sunset)} Uhr.{' '}
+          {site.geo ? 'Ort und Norden kommen vom Grundstück.' : 'Ohne geladenes Grundstück gilt: oben im Plan ist Norden.'}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Card with date, time of day, lamps and quality of the 3D view. */
 export function LightSettingsCard({
   activeQuality,
   onClose,
@@ -64,12 +150,10 @@ export function LightSettingsCard({
 }) {
   const { editor } = useServices();
   const renderMode = useStore(editor, (s) => s.renderMode);
-  const timeOfDay = useStore(editor, (s) => s.timeOfDay);
   const lampMode = useStore(editor, (s) => s.lampMode);
   const renderQuality = useStore(editor, (s) => s.renderQuality);
   const full = useStore(editor, s => s.viewMode === '3d');
   const ultra = useStore(editor, s => s.ultra);
-  const night = timeOfDay < SUNRISE + 0.5 || timeOfDay > SUNSET - 0.5;
   const planning = renderMode === 'planning';
   const desktop = full && !planning && !isHandheld();
   const choices = desktop ? DESKTOP_QUALITY_OPTIONS : QUALITY_OPTIONS;
@@ -89,28 +173,13 @@ export function LightSettingsCard({
       </div>
       {planning && !withMode && (
         <p className="light-card-note">
-          Tageszeit und Lampen wirken in der Darstellung <b>Realistisch</b>.{' '}
+          Datum, Tageszeit und Lampen wirken in der Darstellung <b>Realistisch</b>.{' '}
           <button className="link-button" onClick={() => editor.set({ renderMode: 'realistic' })}>
             Umschalten
           </button>
         </p>
       )}
-      <label className="light-row">
-        <span className="light-label">
-          <Icon name={night ? 'moon' : 'sun'} size={18} /> Tageszeit
-          <output className="light-value">{formatTime(timeOfDay)} Uhr</output>
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={23.75}
-          step={0.25}
-          value={timeOfDay}
-          disabled={planning}
-          onChange={(e) => editor.set({ timeOfDay: Number(e.target.value) })}
-          aria-label="Tageszeit"
-        />
-      </label>
+      <SunSettings disabled={planning} />
       <div className="light-row">
         <span className="light-label">
           <Icon name="lamp" size={18} /> Lampen

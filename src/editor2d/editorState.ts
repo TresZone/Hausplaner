@@ -120,6 +120,8 @@ export interface EditorState {
   readonly renderQuality: QualitySetting;
   /** Time of day for sun and sky in hours (6.5 = 6:30), realistic view. */
   readonly timeOfDay: number;
+  /** Day of the year for the sun (1 … 365, see model/sun.ts); null follows today. */
+  readonly sunDay: number | null;
   readonly lampMode: LampMode;
   /** 3D view shows the whole house with roof instead of cutting it above the active floor. */
   readonly wholeHouse: boolean;
@@ -186,6 +188,7 @@ export interface EditorStoreOptions {
   readonly renderQuality?: QualitySetting;
   readonly visitQuality?: QualitySetting;
   readonly timeOfDay?: number;
+  readonly sunDay?: number | null;
   readonly lampMode?: LampMode;
   readonly showAerial?: boolean;
 }
@@ -226,6 +229,7 @@ export class EditorStore extends Store<EditorState> {
       renderMode: options.renderMode ?? 'planning',
       renderQuality: options.renderQuality ?? 'auto',
       timeOfDay: options.timeOfDay ?? 14,
+      sunDay: options.sunDay ?? null,
       lampMode: options.lampMode ?? 'auto',
       wholeHouse: false,
       furnished: options.furnished ?? false,
@@ -290,10 +294,10 @@ export class EditorStore extends Store<EditorState> {
 
   /** What is kept for the next start: the planner's own look, plus what was chosen in the visit. */
   get viewPreferences() {
-    const { timeOfDay, lampMode, showAerial, ...state } = this.get();
+    const { timeOfDay, sunDay, lampMode, showAerial, ...state } = this.get();
     const { renderMode, renderQuality } = this.priorView?.settings ?? state;
     const visitQuality = this.chosenVisitLook()?.renderQuality;
-    return { renderMode, renderQuality, timeOfDay, lampMode, showAerial, ...(visitQuality && { visitQuality }) };
+    return { renderMode, renderQuality, timeOfDay, sunDay, lampMode, showAerial, ...(visitQuality && { visitQuality }) };
   }
 
   /** Sends a request to whoever handles it (the 2D editor controller). */

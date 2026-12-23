@@ -248,7 +248,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
             <button
               className={`icon-button floating${lightOpen ? ' on' : ''}`}
               onClick={() => setLightOpen((open) => !open)}
-              title="Einstellungen: Tageszeit, Lampen, Detailgrad"
+              title="Einstellungen: Datum, Tageszeit, Lampen, Detailgrad"
               aria-label="Einstellungen der 3D-Ansicht"
               aria-expanded={lightOpen}
             >
@@ -339,7 +339,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
               <Icon name="photo" />
               Foto
             </button>
-            <button onClick={() => setLightOpen((open) => !open)} title="Einstellungen: Tageszeit, Lampen, Detailgrad" aria-label="Einstellungen der 3D-Ansicht" aria-expanded={lightOpen}>
+            <button onClick={() => setLightOpen((open) => !open)} title="Einstellungen: Datum, Tageszeit, Lampen, Detailgrad" aria-label="Einstellungen der 3D-Ansicht" aria-expanded={lightOpen}>
               <Icon name="gear" />
             </button>
             <button className="primary" onClick={() => viewerRef.current?.lockPointer()}>
@@ -383,7 +383,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
             onClick={() => setLightOpen((open) => !open)}
             aria-label="Einstellungen der 3D-Ansicht"
             aria-expanded={lightOpen}
-            title="Einstellungen: Tageszeit, Lampen, Detailgrad"
+            title="Einstellungen: Datum, Tageszeit, Lampen, Detailgrad"
           >
             <Icon name="gear" />
           </button>

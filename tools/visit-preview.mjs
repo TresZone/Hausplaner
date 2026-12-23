@@ -37,7 +37,7 @@ async function capture(mobile,time,views){
     const v=window.viewer3d;
     loadSample(v.services);
     v.services.editor.set({viewMode:'3d',wholeHouse:true,renderMode:'realistic',renderQuality:ultra?'high':'medium',ultra,
-      furnished:false,timeOfDay:hour,lampMode:hour<19?'off':'on'});
+      furnished:false,timeOfDay:hour,sunDay:172,lampMode:hour<19?'off':'on'});
   },[time,/^(ultra|upper)/.test(process.argv[2])]);
   if ((process.argv[2]||'').startsWith('upper')) {
     const elevation=await page.evaluate(async()=>{
