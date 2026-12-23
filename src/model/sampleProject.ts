@@ -462,7 +462,7 @@ function createRoofElements(floor: Floor): PlacedObject[] {
 function createAtticFurniture(): PlacedObject[] {
   return [
     // Bad: freestanding tub in the dormer, walk-in shower, double washbasin, wall-hung WC
-    place('shower-walkin', 433.75, 200, 270),
+    { ...place('shower-walkin', 433.75, 200, 270), mirrored: true },
     place('bathtub-freestanding', 620, 90),
     place('bath-tap-floor', 620, 150),
     place('washbasin-double', 769.25, 250, 90),

@@ -420,7 +420,7 @@ export class MirrorReflections {
       if (remaining <= 0) break;
       if (!this.inSight(reflector)) continue;
       remaining--;
-      this.activate(reflector, width, height, reflector.userData.appliance ? Math.min(0.6, 1024 / Math.max(width, height)) : 1, !!settings.glazing);
+      this.activate(reflector, width, height, reflector.userData.appliance ? Math.min(0.6, 1024 / Math.max(width, height)) : 1);
     }
     this.updateGlass(glass, settings);
     // A house can have dozens of windows. Reclaim inactive targets after a
@@ -433,11 +433,10 @@ export class MirrorReflections {
     }
   }
 
-  private activate(reflector: Reflector, width: number, height: number, scale: number, clip: boolean): void {
+  private activate(reflector: Reflector, width: number, height: number, scale: number): void {
     const target = reflector.getRenderTarget();
     target.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
-    if (clip) clipReflection(reflector, this.matrix);
-    else target.scissorTest = false;
+    clipReflection(reflector, this.matrix);
     reflector.visible = true;
   }
 
@@ -465,7 +464,7 @@ export class MirrorReflections {
         state.inView = true;
         continue;
       }
-      this.activate(reflector, width, height, scale, true);
+      this.activate(reflector, width, height, scale);
       reflector.visible = false;
       const { scissor } = reflector.getRenderTarget();
       if (Math.min(scissor.z, scissor.w) < MIN_GLASS_PIXELS) continue;

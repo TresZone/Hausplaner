@@ -140,6 +140,29 @@ describe('garden visit', () => {
     }
   });
 
+  it('has its shaders ready behind the loading screen, however far away the first look is', () => {
+    const { project, meshes } = plot();
+    const cover = new GardenCover();
+    cover.configure(project, meshes, undefined, 'medium');
+    cover.showAll(true);
+    const drawn = new Set<THREE.Material>();
+    const collect = (into: Set<THREE.Material>) => cover.root.traverse((mesh) => {
+      if (mesh instanceof THREE.InstancedMesh) into.add(mesh.material as THREE.Material);
+    });
+    cover.root.traverse((mesh) => {
+      if (mesh instanceof THREE.InstancedMesh) expect(mesh.frustumCulled).toBe(false);
+    });
+    collect(drawn);
+    expect(drawn.size).toBe(3);
+    cover.showAll(false);
+    expect(cover.root.children).toHaveLength(0);
+    cover.update(new THREE.Vector3(1, 1.6, 1));
+    const later = new Set<THREE.Material>();
+    collect(later);
+    expect(later).toEqual(drawn);
+    cover.dispose();
+  });
+
   it('bakes nearby blades and stones into coloured meshes per patch in the photo snapshot', () => {
     const { project, meshes } = plot();
     const cover = new GardenCover();

@@ -2,18 +2,18 @@ import type { Camera } from 'three';
 import { Vector3, Quaternion } from 'three';
 import type { QualityLevel } from './renderSettings';
 
-export type MobilePhase = 'moving' | 'limited' | 'still';
+export type MobilePhase = 'moving' | 'limited' | 'strained' | 'still';
 
 // CSS pixels and internal shading resolution are separate on a Retina display.
 // Limit landscape/tablet buffers as well as the ratio on portrait phones.
 const scale = {
-  low: { moving: 1.25, limited: 1.1, still: 1.75 },
-  medium: { moving: 1.35, limited: 1.15, still: 1.9 },
-  high: { moving: 1.5, limited: 1.2, still: 2 },
+  low: { moving: 1.25, limited: 1.1, strained: 0.95, still: 1.75 },
+  medium: { moving: 1.35, limited: 1.15, strained: 1, still: 1.9 },
+  high: { moving: 1.5, limited: 1.2, strained: 1.05, still: 2 },
 };
 export function mobileRatio(level: QualityLevel, phase: MobilePhase, dpr: number, width: number, height: number) {
   const area = Math.max(1, width * height);
-  const maxPixels = phase === 'still' ? 1_550_000 : phase === 'limited' ? 590_000 : 880_000;
+  const maxPixels = phase === 'still' ? 1_550_000 : phase === 'limited' ? 590_000 : phase === 'strained' ? 430_000 : 880_000;
   return Math.min(dpr || 1, scale[level][phase], Math.sqrt(maxPixels / area));
 }
 
@@ -27,6 +27,7 @@ export class MobileFrames {
   private slow = 0;
   private fast = 0;
   private limited = false;
+  private strained = false;
   phase: MobilePhase = 'still';
 
   reset() {
@@ -34,7 +35,17 @@ export class MobileFrames {
     this.lastMotion = -Infinity;
     this.phase = 'still';
     this.slow = this.fast = 0;
-    this.limited = false;
+    this.limited = this.strained = false;
+  }
+
+  /**
+   * Still too slow with fewer pixels: go down one more step until the motion has been smooth for a while.
+   * Costs nothing to switch, unlike a simpler house, which would have to be built first.
+   */
+  strain() {
+    if (!this.limited) return;
+    this.strained = true;
+    this.fast = 0;
   }
 
   /** `animating`: something large moves for seconds in front of a resting camera. It needs every frame, like walking. */
@@ -59,12 +70,14 @@ export class MobileFrames {
           this.fast = 0;
         }
         if (this.limited && this.fast >= 54) {
-          this.limited = false;
-          this.slow = 0;
+          // Back up one step at a time
+          if (this.strained) this.strained = false;
+          else this.limited = false;
+          this.slow = this.fast = 0;
         }
       }
       this.lastMotion = now;
-      this.phase = this.limited ? 'limited' : 'moving';
+      this.phase = this.strained ? 'strained' : this.limited ? 'limited' : 'moving';
       return true;
     }
     // Render a single sharp frame on settling. Continue input/physics updates

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createEmptyProject, createWall } from '../model/factory';
-import { createReflector, clipReflection } from '../viewer3d/mirrors';
+import { createReflector, clipReflection, MirrorReflections } from '../viewer3d/mirrors';
 import { MobileVisibility } from '../viewer3d/mobileVisibility';
 import { DesktopWalkFrames, visitTextures } from '../viewer3d/visitPreparation';
 
@@ -89,6 +89,29 @@ describe('desktop walks', () => {
       scene.onAfterRender(renderer, scene, mirrored, null!, null!, null!);
     }, new THREE.Group());
     expect([near.visible, far.visible]).toEqual([true, true]);
+    // Also without a garden, and for a mirror so close that the whole reflection is drawn
+    target.scissorTest = false;
+    visibility.render(scene, eye, () => {
+      scene.onBeforeRender(renderer, scene, mirrored, null!, null!, null!);
+      expect([near.visible, far.visible]).toEqual([true, false]);
+      scene.onAfterRender(renderer, scene, mirrored, null!, null!, null!);
+    });
+    expect([near.visible, far.visible]).toEqual([true, true]);
+  });
+
+  it('draws only the part of a reflection that the mirror shows, also on phones (no window reflections)', () => {
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(75, 1, .04, 100);
+    const mirror = createReflector({ shape: 'rect', x: 0, y: -300, z: 0, w: 80, h: 80 });
+    scene.add(mirror);
+    scene.updateMatrixWorld(true);
+    const mirrors = new MirrorReflections();
+    mirrors.collect(scene);
+    mirrors.update(camera, { count: 1, scale: 1, width: 400, height: 400 });
+    const target = mirror.getRenderTarget();
+    expect(mirrors.active).toEqual([mirror]);
+    expect(target.scissorTest).toBe(true);
+    expect(target.scissor.z).toBeLessThan(150);
+    mirrors.release(scene);
   });
 
   it('clips turf in a reflection independently of the eye, then restores it for the next pass', () => {

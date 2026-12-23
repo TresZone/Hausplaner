@@ -14,6 +14,7 @@ import { addCeilingSlab, dormerSills } from '../viewer3d/atticScene';
 import { DoorShadowWatch } from '../viewer3d/doorShadows';
 import { MeshBuilder } from '../viewer3d/meshBuilder';
 import { MobileFrames } from '../viewer3d/mobileView';
+import { buildWorld, isFree } from '../viewer3d/walk/physics';
 import { ATTIC_ROOF, atticHouse, placed, topFloor } from './atticHouse';
 
 /** What stood out on a walk through the example house: each of these was visible in the 3D view. */
@@ -119,8 +120,35 @@ describe('walk-in shower', () => {
     const attic = atticShape(floor)!;
     const shower = floor.objects.find((object) => object.catalogId === 'shower-walkin')!;
     const { height } = objectSize(shower);
-    // The glass runs from the end by the WC (y = 270) to y = 180
-    for (const y of [180, 270]) expect(roofAt(attic, { x: shower.position.x, y })).toBeGreaterThan(height + 10);
+    // The glass begins at the end under the slope: panes and rails fit below the lining there
+    const low = shower.position.y - objectSize(shower).width / 2;
+    expect(roofAt(attic, { x: shower.position.x, y: low })).toBeGreaterThan(height + 3);
+  });
+
+  it('can be entered from the bathroom door without squeezing past the tub', () => {
+    const project = buildingProject(createSampleProject());
+    const floor = project.floors.find((entry) => atticOf(entry) && !isLoft(entry))!;
+    const { obstacles } = buildWorld(project);
+    const shower = floor.objects.find((object) => object.catalogId === 'shower-walkin')!;
+    const feet = floor.elevation / 100;
+    // Steps of 5 cm; a hand's breadth to spare on every side, or it feels blocked with a thumb on the joystick
+    const spare = 0.05, step = 0.05;
+    const roomy = (x: number, y: number) =>
+      [[0, 0], [spare, 0], [-spare, 0], [0, spare], [0, -spare]].every(([dx, dy]) => isFree({ x: x + dx!, y: y + dy! }, obstacles, feet));
+    const start: [number, number] = [100, 78]; // in front of the door, in steps
+    const target = { x: Math.round(shower.position.x / 100 / step), y: Math.round(shower.position.y / 100 / step) };
+    expect(roomy(start[0] * step, start[1] * step)).toBe(true);
+    const seen = new Set([start.join()]);
+    const queue = [start];
+    for (const [i, j] of queue) {
+      for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]] as [number, number][]) {
+        // Stay in the bathroom
+        if (seen.has(`${a},${b}`) || a * step < 3.9 || a * step > 8 || b * step < 0 || b * step > 4.1 || !roomy(a * step, b * step)) continue;
+        seen.add(`${a},${b}`);
+        queue.push([a, b]);
+      }
+    }
+    expect(seen.has(`${target.x},${target.y}`)).toBe(true);
   });
 });
 

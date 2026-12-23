@@ -321,6 +321,8 @@ export class GardenCover {
   private turf?: THREE.MeshStandardMaterial;
   private chips?: THREE.MeshStandardMaterial;
   private center = new THREE.Vector3(Infinity, Infinity, Infinity);
+  /** One invisible tuft and stone for the first picture (see showAll). */
+  private samples?: THREE.Group;
 
   constructor() {
     this.root.name = 'garden-cover';
@@ -340,6 +342,52 @@ export class GardenCover {
     this.source = { project, site, terrain };
     this.profile = profile;
     this.surface = undefined;
+  }
+
+  /**
+   * Grass and gravel only appear close to the eye, so a visit would stop for their shaders at the first look
+   * outside. While the loading screen is up, one tuft and one stone without any size are drawn as well.
+   */
+  showAll(on: boolean) {
+    if (!on) {
+      this.samples?.removeFromParent();
+      for (const mesh of this.samples?.children ?? []) (mesh as THREE.InstancedMesh).dispose();
+      this.samples = undefined;
+      return;
+    }
+    if (!this.source || this.samples) return;
+    const { turf, tufts } = this.grass();
+    const { stone, chips, footprint, shadow } = this.gravel();
+    this.samples = new THREE.Group();
+    this.samples.name = 'garden-samples';
+    for (const [geometry, material] of [[tufts.full, turf], [stone, chips], [footprint, shadow]] as const) {
+      const mesh = new THREE.InstancedMesh(geometry, material, 1);
+      mesh.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0));
+      if (material !== shadow) {
+        mesh.setColorAt(0, new THREE.Color());
+        mesh.receiveShadow = true;
+      }
+      mesh.frustumCulled = false;
+      this.samples.add(mesh);
+    }
+    this.root.add(this.samples);
+  }
+
+  private grass() {
+    const { near, reach } = this.profile;
+    const layered = near < reach;
+    this.tufts ??= blades(this.profile);
+    this.turf ??= fade(foliageMaterial('turf'), reach, layered ? .115 : .14, layered);
+    return { tufts: this.tufts, turf: this.turf };
+  }
+
+  private gravel() {
+    const { stoneReach } = this.profile;
+    this.stone ??= chip(this.profile === profiles.low ? 6 : 7);
+    this.chips ??= fade(stoneMaterial(), stoneReach, 1.07);
+    this.shadow ??= contactMaterial(stoneReach);
+    this.footprint ??= new THREE.PlaneGeometry(2, 2);
+    return { stone: this.stone, chips: this.chips, shadow: this.shadow, footprint: this.footprint };
   }
 
   update(eye: THREE.Vector3) {
@@ -375,19 +423,14 @@ export class GardenCover {
           const random = gardenRandom(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ (grass ? 5813 : 671));
           let mesh: THREE.InstancedMesh | null;
           if (grass) {
-            this.tufts ??= blades(profile);
-            const layered = profile.near < profile.reach;
-            this.turf ??= fade(foliageMaterial('turf'), profile.reach, layered ? .115 : .14, layered);
-            mesh = lawn(this.tufts.full, this.turf, patch, random, x, z, span, profile.grass * span / SPAN);
-            if (mesh) mesh.geometry = this.tufts.at(distance);
+            const { tufts, turf } = this.grass();
+            mesh = lawn(tufts.full, turf, patch, random, x, z, span, profile.grass * span / SPAN);
+            if (mesh) mesh.geometry = tufts.at(distance);
           } else {
-            this.stone ??= chip(profile === profiles.low ? 6 : 7);
-            this.chips ??= fade(stoneMaterial(), profile.stoneReach, 1.07);
-            mesh = gravel(this.stone, this.chips, patch, random, x, z, profile.chips);
+            const { stone, chips, shadow, footprint } = this.gravel();
+            mesh = gravel(stone, chips, patch, random, x, z, profile.chips);
             if (mesh) {
-              this.shadow ??= contactMaterial(profile.stoneReach);
-              this.footprint ??= new THREE.PlaneGeometry(2, 2);
-              const shade = new THREE.InstancedMesh(this.footprint, this.shadow, 0);
+              const shade = new THREE.InstancedMesh(footprint, shadow, 0);
               shade.instanceMatrix = mesh.instanceMatrix;
               shade.count = mesh.count;
               shade.boundingSphere = mesh.boundingSphere!.clone();
@@ -409,6 +452,7 @@ export class GardenCover {
   }
 
   private clear() {
+    this.showAll(false);
     for (const mesh of this.patches.values()) mesh?.dispose();
     this.root.clear();
     this.patches.clear();

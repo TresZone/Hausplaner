@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { createFloor, createWall, createOpening } from '../model/factory';
 import { createSampleProject } from '../model/sampleProject';
@@ -8,6 +8,7 @@ import { MobileFrames, mobileRatio } from '../viewer3d/mobileView';
 import { wallBlockers, MobileVisibility } from '../viewer3d/mobileVisibility';
 import { QUALITY_PROFILES } from '../viewer3d/renderSettings';
 import { MobilePost } from '../viewer3d/mobilePost';
+import { Viewer3D } from '../viewer3d/Viewer3D';
 
 describe('Indirect light across rooms', () => {
   it('keeps the bedroom strip and avoids overlapping the ceiling reveal and the illuminated bathroom cabinet', () => {
@@ -91,6 +92,60 @@ describe('Mobile frame budget', () => {
     expect(frames.phase).toBe('limited');
     step(16);
     expect(frames.phase).toBe('moving');
+  });
+  it('goes down one more step when fewer pixels were not enough, and back up one step at a time', () => {
+    const frames = new MobileFrames(), camera = new THREE.PerspectiveCamera();
+    let time = 0;
+    const run = (count: number, ms: number) => {
+      for (let i = 0; i < count; i++) {
+        camera.position.z += 0.1;
+        frames.update(camera, (time += ms), false);
+      }
+      return frames.phase;
+    };
+    expect(run(5, 16)).toBe('moving');
+    frames.strain();
+    expect(run(1, 16)).toBe('moving');
+    expect(run(12, 50)).toBe('limited');
+    frames.strain();
+    expect(run(5, 50)).toBe('strained');
+    expect(mobileRatio('medium', 'strained', 3, 390, 844)).toBeLessThan(mobileRatio('medium', 'limited', 3, 390, 844));
+    // Standing still for a moment does not forget it
+    expect([frames.update(camera, (time += 500), false), frames.phase]).toEqual([true, 'still']);
+    expect(run(2, 16)).toBe('strained');
+    expect(run(54, 16)).toBe('limited');
+    expect(run(54, 16)).toBe('moving');
+  });
+  it('never builds the house anew during a walk: the simpler one waits until the view rests afterwards', () => {
+    const { trackFrameTime, applyPendingQuality } = Viewer3D.prototype as unknown as Record<string, (this: unknown) => void>;
+    const frames = new MobileFrames(), camera = new THREE.PerspectiveCamera();
+    const now = vi.spyOn(performance, 'now');
+    const lowerQuality = vi.fn();
+    const viewer = {
+      renderer: { xr: { isPresenting: false } }, services: { editor: { get: () => ({ renderQuality: 'auto' }) } },
+      mobileVisit: true, mobileFrames: frames, walk: { isActive: true }, qualityLevel: 'medium',
+      lastFrameTime: 0, slowFrames: 0, loading: null, pendingQuality: null, lowerQuality, markSlowUpdate: vi.fn(),
+    };
+    const frame = (time: number, move: boolean) => {
+      now.mockReturnValue(time);
+      if (move) camera.position.z += 0.1;
+      frames.update(camera, time, false);
+      if (frames.phase === 'limited') trackFrameTime!.call(viewer);
+      applyPendingQuality!.call(viewer);
+    };
+    let time = 1000;
+    for (let i = 0; i < 60; i++) frame((time += 50), true);
+    expect(frames.phase).toBe('strained');
+    frame((time += 1000), false); // stands still for a moment
+    expect(frames.phase).toBe('still');
+    expect(lowerQuality).not.toHaveBeenCalled();
+    viewer.walk.isActive = false;
+    frame((time += 20), true);
+    expect(lowerQuality).not.toHaveBeenCalled();
+    frame((time += 500), false);
+    frame((time += 500), false);
+    expect(lowerQuality.mock.calls).toEqual([['low']]);
+    now.mockRestore();
   });
   it('reuses separate motion and still buffers and keeps both valid on rotation', () => {
     const post = new MobilePost({} as THREE.WebGLRenderer, new THREE.Scene(), new THREE.PerspectiveCamera());
@@ -220,8 +275,8 @@ describe('Furniture visibility during a visit', () => {
     const original = scene.onBeforeRender;
     visibility.render(scene, camera, () => {
       expect(mesh.visible).toBe(false);
-      const before = scene.onBeforeRender as unknown as (r: null, s: THREE.Scene, c: THREE.Camera) => void;
-      before(null, scene, camera.clone());
+      const before = scene.onBeforeRender as unknown as (r: unknown, s: THREE.Scene, c: THREE.Camera) => void;
+      before({ getRenderTarget: () => null }, scene, camera.clone());
       expect(mesh.visible).toBe(true);
     });
     expect(() =>

@@ -206,12 +206,15 @@ export class MobileVisibility {
       const view = args[2];
       if (view !== camera) {
         for (const mesh of this.hidden) mesh.visible = true;
-        const target = garden && args[0].getRenderTarget();
-        if (target?.scissorTest) {
-          const {x, y, z: w, w: h} = target.scissor;
-          const sx = target.width / w, sy = target.height / h;
-          this.crop.makeScale(sx, sy, 1).setPosition(sx - 1 - 2 * x / w, sy - 1 - 2 * y / h, 0);
-          this.matrix.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse).premultiply(this.crop);
+        const target = args[0].getRenderTarget();
+        if (target) {
+          this.matrix.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
+          if (target.scissorTest) {
+            const {x, y, z: w, w: h} = target.scissor;
+            const sx = target.width / w, sy = target.height / h;
+            this.crop.makeScale(sx, sy, 1).setPosition(sx - 1 - 2 * x / w, sy - 1 - 2 * y / h, 0);
+            this.matrix.premultiply(this.crop);
+          }
           this.frustum.setFromProjectionMatrix(this.matrix);
           this.selectReflected(view);
           this.filter(garden, true);

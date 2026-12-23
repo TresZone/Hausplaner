@@ -405,6 +405,8 @@ export class Viewer3D {
   private readonly timer = new THREE.Timer();
   private lastFrameTime = 0;
   private slowFrames = 0;
+  /** Phones: a simpler house to build once the view rests outside a walk (see trackFrameTime). */
+  private pendingQuality: QualityLevel | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private objectDrag: ObjectDrag | null = null;
   /** Press on empty space: a click without dragging clears the selection. */
@@ -1436,6 +1438,7 @@ export class Viewer3D {
       this.qualitySetting = state.renderQuality;
       this.qualityLevel = this.initialQuality();
       this.slowFrames = 0;
+      this.pendingQuality = null;
     }
     if (state.viewMode !== 'split') {
       this.objectDrag = null;
@@ -1664,10 +1667,29 @@ export class Viewer3D {
     if (this.slowFrames < SLOW_FRAMES_BEFORE_DOWNGRADE || this.services.editor.get().renderQuality !== 'auto') return;
     const next = QUALITY_ORDER[QUALITY_ORDER.indexOf(this.qualityLevel) + 1];
     this.slowFrames = 0;
-    if (!next) return;
-    this.qualityLevel = next;
+    if (this.mobileVisit) {
+      // A new house takes a phone seconds, in the middle of a step. Save pixels and reflections at once
+      // and build the simpler house later (see applyPendingQuality).
+      this.mobileFrames.strain();
+      this.pendingQuality = next ?? null;
+      return;
+    }
+    if (next) this.lowerQuality(next);
+  }
+
+  private lowerQuality(level: QualityLevel): void {
+    this.qualityLevel = level;
     this.applyQuality();
     this.needsRebuild = true;
+  }
+
+  /** Phones: builds the simpler house that a slow visit asked for, but never while someone walks or swipes. */
+  private applyPendingQuality(): void {
+    const level = this.pendingQuality;
+    if (!level || this.walk.isActive || this.loading || this.mobileFrames.phase !== 'still') return;
+    this.pendingQuality = null;
+    this.lowerQuality(level);
+    this.markSlowUpdate();
   }
 
   /** Places the orbit camera (meters, world coordinates); used by automated screenshot tests. */
@@ -2201,6 +2223,7 @@ export class Viewer3D {
   private finishVisit(): void {
     this.cancelVisitWork();
     this.loading = null;
+    this.cover.showAll(false);
     this.preparedOnce = true;
     // Finished out of sight: no loading screen to lift later
     if (this.shown) this.notifyProgress(100, '3D-Ansicht');
@@ -2210,6 +2233,7 @@ export class Viewer3D {
   /** Prepare the first realistic view and upgrades to Ultra. Keep the planner and VR synchronous. */
   private *prepareVisit(): Generator<number> {
     yield* this.buildScene(true);
+    this.cover.showAll(true);
     yield 63;
     // Out of sight there is time to hand over every texture bit by bit, so the first picture does not block
     const upload = this.premium || !this.shown;
@@ -2354,6 +2378,7 @@ export class Viewer3D {
       this.finishVisit();
       return;
     }
+    this.applyPendingQuality();
     // In Auto mode, give dynamic resolution first chance to recover the
     // frame rate. A single high resolution still is not a slow walking frame.
     if (this.mobileVisit ? this.mobileFrames.phase === 'limited' : !this.desktopVisit || this.resolution.exhausted) this.trackFrameTime();
@@ -2405,7 +2430,7 @@ export class Viewer3D {
       // The light's camera needs all potential casters when refreshing shadows.
       if (this.renderer.shadowMap.needsUpdate && this.desktopVisit) this.drawShadowMaps();
       if (!this.renderer.shadowMap.needsUpdate && (this.mobileVisit || this.desktopVisit)) {
-        this.visibility.render(this.scene, this.camera, () => this.post!.render(), this.desktopVisit ? this.cover.root : undefined);
+        this.visibility.render(this.scene, this.camera, () => this.post!.render(), this.cover.root);
       } else this.post.render();
     } else this.renderer.render(this.scene, this.camera);
   }
@@ -2418,7 +2443,8 @@ export class Viewer3D {
   private updateMirrors(): void {
     const profile = this.profile;
     const compact = this.presentation && profile.mirrors === 0;
-    const count = compact ? 1 : this.lowMemoryDevice && !this.photo ? Math.min(profile.mirrors, LOW_MEMORY_MAX_MIRRORS) : profile.mirrors;
+    const strained = this.mobileVisit && this.mobileFrames.phase === 'strained';
+    const count = strained ? 0 : compact ? 1 : this.lowMemoryDevice && !this.photo ? Math.min(profile.mirrors, LOW_MEMORY_MAX_MIRRORS) : profile.mirrors;
     this.renderer.getDrawingBufferSize(this.drawingSize);
     if (this.post instanceof MobilePost) {
       // Keep the reflection at a stable resolution as the eye stops and starts.
