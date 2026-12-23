@@ -37,10 +37,11 @@ export class MobileFrames {
     this.limited = false;
   }
 
-  update(camera: Camera, now: number, dirty: boolean): boolean {
+  /** `animating`: something large moves for seconds in front of a resting camera. It needs every frame, like walking. */
+  update(camera: Camera, now: number, dirty: boolean, animating = false): boolean {
     const moved =
       this.started &&
-      (camera.position.distanceToSquared(this.eye) > 1e-12 || 1 - Math.abs(camera.quaternion.dot(this.look)) > 1e-12);
+      (animating || camera.position.distanceToSquared(this.eye) > 1e-12 || 1 - Math.abs(camera.quaternion.dot(this.look)) > 1e-12);
     if (!this.started || moved) {
       this.eye.copy(camera.position);
       this.look.copy(camera.quaternion);

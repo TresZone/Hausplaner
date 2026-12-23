@@ -1037,14 +1037,15 @@ export class Viewer3D {
     if (doorMoved) this.applyDoorAngles();
     const tableMoved = this.foldStates.step(Math.min(dt, 0.1));
     if (tableMoved) this.applyFoldShares();
-    const refresh = this.doorShadows.update(doorMoved || tableMoved);
+    const ladder = this.lowMemoryDevice && tableMoved && !doorMoved && this.foldStates.slowlyMoving;
+    const refresh = this.doorShadows.update(doorMoved || tableMoved, ladder);
     if (this.desktopVisit) {
       this.followWithShadows(doorMoved || tableMoved, dt);
       return;
     }
     if (refresh) {
       // Door leaves cast shadows: the sun's follow at once, the lamps' once the door has stopped
-      this.shadowsDirty = true;
+      if (refresh.sun) this.shadowsDirty = true;
       if (refresh.lamps) this.lampShadowsDirty = true;
       this.requestRender();
     }
@@ -2327,7 +2328,7 @@ export class Viewer3D {
     }
     if (this.post instanceof MobilePost && this.mobileVisit) {
       const redraw = this.mobileFrames.update(this.camera, performance.now(),
-        this.viewDirty || this.lightDirty || this.shadowsDirty || !!this.loading);
+        this.viewDirty || this.lightDirty || this.shadowsDirty || !!this.loading, this.foldStates.slowlyMoving);
       this.post.phase = this.mobileFrames.phase;
       if (this.post.phase !== 'still' && !this.walk.isActive) this.requestRender(false);
       if (!redraw) {

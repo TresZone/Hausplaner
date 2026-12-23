@@ -10,6 +10,7 @@ import {
   DORMER_WALL,
   intersectConvex,
   isRoofElement,
+  LINING,
   onSlope,
   ROOF_WINDOW_LIMITS,
   roofElementKind,
@@ -106,6 +107,8 @@ function sameplace(a: PlacedObject, b: PlacedObject): boolean {
 /** Height of the upper edge of new windows and of the ceiling at the front of new dormers (cm above the floor). */
 const HEAD = 212;
 const DORMER_HEAD = 232;
+/** Up to this height of the flat ceiling a new flat dormer carries it on to its window (cm). */
+const FLUSH_CEILING = 280;
 
 /** A new roof window or dormer at a point of the plan, at a usual height above the floor; null: no room for it. */
 export function newRoofElement(floor: Floor, catalogId: string, at: Vec2): PlacedObject | null {
@@ -128,7 +131,10 @@ export function newRoofElement(floor: Floor, catalogId: string, at: Vec2): Place
   } else {
     front = Math.max(0, upAtHeight(slope, level + 85));
     const own = kind === 'flat' ? 0.035 : kind === 'shed' ? Math.min(0.325, 0.32 * slope.tan) : 0;
-    const head = level + (loft ? 170 : DORMER_HEAD) + (kind === 'gable' ? 20 : 0);
+    // The roof of a flat dormer hardly rises towards the room: it must begin above the flat ceiling, or a lower
+    // piece of ceiling would be left at the window
+    const flush = kind === 'flat' && !slope.roof.open && ceiling <= FLUSH_CEILING ? ceiling + LINING + 1 : 0;
+    const head = level + (loft ? 170 : Math.max(DORMER_HEAD, flush)) + (kind === 'gable' ? 20 : 0);
     depth = Math.max(minDepth(kind, slope), (head - slopeHeight(slope, front)) / Math.max(slope.tan - own, 0.05));
   }
   const object = createPlacedObject(item, slope.at(along, front + depth / 2), slope.rotation);

@@ -1,10 +1,27 @@
 import * as THREE from 'three';
 import { frameColorInfo } from '../catalog/doors';
 import { DEFAULT_MATERIALS } from '../catalog/materials';
-import { type Attic, type AtticFloor, atticOf, type CeilingPiece, ceilingPieces, type Dormer, LINING, RAFTER_DEPTH, roofSlopes, type RoofWindow } from '../model/attic';
-import { sideOverhangs } from '../model/buildingParts';
+import {
+  type Attic,
+  type AtticFloor,
+  atticOf,
+  type CeilingPiece,
+  ceilingPieces,
+  type Dormer,
+  DORMER_WALL,
+  intersectConvex,
+  LINING,
+  RAFTER,
+  RAFTER_DEPTH,
+  raftersAlong,
+  RIDGE_BEAM,
+  roofSlopes,
+  type RoofWindow,
+  SILL_BOARD,
+} from '../model/attic';
+import { convexPieces, sideOverhangs } from '../model/buildingParts';
 import { planeAt, type Plane } from '../model/roofWall';
-import type { Roof, Room } from '../model/types';
+import type { Floor, Roof, Room } from '../model/types';
 import { pointInPolygon, polygonCentroid, subtractConvexAll } from '../utils/geometry';
 import type { Vec2 } from '../utils/vec2';
 import { CM, MeshBuilder, type SpacePoint, toWorld } from './meshBuilder';
@@ -84,6 +101,9 @@ export function atticCeiling(attic: Attic, room: Room, holes: readonly (readonly
   return mesh;
 }
 
+/** Slabs thicker than this get a second underside (cm); it must lie deeper than the bias of the shadow map (2–3 cm). */
+const SEALED_FROM = 8;
+
 /** Solid above a piece of ceiling that keeps the sun out (part of the shadow hull). */
 export function addCeilingSlab(builder: MeshBuilder, piece: CeilingPiece, from: number, to: number): void {
   const middle = polygonCentroid(piece.polygon);
@@ -92,10 +112,47 @@ export function addCeilingSlab(builder: MeshBuilder, piece: CeilingPiece, from: 
   const high = piece.polygon.map((p) => lift(p, piece.plane, to));
   builder.addPolygon(low, inside);
   builder.addPolygon(high, inside);
+  // A shadow map records the underside, right at the ceiling, and its bias lets the sun reach a little past it:
+  // a bright line on the walls just below. A second underside in the middle of the slab keeps it out.
+  if (to - from > SEALED_FROM) builder.addPolygon(piece.polygon.map((p) => lift(p, piece.plane, (from + to) / 2)), { ...middle, z: inside.z + 1000 });
   low.forEach((p, i) => {
     const j = (i + 1) % low.length;
     builder.addPolygon([p, low[j]!, high[j]!, high[i]!], inside);
   });
+}
+
+// ------------------------------------------------------------ window boards of dormers
+
+/** The board begins this far inside the frame's wall face and ends this far in front of the wall below it (cm). */
+const BOARD_BACK = 0.4;
+const BOARD_FRONT = 3.6;
+
+/**
+ * Window boards of the dormers of a floor. Where the front stands on the outer wall, the board reaches over the
+ * whole wall into the room: the wall itself is cut off along the roof and would show a slanted top there.
+ */
+export function dormerSills(floor: Pick<Floor, 'openings' | 'rooms'>, attic: Attic): THREE.BufferGeometry | null {
+  const builder = new MeshBuilder();
+  for (const dormer of attic.dormers) {
+    const { front: [a, b], out, window, reveal } = dormer;
+    if (!window || !floor.openings.some((opening) => opening.id === dormer.id)) continue;
+    const width = Math.hypot(b.x - a.x, b.y - a.y);
+    const along = { x: (b.x - a.x) / width, y: (b.y - a.y) / width };
+    const at = (u: number, depth: number): Vec2 => ({ x: a.x + along.x * u - out.x * depth, y: a.y + along.y * u - out.y * depth });
+    // Lies on the wall, unless the window had to go lower for want of height
+    const wallFace = at(width / 2, reveal);
+    const covers = reveal > DORMER_WALL && window.sill - SILL_BOARD >= planeAt(dormer.slope, wallFace);
+    const from = DORMER_WALL - BOARD_BACK;
+    const to = (covers ? reveal : DORMER_WALL) + BOARD_FRONT;
+    const strip = [at(DORMER_WALL, from), at(width - DORMER_WALL, from), at(width - DORMER_WALL, to), at(DORMER_WALL, to)];
+    for (const room of floor.rooms) {
+      for (const piece of convexPieces(room.polygon)) {
+        const board = intersectConvex(piece, strip);
+        if (board.length >= 3) builder.addSlab(board, window.sill - SILL_BOARD, window.sill);
+      }
+    }
+  }
+  return builder.isEmpty ? null : builder.build();
 }
 
 // ------------------------------------------------------------ the roof
@@ -290,8 +347,6 @@ function addRing(builder: MeshBuilder, at: WindowPoint, w: number, l: number, ba
 
 // ------------------------------------------------------------ rafters
 
-const RAFTER = { width: 8, depth: RAFTER_DEPTH, spacing: 78 } as const;
-
 /** Rafters and the ridge beam under the roof of the loft; they end at windows and dormers. */
 function raftersOf(floor: AtticFloor, attic: Attic): THREE.BufferGeometry | null {
   const builder = new MeshBuilder();
@@ -301,7 +356,6 @@ function raftersOf(floor: AtticFloor, attic: Attic): THREE.BufferGeometry | null
     const plane = attic.slopes[index]!.plane;
     const from = slope.start + slope.wall;
     const to = slope.end - slope.wall;
-    const count = Math.max(1, Math.round((to - from) / RAFTER.spacing));
     // They stand on the floor of the loft
     const low = Math.max(slope.wall, -slope.base / slope.tan);
     const high = slope.run - (slopes.length > 1 ? 5 : slope.wall);
@@ -313,8 +367,7 @@ function raftersOf(floor: AtticFloor, attic: Attic): THREE.BufferGeometry | null
       builder.addPolygon(bottom, inside);
       for (let i = 0; i < 4; i++) builder.addPolygon([bottom[i]!, bottom[(i + 1) % 4]!, top[(i + 1) % 4]!, top[i]!], inside);
     };
-    for (let i = 0; i <= count; i++) {
-      const along = from + ((to - from) * i) / count;
+    for (const along of raftersAlong(slope)) {
       const a0 = Math.max(from, along - RAFTER.width / 2);
       const a1 = Math.min(to, along + RAFTER.width / 2);
       // Free stretches between the holes, found in steps
@@ -325,15 +378,15 @@ function raftersOf(floor: AtticFloor, attic: Attic): THREE.BufferGeometry | null
         if (free && start === null) start = up;
         if (!free && start !== null) {
           const end = Math.min(up - step, high);
-          if (end - start > 8) block(a0, a1, start, end, RAFTER.depth);
+          if (end - start > 8) block(a0, a1, start, end, RAFTER_DEPTH);
           start = null;
         }
       }
     }
     if (slopes.length > 1 && index === 0) {
       // Ridge beam in the middle, on both sides of the ridge
-      const under = attic.ridge - RAFTER.depth;
-      builder.addPrism([slope.at(from, slope.run - 6), slope.at(to, slope.run - 6), slope.at(to, slope.run + 6), slope.at(from, slope.run + 6)], under - 14, under + 4);
+      const under = attic.ridge - RAFTER_DEPTH;
+      builder.addPrism([slope.at(from, slope.run - 6), slope.at(to, slope.run - 6), slope.at(to, slope.run + 6), slope.at(from, slope.run + 6)], under - RIDGE_BEAM, under + 4);
     }
   });
   return builder.isEmpty ? null : builder.build();

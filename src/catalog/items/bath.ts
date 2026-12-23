@@ -114,7 +114,11 @@ export const BATH_ITEMS: CatalogItem[] = [
   item('shower-walkin', 'Walk-in-Dusche', 'bath', [140, 90, 200], [
     prism(0, 0, 0, 140, 90, 3, C.concrete, { radius: 1, hollow: { rim: 3, depth: 1.2, radius: 2, taper: 0.5, bottomRadius: 0.5 } }),
     box(0, -38, 1.8, 70, 4, 0.4, C.chrome),
+    // Glass around the corner with the shower head: a long pane in front, a side pane from the wall; the other end is the way in
     box(-25, 44.5, 3, 90, 1, 196, C.glass, { opacity: 0.3 }),
+    box(-69.5, -0.5, 3, 1, 89, 196, C.glass, { opacity: 0.3 }),
+    box(-69.2, 44.2, 2.6, 1.5, 1.5, 196.7, C.chrome),
+    box(-69.1, -44.3, 2.6, 1.7, 1.3, 196.7, C.chrome),
     rbox(15, 0, 196, 1.6, 88, 1.6, C.chrome, 0.7),
     cyl(-40, -15, 191, 30, 30, 1.2, C.chrome),
     rbox(-40, -31, 193, 2.4, 28, 2.4, C.chrome, 1),

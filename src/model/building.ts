@@ -1,4 +1,5 @@
 import { ATTIC_LADDER } from '../catalog/items/atticLadder';
+import { findCatalogItem } from '../catalog/catalog';
 import { objectItem } from '../catalog/objectItem';
 import { localToPlan } from '../catalog/placement';
 import type { Vec2 } from '../utils/vec2';
@@ -12,6 +13,9 @@ import {
   hasAtticRooms,
   isRoofElement,
   LINING,
+  nearestRafter,
+  RAFTER_DEPTH,
+  RIDGE_BEAM,
   lowerAttic,
   roofAt,
   roofSlopes,
@@ -357,18 +361,26 @@ function loftFloor(floor: Floor, attic: Attic, height: number, frames: Frames): 
   };
 }
 
+const LAMP = findCatalogItem('ceiling-lamp');
+
 /** A plain lamp under the ridge, away from the way up: without a window it would be dark up there. */
 function loftLamp(floor: Floor, attic: Attic, slope: Slope, ridge: number): PlacedObject[] {
   const ladder = floor.objects.find(isAtticLadder);
   const middle = (slope.start + slope.end) / 2;
-  const along = ladder ? slope.of(ladder.position).along : middle;
-  const position = slope.at((along + middle) / 2, slope.roof.kind === 'gable' ? slope.run : slope.run * 0.7);
+  const wanted = ((ladder ? slope.of(ladder.position).along : middle) + middle) / 2;
   const size = 0.55;
+  const height = LAMP.height * size;
+  // Under the ridge beam; without one (shed roof) under the nearest rafter, clear of it on its low side
+  const gable = slope.roof.kind === 'gable';
+  const position = slope.at(gable ? wanted : nearestRafter(slope, wanted), gable ? slope.run : slope.run * 0.7);
+  const under = gable
+    ? ridge - RAFTER_DEPTH - RIDGE_BEAM
+    : roofAt(attic, position) - RAFTER_DEPTH - (slope.tan * LAMP.depth * size) / 2;
   return [{
     id: `${floor.id}${LOFT}:lamp`,
-    catalogId: 'ceiling-lamp',
+    catalogId: LAMP.id,
     position,
-    elevation: Math.min(ridge, roofAt(attic, position)) - 12 * size - 8,
+    elevation: under - height,
     rotation: 0,
     scale: { x: size, y: size, z: size },
   }];

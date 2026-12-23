@@ -186,12 +186,15 @@ describe('stairs', () => {
     const project = createSampleProject();
     const [ground, upper] = floorsBottomUp(project);
     const railings = stairRailings(ground, upper);
-    // Straight stair along the middle wall: railing on the open long side and across the bottom end
-    expect(railings).toHaveLength(2);
+    // Straight stair along the middle wall: railing on the open long side, across the bottom end and on the
+    // stretch of the other side in front of the wall, which begins 90 cm further back
+    expect(railings).toHaveLength(3);
     const lengths = railings.map(([a, b]) => Math.round(Math.hypot(b.x - a.x, b.y - a.y))).sort((a, b) => a - b);
-    expect(lengths[0]).toBe(100);
+    expect(lengths[0]).toBeGreaterThan(75);
+    expect(lengths[0]).toBeLessThan(95);
+    expect(lengths[1]).toBe(100);
     // The long side is as long as the (shortened) stairwell, which is 100 cm wide
-    expect(lengths[1]).toBe(Math.round(polygonArea(stairCutouts(ground)[0]!) / 100));
+    expect(lengths[2]).toBe(Math.round(polygonArea(stairCutouts(ground)[0]!) / 100));
   });
 
   it('falls through the stairwell, not through the floor', () => {

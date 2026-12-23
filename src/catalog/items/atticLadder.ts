@@ -5,7 +5,7 @@ import type { CatalogItem, FitSize, FoldHinge, Part } from '../types';
 /**
  * Attic ladder ("Dachbodentreppe"): a hatch in the ceiling whose lid swings down, with a wooden ladder in three
  * sections on it. Unfolding it, first the lid comes down, then the two lower sections swing out to the front one
- * after the other – and back in the opposite order. The item is as high as the ceiling of its floor; the ladder
+ * after the other, each starting while the one before is still on its way – and back in the opposite order. The item is as high as the ceiling of its floor; the ladder
  * rises from the front (floor) to the hinge at the back edge of the hatch, where one steps off.
  */
 
@@ -16,6 +16,8 @@ const FOOT_ROOM = 14;
 /** Thickness of a ladder section and of the lid (cm). */
 const SECTION = 6.4;
 const LID = 2.2;
+/** Half the gap between two sections (cm). */
+const JOINT = 0.1;
 const WOOD = C.lightWood;
 
 /** Slope of the ladder (radians) in a hatch `depth` long under a ceiling `height` high (cm). */
@@ -37,10 +39,11 @@ function ladderParts({ width, depth, height, folded }: FitSize): Part[] {
     const [y, z] = at(s, n);
     return { y, z, angle: degrees, from, to, ease: true };
   };
-  // Closing: the lowest section folds up first, then the middle one with it, then the lid swings up
-  const lid = hinge(0, 0, (-angle * 180) / Math.PI, 0.52, 1);
-  const middle = hinge(section, 1.5 * SECTION, -180, 0.25, 0.54);
-  const lowest = hinge(2 * section, SECTION, -180, 0, 0.27);
+  // Closing: the lowest section folds up first, then the middle one with it, then the lid swings up. The movements
+  // overlap, so the ladder never comes to a halt between two of them; a section always stays ahead of the next one
+  const lid = hinge(0, 0, (-angle * 180) / Math.PI, 0.4, 1);
+  const middle = hinge(section, 1.5 * SECTION, -180, 0.2, 0.72);
+  const lowest = hinge(2 * section, SECTION, -180, 0, 0.42);
   const hinges: FoldHinge[][] = [[lid], [middle, lid], [lowest, middle, lid]];
 
   /** Board lying in the ladder: from s0 to s1 down it and n0 to n1 out of it. */
@@ -62,9 +65,35 @@ function ladderParts({ width, depth, height, folded }: FitSize): Part[] {
   const rail = width / 2 - 13;
   const treads = Math.max(6, Math.round(height / 24));
   for (let i = 0; i < 3; i++) {
-    const s0 = i * section + (i === 0 ? 3 : 0.4);
-    const s1 = (i + 1) * section - (i === 2 ? 3.2 : 0.4);
+    const s0 = i * section + (i === 0 ? 3 : JOINT);
+    const s1 = (i + 1) * section - (i === 2 ? 3.2 : JOINT);
     for (const side of [-1, 1]) parts.push(board(side * rail, 2.6, s0, s1, 0, SECTION, WOOD, hinges[i]!));
+  }
+  // Steel hinges outside on the rails: a plate on either section with an ear that carries the bolt. The upper
+  // bolt stands further out, so the lowest section has room between the other two
+  const steel = (x: number, w: number, s0: number, s1: number, n0: number, n1: number, fold: readonly FoldHinge[], color: string = C.metal): Part =>
+    ({ ...board(x, w, s0, s1, n0, n1, color, fold), hideInPlan: true });
+  for (const [i, axis] of [[1, 1.5 * SECTION], [2, SECTION]] as const) {
+    const s = i * section;
+    for (const side of [-1, 1]) {
+      for (const [away, layer] of [[-1, 0], [1, 1]] as const) {
+        const fold = hinges[away < 0 ? i - 1 : i]!;
+        const x = side * (rail + 1.3 + 0.2 + 0.45 * layer);
+        const span = (from: number, to: number): [number, number] => (away < 0 ? [s - to, s - from] : [s + from, s + to]);
+        parts.push(steel(x, 0.4, ...span(0.3, 11), 1.5, SECTION - 1.5, fold), steel(x, 0.4, ...span(-1.3, 2.6), 1.5, axis + 1.3, fold));
+        for (const along of [5, 9.2]) {
+          parts.push(steel(side * (rail + 1.3 + 0.55 + 0.45 * layer), 0.35, ...span(along - 0.5, along + 0.5), SECTION / 2 - 0.5, SECTION / 2 + 0.5, fold, C.darkGrey));
+        }
+      }
+      parts.push(steel(side * (rail + 1.3 + 0.75), 1.7, s - 0.8, s + 0.8, axis - 0.8, axis + 0.8, hinges[i - 1]!, C.darkGrey));
+    }
+  }
+  // Brackets that hold the upper section on the lid, and the hinges of the lid at the back edge
+  for (const side of [-1, 1]) {
+    for (const s of [16, section - 22]) {
+      parts.push(steel(side * (rail + 1.3 + 0.2), 0.4, s, s + 5, 0, 4, [lid]), steel(side * (rail + 1.3 + 1.6), 2.6, s, s + 5, 0, 0.4, [lid]));
+    }
+    parts.push(steel(side * (clear / 2 - 5), 6, frame + 2, frame + 9, 0, 0.35, [lid]), steel(side * (clear / 2 - 5), 6, frame + 0.6, frame + 2, -0.5, 0.9, [lid]));
   }
   // Rubber feet
   for (const side of [-1, 1]) parts.push({ ...board(side * rail, 3, length - 3.2, length - 0.8, 0.6, SECTION - 0.6, C.black, hinges[2]!), hideInPlan: true });

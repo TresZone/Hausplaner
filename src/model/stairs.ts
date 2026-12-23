@@ -135,6 +135,11 @@ export function floorAbove(project: Project, floor: Floor): Floor | undefined {
 /** Height of the railing around a stairwell (cm). */
 export const RAILING_HEIGHT = 95;
 
+/** A wall this close to the edge of a stairwell takes the place of a railing (cm). */
+const WALL_PROBE = 6;
+/** Shorter gaps than this are left without a railing (cm): nobody fits through. */
+const MIN_RAILING = 8;
+
 /** Height of the handrail on stair sides above the step edges (cm). */
 export const HANDRAIL_HEIGHT = 90;
 
@@ -189,10 +194,16 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
             if (t > 1e-3 && t < 1 - 1e-3) cuts.push(t);
           }
         }
+        // A wall of the upper floor may run along a part of the edge only
+        const beside = (t: number) => {
+          const p = at(t);
+          return localToPlan(object, { x: p.x + normal.x * WALL_PROBE, y: p.y + normal.y * WALL_PROBE });
+        };
+        cuts.push(...outlines.flatMap((outline) => crossings(beside(0), beside(1), outline)));
         cuts.sort((x, y) => x - y);
         let open: number | null = null;
         const close = (end: number) => {
-          if (open !== null && (end - open) * length >= 1) segments.push({ segment: [localToPlan(object, at(open)), localToPlan(object, at(end))], style });
+          if (open !== null && (end - open) * length >= MIN_RAILING) segments.push({ segment: [localToPlan(object, at(open)), localToPlan(object, at(end))], style });
           open = null;
         };
         for (let k = 0; k + 1 < cuts.length; k++) {
@@ -202,7 +213,7 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
           const mid = at((t0 + t1) / 2);
           const inside = { x: mid.x - normal.x * 2, y: mid.y - normal.y * 2 };
           const outside = { x: mid.x + normal.x * 2, y: mid.y + normal.y * 2 };
-          const planOutside = localToPlan(object, { x: mid.x + normal.x * 6, y: mid.y + normal.y * 6 });
+          const planOutside = beside((t0 + t1) / 2);
           const free =
             // Not an edge between two pieces of the same stairwell
             !others.some((other) => pointInConvex(outside, other) || pointInConvex(inside, other)) &&
@@ -216,6 +227,21 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
     });
   }
   return segments;
+}
+
+/** Where the line from a to b crosses the edges of a polygon (0 = a, 1 = b). */
+function crossings(a: Vec2, b: Vec2, polygon: readonly Vec2[]): number[] {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  return polygon.flatMap((p, i) => {
+    const q = polygon[(i + 1) % polygon.length]!;
+    const sideP = dx * (p.y - a.y) - dy * (p.x - a.x);
+    const sideQ = dx * (q.y - a.y) - dy * (q.x - a.x);
+    if (sideP < 0 === sideQ < 0) return [];
+    const share = sideP / (sideP - sideQ);
+    const t = ((p.x + (q.x - p.x) * share - a.x) * dx + (p.y + (q.y - p.y) * share - a.y) * dy) / (dx * dx + dy * dy);
+    return t > 1e-3 && t < 1 - 1e-3 ? [t] : [];
+  });
 }
 
 function partCorners(part: { x: number; y: number; w: number; d: number; rotation?: number }): Vec2[] {

@@ -1,0 +1,210 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { findCatalogItem } from '../catalog/catalog';
+import { foldPart, hingeShare } from '../catalog/folding';
+import { objectSize } from '../catalog/placement';
+import { partFinish } from '../catalog/parts';
+import type { Part } from '../catalog/types';
+import { atticOf, atticShape, ceilingPieces, DORMER_WALL, RAFTER_DEPTH, RIDGE_BEAM, roofAt, roofSlopes, slopeHeight } from '../model/attic';
+import { buildingProject, isLoft } from '../model/building';
+import { newRoofElement } from '../model/roofElements';
+import { createSampleProject } from '../model/sampleProject';
+import { floorsBottomUp, stairwellRailings } from '../model/stairs';
+import { addCeilingSlab, dormerSills } from '../viewer3d/atticScene';
+import { DoorShadowWatch } from '../viewer3d/doorShadows';
+import { MeshBuilder } from '../viewer3d/meshBuilder';
+import { MobileFrames } from '../viewer3d/mobileView';
+import { ATTIC_ROOF, atticHouse, placed, topFloor } from './atticHouse';
+
+/** What stood out on a walk through the example house: each of these was visible in the 3D view. */
+
+describe('dormers', () => {
+  const kinds = ['dormer-gable', 'dormer-shed', 'dormer-flat'] as const;
+
+  it('have a level window board from the frame to the inner face of the knee wall', () => {
+    for (const kind of kinds) {
+      const house = buildingProject(atticHouse({ inner: false, elements: [[kind, 500, 790]] }));
+      const floor = house.floors.find((entry) => atticOf(entry) && !isLoft(entry))!;
+      const attic = atticOf(floor)!;
+      const dormer = attic.dormers[0]!;
+      const slope = roofSlopes(floor)[1]!;
+      expect(dormer.reveal, kind).toBeGreaterThan(DORMER_WALL);
+      // The wall under the board ends below it everywhere: nothing sloped is left to see
+      expect(dormer.window!.sill, kind).toBeGreaterThan(slopeHeight(slope, slope.wall) + 2);
+      const geometry = dormerSills(floor, attic)!;
+      geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox!;
+      expect(max.y, kind).toBeCloseTo(dormer.window!.sill / 100, 3);
+      expect(max.y - min.y, kind).toBeLessThan(0.04);
+      // From the frame over the outer wall and a little into the room
+      expect(min.z, kind).toBeLessThan((800 - slope.wall) / 100 - 0.02);
+      expect(max.z, kind).toBeGreaterThanOrEqual((dormer.front[0].y - DORMER_WALL) / 100);
+    }
+  });
+
+  it('have a window board without holes, also in a room with corners', () => {
+    const floor = buildingProject(createSampleProject()).floors.find((entry) => atticOf(entry) && !isLoft(entry))!;
+    const boards = new THREE.Mesh(dormerSills(floor, atticOf(floor)!)!);
+    const down = new THREE.Vector3(0, -1, 0);
+    // Landing (between the walls at x = 389 and 691) and bathroom; from the frame to the front edge of the board
+    for (let x = 395; x <= 685; x += 10) {
+      for (const y of [979, 985, 995, 1003]) expect(new THREE.Raycaster(new THREE.Vector3(x / 100, 3, y / 100), down).intersectObject(boards), `${x}/${y}`).not.toHaveLength(0);
+    }
+    for (let x = 505; x <= 735; x += 10) {
+      for (const y of [-3, 5, 15, 21]) expect(new THREE.Raycaster(new THREE.Vector3(x / 100, 3, y / 100), down).intersectObject(boards), `${x}/${y}`).not.toHaveLength(0);
+    }
+  });
+
+  it('keep their window where the board would leave no room for it', () => {
+    const project = atticHouse({ inner: false, elements: [['dormer-flat', 500, 790]] });
+    const floor = topFloor(project);
+    const object = floor.objects[0]!;
+    const depth = 90;
+    const low = { ...object, position: { x: 500, y: 800 - depth / 2 }, scale: { ...object.scale, y: depth / findCatalogItem(object.catalogId).depth } };
+    expect(atticShape({ ...floor, objects: [low] })!.dormers[0]!.window).not.toBeNull();
+  });
+
+  it('with a flat roof carry the flat ceiling on up to the window, without a step', () => {
+    for (const pitch of [30, 38, 45, 52]) {
+      const floor = topFloor(atticHouse({ inner: false, roof: { ...ATTIC_ROOF, pitch } }));
+      const dormer = newRoofElement(floor, 'dormer-flat', { x: 500, y: 790 })!;
+      const attic = atticShape({ ...floor, objects: [dormer] })!;
+      const { position } = dormer;
+      const { width, depth } = objectSize(dormer);
+      const back = position.y - depth / 2;
+      const front = position.y + depth / 2;
+      const inside = [{ x: 500 - width / 2 + 15, y: back }, { x: 500 + width / 2 - 15, y: back }, { x: 500 + width / 2 - 15, y: front }, { x: 500 - width / 2 + 15, y: front }];
+      expect(ceilingPieces(attic, inside).filter((piece) => !piece.flat), `pitch ${pitch}`).toHaveLength(0);
+    }
+  });
+
+  it('let no sun through the joint of ceiling and wall', () => {
+    // The sun's shadow map records faces that look away from it. Its bias reaches 2–3 cm past them
+    const builder = new MeshBuilder();
+    const polygon = [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }, { x: 0, y: 300 }];
+    addCeilingSlab(builder, { polygon, plane: { a: 0, b: 0.1, c: 230 }, flat: false }, 0.2, 14);
+    const mesh = new THREE.Mesh(builder.build(), new THREE.MeshBasicMaterial({ side: THREE.BackSide }));
+    const hit = new THREE.Raycaster(new THREE.Vector3(2, 10, 1.5), new THREE.Vector3(0, -1, 0)).intersectObject(mesh)[0]!;
+    expect(hit.point.y * 100 - (230 + 15)).toBeGreaterThan(5);
+  });
+});
+
+describe('stairwell', () => {
+  it('has a railing on the stretch of a side where the wall beside it has not begun yet', () => {
+    const [ground, upper] = floorsBottomUp(createSampleProject());
+    const east = stairwellRailings(ground, upper).map(({ segment }) => segment).filter(([a, b]) => a.x > 680 && b.x > 680);
+    expect(east).toHaveLength(1);
+    const ys = east[0]!.map((p) => p.y).sort((a, b) => a - b);
+    // From the front edge of the stairwell to the guest room's wall (12 cm thick, middle at y = 650)
+    expect(ys[0]).toBeCloseTo(559, 0);
+    expect(ys[1]).toBeGreaterThan(630);
+    expect(ys[1]).toBeLessThan(652);
+  });
+});
+
+describe('walk-in shower', () => {
+  it('is closed by glass on the long side and at the end with the shower head', () => {
+    const panes = findCatalogItem('shower-walkin').parts.filter((part) => part.opacity !== undefined && part.h > 150);
+    expect(panes).toHaveLength(2);
+    const [front, side] = panes.sort((a, b) => b.w - a.w);
+    expect(front!.y).toBeGreaterThan(40);
+    expect(side!.x).toBeLessThan(-65);
+    // The corner is closed
+    expect(side!.y + side!.d / 2).toBeGreaterThan(front!.y - front!.d);
+    expect(front!.x - front!.w / 2).toBeLessThan(side!.x + side!.w);
+  });
+
+  it('stands clear of the slope in the example house', () => {
+    const floor = floorsBottomUp(createSampleProject()).at(-1)!;
+    const attic = atticShape(floor)!;
+    const shower = floor.objects.find((object) => object.catalogId === 'shower-walkin')!;
+    const { height } = objectSize(shower);
+    // The glass runs from the end by the WC (y = 270) to y = 180
+    for (const y of [180, 270]) expect(roofAt(attic, { x: shower.position.x, y })).toBeGreaterThan(height + 10);
+  });
+});
+
+describe('lamp in the loft', () => {
+  it('hangs free below the ridge beam', () => {
+    const project = atticHouse({ inner: false, objects: [placed('attic-ladder', 475, 400, 270)] });
+    for (const house of [project, createSampleProject()]) {
+      const loft = buildingProject(house).floors.find(isLoft)!;
+      const lamp = loft.objects.find((object) => object.catalogId === 'ceiling-lamp')!;
+      const { width, height } = objectSize(lamp);
+      const attic = atticOf(loft)!;
+      const top = lamp.elevation + height;
+      // The beam reaches below the rafters at the ridge; the lamp touches its underside
+      expect(top).toBeLessThanOrEqual(attic.ridge - RAFTER_DEPTH - RIDGE_BEAM + 0.01);
+      expect(top).toBeGreaterThan(attic.ridge - RAFTER_DEPTH - RIDGE_BEAM - 1);
+      for (const side of [-1, 1]) {
+        expect(top).toBeLessThan(roofAt(attic, { x: lamp.position.x, y: lamp.position.y + (side * width) / 2 }) - RAFTER_DEPTH);
+      }
+    }
+  });
+});
+
+describe('attic ladder', () => {
+  const parts = findCatalogItem('attic-ladder').parts;
+  const steel = parts.filter((part) => partFinish(part) === 'steel' && part.fold);
+
+  it('has steel hinges at both joints, half of each on either section', () => {
+    const sections = new Map<number, Part[]>();
+    for (const part of steel) sections.set(part.fold!.hinges.length, [...(sections.get(part.fold!.hinges.length) ?? []), part]);
+    for (const hinges of [1, 2, 3]) expect(sections.get(hinges)?.length ?? 0).toBeGreaterThanOrEqual(4);
+  });
+
+  it('has no gaps between the sections', () => {
+    const rails = parts.filter((part) => part.fold && part.w < 3 && part.h > 50).sort((a, b) => b.z - a.z);
+    expect(rails).toHaveLength(6);
+    // Neighbouring rails on one side: distance of their middles = half of each length
+    for (const side of [-1, 1]) {
+      const own = rails.filter((part) => Math.sign(part.x) === side);
+      for (let i = 0; i < 2; i++) {
+        const middle = (part: Part) => part.z + part.h / 2;
+        const apart = Math.hypot(own[i]!.y - own[i + 1]!.y, middle(own[i]!) - middle(own[i + 1]!));
+        expect(apart - (own[i]!.h + own[i + 1]!.h) / 2).toBeLessThan(0.3);
+      }
+    }
+  });
+
+  it('moves without standing still between the sections', () => {
+    // Everything that turns together, compared with the average: it used to drop to a tenth at every change of section
+    const hinges = parts.find((part) => part.fold?.hinges.length === 3)!.fold!.hinges;
+    const turned = (t: number) => hinges.reduce((sum, hinge) => sum + Math.abs(hinge.angle) * hingeShare(hinge, t), 0);
+    const average = turned(1) / 50;
+    for (let i = 4; i < 42; i++) expect(turned((i + 1) / 50) - turned(i / 50), `t ${i / 50}`).toBeGreaterThan(average * 0.3);
+  });
+
+  it('does not dip into the floor while it folds', () => {
+    for (let i = 0; i <= 40; i++) {
+      for (const part of parts.filter((entry) => entry.fold)) {
+        const moved = foldPart(part, i / 40);
+        const pitch = ((moved.pitch ?? 0) * Math.PI) / 180;
+        const reach = (Math.abs(Math.cos(pitch)) * moved.h + Math.abs(Math.sin(pitch)) * moved.d) / 2;
+        expect(moved.z + moved.h / 2 - reach, `t ${i / 40}`).toBeGreaterThan(-1.5);
+      }
+    }
+  });
+
+  it('does not make phones draw the shadows of the whole house again and again while it moves', () => {
+    const watch = new DoorShadowWatch();
+    // A slow movement: the shadows follow once it has stopped
+    expect(watch.update(true, true)).toEqual({ sun: false, lamps: false });
+    expect(watch.update(true, true)).toEqual({ sun: false, lamps: false });
+    expect(watch.update(false)).toEqual({ sun: true, lamps: true });
+    expect(watch.update(false)).toBeNull();
+  });
+
+  it('is drawn at walking resolution while it moves, and sharp again afterwards', () => {
+    const frames = new MobileFrames();
+    const camera = new THREE.PerspectiveCamera();
+    frames.update(camera, 0, true);
+    expect(frames.phase).toBe('still');
+    for (let now = 16; now < 1000; now += 16) {
+      expect(frames.update(camera, now, true, true)).toBe(true);
+      expect(frames.phase).toBe('moving');
+    }
+    frames.update(camera, 1300, false);
+    expect(frames.phase).toBe('still');
+  });
+});

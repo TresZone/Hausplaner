@@ -19,6 +19,10 @@ import type { Floor, FrameColor, Id, PlacedObject, Roof, RoofFaceId, Room } from
 export const LINING = 2;
 /** Depth of the bare rafters in the loft, below the underside of the roof (cm). */
 export const RAFTER_DEPTH = 14;
+/** The bare rafters: width and distance (cm). */
+export const RAFTER = { width: 8, spacing: 78 } as const;
+/** The ridge beam reaches this far below the rafters (cm). */
+export const RIDGE_BEAM = 14;
 /** Thickness of the front wall and the cheeks of a dormer (cm). */
 export const DORMER_WALL = 14;
 
@@ -197,6 +201,17 @@ export const slopeHeight = (slope: Slope, up: number): number => slope.base + up
 /** Distance up a slope where its underside reaches `height`. */
 export const upAtHeight = (slope: Slope, height: number): number => (height - slope.base) / slope.tan;
 
+/** Positions along the ridge of the rafters under a slope: evenly between the gables. */
+export function raftersAlong(slope: Slope): number[] {
+  const from = slope.start + slope.wall;
+  const to = slope.end - slope.wall;
+  const count = Math.max(1, Math.round((to - from) / RAFTER.spacing));
+  return Array.from({ length: count + 1 }, (_, i) => from + ((to - from) * i) / count);
+}
+
+export const nearestRafter = (slope: Slope, along: number): number =>
+  raftersAlong(slope).reduce((best, next) => (Math.abs(next - along) < Math.abs(best - along) ? next : best));
+
 // ------------------------------------------------------------ roof windows and dormers
 
 export const roofElementKind = (object: Pick<PlacedObject, 'catalogId'>): RoofElementKind | undefined =>
@@ -206,6 +221,10 @@ export const isRoofElement = (object: Pick<PlacedObject, 'catalogId'>): boolean 
 /** Smallest and largest sizes (cm): width, and length up the slope (windows) or depth in the plan (dormers). */
 export const ROOF_WINDOW_LIMITS = { width: [45, 200], length: [55, 300] } as const;
 export const DORMER_LIMITS = { width: [110, 1200], depth: [40, 800] } as const;
+/** Lowest window in the front of a dormer (cm). */
+const MIN_WINDOW = 35;
+/** Thickness of the window board inside a dormer (cm). */
+export const SILL_BOARD = 2.8;
 /** A dormer's front wall is at least this much higher than the slope it stands on (cm). */
 const MIN_FRONT = 60;
 
@@ -276,7 +295,9 @@ function buildDormer(attic: { readonly ceiling: number; readonly open: boolean; 
   // A dormer above the flat ceiling gives light to the loft: its window counts from the floor there
   const inLoft = !attic.open && slopeHeight(slope, front) >= attic.ceiling - 5;
   const head = Math.min(under - 14, attic.open || inLoft ? Infinity : attic.ceiling - 8);
-  const lowest = stands + 9;
+  // Where the front stands on the outer wall, the window board covers that wall: level, just above its inner edge
+  const ledge = slopeHeight(slope, slope.wall) + SILL_BOARD + 0.2;
+  const lowest = slope.wall - front > DORMER_WALL && head - ledge >= MIN_WINDOW ? ledge : stands + 9;
   const sill = Math.max(lowest, Math.min(88 + (inLoft ? attic.loftLevel : 0), head - 90));
   const height = Math.min(head - sill, 160);
   return {
@@ -289,7 +310,7 @@ function buildDormer(attic: { readonly ceiling: number; readonly open: boolean; 
     depth: kind === 'gable' ? Math.min(depth, upAtHeight(slope, top - (width / 2 - DORMER_WALL) * tan) - front) : depth,
     reveal: Math.max(0, slope.wall - front),
     inLoft,
-    window: height >= 35 && windowWidth >= 40 ? { offset: width / 2, width: windowWidth, height, sill } : null,
+    window: height >= MIN_WINDOW && windowWidth >= 40 ? { offset: width / 2, width: windowWidth, height, sill } : null,
   };
 }
 

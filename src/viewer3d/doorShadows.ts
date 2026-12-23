@@ -14,11 +14,15 @@ export interface ShadowRefresh {
 export class DoorShadowWatch {
   private moving = false;
 
-  /** Call once per frame with whether a door moved in that frame. */
-  update(doorMoved: boolean): ShadowRefresh | null {
+  /**
+   * Call once per frame with whether a door moved in that frame. `slowly`: something that takes seconds, on a
+   * device where the sun's picture of the whole house costs a frame or two. Drawn eight times a second it would
+   * make the movement stutter, so there the sun's shadow follows at the end, too.
+   */
+  update(doorMoved: boolean, slowly = false): ShadowRefresh | null {
     if (doorMoved) {
       this.moving = true;
-      return { sun: true, lamps: false };
+      return { sun: !slowly, lamps: false };
     }
     if (!this.moving) return null;
     this.moving = false;

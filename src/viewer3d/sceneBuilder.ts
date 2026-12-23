@@ -21,7 +21,7 @@ import type { SurfaceMaterials } from './surfaceMaterials';
 import { atticOf, hasFlatCeiling } from '../model/attic';
 import { roofWall } from '../model/roofWall';
 import { atticWalls, cellsForWall, clipFace, clippedPrism, slopedBottoms, slopedTops } from './atticClip';
-import { addCeilingSlab, atticCeiling, roomCeilingPieces } from './atticScene';
+import { addCeilingSlab, atticCeiling, dormerSills, roomCeilingPieces } from './atticScene';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import { MIRROR_REFLECTOR } from './mirrors';
 import { type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
@@ -347,6 +347,13 @@ export function buildFloor(
     group.add(frames);
     windowFrameIndex += 1;
   }
+  const sills = attic && dormerSills(floor, attic);
+  if (sills) {
+    const boards = new THREE.Mesh(sills, materials.frame);
+    boards.name = 'dormer-sills';
+    boards.receiveShadow = true;
+    group.add(boards);
+  }
   let frameIndex = 0;
   for (const [material, geometries] of doorFrames) group.add(mergedMesh(geometries, material, `door-frames:${frameIndex++}`));
 
@@ -556,7 +563,13 @@ function shadowHull(floor: Floor, ceilingHeight: number, layout: FloorLayout): T
         const front = floor.openings.some((opening) => opening.wallId === wall.id);
         const [start, end] = slope ? [piece.from - (front ? 0 : overlap), piece.to] : [from, to];
         const footprint = [at(start, half), at(end, half), at(end, -half), at(start, -half)];
-        for (const { points, inside } of clippedPrism(footprint, bottom, top, cellsForWall(attic, wall, floor.rooms), slope)) builder.addPolygon(points, inside);
+        const cells = cellsForWall(attic, wall, floor.rooms);
+        for (const { points, inside } of clippedPrism(footprint, bottom, top, cells, slope)) builder.addPolygon(points, inside);
+        // The core in both directions, as below
+        const [a, b] = [at(start, 0), at(end, 0)];
+        for (const core of clipFace([{ ...a, z: bottom }, { ...b, z: bottom }, { ...b, z: top }, { ...a, z: top }], cells, slope)) {
+          for (const side of [half, -half]) builder.addPolygon(core, { ...at(start, side), z: bottom });
+        }
         continue;
       }
       builder.addPrism([at(from, half), at(to, half), at(to, -half), at(from, -half)], bottom, top);

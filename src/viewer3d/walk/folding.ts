@@ -5,7 +5,7 @@ import type { Obstacle, WalkFoldable } from './physics';
 
 /** Seconds a folding table needs to fold up or down completely, and an attic ladder with its lid and three sections. */
 const FOLD_SECONDS = 1.2;
-export const LADDER_SECONDS = 4.2;
+export const LADDER_SECONDS = 3.6;
 /** A table counts as "in view" within about ±60° of the viewing direction (like doors). */
 const VIEW_COS = 0.5;
 
@@ -50,6 +50,12 @@ export class FoldStates {
   /** True while a table is still moving. */
   get moving(): boolean {
     for (const table of this.tables.values()) if (table.share !== table.target) return true;
+    return false;
+  }
+
+  /** True while something is moving that takes much longer than a table or a door (an attic ladder). */
+  get slowlyMoving(): boolean {
+    for (const table of this.tables.values()) if (table.share !== table.target && (table.seconds ?? 0) > 2) return true;
     return false;
   }
 
