@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { findCatalogItem } from '../catalog/catalog';
 import { foldPart, hingeShare } from '../catalog/folding';
 import { objectSize } from '../catalog/placement';
@@ -13,7 +13,10 @@ import { floorsBottomUp, stairwellRailings } from '../model/stairs';
 import { addCeilingSlab, dormerSills } from '../viewer3d/atticScene';
 import { DoorShadowWatch } from '../viewer3d/doorShadows';
 import { MeshBuilder } from '../viewer3d/meshBuilder';
+import { MobilePost } from '../viewer3d/mobilePost';
 import { MobileFrames } from '../viewer3d/mobileView';
+import { Viewer3D } from '../viewer3d/Viewer3D';
+import { FoldStates, LADDER_SECONDS } from '../viewer3d/walk/folding';
 import { buildWorld, isFree } from '../viewer3d/walk/physics';
 import { ATTIC_ROOF, atticHouse, placed, topFloor } from './atticHouse';
 
@@ -223,16 +226,52 @@ describe('attic ladder', () => {
     expect(watch.update(false)).toBeNull();
   });
 
-  it('is drawn at walking resolution while it moves, and sharp again afterwards', () => {
-    const frames = new MobileFrames();
+  it('moves in front of a held, sharp picture on phones: the house itself is drawn once', () => {
+    const { stepDoors, renderFrame, drawLadder } = Viewer3D.prototype as unknown as Record<string, (this: unknown, dt?: number) => void>;
+    const post = Object.assign(Object.create(MobilePost.prototype) as MobilePost, { phase: 'still' as const });
+    const hold = vi.spyOn(post, 'hold').mockImplementation(() => {});
+    const parts = vi.spyOn(post, 'renderParts').mockImplementation(() => {});
+    const foldStates = new FoldStates();
+    foldStates.sync('ladder', true, LADDER_SECONDS);
     const camera = new THREE.PerspectiveCamera();
-    frames.update(camera, 0, true);
-    expect(frames.phase).toBe('still');
-    for (let now = 16; now < 1000; now += 16) {
-      expect(frames.update(camera, now, true, true)).toBe(true);
-      expect(frames.phase).toBe('moving');
-    }
-    frames.update(camera, 1300, false);
-    expect(frames.phase).toBe('still');
+    const ladder = new THREE.Group();
+    const now = vi.spyOn(performance, 'now');
+    let time = 1000;
+    let house = 0;
+    const viewer = {
+      width: 1, height: 1, paintWait: 0, loading: null, mobileVisit: true, lowMemoryDevice: true, desktopVisit: false,
+      viewDirty: false, lightDirty: false, shadowsDirty: false, lampShadowsDirty: false, pictureHeld: false, pendingQuality: null,
+      camera, post, foldStates, foldRigs: [{ object: ladder, data: { seconds: LADDER_SECONDS } }],
+      doorStates: { step: () => false }, doorShadows: new DoorShadowWatch(), mobileFrames: new MobileFrames(),
+      timer: { update: () => ({ getDelta: () => 1 / 60 }) }, walk: { isActive: true, update: () => {} }, mirrors: { fading: false },
+      applyFoldShares: () => {}, followLamps: () => {}, updateBusy: () => {}, applyPendingQuality: () => {}, stepDoors, drawLadder,
+      requestRender(dirty = true) {
+        if (dirty) this.viewDirty = true;
+      },
+      draw(render?: () => void) {
+        house++;
+        this.shadowsDirty = false;
+        if (render) expect(ladder.visible).toBe(false);
+        render?.();
+      },
+    };
+    const frame = () => {
+      now.mockReturnValue((time += 1000 / 60));
+      renderFrame!.call(viewer);
+    };
+    for (let i = 0; i < 20; i++) frame();
+    expect(house).toBe(1);
+    foldStates.toggle('ladder');
+    let pictures = 0;
+    for (; foldStates.moving; pictures++) frame();
+    expect(pictures).toBeGreaterThan(200);
+    // The house for the held picture, and with the ladder in its place at the end; its shadow follows
+    expect(hold).toHaveBeenCalledTimes(1);
+    expect(parts.mock.calls.length).toBeGreaterThan(200);
+    expect(ladder.visible).toBe(true);
+    for (let i = 0; i < 20; i++) frame();
+    expect(house).toBeLessThanOrEqual(4);
+    expect(viewer.pictureHeld).toBe(false);
+    now.mockRestore();
   });
 });

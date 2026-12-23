@@ -99,6 +99,29 @@ describe('desktop walks', () => {
     expect([near.visible, far.visible]).toEqual([true, true]);
   });
 
+  it('leaves out pieces that share a model when none of them is in sight, although their common box is', () => {
+    const scene = new THREE.Scene(), content = new THREE.Group(), group = new THREE.Group();
+    group.name = 'furniture';
+    scene.add(content.add(group));
+    const trees = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 4, 1), new THREE.MeshBasicMaterial(), 2);
+    trees.name = 'furniture:tree';
+    group.add(trees);
+    const place = (...x: number[]) => x.forEach((value, i) => trees.setMatrixAt(i, new THREE.Matrix4().makeTranslation(value, 2, -5)));
+    const eye = new THREE.PerspectiveCamera(60, 1, 0.04, 100);
+    eye.position.y = 1.6;
+    const visible = () => {
+      const visibility = new MobileVisibility();
+      visibility.collect(content, []);
+      let seen = true;
+      visibility.render(scene, eye, () => void (seen = trees.visible));
+      return seen;
+    };
+    place(-20, 20);
+    expect(visible()).toBe(false);
+    place(-20, 0);
+    expect(visible()).toBe(true);
+  });
+
   it('draws only the part of a reflection that the mirror shows, also on phones (no window reflections)', () => {
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(75, 1, .04, 100);
     const mirror = createReflector({ shape: 'rect', x: 0, y: -300, z: 0, w: 80, h: 80 });

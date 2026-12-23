@@ -67,7 +67,7 @@ import { buildSite } from './siteBuilder';
 import { AerialGround } from './aerialGround';
 import { buildingProject } from '../model/building';
 import { eaveHeight } from '../model/roofShape';
-import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, groundGeometry, plinthGeometry, projectOnGround, sceneGround } from './terrainScene';
+import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, groundGeometry, groundTiles, plinthGeometry, projectOnGround, sceneGround } from './terrainScene';
 import { boxCorners, northRotation } from '../model/parcels';
 import { sunInPlan } from '../model/sun';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
@@ -405,6 +405,8 @@ export class Viewer3D {
   private readonly timer = new THREE.Timer();
   private lastFrameTime = 0;
   private slowFrames = 0;
+  /** Phones: the picture on screen is held while an attic ladder moves in front of it (see drawLadder). */
+  private pictureHeld = false;
   /** Phones: a simpler house to build once the view rests outside a walk (see trackFrameTime). */
   private pendingQuality: QualityLevel | null = null;
   private readonly raycaster = new THREE.Raycaster();
@@ -674,6 +676,7 @@ export class Viewer3D {
     this.post?.dispose();
     this.realisticGround?.dispose();
     if (this.ground.geometry !== this.flatGround) this.ground.geometry.dispose();
+    this.clearGroundTiles();
     this.flatGround.dispose();
     this.aerialGround.dispose();
     disposeMaterials(this.materials);
@@ -1035,11 +1038,12 @@ export class Viewer3D {
   /** Doors swing open or shut, folding tables fold; their shadows follow. */
   private stepDoors(dt: number): void {
     // A pause before the first frame must not make them jump
+    const slowly = this.foldStates.slowlyMoving;
     const doorMoved = this.doorStates.step(Math.min(dt, 0.1));
     if (doorMoved) this.applyDoorAngles();
     const tableMoved = this.foldStates.step(Math.min(dt, 0.1));
     if (tableMoved) this.applyFoldShares();
-    const ladder = this.lowMemoryDevice && tableMoved && !doorMoved && this.foldStates.slowlyMoving;
+    const ladder = this.lowMemoryDevice && slowly && tableMoved && !doorMoved;
     const refresh = this.doorShadows.update(doorMoved || tableMoved, ladder);
     if (this.desktopVisit) {
       this.followWithShadows(doorMoved || tableMoved, dt);
@@ -1049,7 +1053,8 @@ export class Viewer3D {
       // Door leaves cast shadows: the sun's follow at once, the lamps' once the door has stopped
       if (refresh.sun) this.shadowsDirty = true;
       if (refresh.lamps) this.lampShadowsDirty = true;
-      this.requestRender();
+      // On phones the ladder moves in front of a held picture (see drawLadder): that one stays as it is
+      this.requestRender(!ladder || !this.foldStates.slowlyMoving);
     }
   }
 
@@ -1592,6 +1597,7 @@ export class Viewer3D {
     this.ground.material = this.presentation
       ? groundSurface(this.surfaces.get('grass', 'grass', 'ground'))
       : realistic ? this.groundMaterial() : this.materials.ground;
+    for (const tile of this.ground.children) (tile as THREE.Mesh).material = this.ground.material;
     this.furniture.configure({
       mode: this.mode,
       textureSize: profile.textureSize,
@@ -1953,7 +1959,7 @@ export class Viewer3D {
     this.scene.add(this.content);
     this.mirrors.collect(content);
     this.windows.collect(content, this.doorStates);
-    if (this.mobileVisit || this.desktopVisit) this.visibility.collect(content, floors);
+    if (this.mobileVisit || this.desktopVisit) this.visibility.collect(content, floors, this.ground);
     else this.visibility.clear();
     if (this.desktopVisit) this.solids.collect(content);
     else this.solids.clear();
@@ -2010,6 +2016,7 @@ export class Viewer3D {
     if (key === this.groundKey) return key;
     this.groundKey = key;
     if (this.ground.geometry !== this.flatGround) this.ground.geometry.dispose();
+    this.clearGroundTiles();
     if (!ground) {
       this.ground.geometry = this.flatGround;
       this.ground.rotation.x = -Math.PI / 2;
@@ -2032,9 +2039,24 @@ export class Viewer3D {
       });
       this.ground.rotation.x = 0;
       this.ground.position.y = 0;
+      if (this.lowMemoryDevice) {
+        for (const geometry of groundTiles(this.ground.geometry)) {
+          const tile = new THREE.Mesh(geometry, this.ground.material);
+          tile.name = 'ground-tile';
+          tile.receiveShadow = true;
+          this.ground.add(tile);
+        }
+        // The parts are drawn instead
+        this.ground.geometry.setDrawRange(0, 0);
+      }
     }
     this.updateAerialGround();
     return key;
+  }
+
+  private clearGroundTiles(): void {
+    for (const tile of this.ground.children) (tile as THREE.Mesh).geometry.dispose();
+    this.ground.clear();
   }
 
   /** Plinths under the walls of the floors on the ground, where the ground falls away (format 12). */
@@ -2352,9 +2374,16 @@ export class Viewer3D {
     }
     if (this.post instanceof MobilePost && this.mobileVisit) {
       const redraw = this.mobileFrames.update(this.camera, performance.now(),
-        this.viewDirty || this.lightDirty || this.shadowsDirty || !!this.loading, this.foldStates.slowlyMoving);
+        this.viewDirty || this.lightDirty || this.shadowsDirty || !!this.loading);
       this.post.phase = this.mobileFrames.phase;
       if (this.post.phase !== 'still' && !this.walk.isActive) this.requestRender(false);
+      const held = this.pictureHeld;
+      this.pictureHeld = this.post.phase === 'still' && this.foldStates.slowlyMoving && !this.loading;
+      if (this.pictureHeld) {
+        this.drawLadder(this.post, redraw || !held);
+        this.updateBusy();
+        return;
+      }
       if (!redraw) {
         this.updateBusy();
         return;
@@ -2384,7 +2413,25 @@ export class Viewer3D {
     if (this.mobileVisit ? this.mobileFrames.phase === 'limited' : !this.desktopVisit || this.resolution.exhausted) this.trackFrameTime();
   }
 
-  private draw(): void {
+  /**
+   * Phones: an attic ladder moves for seconds in front of a resting eye. Drawing the whole house for each of
+   * these pictures would stutter, so everything else is drawn once and held.
+   */
+  private drawLadder(post: MobilePost, changed: boolean): void {
+    const ladders = this.foldRigs.filter(({ data }) => data.seconds).map(({ object }) => object);
+    if (changed) {
+      this.viewDirty = false;
+      for (const ladder of ladders) ladder.visible = false;
+      try {
+        this.draw(() => post.hold());
+      } finally {
+        for (const ladder of ladders) ladder.visible = true;
+      }
+    }
+    post.renderParts(ladders);
+  }
+
+  private draw(render = () => this.post!.render()): void {
     if (this.presentation) this.cover.update(this.vr.isActive ? this.vr.viewerPosition(this.coverEye) : this.camera.position);
     if (this.lightDirty && (this.presentation || this.roomLight.hasLines) && this.content) this.roomLight.attach(this.content);
     this.lightDirty = false;
@@ -2428,10 +2475,10 @@ export class Viewer3D {
         this.post.setSharpness(this.sharpness);
       }
       // The light's camera needs all potential casters when refreshing shadows.
-      if (this.renderer.shadowMap.needsUpdate && this.desktopVisit) this.drawShadowMaps();
+      if (this.renderer.shadowMap.needsUpdate && (this.mobileVisit || this.desktopVisit)) this.drawShadowMaps();
       if (!this.renderer.shadowMap.needsUpdate && (this.mobileVisit || this.desktopVisit)) {
-        this.visibility.render(this.scene, this.camera, () => this.post!.render(), this.cover.root);
-      } else this.post.render();
+        this.visibility.render(this.scene, this.camera, render, this.cover.root);
+      } else render();
     } else this.renderer.render(this.scene, this.camera);
   }
 

@@ -116,6 +116,44 @@ describe('Mobile frame budget', () => {
     expect(run(54, 16)).toBe('limited');
     expect(run(54, 16)).toBe('moving');
   });
+  it('sharpens the picture in motion step by step while the phone keeps up, and remembers what was too much', () => {
+    const frames = new MobileFrames(), camera = new THREE.PerspectiveCamera();
+    let time = 0;
+    const run = (count: number, ms: number) => {
+      for (let i = 0; i < count; i++) {
+        camera.position.z += 0.1;
+        frames.update(camera, (time += ms), false);
+      }
+      return frames.phase;
+    };
+    const seconds = (phase: string, ms: number) => {
+      let count = 0;
+      while (frames.phase !== phase && count < 10000) run(++count && 1, ms);
+      return (count * ms) / 1000;
+    };
+    run(2, 17);
+    expect(frames.phase).toBe('moving');
+    expect(seconds('smooth', 17)).toBeLessThan(0.7);
+    expect(seconds('sharp', 17)).toBeLessThan(1.5);
+    // Kept while standing: the next step starts with it
+    frames.update(camera, (time += 1000), false);
+    expect(frames.phase).toBe('still');
+    expect(run(2, 17)).toBe('sharp');
+    // Single lost pictures are no reason to change anything, several in a row are
+    for (let i = 0; i < 10; i++) run(1, 33), run(20, 17);
+    expect(frames.phase).toBe('sharp');
+    expect(run(5, 33)).toBe('fine');
+    // Too much once more: the next try takes longer each time
+    const first = seconds('sharp', 17);
+    run(5, 33);
+    expect(seconds('sharp', 17)).toBeGreaterThan(1.5 * first);
+    // A phone that cannot do more than 30 pictures a second never leaves the base
+    frames.reset();
+    run(600, 33);
+    expect(frames.phase).toBe('moving');
+    expect(mobileRatio('medium', 'fine', 3, 390, 780)).toBeGreaterThan(mobileRatio('medium', 'smooth', 3, 390, 780));
+    expect(mobileRatio('medium', 'sharp', 3, 390, 780)).toBe(mobileRatio('medium', 'still', 3, 390, 780));
+  });
   it('never builds the house anew during a walk: the simpler one waits until the view rests afterwards', () => {
     const { trackFrameTime, applyPendingQuality } = Viewer3D.prototype as unknown as Record<string, (this: unknown) => void>;
     const frames = new MobileFrames(), camera = new THREE.PerspectiveCamera();
@@ -182,7 +220,7 @@ describe('Antialiasing on mobile', () => {
     );
   }
 
-  it.each(['low', 'medium', 'high'] as const)('uses the %s coverage setting only after settling', (level) => {
+  it.each(['low', 'medium', 'high'] as const)('uses the %s coverage setting after settling and in motion only while there is time', (level) => {
     const post = makePost([4, 2], [4, 2]);
     const profile = QUALITY_PROFILES[level];
     post.configure(profile, level);
@@ -194,6 +232,19 @@ describe('Antialiasing on mobile', () => {
     expect(post.sourceSize.samples).toBe(0);
     post.phase = 'limited';
     expect(post.sourceSize.samples).toBe(0);
+    // A phone that keeps up gets smooth edges in motion too, and finally the very picture it shows at rest
+    const { width } = post.sourceSize;
+    for (const phase of ['smooth', 'fine'] as const) {
+      post.phase = phase;
+      post.setSize(430, 818, mobileRatio(level, 'still', 3, 430, 818));
+      expect(post.sourceSize).not.toBe(still);
+      expect(post.sourceSize.samples).toBe(profile.antialiasSamples);
+      expect(post.sourceSize.resolveDepthBuffer).toBe(profile.ambientOcclusion);
+      expect(post.sourceSize.width).toBeGreaterThanOrEqual(width);
+      expect(post.sourceSize.width).toBeLessThan(still.width);
+    }
+    post.phase = 'sharp';
+    expect(post.sourceSize).toBe(still);
     post.phase = 'still';
     expect(post.sourceSize).toBe(still);
     post.dispose();

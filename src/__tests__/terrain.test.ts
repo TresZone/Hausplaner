@@ -15,7 +15,7 @@ import {
 import { createSampleProject } from '../model/sampleProject';
 import { contourStep, delaunay, formatTerrainHeight, groundHeightAt, hasTerrain, terrainContours, terrainSurface } from '../model/terrain';
 import { MODEL_VERSION, type Project, type Terrain, type TerrainPoint, type Vec2 } from '../model/types';
-import { drapeGeometry, gridLines, groundGeometry, plinthGeometry, projectOnGround, sceneGround } from '../viewer3d/terrainScene';
+import { drapeGeometry, gridLines, groundGeometry, groundTiles, plinthGeometry, projectOnGround, sceneGround } from '../viewer3d/terrainScene';
 import { buildWorld, worldGround } from '../viewer3d/walk/physics';
 import { isHouseObject } from '../model/housePlacement';
 
@@ -191,6 +191,31 @@ describe('terrain in 3D', () => {
     expect(lines[lines.length - 1]).toBe(20000);
     expect(lines).toContain(420);
     expect(lines.filter((x) => x >= 0 && x <= 1000).length).toBeGreaterThan(20);
+  });
+
+  it('splits the ground into parts that together are the same ground and know where they lie', () => {
+    const geometry = groundGeometry(sceneGround(project)!, { minX: -1800, minY: -1800, maxX: 3300, maxY: 2800 });
+    const parts = groundTiles(geometry);
+    expect(parts.length).toBeGreaterThan(30);
+    const triangles = (list: THREE.BufferGeometry[]) => new Set(list.flatMap((part) => {
+      const index = part.getIndex()!.array;
+      return Array.from({ length: index.length / 3 }, (_, i) => index.slice(3 * i, 3 * i + 3).join());
+    }));
+    const all = triangles([geometry]);
+    expect(triangles(parts)).toEqual(all);
+    expect(parts.reduce((sum, part) => sum + part.getIndex()!.count / 3, 0)).toBe(all.size);
+    const point = new THREE.Vector3();
+    for (const part of parts) {
+      // Shared corners take no memory of their own
+      expect(part.getAttribute('position')).toBe(geometry.getAttribute('position'));
+      expect(part.getIndex()!.count / 3).toBeLessThan(all.size / 15);
+      const index = part.getIndex()!;
+      for (let i = 0; i < index.count; i += 50) {
+        point.fromBufferAttribute(part.getAttribute('position'), index.getX(i));
+        expect(part.boundingBox!.containsPoint(point)).toBe(true);
+        expect(part.boundingSphere!.distanceToPoint(point)).toBeLessThan(1e-3);
+      }
+    }
   });
 
   it('lays flat things onto the slope and builds a plinth where the ground falls below the floor', () => {

@@ -119,6 +119,29 @@ function sceneTarget() {
   });
 }
 
+const keepDepth = (target: THREE.WebGLRenderTarget, keep: boolean) => {
+  target.resolveDepthBuffer = target.storeMultisampledDepthBuffer = keep;
+};
+
+/** Layer of whatever moves in front of the held picture, and of the lights that shine on it. */
+const PARTS_LAYER = 3;
+
+/** Puts the held picture and its depth back, so parts drawn afterwards disappear behind walls as usual. */
+const restore = () => new THREE.ShaderMaterial({
+  uniforms: { hdr: { value: null as THREE.Texture | null }, depthMap: { value: null as THREE.Texture | null } },
+  depthFunc: THREE.AlwaysDepth,
+  blending: THREE.NoBlending,
+  vertexShader: `varying vec2 uv0; void main(){ uv0=uv; gl_Position=vec4(position.xy,0.,1.); }`,
+  fragmentShader: `
+    uniform sampler2D hdr;
+    uniform highp sampler2D depthMap;
+    varying vec2 uv0;
+    void main(){
+      gl_FragColor=texture2D(hdr,uv0);
+      gl_FragDepth=texture2D(depthMap,uv0).r;
+    }`,
+});
+
 /** Mobile only. Two persistent sizes avoid reallocating a full framebuffer at
  * the start and end of every swipe. Mirrors still see the original scene. */
 export class MobilePost {
@@ -151,6 +174,8 @@ export class MobilePost {
     fragmentShader: relief,
   });
   private readonly quad = new FullScreenQuad(this.screenEffect);
+  private held?: FullScreenQuad;
+  private occlusion = false;
   private readonly detail = { value: 0.22 };
   private readonly withAccents = { value: false };
   private width = 1;
@@ -177,8 +202,7 @@ export class MobilePost {
   }
   configure(options: PostProcessingOptions, level: QualityLevel) {
     this.level = level;
-    // Keep multisampling off the walk/drag path. Only the single frame drawn
-    // after settling needs the extra coverage buffer. Never allocate a second
+    // Motion begins without multisampling (see MobileFrames). Never allocate a
     // multisampled target for the effects or copy depth when AO is off.
     const wanted = options.antialiasSamples;
     const available = (this.supported ??= supportedSamples(this.renderer));
@@ -188,8 +212,8 @@ export class MobilePost {
       this.still.samples = samples;
       this.checkStill = samples > 0;
     }
-    this.still.resolveDepthBuffer = options.ambientOcclusion;
-    this.still.storeMultisampledDepthBuffer = options.ambientOcclusion;
+    this.occlusion = options.ambientOcclusion;
+    for (const target of [this.still, this.moving]) keepDepth(target, this.occlusion);
     this.data.occlusion.value = options.ambientOcclusion;
     this.data.glow.value = options.bloom;
     this.withAccents.value = options.ambientOcclusion || options.bloom;
@@ -207,60 +231,124 @@ export class MobilePost {
     this.still.setSize(w, h);
     this.effects.setSize(Math.max(1, Math.floor((width * ratio) / 4)), Math.max(1, Math.floor((height * ratio) / 4)));
     // Release the old orientation's buffer without allocating it until needed.
-    const next = this.ratio();
-    this.moving.setSize(Math.max(1, Math.floor(width * next)), Math.max(1, Math.floor(height * next)));
+    this.fitMoving();
+  }
+  /** Size and edge smoothing of the picture in motion for the current phase. */
+  private fitMoving() {
+    const ratio = this.ratio();
+    const samples = this.phase === 'smooth' || this.phase === 'fine' ? this.still.samples : 0;
+    if (this.moving.samples !== samples) {
+      this.moving.dispose();
+      this.moving.samples = samples;
+    }
+    this.moving.setSize(Math.max(1, Math.floor(this.width * ratio)), Math.max(1, Math.floor(this.height * ratio)));
   }
   private ratio() {
     return mobileRatio(
       this.level,
-      this.phase === 'still' ? 'moving' : this.phase,
+      this.phase === 'still' || this.phase === 'sharp' ? 'moving' : this.phase,
       this.displayRatio,
       this.width,
       this.height,
     );
   }
   get sourceSize() {
-    return this.phase === 'still' ? this.still : this.moving;
+    return this.phase === 'still' || this.phase === 'sharp' ? this.still : this.moving;
   }
   render() {
     const sceneTarget = this.sourceSize;
-    if (sceneTarget === this.moving) {
-      const ratio = this.ratio();
-      sceneTarget.setSize(Math.max(1, Math.floor(this.width * ratio)), Math.max(1, Math.floor(this.height * ratio)));
-    }
-    const r = this.renderer,
-      prev = r.getRenderTarget();
+    if (sceneTarget === this.moving) this.fitMoving();
+    else if (this.phase === 'sharp') this.moving.dispose(); // its memory comes back when it is needed again
+    const prev = this.renderer.getRenderTarget();
     try {
-      r.setRenderTarget(sceneTarget);
-      if (sceneTarget === this.still && this.checkStill) {
-        // Check the actual attachment combination once after allocation.
-        // Fall back to the spatial filter if the device cannot back this size.
-        this.checkStill = false;
-        const gl = r.getContext();
-        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
-          this.supported = [];
-          r.setRenderTarget(prev);
-          sceneTarget.dispose();
-          sceneTarget.samples = 0;
-          r.setRenderTarget(sceneTarget);
-        }
-      }
-      r.render(this.scene, this.camera);
-      const uniforms = this.data;
-      uniforms.pixel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height);
-      this.detail.value = this.phase === 'still' ? 0.18 : 0.32;
-      if (this.withAccents.value) {
-        uniforms.hdr.value = sceneTarget.texture;
-        uniforms.depthMap.value = sceneTarget.depthTexture;
-        uniforms.clipRange.value.set(this.camera.near, this.camera.far);
-        uniforms.heightScale.value = sceneTarget.height * 0.043 * this.camera.projectionMatrix.elements[5]!;
-        r.setRenderTarget(this.effects);
-        this.quad.render(r);
-      }
-      this.output.render(r, sceneTarget, sceneTarget, 0, false);
+      this.drawScene(sceneTarget, prev);
+      this.finish(sceneTarget);
     } finally {
+      this.renderer.setRenderTarget(prev);
+    }
+  }
+
+  /** Draws the scene as it is now (without the parts about to move) and keeps it for `renderParts`. */
+  hold() {
+    const prev = this.renderer.getRenderTarget();
+    keepDepth(this.still, true);
+    try {
+      this.drawScene(this.still, prev);
+    } finally {
+      keepDepth(this.still, this.occlusion);
+      this.renderer.setRenderTarget(prev);
+    }
+  }
+
+  /** The held picture with `parts` in front, in full resolution: costs next to nothing, however large the house is. */
+  renderParts(parts: readonly THREE.Object3D[]) {
+    const { renderer: r, scene, camera, moving, still } = this;
+    const { autoClear } = r, { background } = scene, { mask } = camera.layers, prev = r.getRenderTarget();
+    if (moving.samples) {
+      moving.dispose();
+      moving.samples = 0;
+    }
+    moving.setSize(still.width, still.height);
+    this.held ??= new FullScreenQuad(restore());
+    const { uniforms } = this.held.material as THREE.ShaderMaterial;
+    uniforms['hdr']!.value = still.texture;
+    uniforms['depthMap']!.value = still.depthTexture;
+    // The same lights, or every material would need another shader
+    scene.traverse((object) => {
+      if (object instanceof THREE.Light) object.layers.enable(PARTS_LAYER);
+    });
+    for (const part of parts) part.traverse((object) => object.layers.enable(PARTS_LAYER));
+    try {
+      r.setRenderTarget(moving);
+      this.held.render(r);
+      r.autoClear = false;
+      scene.background = null;
+      camera.layers.set(PARTS_LAYER);
+      r.render(scene, camera);
+      r.autoClear = autoClear;
+      this.finish(moving);
+    } finally {
+      r.autoClear = autoClear;
+      scene.background = background;
+      camera.layers.mask = mask;
       r.setRenderTarget(prev);
     }
+  }
+
+  private drawScene(sceneTarget: THREE.WebGLRenderTarget, prev: THREE.WebGLRenderTarget | null) {
+    const r = this.renderer;
+    r.setRenderTarget(sceneTarget);
+    if (sceneTarget === this.still && this.checkStill) {
+      // Check the actual attachment combination once after allocation.
+      // Fall back to the spatial filter if the device cannot back this size.
+      this.checkStill = false;
+      const gl = r.getContext();
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
+        this.supported = [];
+        r.setRenderTarget(prev);
+        sceneTarget.dispose();
+        sceneTarget.samples = 0;
+        r.setRenderTarget(sceneTarget);
+      }
+    }
+    r.render(this.scene, this.camera);
+  }
+
+  /** Contact shade, glow and tone mapping, from the picture to the screen. */
+  private finish(sceneTarget: THREE.WebGLRenderTarget) {
+    const r = this.renderer;
+    const uniforms = this.data;
+    uniforms.pixel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height);
+    this.detail.value = this.phase === 'still' || this.phase === 'sharp' ? 0.18 : 0.32;
+    if (this.withAccents.value) {
+      uniforms.hdr.value = sceneTarget.texture;
+      uniforms.depthMap.value = sceneTarget.depthTexture;
+      uniforms.clipRange.value.set(this.camera.near, this.camera.far);
+      uniforms.heightScale.value = sceneTarget.height * 0.043 * this.camera.projectionMatrix.elements[5]!;
+      r.setRenderTarget(this.effects);
+      this.quad.render(r);
+    }
+    this.output.render(r, sceneTarget, sceneTarget, 0, false);
   }
   dispose() {
     this.still.dispose();
@@ -268,6 +356,8 @@ export class MobilePost {
     this.effects.dispose();
     this.screenEffect.dispose();
     this.quad.dispose();
+    (this.held?.material as THREE.Material | undefined)?.dispose();
+    this.held?.dispose();
     this.output.dispose();
   }
 }

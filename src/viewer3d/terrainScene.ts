@@ -184,6 +184,47 @@ export interface GroundRegion {
   readonly maxY: number;
 }
 
+/** Parts of the ground per side (see groundTiles). */
+const TILES = 8;
+
+/**
+ * The ground in parts that share its corners. Finely divided terrain is one of the largest things in the scene,
+ * and even indoors all of it would be drawn: of the parts, only the ones in view are.
+ */
+export function groundTiles(geometry: THREE.BufferGeometry): THREE.BufferGeometry[] {
+  const position = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  if (!index) return [geometry];
+  const count = index.count / 3;
+  const along = (triangle: number, axis: 0 | 2) =>
+    [0, 1, 2].reduce((sum, corner) => sum + position.getComponent(index.getX(3 * triangle + corner), axis), 0);
+  // Equal shares in both directions, so the finer area around the house gets smaller parts
+  const limits = ([0, 2] as const).map((axis) => {
+    const sorted = Float32Array.from({ length: count }, (_, triangle) => along(triangle, axis)).sort();
+    return Array.from({ length: TILES - 1 }, (_, k) => sorted[Math.floor(((k + 1) * count) / TILES)]!);
+  });
+  const parts = new Map<number, number[]>();
+  for (let triangle = 0; triangle < count; triangle++) {
+    const [column, row] = ([0, 2] as const).map((axis, k) => limits[k]!.filter((limit) => along(triangle, axis) >= limit).length);
+    const key = row! * TILES + column!;
+    const corners = parts.get(key) ?? [];
+    for (let corner = 0; corner < 3; corner++) corners.push(index.getX(3 * triangle + corner));
+    parts.set(key, corners);
+  }
+  const Index = index.array instanceof Uint16Array ? THREE.Uint16BufferAttribute : THREE.Uint32BufferAttribute;
+  return [...parts.values()].map((corners) => {
+    const part = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(geometry.attributes)) part.setAttribute(name, attribute);
+    part.setIndex(new Index(corners, 1));
+    // Only of its own corners: the attributes hold the whole ground
+    const box = (part.boundingBox = new THREE.Box3());
+    const point = new THREE.Vector3();
+    for (const corner of corners) box.expandByPoint(point.fromBufferAttribute(position, corner));
+    part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    return part;
+  });
+}
+
 /**
  * The ground as one mesh of triangles following the terrain (meters). Texture coordinates in meters like the
  * flat ground plane, so lawns and the ground share the grass texture.

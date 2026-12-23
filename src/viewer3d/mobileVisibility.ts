@@ -124,24 +124,34 @@ export class MobileVisibility {
   private active: Occluder[] = [];
   private reflectedActive: Occluder[] = [];
   private reflectedEye = new THREE.Vector3();
-  private targets: { mesh: THREE.InstancedMesh; box: THREE.Box3 }[] = [];
-  private hidden: THREE.InstancedMesh[] = [];
-  private reflectedHidden: THREE.InstancedMesh[] = [];
+  private targets: { mesh: THREE.Mesh; boxes: THREE.Box3[] }[] = [];
+  private hidden: THREE.Mesh[] = [];
+  private reflectedHidden: THREE.Mesh[] = [];
   private crop = new THREE.Matrix4();
   private frustum = new THREE.Frustum();
   private matrix = new THREE.Matrix4();
 
-  collect(content: THREE.Object3D, floors: readonly Floor[]) {
+  collect(content: THREE.Object3D, floors: readonly Floor[], ground?: THREE.Object3D) {
     this.clear();
+    ground?.updateWorldMatrix(true, true);
+    for (const tile of ground?.children ?? []) {
+      if (!(tile instanceof THREE.Mesh) || !tile.geometry.boundingBox) continue;
+      this.targets.push({ mesh: tile, boxes: [tile.geometry.boundingBox.clone().applyMatrix4(tile.matrixWorld)] });
+    }
     this.patches = floors.flatMap(wallBlockers);
     content.updateWorldMatrix(true, true);
     content.traverseVisible((mesh) => {
       if (!(mesh instanceof THREE.Mesh)) return;
       if (mesh instanceof THREE.InstancedMesh && mesh.name.startsWith('furniture:') && mesh.parent?.name === 'furniture') {
-        if (!mesh.boundingBox) mesh.computeBoundingBox();
-        if (mesh.boundingBox && !mesh.boundingBox.isEmpty()) {
-          const box = mesh.boundingBox.clone().applyMatrix4(mesh.matrixWorld);
-          this.targets.push({ mesh, box });
+        // One box per piece: three trees around the house are seldom in sight together
+        const { geometry } = mesh;
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        if (mesh.count && !geometry.boundingBox!.isEmpty()) {
+          const boxes = Array.from({ length: mesh.count }, (_, i) => {
+            mesh.getMatrixAt(i, this.matrix);
+            return geometry.boundingBox!.clone().applyMatrix4(this.matrix.premultiply(mesh.matrixWorld));
+          });
+          this.targets.push({ mesh, boxes });
         }
       } else if (mesh.name.startsWith('room-floor:') || mesh.name.startsWith('room-ceiling:')) {
         const patch = slab(mesh, mesh.name.startsWith('room-floor:'));
@@ -162,17 +172,16 @@ export class MobileVisibility {
   /** Grass patches are replaced as the player walks. Read the current
    * children directly so that recycling a patch cannot leave stale boxes. */
   private filter(garden: THREE.Group | undefined, reflected: boolean) {
-    const hide = (mesh: THREE.InstancedMesh, box: THREE.Box3) => {
-      if (!mesh.visible) return;
-      if (this.frustum.intersectsBox(box)) {
-        if (!(reflected ? this.reflectedActive : this.active).some(patch => patch.covers(box))) return;
-      }
+    const patches = reflected ? this.reflectedActive : this.active;
+    const seen = (box: THREE.Box3) => this.frustum.intersectsBox(box) && !patches.some((patch) => patch.covers(box));
+    const hide = (mesh: THREE.Mesh, boxes: readonly THREE.Box3[]) => {
+      if (!mesh.visible || boxes.some(seen)) return;
       (reflected ? this.reflectedHidden : this.hidden).push(mesh);
       mesh.visible = false;
     };
-    for (const { mesh, box } of this.targets) hide(mesh, box);
+    for (const { mesh, boxes } of this.targets) hide(mesh, boxes);
     if (garden) for (const mesh of garden.children) {
-      if (mesh instanceof THREE.InstancedMesh && mesh.name === 'garden-turf' && mesh.boundingBox) hide(mesh, mesh.boundingBox);
+      if (mesh instanceof THREE.InstancedMesh && mesh.name === 'garden-turf' && mesh.boundingBox) hide(mesh, [mesh.boundingBox]);
     }
   }
 
