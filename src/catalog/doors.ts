@@ -1,4 +1,5 @@
 import type { DoorFinish, DoorStyle, FrameColor, Opening, Room, Wall } from '../model/types';
+import { outerSide } from '../model/roofWall';
 import { pointInPolygon } from '../utils/geometry';
 import { type Vec2, add, normalize, perp, scale, sub } from '../utils/vec2';
 
@@ -138,7 +139,8 @@ export function doorSides(wall: Wall, opening: Pick<Opening, 'offset'>, rooms: r
     const point = add(center, scale(perp(direction), side * reach));
     return rooms.some((room) => pointInPolygon(point, room.polygon));
   };
-  return { left: inRoom(1), right: inRoom(-1) };
+  const outer = outerSide(wall);
+  return { left: outer !== 'left' && inRoom(1), right: outer !== 'right' && inRoom(-1) };
 }
 
 /** A door with a room on one side only leads outside. */

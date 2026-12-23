@@ -1,7 +1,9 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { boundsOf, pointInPolygon, polygonArea, polygonCentroid, subtractConvexAll, type Bounds } from '../utils/geometry';
 import { rotate, type Vec2 } from '../utils/vec2';
-import { roofBase, roofBounds, roofTurn } from './roofShape';
+import { findCatalogItem } from '../catalog/catalog';
+import { objectCorners } from '../catalog/placement';
+import { eaveHeight, roofBase, roofBounds, roofTurn } from './roofShape';
 import { detectOutlines } from './rooms';
 import { wallSideRooms } from './surfaces';
 import { computeWallOutlines } from './wallOutlines';
@@ -38,6 +40,8 @@ export interface RoofSite {
   readonly outlines: readonly (readonly Vec2[])[];
   /** Sides that lean against a higher part of the house: no overhang and no parapet there. */
   readonly attached: readonly RoofSide[];
+  /** Roof windows and dormers seen from above: solar modules leave them out (plan cm). */
+  readonly keepOut?: readonly (readonly Vec2[])[];
 }
 
 /** A part of a floor without a floor above it. */
@@ -123,9 +127,13 @@ export function annexRoofOf(floor: Floor, part: BuildingPart): AnnexRoof | undef
 
 /** The roof of a whole floor (the top floor): the rectangle around its outer walls, as before format 15. */
 export function floorRoofSite(floor: Floor, roof: Roof): RoofSite | null {
+  // The house as built (model/building.ts) knows the site already: its floors differ from the stored ones
+  const built = (floor as { readonly attic?: { readonly site: RoofSite } }).attic;
+  if (built) return built.site;
   const bounds = roofBounds(floor, roof);
   if (!bounds) return null;
-  return { bounds, base: roofBase(floor), outlines: detectOutlines(floor.walls), attached: [] };
+  const keepOut = roof.kind === 'flat' ? [] : floor.objects.filter((object) => findCatalogItem(object.catalogId).roofElement).map((object) => objectCorners(object));
+  return { bounds, base: eaveHeight(floor, roof), outlines: detectOutlines(floor.walls), attached: [], ...(keepOut.length > 0 ? { keepOut } : {}) };
 }
 
 /**

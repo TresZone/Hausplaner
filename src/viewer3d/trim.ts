@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Floor } from '../model/types';
 import { MeshBuilder } from './meshBuilder';
+import { roofWall } from '../model/roofWall';
 import { pointInPolygon } from '../utils/geometry';
 
 /** Thin skirting on interior sides only. Section each wall by jambs and T-junctions.
@@ -11,7 +12,7 @@ export function trimGeometry(floor: Floor): THREE.BufferGeometry | undefined {
     const dx = wall.end.x - wall.start.x,
       dy = wall.end.y - wall.start.y;
     const length = Math.hypot(dx, dy);
-    if (length < 1 || wall.height < 9) continue;
+    if (length < 1 || wall.height < 9 || roofWall(wall)) continue;
     const openings = floor.openings.filter((o) => o.wallId === wall.id);
     for (const side of [-1, 1]) {
       const point = (t: number, d: number) => ({

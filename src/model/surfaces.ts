@@ -1,5 +1,6 @@
 import { pointInPolygon } from '../utils/geometry';
 import { add, normalize, perp, scale, sub } from '../utils/vec2';
+import { outerSide } from './roofWall';
 import type { Room, Wall } from './types';
 
 export type WallSide = 'left' | 'right';
@@ -27,5 +28,7 @@ export function wallSideRooms(wall: Wall, rooms: readonly Room[]): WallSideRooms
     }
     return null;
   };
-  return { left: find(1), right: find(-1) };
+  // Dormers stand inside a room: one side is outside all the same
+  const outer = outerSide(wall);
+  return { left: outer === 'left' ? null : find(1), right: outer === 'right' ? null : find(-1) };
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Floor } from '../model/types';
+import { roomTop } from '../model/attic';
 import { accentLines, type LightLine } from './accentLines';
 
 // Spatial lookup in world coordinates, built once per edit. Lights do not
@@ -10,7 +11,7 @@ export function packLines(floors: readonly Floor[]) {
   const entries: Entry[] = [],
     box = new THREE.Box3();
   for (const f of floors) {
-    const height = f.walls.reduce((h, wall) => Math.max(h, wall.height), 0) || f.height;
+    const height = roomTop(f);
     for (const line of accentLines(f)) {
       if (line.intensity <= 0) continue;
       const elevation = f.elevation / 100;

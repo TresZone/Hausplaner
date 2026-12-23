@@ -1,4 +1,5 @@
 import { COLLECTION } from './items/collection';
+import { ATTIC_LADDER } from './items/atticLadder';
 import { BATH_ITEMS } from './items/bath';
 import { DECOR_ITEMS } from './items/decor';
 import { GARAGE_ITEMS } from './items/garage';
@@ -8,6 +9,7 @@ import { LIVING_ITEMS } from './items/living';
 import { OFFICE_ITEMS } from './items/office';
 import { OUTDOOR_ITEMS } from './items/outdoor';
 import { PLACEHOLDER_ITEMS } from './items/placeholder';
+import { ROOF_ITEMS } from './items/roof';
 import { SLEEPING_ITEMS } from './items/sleeping';
 import { UTILITY_ITEMS } from './items/utility';
 import { C, box } from './parts';
@@ -28,6 +30,7 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'outdoor', name: 'Garten & Außen' },
   { id: 'garage', name: 'Garage & Auto' },
   { id: 'stairs', name: 'Treppen' },
+  { id: 'roof', name: 'Dachfenster & Gauben' },
   { id: 'placeholder', name: 'Platzhalter' },
 ];
 
@@ -47,6 +50,8 @@ export const CATALOG: readonly CatalogItem[] = [
   ...OUTDOOR_ITEMS,
   ...GARAGE_ITEMS,
   ...STAIR_ITEMS,
+  ATTIC_LADDER,
+  ...ROOF_ITEMS,
   ...COLLECTION,
   ...PLACEHOLDER_ITEMS,
 ];

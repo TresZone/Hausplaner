@@ -9,6 +9,7 @@ import { doorSides, isDoorFinish, isDoorStyle, isFrameColor } from '../catalog/d
 import { createId } from '../model/ids';
 import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
+import { refitRoofElements } from '../model/roofElements';
 import { DEFAULT_SOLAR } from '../model/solar';
 import {
   MODEL_VERSION,
@@ -127,6 +128,10 @@ const migrations: Record<number, Migration> = {
         })
       : data.floors,
   }),
+  // Version 20 adds attic floors: the knee wall and open rooms of a pitched roof (roof.knee, roof.open), roof
+  // windows and dormers (objects) and the attic ladder that folds (object.folded). Optional: older plans keep
+  // their roof on top of full-height walls; an attic ladder in them stays unfolded, as it was drawn.
+  19: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -405,7 +410,7 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     return rest;
   });
 
-  return {
+  const floor: Floor = {
     id: uniqueId(value.id, 'floor', ids),
     name: str(value.name, base.name),
     elevation: num(value.elevation, stackedElevation),
@@ -417,15 +422,22 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     ...(isObject(value.roof) ? { roof: readRoof(value.roof) } : {}),
     ...readAnnexRoofs(value.annexRoofs),
   };
+  // Roof windows and dormers written by hand or by an assistant are moved to where they can be built
+  return refitRoofElements(floor, floor);
 }
 
 /** Own roofs of single-storey parts (format 15): a roof with a point inside its part; unusable ones are left out. */
 function readAnnexRoofs(value: unknown): { annexRoofs?: AnnexRoof[] } {
   if (!Array.isArray(value)) return {};
   const roofs = value.flatMap((entry): AnnexRoof[] =>
-    isObject(entry) && isPoint(entry.at) ? [{ ...readRoof(entry), at: toPoint(entry.at) }] : [],
+    isObject(entry) && isPoint(entry.at) ? [{ ...withoutAttic(readRoof(entry)), at: toPoint(entry.at) }] : [],
   );
   return roofs.length > 0 ? { annexRoofs: roofs } : {};
+}
+
+/** Only the top floor's roof comes down into the rooms (format 20). */
+function withoutAttic({ knee: _knee, open: _open, ...roof }: Roof): Roof {
+  return roof;
 }
 
 /** End points closer than this (cm) count as the same point when looking for walls written twice. */
@@ -457,6 +469,8 @@ function duplicateWalls(walls: readonly Wall[]): DuplicateWall[] {
   return result;
 }
 
+/** Highest knee wall (cm); more than the walls of the storey has no effect. */
+const MAX_KNEE = 400;
 const ROOF_KINDS: readonly Roof['kind'][] = ['gable', 'shed', 'flat'];
 const SITE_KINDS: readonly SiteAreaKind[] = ['lawn', 'terrace', 'paving', 'gravel', 'bed', 'water', 'road', 'sidewalk', 'neighbour'];
 /** Height of a neighbouring house (cm): from a garden shed to a high-rise. */
@@ -473,6 +487,8 @@ function readRoof(value: Json): Roof {
     ...(typeof value.materialId === 'string' ? { materialId: value.materialId } : {}),
     ...(isFiniteNumber(value.angle) && normalizeAngle(value.angle) !== 0 ? { angle: normalizeAngle(value.angle) } : {}),
     ...readSolar(value.solar),
+    ...(kind !== 'flat' && isFiniteNumber(value.knee) ? { knee: Math.min(Math.max(value.knee, 0), MAX_KNEE) } : {}),
+    ...(kind !== 'flat' && value.open === true ? { open: true } : {}),
   };
 }
 
@@ -668,6 +684,8 @@ function readObject(
   const indirect = readIndirect(value.catalogId, value.indirect);
   // Stairs reach the floor above: without a stored height factor they follow the floor height
   const stairZ = item.stair ? floorHeight / item.height : 1;
+  // Roof windows and dormers lie in the roof: their height follows from it
+  const inRoof = item.roofElement !== undefined;
   const id = uniqueId(value.id, 'object', ids);
   if (stretchedStair) stretched.push(id);
   return [
@@ -675,11 +693,11 @@ function readObject(
       id,
       catalogId: value.catalogId,
       position,
-      elevation: num(value.elevation, item.elevation ?? 0),
+      elevation: inRoof ? 0 : num(value.elevation, item.elevation ?? 0),
       rotation: num(value.rotation, 0),
       scale: custom
         ? { x: 1, y: 1, z: factor(scaleValue.z, stairZ) }
-        : { x: factor(scaleValue.x), y: factor(scaleValue.y), z: factor(scaleValue.z, stairZ) },
+        : { x: factor(scaleValue.x), y: factor(scaleValue.y), z: inRoof ? 1 : factor(scaleValue.z, stairZ) },
       ...(typeof value.brightness === 'number' && value.brightness >= 0
         ? { brightness: Math.min(value.brightness, MAX_BRIGHTNESS) }
         : {}),

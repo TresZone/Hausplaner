@@ -2,6 +2,8 @@ import { mountedLights } from '../accentLines';
 import * as THREE from 'three';
 import { objectItem } from '../../catalog/objectItem';
 import { objectCorners } from '../../catalog/placement';
+import { atticOf, ceilingPieces } from '../../model/attic';
+import { roofWall } from '../../model/roofWall';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
 import type { Floor, Project } from '../../model/types';
 import { boundsOf } from '../../utils/geometry';
@@ -78,7 +80,7 @@ function wallShapes(floor: Floor, shade: { darkness: number; blur: number }, at:
   const shapes: ShadeShape[] = [];
   for (const wall of floor.walls) {
     const outline = outlines.get(wall.id);
-    if (!outline) continue;
+    if (!outline || roofWall(wall)) continue;
     for (const piece of wallPieces(wall, outline, floor.openings)) {
       const touches = at === 'floor' ? piece.bottom < 1 : piece.top > wall.height - 1;
       if (touches) shapes.push({ polygon: piece.footprint, ...shade });
@@ -249,9 +251,12 @@ export function buildVRShading(project: Project, lampsOn: boolean): THREE.Group 
     // The ground floor also shades the garden next to the house; upper floors only inside their rooms
     const floorClip = floor.elevation > 0 ? rooms : null;
     group.add(shadePlane(area, drawShade(area, floorShadeShapes(floor), floorClip), base + 0.008, `vr-floor-shade:${floor.id}`));
-    const ceiling = floor.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
-    if (ceiling > 0 && rooms.length > 0) {
-      group.add(shadePlane(area, drawShade(area, ceilingShadeShapes(floor), rooms), base + ceiling * CM - 0.004, `vr-ceiling-shade:${floor.id}`));
+    const attic = atticOf(floor);
+    const ceiling = attic ? attic.ceiling : floor.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
+    // Under a sloped roof only the flat part of the ceiling
+    const flat = attic ? (attic.open ? [] : rooms.flatMap((room) => ceilingPieces(attic, room).filter((piece) => piece.flat).map((piece) => [...piece.polygon]))) : rooms;
+    if (ceiling > 0 && flat.length > 0) {
+      group.add(shadePlane(area, drawShade(area, ceilingShadeShapes(floor), flat), base + ceiling * CM - 0.004, `vr-ceiling-shade:${floor.id}`));
     }
   }
   if (lampsOn) {

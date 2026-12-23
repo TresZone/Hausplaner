@@ -7,7 +7,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 19;
+export const MODEL_VERSION = 20;
 
 export type LedChannel = 'task' | 'base' | 'back' | 'step' | 'strip';
 export interface LedSetting {
@@ -101,6 +101,14 @@ export interface Roof {
   readonly angle?: number;
   /** Solar modules on the roof (format 10). Missing: none. */
   readonly solar?: RoofSolar;
+  /**
+   * Attic floor (format 20), pitched roofs only: height of the knee wall ("Kniestock", cm), measured inside at
+   * the eave wall. The roof then comes down into the storey and its rooms get sloped ceilings. Missing: the
+   * roof sits on top of the full-height walls and the rooms below have a flat ceiling.
+   */
+  readonly knee?: number;
+  /** Attic floor (format 20): no flat ceiling, the rooms are open up to the ridge. Missing = flat ceiling at wall height. */
+  readonly open?: boolean;
 }
 
 /**
@@ -390,8 +398,8 @@ export interface PlacedObject {
   /** Optional per-instance finishes. Missing means the original catalog model. */
   readonly design?: FurnitureDesign;
   /**
-   * Folding tables only (format 17): folded up. Walking and in VR the table can be folded up and down for a
-   * try without changing this (like doors). Missing = open.
+   * Folding tables (format 17) and attic ladders (format 20): folded up. Walking and in VR they can be folded up
+   * and down for a try without changing this (like doors). Missing = open.
    */
   readonly folded?: boolean;
 }

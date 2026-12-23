@@ -1,4 +1,4 @@
-import type { CatalogItem, CategoryId, Corner, Finish, FitSize, Hollow, LampLight, Part, Seat } from './types';
+import type { CatalogItem, CategoryId, Corner, Finish, FitSize, Hollow, LampLight, Part, RoofElementKind, Seat, StairInfo } from './types';
 
 /**
  * Building blocks for catalog items: colors with their surface type, part helpers and recurring
@@ -153,6 +153,8 @@ export interface ItemOptions {
   readonly keywords?: readonly string[];
   readonly foldable?: boolean;
   readonly openSides?: boolean;
+  readonly stair?: StairInfo;
+  readonly roofElement?: RoofElementKind;
 }
 
 export const item = (

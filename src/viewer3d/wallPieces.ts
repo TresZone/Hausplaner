@@ -1,5 +1,6 @@
 import { openingInterval } from '../model/openings';
 import { wallLength } from '../model/queries';
+import { roofWall } from '../model/roofWall';
 import type { Opening, Wall } from '../model/types';
 import type { WallOutline } from '../model/wallOutlines';
 import { type Vec2, add, normalize, perp, scale, sub } from '../utils/vec2';
@@ -30,6 +31,8 @@ export function wallPieces(wall: Wall, outline: WallOutline, openings: readonly 
   const direction = normalize(sub(wall.end, wall.start));
   const normal = perp(direction);
   const half = wall.thickness / 2;
+  // The walls of dormers stand on the slope of the roof
+  const base = roofWall(wall)?.bottom ?? 0;
 
   /** Left and right footprint corners at position u along the wall. */
   const cut = (u: number): [Vec2, Vec2] => {
@@ -39,6 +42,7 @@ export function wallPieces(wall: Wall, outline: WallOutline, openings: readonly 
     return [add(center, scale(normal, half)), add(center, scale(normal, -half))];
   };
   const piece = (u0: number, u1: number, bottom: number, top: number): WallPiece | null => {
+    bottom = Math.max(bottom, base);
     if (u1 - u0 < 1e-6 || top - bottom < 1e-6) return null;
     const [l0, r0] = cut(u0);
     const [l1, r1] = cut(u1);

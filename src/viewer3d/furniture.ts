@@ -57,6 +57,7 @@ export interface FoldPivot {
   /** Part of the folding during which it turns (see FoldHinge.from / to). */
   readonly from?: number;
   readonly to?: number;
+  readonly ease?: boolean;
   readonly shrink?: number;
 }
 
@@ -403,6 +404,7 @@ export class FurnitureLibrary {
           angle: degToRad(hinge.angle),
           ...(hinge.from !== undefined ? { from: hinge.from } : {}),
           ...(hinge.to !== undefined ? { to: hinge.to } : {}),
+          ...(hinge.ease ? { ease: true } : {}),
           ...(i === 0 && fold?.shrink !== undefined ? { shrink: fold.shrink } : {}),
         });
         parent = node;

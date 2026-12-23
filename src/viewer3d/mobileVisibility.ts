@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Floor } from '../model/types';
+import { atticOf, roofAt } from '../model/attic';
+import { roofWall } from '../model/roofWall';
 import { computeWallOutlines } from '../model/wallOutlines';
 import { wallPieces } from './wallPieces';
 import { toWorld } from './meshBuilder';
@@ -63,7 +65,10 @@ function inside(plane: THREE.Plane, b: THREE.Box3, positive: boolean) {
 export function wallBlockers(floor: Floor) {
   const result: Occluder[] = [];
   const outlines = computeWallOutlines(floor.walls);
+  const attic = atticOf(floor);
   for (const wall of floor.walls) {
+    // The walls of a dormer are cut off along the slope
+    if (roofWall(wall)) continue;
     const outline = outlines.get(wall.id);
     if (!outline) continue;
     for (const part of wallPieces(wall, outline, floor.openings)) {
@@ -71,7 +76,9 @@ export function wallBlockers(floor: Floor) {
       const start = { x: (a.x + d.x) * 0.5, y: (a.y + d.y) * 0.5 },
         end = { x: (b.x + c.x) * 0.5, y: (b.y + c.y) * 0.5 };
       const low = floor.elevation + part.bottom,
-        high = floor.elevation + part.top;
+        // Under a sloped roof a wall ends at the roof: count only what stands all along
+        high = floor.elevation + (attic ? Math.min(part.top, ...part.footprint.map((p) => roofAt(attic, p))) : part.top);
+      if (high <= low) continue;
       if ((end.x - start.x) * (wall.end.x - wall.start.x) + (end.y - start.y) * (wall.end.y - wall.start.y) <= 0) continue;
       result.push(new Occluder([toWorld(start, low), toWorld(end, low), toWorld(end, high), toWorld(start, high)]));
     }

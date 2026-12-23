@@ -1,32 +1,12 @@
 import { C, beam, box, cyl, disc, item, lathe, prism, rbox } from '../parts';
-import type { CatalogItem, Part } from '../types';
+import type { CatalogItem } from '../types';
 
 /**
  * Building services and household: solar inverter, battery storage, meter cabinet, heat pump (outside and
- * inside), hot water tank, ventilation, robot vacuum, clothes horse, dryer and a folding attic ladder.
+ * inside), hot water tank, ventilation, robot vacuum, clothes horse and dryer.
  */
 
 const DEVICE = '#eceae6';
-
-/** Folding attic ladder pulled down from a ceiling hatch at height `h`: rails from the floor at the front up to the hatch. */
-function atticLadder(w: number, d: number, h: number): Part[] {
-  const front = d / 2 - 6;
-  const back = -d / 2 + 12;
-  const parts: Part[] = [
-    // Hatch frame in the ceiling and the opened lid hanging down behind it
-    box(0, -d / 2 + 30, h - 4, w, 60, 4, C.white),
-    box(0, -d / 2 + 30, h - 4.6, w - 12, 50, 0.5, '#3a342d'),
-    box(0, back - 6, h - 64, w - 14, 3, 60, C.white),
-  ];
-  for (const side of [-1, 1]) parts.push(beam(side * (w / 2 - 10), front, 2, back, h - 4, 4, 8, C.wood));
-  const steps = Math.round(h / 24);
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    const y = front + (back - front) * t;
-    parts.push(box(0, y, (h - 4) * t - 1, w - 24, 10, 2.5, C.wood));
-  }
-  return parts;
-}
 
 export const UTILITY_ITEMS: CatalogItem[] = [
   item('inverter', 'Wechselrichter (PV)', 'utility', [52, 20, 68], [
@@ -133,7 +113,4 @@ export const UTILITY_ITEMS: CatalogItem[] = [
     prism(0, 29.75, 38.75, 40, 40, 2.5, C.grey, { radius: 20, hollow: { rim: 6, depth: 0, through: true, radius: 14 }, pitch: 90 }),
     disc(0, 29.5, 40, 29, 2, '#5a6068'),
   ], { againstWall: true }),
-  item('attic-ladder', 'Dachbodentreppe (ausgeklappt)', 'utility', [70, 150, 250], atticLadder(70, 150, 250), {
-    keywords: ['Bodentreppe', 'Speichertreppe', 'Klapptreppe', 'Treppe', 'Dachboden', 'Leiter', 'Bodenluke'],
-  }),
 ];

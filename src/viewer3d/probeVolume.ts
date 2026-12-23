@@ -1,4 +1,5 @@
 import { Color, type Vector4 } from 'three';
+import { atticOf, ceilingAt } from '../model/attic';
 import type { Floor } from '../model/types';
 import { localToPlan } from '../catalog/placement';
 import { objectItem } from '../catalog/objectItem';
@@ -73,6 +74,17 @@ export function bakeVolume(floor:Floor,area:Vector4,n:number,layers:number,heigh
             surface[idx]=reflect;
           }
         }
+    }
+  }
+  // Above a sloped ceiling there is no air. At least the lowest layer stays open, so the floor under the eaves
+  // is not black.
+  const attic=atticOf(floor);
+  if(attic)for(let i=0;i<stride;i++){
+    if(!rooms[i])continue;
+    const top=ceilingAt(attic,{x:((i%n+.5)*cellX+area.x)*100,y:((Math.floor(i/n)+.5)*cellZ+area.y)*100})*.01;
+    for(let l=Math.max(1,Math.ceil(top/cellY-.35));l<layers;l++){
+      solid[l*stride+i]=1;
+      surface[l*stride+i]=.74;
     }
   }
   const sky=new Float32Array(length),lamp=new Float32Array(length);

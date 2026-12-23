@@ -5,6 +5,11 @@ import type { Vec2 } from '../utils/vec2';
 export const CM = 0.01;
 export const toWorld = (p: Vec2, height: number): THREE.Vector3 => new THREE.Vector3(p.x * CM, height * CM, p.y * CM);
 
+/** Point in the plan with its height above the floor (cm). */
+export interface SpacePoint extends Vec2 {
+  readonly z: number;
+}
+
 /**
  * Collects flat-shaded quads into one BufferGeometry (one draw call per material group),
  * which is much faster than one mesh per wall.
@@ -50,6 +55,17 @@ export class MeshBuilder {
     }
     const list = (this.indices[group] ??= []);
     list.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  /** Flat convex polygon with corners in plan cm and height (cm); faces away from `inside` like addQuad. */
+  addPolygon(corners: readonly SpacePoint[], inside: SpacePoint, group = 0): void {
+    const middle = toWorld(inside, inside.z);
+    const world = corners.map((p) => toWorld(p, p.z));
+    if (world.length === 4) {
+      this.addQuad(world, middle, group);
+      return;
+    }
+    for (let i = 1; i + 1 < world.length; i++) this.addQuad([world[0]!, world[i]!, world[i + 1]!, world[i + 1]!], middle, group);
   }
 
   /**

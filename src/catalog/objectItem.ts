@@ -127,6 +127,7 @@ export function mirroredItem(item: CatalogItem): CatalogItem {
               // Mirroring reverses the corner order; keep every piece in its original turning direction
               cutouts: item.stair.cutouts.map((piece) => piece.map((p) => ({ x: -p.x, y: p.y })).reverse()),
               railingSides: item.stair.railingSides.map((side) => side.map(flipRail)),
+              ...(item.stair.hatch ? { hatch: true } : {}),
             },
           }
         : {}),

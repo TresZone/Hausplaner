@@ -26,12 +26,28 @@ export function roofBase(floor: Floor): number {
   return floor.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
 }
 
+/** Thickness of a floor's outer walls (cm). */
+export const outerWallThickness = (floor: Floor): number => Math.max(...floor.walls.map((wall) => wall.thickness), 10);
+
+/** Rise of a pitched roof per cm in the plan. */
+export const roofTan = (roof: Roof): number => (roof.kind === 'flat' ? 0 : Math.tan((Math.min(Math.max(roof.pitch, 0), 60) * Math.PI) / 180));
+
+/**
+ * Height of the roof's underside at the outer face of the eave wall, relative to the floor (cm). Without a knee
+ * wall (Roof.knee) the roof sits on the wall tops; with one it comes down into the storey.
+ */
+export function eaveHeight(floor: Floor, roof: Roof): number {
+  const walls = roofBase(floor);
+  if (roof.kind === 'flat' || roof.knee === undefined) return walls;
+  return Math.min(walls, Math.max(0, roof.knee - outerWallThickness(floor) * roofTan(roof)));
+}
+
 /** Height from the wall tops to the ridge (cm); 0 for flat roofs. */
 export function roofRise(roof: Roof, bounds: Bounds): number {
   if (roof.kind === 'flat') return 0;
   const span = roof.ridge === 'x' ? bounds.maxY - bounds.minY : bounds.maxX - bounds.minX;
   const run = roof.kind === 'gable' ? span / 2 : span;
-  return run * Math.tan((Math.min(Math.max(roof.pitch, 0), 60) * Math.PI) / 180);
+  return run * roofTan(roof);
 }
 
 

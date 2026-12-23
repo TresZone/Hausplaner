@@ -65,6 +65,8 @@ import { PAINT_FRAMES } from '../utils/busy';
 import { buildFloorRoof, roofBounds, roofRise } from './roofBuilder';
 import { buildSite } from './siteBuilder';
 import { AerialGround } from './aerialGround';
+import { buildingProject } from '../model/building';
+import { eaveHeight } from '../model/roofShape';
 import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, groundGeometry, plinthGeometry, projectOnGround, sceneGround } from './terrainScene';
 import { boxCorners, northRotation } from '../model/parcels';
 import { sunInPlan } from '../model/sun';
@@ -104,6 +106,9 @@ import {
   xrBindingPrototype,
 } from './xr/vrSupport';
 import { buildVRShading, disposeVRShading } from './xr/vrShading';
+
+/** The project as the 3D view shows it: garden furniture on the slope, roof windows, dormers and the loft built in. */
+const shownHouse = (project: Project): Project => buildingProject(projectOnGround(project));
 
 /** Few cores or little memory: start with the lowest quality. */
 /** Lights of one lamp: frees the shadow maps and the shade cap geometry. */
@@ -677,7 +682,7 @@ export class Viewer3D {
   /** Starts the first-person walk (touch = joystick and swipe instead of mouse and keyboard). */
   startWalk(touch: boolean): void {
     if (this.needsRebuild) this.rebuild();
-    this.walk.start(projectOnGround(this.services.project.project), activeFloor(this.services), touch, this.services.editor.get().walkSpot);
+    this.walk.start(shownHouse(this.services.project.project), activeFloor(this.services), touch, this.services.editor.get().walkSpot);
     this.timer.update();
     // Walking shows the whole house (all floors and the roof)
     this.markSlowUpdate();
@@ -744,7 +749,7 @@ export class Viewer3D {
     this.vrError = null;
     this.vrWatchdog = setInterval(() => this.checkVRFrames(), VR_WATCHDOG_INTERVAL_MS);
     // The player's place first: the lamps nearest to it get the lights
-    this.vr.start(projectOnGround(this.services.project.project), activeFloor(this.services));
+    this.vr.start(shownHouse(this.services.project.project), activeFloor(this.services));
     this.applyQuality();
     // The house is built and its shaders compiled over the next frames, behind a loading screen
     this.needsRebuild = true;
@@ -1698,7 +1703,8 @@ export class Viewer3D {
     const bounds = top.roof ? roofBounds(top, top.roof) : null;
     const rise = top.roof && bounds ? roofRise(top.roof, bounds) : 0;
     const walls = top.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
-    return Math.max((top.elevation + walls + rise) * CM, 2.5);
+    const eave = top.roof ? eaveHeight(top, top.roof) : walls;
+    return Math.max((top.elevation + Math.max(walls, eave + rise)) * CM, 2.5);
   }
 
   private invalidate(): void {
@@ -1753,9 +1759,9 @@ export class Viewer3D {
     this.needsRebuild = false;
     this.modelStale = false;
     if (this.content) this.scene.remove(this.content);
-    // The project as shown: garden furniture stands on the slope (see terrainScene.ts)
+    // The project as shown: with everything under the roof, and garden furniture on the slope
     const model = this.services.project.project;
-    const project = projectOnGround(model);
+    const project = shownHouse(model);
     const ground = sceneGround(model);
     const modelActive = activeFloor(this.services);
     const active = project.floors.find((floor) => floor.id === modelActive.id) ?? modelActive;
@@ -1855,6 +1861,7 @@ export class Viewer3D {
             ceilingHoles: stairCutouts(floor),
             railings: stairwellRailings(below, floor),
             aboveShown,
+            roofShown: withRoof && !hasFloorAbove,
           },
         );
         if (this.presentation) {
@@ -1875,6 +1882,7 @@ export class Viewer3D {
             this.materials.fascia,
             { glass: this.materials.solarGlass, frame: this.materials.solarFrame },
             northRotation(project.site) ?? 0,
+            this.surfaces.visiting ? this.materials.visitGlass : this.mode === 'realistic' ? this.materials.glassRealistic : this.materials.glass,
           );
           if (roof) built.add(roof);
         }

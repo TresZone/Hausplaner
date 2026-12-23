@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { objectItem } from '../catalog/objectItem';
-import { localToPlan } from '../catalog/placement';
+import { localToPlan, objectCorners } from '../catalog/placement';
 import { floatingBeds, hoverHeight } from '../catalog/accents';
 import type { Floor, LedSetting, PlacedObject, Room, Vec2 } from '../model/types';
 import { offsetPolygon, signedArea, pointInPolygon, segmentIntersection } from '../utils/geometry';
+import { type Attic, atticOf, ceilingAt, hasFlatCeiling, LINING } from '../model/attic';
 import { stairCutouts } from '../model/stairs';
 
 export interface LightLine {
@@ -49,17 +50,44 @@ export function ceilingInset(room: Room): Vec2[] {
   return [];
 }
 
+/** Underside of the flat ceiling (cm). */
+const ceilingOf = (floor: Floor): number => atticOf(floor)?.ceiling ?? floor.walls.reduce((max, w) => Math.max(max, w.height), 0);
+
 const lowered = new WeakMap<Floor, Floor>();
 export function mountedLights(floor: Floor): Floor {
-  if (!floor.rooms.some((r) => r.cove)) return floor;
+  const attic = atticOf(floor);
+  if (!attic && !floor.rooms.some((r) => r.cove)) return floor;
   const cached = lowered.get(floor);
   if (cached) return cached;
-  const height = Math.max(0, ...floor.walls.map((w) => w.height));
+  const mounted = attic && !attic.loft ? underSlope(floor, attic) : floor;
+  const result = floor.rooms.some((r) => r.cove) ? belowPanels(mounted) : mounted;
+  lowered.set(floor, result);
+  return result;
+}
+
+const CEILING_LAMPS = ['ceiling-lamp', 'spot-rail', 'pendant-lamp'];
+
+/** Lamps mounted at the ceiling hang lower under a slope and go up with rooms that are open to the ridge. */
+function underSlope(floor: Floor, attic: Attic): Floor {
+  const objects = floor.objects.map((o) => {
+    if (!CEILING_LAMPS.includes(o.catalogId)) return o;
+    const height = objectItem(o).height * o.scale.z;
+    const ceiling = Math.min(...[o.position, ...objectCorners(o)].map((p) => ceilingAt(attic, p))) - LINING;
+    const atCeiling = o.elevation + height > attic.ceiling - 12;
+    if (o.elevation + height <= ceiling && !(atCeiling && attic.open)) return o;
+    return { ...o, elevation: Math.max(0, ceiling - height) };
+  });
+  return objects.every((o, i) => o === floor.objects[i]) ? floor : { ...floor, objects };
+}
+
+/** Lamps below a suspended ceiling. */
+function belowPanels(floor: Floor): Floor {
+  const height = ceilingOf(floor);
   const ceilings = floor.rooms
-    .filter((r) => r.cove)
+    .filter((r) => r.cove && hasFlatCeiling(atticOf(floor), r))
     .map((room) => ({ polygon: ceilingInset(room), bottom: height - room.cove!.drop }));
   const objects = floor.objects.map((o) => {
-    if (!['ceiling-lamp', 'spot-rail', 'pendant-lamp'].includes(o.catalogId)) return o;
+    if (!CEILING_LAMPS.includes(o.catalogId)) return o;
     const c = ceilings.find((p) => pointInPolygon(o.position, p.polygon));
     if (!c) return o;
     const h = objectItem(o).height * o.scale.z;
@@ -68,9 +96,7 @@ export function mountedLights(floor: Floor): Floor {
     const elevation = Math.max(0, Math.min(o.elevation, c.bottom - h));
     return elevation === o.elevation ? o : { ...o, elevation };
   });
-  const result = { ...floor, objects };
-  lowered.set(floor, result);
-  return result;
+  return { ...floor, objects };
 }
 
 export function accentLines(floor: Floor): LightLine[] {
@@ -99,10 +125,10 @@ export function accentLines(floor: Floor): LightLine[] {
       barrier,
     });
   };
-  const height = floor.walls.reduce((max, w) => Math.max(max, w.height), 0);
+  const height = ceilingOf(floor);
   const holes = floor.rooms.some((r) => r.cove) ? stairCutouts(floor) : [];
   for (const room of floor.rooms) {
-    if (!room.cove || !height) continue;
+    if (!room.cove || !height || !hasFlatCeiling(atticOf(floor), room)) continue;
     const poly = ceilingInset(room),
       h = height - room.cove.drop + 3;
     const direction = Math.sign(signedArea(poly));

@@ -43,6 +43,8 @@ export function stairHolesLocal(object: PlacedObject, item: CatalogItem, floor: 
   if (!item.stair) return [];
   const steps = item.parts.filter((part) => part.shape === 'box');
   const pieces = item.stair.cutouts.map((piece) => piece.map((p) => ({ x: p.x, y: p.y })));
+  // An attic ladder folds up into its hatch: the hole is as large as the lid
+  if (item.stair.hatch) return pieces;
   if (steps.some((part) => part.rotation)) return pieces;
   const underside = ceilingUnderside(floor);
   const needsHole = (part: Part) => object.elevation + (part.z + part.h) * object.scale.z + STAIR_HEADROOM > underside;
@@ -172,8 +174,8 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
         const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         let normal = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
         if (pointInConvex({ x: center.x + normal.x, y: center.y + normal.y }, hole)) normal = { x: -normal.x, y: -normal.y };
-        // Where the stair arrives
-        if (distanceToPolygon(center, topCorners) <= 35) continue;
+        // Where the stair arrives; one steps off an attic ladder over the edge its lid is hinged at (the back)
+        if (item.stair!.hatch ? center.y < -item.depth / 2 + 1 : distanceToPolygon(center, topCorners) <= 35) continue;
         const at = (t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
         // An edge may touch another piece of the same stairwell only partly (the front of a U landing borders
         // both flights): split it where the other pieces' corners fall and judge every stretch on its own

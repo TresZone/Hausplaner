@@ -3,7 +3,9 @@ import { mountedLights } from './accentLines';
 import * as THREE from 'three';
 import type { Floor } from '../model/types';
 import { DEFAULT_MATERIALS, findSurfaceMaterial } from '../catalog/materials';
-import { boundsOf, pointInPolygon, projectOnSegment, segmentIntersection } from '../utils/geometry';
+import { boundsOf, pointInPolygon, polygonCentroid, projectOnSegment, segmentIntersection } from '../utils/geometry';
+import { atticOf, roomTop, roomWindows, windowCentre, windowHeight } from '../model/attic';
+import { outerSide } from '../model/roofWall';
 import { SpecularWindows, windowHighlight, windowUniforms } from './specularWindows';
 import { bakeVolume, type RadiantSource } from './probeVolume';
 import { padRoomLight } from './probeBorders';
@@ -24,7 +26,7 @@ const LEVELS = 7;
 export const contactResolution = (size: number, floors: number) =>
   Math.min(size * 6, Math.floor(2048 / Math.ceil(Math.sqrt(floors))));
 const PANELS = 4 + LEVELS * 2;
-const heightOf = (f: Floor) => (f.walls.reduce((h, w) => Math.max(h, w.height), 0) || f.height) / 100;
+const heightOf = (f: Floor) => roomTop(f) / 100;
 interface Emitter {
   axis: number;
   height: number;
@@ -102,6 +104,8 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
     const polygon = objectCorners(obj);
     return [{ polygon, box: boundsOf(polygon)! }];
   });
+  const attic = atticOf(floor);
+  const slopeWindows = attic ? roomWindows(attic) : [];
   const labels = new Int32Array(size * size);
   const emitters: RadiantSource[][]=[];
   for (const [index, room] of floor.rooms.entries()) {
@@ -126,7 +130,9 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
         if (opening.wallId !== wall.id) continue;
         if (opening.kind !== 'window' && !['glass', 'terrace', 'lift-slide'].includes(opening.doorStyle ?? '')) continue;
         // A long wall can border multiple rooms. Resolve the sides at each aperture.
+        const outer = outerSide(wall);
         const side = (sign: number) => {
+          if (outer === (sign > 0 ? 'left' : 'right')) return undefined;
           const offset = sign * (wall.thickness / 2 + 3);
           const p = {
             x: wall.start.x + (dx * opening.offset - dy * offset) / len,
@@ -149,6 +155,22 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
           lights.push({...sources[sources.length-1]!,altitude:(opening.sillHeight+.5*opening.height)*.01});
         }
       }
+    }
+    // Windows in the slope of the roof: light from above, taken a little below the pane
+    for (const window of slopeWindows) {
+      const c = windowCentre(window);
+      const slant = Math.hypot(1, window.plane.a, window.plane.b);
+      const p = { x: c.x + (window.plane.a / slant) * 14, y: c.y + (window.plane.b / slant) * 14 };
+      if (!pointInPolygon(p, room.polygon)) continue;
+      const flux = (window.width * window.length) / 10000;
+      sources.push({ ...p, flux });
+      lights.push({ ...p, flux, altitude: (windowHeight(window) - 14 / slant) * 0.01 });
+    }
+    // A little daylight comes up the hatch and in under the tiles of a loft without windows
+    if (attic?.loft && sources.length === 0) {
+      const p = polygonCentroid(room.polygon);
+      sources.push({ ...p, flux: 0.9 });
+      lights.push({ ...p, flux: 0.9, altitude: attic.ridge * 0.006 });
     }
     for (const lamp of lamps) {
       const p = { x: lamp.position.x * 100, y: lamp.position.z * 100 };

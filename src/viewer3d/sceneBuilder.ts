@@ -18,6 +18,10 @@ import { type Vec2, add, normalize, perp, scale, sub } from '../utils/vec2';
 import type { Materials } from './materials';
 import type { RenderMode } from './renderSettings';
 import type { SurfaceMaterials } from './surfaceMaterials';
+import { atticOf, hasFlatCeiling } from '../model/attic';
+import { roofWall } from '../model/roofWall';
+import { atticWalls, cellsForWall, clipFace, clippedPrism, slopedBottoms, slopedTops } from './atticClip';
+import { addCeilingSlab, atticCeiling, roomCeilingPieces } from './atticScene';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import { MIRROR_REFLECTOR } from './mirrors';
 import { type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
@@ -70,6 +74,8 @@ export interface FloorLayout {
    * the stairwell are left out as well, otherwise they would float in the air as a frame.
    */
   readonly aboveShown?: boolean;
+  /** The floor's own roof is shown: under a sloped roof the outer walls go on up to it (attic floors). */
+  readonly roofShown?: boolean;
 }
 
 const SINGLE_FLOOR: FloorLayout = { floorAbove: false, floorHoles: [], ceilingHoles: [] };
@@ -101,10 +107,13 @@ export function buildFloor(
   group.position.y = plan.elevation * CM;
   const ceilingHeight = ceilingHeightOf(plan);
   // With a floor above, full-height walls continue through the ceiling slab up to the next floor
+  const attic = atticOf(plan);
   const floor: Floor =
     layout.floorAbove && plan.height > ceilingHeight
-      ? { ...plan, walls: plan.walls.map((wall) => (wall.height >= ceilingHeight - 0.5 ? { ...wall, height: plan.height } : wall)) }
-      : plan;
+      ? { ...plan, walls: plan.walls.map((wall) => (wall.height >= ceilingHeight - 0.5 && !roofWall(wall) ? { ...wall, height: plan.height } : wall)) }
+      : attic
+        ? { ...plan, walls: atticWalls(plan, attic, !!layout.roofShown) }
+        : plan;
 
   // Walls: one merged mesh; each wall side gets its own material (paint inside, facade outside)
   const outlines = computeWallOutlines(floor.walls);
@@ -130,6 +139,23 @@ export function buildFloor(
       reveal = !rooms.left && rooms.right ? right : left;
     }
     const groups: Record<WallFaceKind, number> = { left, right, reveal, top, sill: left, bottom: left };
+    const cells = attic && cellsForWall(attic, wall, floor.rooms);
+    if (cells) {
+      // Under a sloped roof every face ends at the slope, which leaves a sloped top
+      const from = roofWall(wall)?.above;
+      for (const face of wallFaces(wall, outline, floor.openings)) {
+        for (const part of clipFace(face.corners, cells, from)) builder.addPolygon(part, face.inside, groups[face.kind]);
+      }
+      for (const piece of wallPieces(wall, outline, floor.openings)) {
+        const middle = scale(add(piece.footprint[0], piece.footprint[2]), 0.5);
+        for (const part of slopedTops(piece, cells, from)) builder.addPolygon(part, { ...middle, z: piece.bottom - 500 }, layout.roofShown ? reveal : top);
+        if (from) for (const part of slopedBottoms(piece, cells, from)) builder.addPolygon(part, { ...middle, z: piece.top + 500 }, slots.index(surfaces.get(undefined, DEFAULT_MATERIALS.ceiling, 'ceiling')));
+      }
+      for (const cap of caps.get(wall.id) ?? []) {
+        for (const { points, inside } of clippedPrism(cap, 0, wall.height, cells)) builder.addPolygon(points, inside, left);
+      }
+      continue;
+    }
     for (const face of wallFaces(wall, outline, floor.openings)) {
       builder.addQuad(
         face.corners.map((corner) => toWorld(corner, corner.z)),
@@ -155,7 +181,12 @@ export function buildFloor(
       : surfaces.get(room.floorMaterialId, DEFAULT_MATERIALS.floor, 'floor');
     for (const piece of roomPieces(room, layout.floorHoles)) group.add(roomFloor(room, piece, floorMaterial));
     if (ceilingHeight > 0) {
-      const material = surfaces.get(room.ceilingMaterialId, DEFAULT_MATERIALS.ceiling, 'ceiling');
+      const material = surfaces.get(attic?.loft ? 'oak-light' : room.ceilingMaterialId, DEFAULT_MATERIALS.ceiling, 'ceiling');
+      if (attic && !hasFlatCeiling(attic, room)) {
+        const sloped = atticCeiling(attic, room, layout.ceilingHoles, material);
+        if (sloped) group.add(sloped);
+        continue;
+      }
       for (const piece of roomPieces(room, layout.ceilingHoles))
         group.add(roomCeiling(room, piece, ceilingHeight, material));
       if (room.cove) {
@@ -482,6 +513,8 @@ const HULL_SLAB = 30;
 const HULL_CAP = 0.4;
 
 function ceilingHeightOf(floor: Floor): number {
+  const attic = atticOf(floor);
+  if (attic) return attic.open ? attic.ridge : attic.ceiling;
   return floor.walls.reduce((max, wall) => Math.max(max, wall.height), 0);
 }
 
@@ -495,6 +528,7 @@ function ceilingHeightOf(floor: Floor): number {
  */
 function shadowHull(floor: Floor, ceilingHeight: number, layout: FloorLayout): THREE.Mesh {
   const builder = new MeshBuilder();
+  const attic = atticOf(floor);
   for (const wall of floor.walls) {
     const outline = computeWallOutlines([wall]).get(wall.id);
     if (!outline) continue;
@@ -515,6 +549,16 @@ function shadowHull(floor: Floor, ceilingHeight: number, layout: FloorLayout): T
       // Only a hair above the wall top: enough to overlap the ceiling slab, but nothing that sticks out of
       // the visible top of the wall (in the cut view the sun would draw its shadow there as dark stripes)
       const top = piece.top >= wall.height - 1e-6 ? wall.height + HULL_CAP : piece.top;
+      if (attic) {
+        // The walls of dormers keep their length, nothing may stand out of the dormer; the cheeks (without a
+        // window) only run into the front wall
+        const slope = roofWall(wall)?.above;
+        const front = floor.openings.some((opening) => opening.wallId === wall.id);
+        const [start, end] = slope ? [piece.from - (front ? 0 : overlap), piece.to] : [from, to];
+        const footprint = [at(start, half), at(end, half), at(end, -half), at(start, -half)];
+        for (const { points, inside } of clippedPrism(footprint, bottom, top, cellsForWall(attic, wall, floor.rooms), slope)) builder.addPolygon(points, inside);
+        continue;
+      }
       builder.addPrism([at(from, half), at(to, half), at(to, -half), at(from, -half)], bottom, top);
       // A shadow map records the back face at the plaster. Near the
       // skirting, the PCF footprint can then reach in front of this face
@@ -535,7 +579,16 @@ function shadowHull(floor: Floor, ceilingHeight: number, layout: FloorLayout): T
   for (const room of floor.rooms) {
     // Floor slab just below the visible floor, ceiling slab just above the visible ceiling (stairwells stay open)
     for (const piece of roomPieces(room, layout.floorHoles)) parts.push(roomSlab(piece, -HULL_SLAB, 0.2));
-    if (ceilingHeight > 0) {
+    if (attic) {
+      // Above the sloped ceiling up to the covering when the roof is on; thin when the house is cut open
+      const slabs = new MeshBuilder();
+      for (const piece of roomCeilingPieces(attic, room, layout.ceilingHoles)) addCeilingSlab(slabs, piece, 0.2, layout.roofShown || layout.floorAbove ? 14 : 0.6);
+      if (!slabs.isEmpty) {
+        const sloped = slabs.build();
+        sloped.deleteAttribute('uv');
+        parts.push(sloped);
+      }
+    } else if (ceilingHeight > 0) {
       // Thin when the ceiling is the top of the cut view (its sides would shade the tops of the walls);
       // with a floor above, it fills the space up to that floor
       const slabTop = layout.floorAbove ? Math.max(ceilingHeight + HULL_CAP, Math.min(ceilingHeight + HULL_SLAB, floor.height)) : ceilingHeight + HULL_CAP;

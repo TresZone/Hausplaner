@@ -3,11 +3,12 @@ import type { FoldHinge, Part } from './types';
 const EPSILON = 1e-6;
 
 /** How far a hinge has turned (0 … 1) at fold share `t` of the whole item (see FoldHinge.from / to). */
-export function hingeShare(hinge: Pick<FoldHinge, 'from' | 'to'>, t: number): number {
+export function hingeShare(hinge: Pick<FoldHinge, 'from' | 'to' | 'ease'>, t: number): number {
   const from = hinge.from ?? 0;
   const to = hinge.to ?? 1;
   if (to <= from) return t >= to ? 1 : 0;
-  return Math.min(1, Math.max(0, (t - from) / (to - from)));
+  const share = Math.min(1, Math.max(0, (t - from) / (to - from)));
+  return hinge.ease ? share * share * (3 - 2 * share) : share;
 }
 
 /**

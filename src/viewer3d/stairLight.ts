@@ -1,5 +1,6 @@
 import { Vector4 } from 'three';
 import { stairCutouts } from '../model/stairs';
+import { isAtticLadder } from '../model/building';
 import type { Floor } from '../model/types';
 import { boundsOf, pointInPolygon, polygonCentroid, projectOnSegment, segmentIntersection } from '../utils/geometry';
 import type { Vec2 } from '../utils/vec2';
@@ -75,7 +76,8 @@ export function stairLight(floors: readonly Floor[], areas: readonly Vector4[], 
     const i = order[k - 1]!, j = order[k]!;
     const lower = floors[i]!, upper = floors[j]!;
     if (Math.abs(lower.elevation + lower.height - upper.elevation) > .5) continue;
-    for (const hole of stairCutouts(lower)) {
+    // The hatch of an attic ladder is small and mostly closed: no light through it
+    for (const hole of stairCutouts({ ...lower, objects: lower.objects.filter((object) => !isAtticLadder(object)) })) {
       if (!paint(i, 0, hole, lower, upper)) continue;
       layers[i]!.above = j;
       paint(j, 1, hole, lower, upper);

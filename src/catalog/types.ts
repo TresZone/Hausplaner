@@ -20,6 +20,7 @@ export type CategoryId =
   | 'outdoor'
   | 'garage'
   | 'stairs'
+  | 'roof'
   | 'placeholder';
 
 export interface Category {
@@ -141,6 +142,11 @@ export interface StairInfo {
    * stair, from the bottom to the top (local cm; z = height of the step edge there, catalog height).
    */
   readonly railingSides: readonly (readonly StairRailPoint[])[];
+  /**
+   * Attic ladder (format 20): the way up is a hatch in the ceiling that closes. The hole always has its whole
+   * size, the ladder ends at the ceiling and one climbs it like a steep ramp (see walk/ladder.ts).
+   */
+  readonly hatch?: boolean;
 }
 
 /** Point of a stair side: local item coordinates and height of the step edge (cm). */
@@ -190,6 +196,9 @@ export interface Seat {
   readonly facing?: number;
 }
 
+/** Part of the roof placed in the plan (format 20): a window in the slope or a dormer, by the shape of its roof. */
+export type RoofElementKind = 'window' | 'shed' | 'gable' | 'flat';
+
 export interface CatalogItem {
   /** Resolved by objectItem. Keep raw part colors intact for detail generators. */
   readonly design?: import('../model/types').FurnitureDesign;
@@ -233,6 +242,8 @@ export interface CatalogItem {
    * object keeps its state in PlacedObject.folded.
    */
   readonly foldable?: boolean;
+  /** Roof windows and dormers: they become part of the house (model/attic.ts) instead of a piece of furniture. */
+  readonly roofElement?: RoofElementKind;
   readonly parts: readonly Part[];
 }
 
@@ -247,6 +258,8 @@ export interface FoldHinge {
   /** Part of the folding (0 … 1) during which this hinge turns: first the leg, then the top. Default 0 … 1. */
   readonly from?: number;
   readonly to?: number;
+  /** Starts and stops gently (heavy parts such as the lid of an attic ladder). */
+  readonly ease?: boolean;
 }
 
 /**

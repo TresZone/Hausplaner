@@ -4,6 +4,7 @@ import { floorAbove, floorBelow, floorsBottomUp, stairCutouts, stairwellRailings
 import type { Project } from '../model/types';
 import { FurnitureLibrary } from '../viewer3d/furniture';
 import { createMaterials, disposeMaterials } from '../viewer3d/materials';
+import { buildingProject } from '../model/building';
 import { buildFloorRoof } from '../viewer3d/roofBuilder';
 import { buildFloor, disposeGroup } from '../viewer3d/sceneBuilder';
 import { buildSite } from '../viewer3d/siteBuilder';
@@ -26,7 +27,9 @@ const NO_SELECTION: ReadonlySet<string> = new Set();
  * Builds the whole house (all floors, roof, garden) as a scene for the export, independent of the 3D view.
  * Lights, lines and helpers are left out; furniture instances become separate meshes (supported everywhere).
  */
-export function buildExportScene(project: Project, options: ModelExportOptions): { scene: THREE.Scene; dispose: () => void } {
+export function buildExportScene(stored: Project, options: ModelExportOptions): { scene: THREE.Scene; dispose: () => void } {
+  // Roof windows, dormers and the loft are built in, as in the 3D view
+  const project = buildingProject(stored);
   const textures = new TextureCache();
   const surfaces = new SurfaceMaterials(textures);
   const furniture = new FurnitureLibrary(textures);
@@ -49,11 +52,12 @@ export function buildExportScene(project: Project, options: ModelExportOptions):
         floorHoles: stairCutouts(below),
         ceilingHoles: stairCutouts(floor),
         railings: stairwellRailings(below, floor),
+        roofShown: options.roof && floorAbove(project, floor) === undefined,
       },
     );
     group.name = floor.name;
     if (options.roof) {
-      const roof = buildFloorRoof(floor, floorAbove(project, floor), surfaces, materials.fascia);
+      const roof = buildFloorRoof(floor, floorAbove(project, floor), surfaces, materials.fascia, undefined, 0, materials.glass);
       if (roof) {
         roof.name = 'Dach';
         group.add(roof);

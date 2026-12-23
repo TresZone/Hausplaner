@@ -1,5 +1,6 @@
-import { pointInPolygon } from '../utils/geometry';
+import { pointInPolygon, polygonArea } from '../utils/geometry';
 import { type Vec2, cross, dot, rotate } from '../utils/vec2';
+import { intersectConvex } from './attic';
 import { floorRoofSite, sideOverhangs, type RoofSite } from './buildingParts';
 import { FLAT_THICKNESS, PARAPET_WIDTH, ROOF_THICKNESS, roofTurn } from './roofShape';
 import type { Floor, Roof, RoofFaceId, RoofSolar, SolarModule, SolarMount } from './types';
@@ -50,6 +51,8 @@ export interface RoofFace {
   readonly border: number;
   /** Flat roofs follow the outline of the house: modules must lie inside it (plan cm). */
   readonly outlines?: readonly (readonly Vec2[])[];
+  /** Roof windows and dormers: modules leave them out (plan cm). */
+  readonly keepOut?: readonly (readonly Vec2[])[];
 }
 
 /**
@@ -71,7 +74,7 @@ export function roofFaces(floor: Floor, roof: Roof, site: RoofSite | null = floo
   // Direction "across" (towards larger across coordinates) in the plan
   const acrossPlan = rotate(alongX ? { x: 0, y: 1 } : { x: 1, y: 0 }, turn);
   const flip = (v: Vec2): Vec2 => ({ x: -v.x, y: -v.y });
-  const common = { alongX, turn, l0, l1 };
+  const common = { alongX, turn, l0, l1, ...(site.keepOut ? { keepOut: site.keepOut } : {}) };
 
   if (roof.kind === 'flat') {
     const { outlines } = site;
@@ -312,6 +315,7 @@ export function layoutFace(face: RoofFace, solar: RoofSolar, north: number): Fac
     for (let column = 0; column < columns; column++) {
       const module = { along: startAlong + column * (sizeAlong + MODULE_GAP), up: startUp + row * (sizeUp + MODULE_GAP) };
       if (face.outlines && !insideOutlines(face, module, sizeAlong, sizeUp, margin)) continue;
+      if (face.keepOut && hitsRoofElement(face, module, sizeAlong, sizeUp)) continue;
       modules.push(module);
     }
   }
@@ -331,6 +335,22 @@ function insideOutlines(face: RoofFace, module: PlacedModule, sizeAlong: number,
     facePoint(face, module.along - halfAlong, module.up + halfUp),
   ];
   return face.outlines!.some((outline) => corners.every((corner) => pointInPolygon(corner, outline)));
+}
+
+/** Room left around roof windows and dormers (their overhang and flashing, cm). */
+const KEEP_OUT_GAP = 22;
+
+/** Pitched roofs: the module would lie on a roof window or a dormer. */
+function hitsRoofElement(face: RoofFace, module: PlacedModule, sizeAlong: number, sizeUp: number): boolean {
+  const halfAlong = sizeAlong / 2 + KEEP_OUT_GAP;
+  const halfUp = sizeUp / 2 + KEEP_OUT_GAP;
+  const corners = [
+    facePoint(face, module.along - halfAlong, module.up - halfUp),
+    facePoint(face, module.along + halfAlong, module.up - halfUp),
+    facePoint(face, module.along + halfAlong, module.up + halfUp),
+    facePoint(face, module.along - halfAlong, module.up + halfUp),
+  ];
+  return face.keepOut!.some((footprint) => polygonArea(intersectConvex(corners, footprint)) > 1);
 }
 
 /** All modules of a roof with power and yearly yield; `north` = turn of the plan against north (0 = up). */

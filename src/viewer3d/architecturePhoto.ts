@@ -2,6 +2,7 @@ import { photoLines } from './ledMeshes';
 import { WIDE_SHADE_BEAM } from './sceneBuilder';
 import type { FloorLamp } from './lampChoice';
 import type { Floor } from '../model/types';
+import { atticOf, roomWindows, windowCentre, windowHeight } from '../model/attic';
 import { pointInPolygon } from '../utils/geometry';
 import * as THREE from 'three';
 import { AwakeTimer, waitForGPU } from './gpuFence';
@@ -243,6 +244,16 @@ export function lightInterior(scene: THREE.Scene, eye: THREE.Vector3, floors: re
     if (!pointInPolygon(p, room.polygon) || floor.rooms.some((r) => pointInPolygon(side(-sign), r.polygon))) continue;
     const light = new THREE.PointLight(0xfff6ea, day * Math.min(6, (o.width * o.height) / 10000) * 1.8);
     light.position.set(p.x / 100, (floor.elevation + o.sillHeight + o.height * 0.65) / 100, p.y / 100);
+    scene.add(light);
+    count++;
+  }
+  const attic = atticOf(floor);
+  for (const window of attic ? roomWindows(attic) : []) {
+    if (count >= 6 || day < 0.03) break;
+    const p = windowCentre(window);
+    if (!pointInPolygon(p, room.polygon)) continue;
+    const light = new THREE.PointLight(0xfff6ea, day * Math.min(6, (window.width * window.length) / 10000) * 1.8);
+    light.position.set(p.x / 100, (floor.elevation + windowHeight(window) - 25) / 100, p.y / 100);
     scene.add(light);
     count++;
   }

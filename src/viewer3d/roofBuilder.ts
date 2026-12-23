@@ -13,7 +13,9 @@ import {
   type RoofSide,
   type RoofSite,
 } from '../model/buildingParts';
+import { atticOf } from '../model/attic';
 import { wallSideRooms } from '../model/surfaces';
+import { facadeMaterialId, isLoft } from '../model/building';
 import type { Floor, Roof } from '../model/types';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
 import { FLAT_THICKNESS, PARAPET_HEIGHT, PARAPET_WIDTH, ROOF_THICKNESS, roofBase, roofBounds, roofRise, roofTurn } from '../model/roofShape';
@@ -21,6 +23,7 @@ import { offsetPolygon, polygonArea } from '../utils/geometry';
 import type { Vec2 } from '../utils/vec2';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import type { SurfaceMaterials } from './surfaceMaterials';
+import { buildAtticRoof } from './atticScene';
 import { buildSolarModules, type SolarMaterials } from './solarBuilder';
 
 /** How far the covering of an automatic flat roof lies above the wall tops (cm). */
@@ -45,8 +48,12 @@ export function buildFloorRoof(
   solar?: SolarMaterials,
   /** Turn of the plan against north (degrees): racks on flat roofs face south. */
   north = 0,
+  /** Panes of roof windows. */
+  glass?: THREE.Material,
 ): THREE.Group | null {
   if (above) {
+    // The space under the roof of an attic floor covers all of it
+    if (isLoft(above)) return null;
     const group = new THREE.Group();
     group.name = 'roofs';
     // Parts with their own roof; the plain flat roof leaves out what they cover
@@ -66,6 +73,16 @@ export function buildFloorRoof(
   }
   if (!floor.roof) return null;
   const site = floorRoofSite(floor, floor.roof);
+  if (site && atticOf(floor)) {
+    // The roof comes down into the rooms (model/attic.ts): with holes for windows and dormers
+    const group = new THREE.Group();
+    group.name = 'roof-and-solar';
+    const built = buildAtticRoof(floor, floor.roof, { surfaces, fascia, glass: glass ?? fascia });
+    if (built) group.add(built);
+    const modules = solar && floor.roof.solar ? buildSolarModules(floor, floor.roof, solar, north, site) : null;
+    if (modules) group.add(modules);
+    return group;
+  }
   return site ? roofWithSolar(floor, floor.roof, site, surfaces, fascia, solar, north) : null;
 }
 
@@ -363,23 +380,7 @@ export function buildRoof(
 }
 
 /** The most common facade material of the floor, so gables match the walls below. */
-function facadeMaterial(floor: Floor, surfaces: SurfaceMaterials): THREE.Material {
-  const counts = new Map<string | undefined, number>();
-  for (const wall of floor.walls) {
-    const rooms = wallSideRooms(wall, floor.rooms);
-    if (!rooms.left) counts.set(wall.materialLeftId, (counts.get(wall.materialLeftId) ?? 0) + 1);
-    if (!rooms.right) counts.set(wall.materialRightId, (counts.get(wall.materialRightId) ?? 0) + 1);
-  }
-  let best: string | undefined;
-  let bestCount = -1;
-  for (const [id, count] of counts) {
-    if (count > bestCount) {
-      best = id;
-      bestCount = count;
-    }
-  }
-  return surfaces.get(best, DEFAULT_MATERIALS.facade, 'wall');
-}
+const facadeMaterial = (floor: Floor, surfaces: SurfaceMaterials): THREE.Material => surfaces.get(facadeMaterialId(floor), DEFAULT_MATERIALS.facade, 'wall');
 
 function solid(geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], name: string): THREE.Mesh {
   const mesh = new THREE.Mesh(geometry, material);
