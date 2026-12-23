@@ -49,14 +49,14 @@ function ladderParts({ width, depth, height, folded }: FitSize): Part[] {
     const h = s1 - s0;
     return { ...box(x, y, z - h / 2, w, n1 - n0, h, color, { pitch: tilt }), fold: { hinges: fold } };
   };
-  const clear = width - 3;
+  // Frame around the opening; the lid closes inside it
+  const frame = 3;
+  const clear = width - 2 * frame - 1;
   const parts: Part[] = [
-    // Trim around the hatch, just under the ceiling
-    ...[-1, 1].map((side) => box(side * (width / 2 + 2.5), 0, height - 1.4, 5, depth + 10, 1.4, C.white)),
-    ...[-1, 1].map((side) => box(0, side * (depth / 2 + 2.5), height - 1.4, width, 5, 1.4, C.white)),
-    // The lid closes flush with the ceiling
-    board(0, clear, 0.8, depth - 1, -LID, 0, C.white, [lid]),
-    { ...board(0, 10, depth - 13, depth - 11, -LID - 1.2, -LID, C.metal, [lid]), hideInPlan: true },
+    ...[-1, 1].map((side) => box(side * (width - frame) / 2, 0, height - 1.6, frame, depth, 1.6, C.white)),
+    ...[-1, 1].map((side) => box(0, side * (depth - frame) / 2, height - 1.6, width - 2 * frame, frame, 1.6, C.white)),
+    board(0, clear, frame + 0.5, depth - frame - 0.5, -LID, 0, C.white, [lid]),
+    { ...board(0, 10, depth - 16, depth - 14, -LID - 1.2, -LID, C.metal, [lid]), hideInPlan: true },
   ];
   // Rails and treads of the three sections; the treads are level when the ladder stands open
   const rail = width / 2 - 13;

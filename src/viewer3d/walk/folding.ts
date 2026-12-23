@@ -3,8 +3,9 @@ import type { Vec2 } from '../../utils/vec2';
 import { DOOR_REACH } from './doors';
 import type { Obstacle, WalkFoldable } from './physics';
 
-/** Seconds a folding table needs to fold up or down completely. */
+/** Seconds a folding table needs to fold up or down completely, and an attic ladder with its lid and three sections. */
 const FOLD_SECONDS = 1.2;
+export const LADDER_SECONDS = 4.2;
 /** A table counts as "in view" within about ±60° of the viewing direction (like doors). */
 const VIEW_COS = 0.5;
 
@@ -14,7 +15,7 @@ const VIEW_COS = 0.5;
  * VR they can be folded for a try without changing the plan, like doors.
  */
 export class FoldStates {
-  private readonly tables = new Map<string, { share: number; target: number; stored: boolean }>();
+  private readonly tables = new Map<string, { share: number; target: number; stored: boolean; seconds?: number }>();
 
   /** Current fold share (0 = open, 1 = folded). */
   share(id: string): number {
@@ -25,10 +26,10 @@ export class FoldStates {
    * The table's state in the plan: a new table starts there at once, a table whose stored state changed
    * folds there. Tables the player folded keep their state while the plan does not change.
    */
-  sync(id: string, folded: boolean): void {
+  sync(id: string, folded: boolean, seconds = FOLD_SECONDS): void {
     const table = this.tables.get(id);
     const target = folded ? 1 : 0;
-    if (!table) this.tables.set(id, { share: target, target, stored: folded });
+    if (!table) this.tables.set(id, { share: target, target, stored: folded, seconds });
     else if (table.stored !== folded) {
       table.stored = folded;
       table.target = target;
@@ -55,9 +56,9 @@ export class FoldStates {
   /** Moves the tables towards their target; returns true if any of them moved. */
   step(dt: number): boolean {
     let moved = false;
-    const speed = dt / FOLD_SECONDS;
     for (const table of this.tables.values()) {
       if (table.share === table.target) continue;
+      const speed = dt / (table.seconds ?? FOLD_SECONDS);
       const delta = table.target - table.share;
       table.share = Math.abs(delta) <= speed ? table.target : table.share + Math.sign(delta) * speed;
       moved = true;
@@ -71,7 +72,7 @@ export class FoldStates {
  * folded completely, and again as soon as it starts to open.
  */
 export function foldableObstacles(foldables: readonly WalkFoldable[], states: FoldStates): Obstacle[] {
-  return foldables.flatMap((table) => (states.share(table.id) >= 1 ? table.folded : table.open));
+  return foldables.flatMap((table) => (states.share(table.id) >= (table.clearFrom ?? 1) ? table.folded : table.open));
 }
 
 /**
@@ -90,8 +91,9 @@ export function targetFoldable(
   let best: WalkFoldable | null = null;
   let bestDistance = Infinity;
   for (const table of foldables) {
-    if (Math.abs(table.base - feet) > 1) continue;
-    const [a, b] = states.isFolded(table.id) ? table.foldedEdge : table.openEdge;
+    const upstairs = table.upper !== undefined && Math.abs(table.upper.base - feet) <= 0.6;
+    if (!upstairs && Math.abs(table.base - feet) > 1) continue;
+    const [a, b] = upstairs ? table.upper!.edge : states.isFolded(table.id) ? table.foldedEdge : table.openEdge;
     const { point, distance } = projectOnSegment(position, a, b);
     if (distance > DOOR_REACH || distance >= bestDistance) continue;
     if (distance > 0.45) {

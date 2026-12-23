@@ -1,3 +1,7 @@
+import { atticShape, hasAtticRooms, isRoofElement } from '../model/attic';
+import { atticPlan, floorLivingArea, tooHighForSlope } from '../model/atticPlan';
+import { isAtticLadder, ladderTarget, landingHeadroom, loftHeight, openingRoom } from '../model/building';
+import { RoofElementProperties } from './RoofElementProperties';
 import { useEffect, useMemo, useState } from 'react';
 import { ObjectLights, RoomLights } from './IndirectLighting';
 import { FurnitureDesignPicker } from './FurnitureDesignPicker';
@@ -170,7 +174,9 @@ export function PropertiesPanel() {
   else if (selection.openings.length === count)
     content = <OpeningProperties services={services} openings={selection.openings} onResult={tryOpening} />;
   else if (selection.objects.length === count)
-    content = <ObjectProperties services={services} objects={selection.objects} />;
+    content = selection.objects.every(isRoofElement)
+      ? <RoofElementProperties services={services} objects={selection.objects} />
+      : <ObjectProperties services={services} objects={selection.objects} />;
   else if (selection.siteAreas.length === count)
     content = <SiteAreaProperties services={services} areas={selection.siteAreas} />;
   else if (selection.terrainPoints.length === count)
@@ -206,7 +212,8 @@ export function floorSummaryLine(floor: Floor): string {
 export function roofSummary(roof: Roof | null | undefined): string {
   if (!roof) return 'Kein Dach';
   if (roof.kind === 'flat') return 'Flachdach';
-  return `${roof.kind === 'gable' ? 'Satteldach' : 'Pultdach'}, ${String(roof.pitch).replace('.', ',')}°`;
+  const knee = roof.knee !== undefined ? `, Kniestock ${String(Math.round(roof.knee * 10) / 10).replace('.', ',')} cm` : '';
+  return `${roof.kind === 'gable' ? 'Satteldach' : 'Pultdach'}, ${String(roof.pitch).replace('.', ',')}°${knee}`;
 }
 
 function FloorSummary({ services }: { services: EditorServices }) {
@@ -243,6 +250,12 @@ function FloorSummary({ services }: { services: EditorServices }) {
             <span>Summe Nettofläche</span>
             <span>{formatSquareMeters(floorArea(floor))}</span>
           </li>
+          {atticPlan(floor) && (
+            <li className="total">
+              <span>Wohnfläche (mit Schrägen)</span>
+              <span>{formatSquareMeters(floorLivingArea(floor))}</span>
+            </li>
+          )}
         </ul>
       </>
     ) : (
@@ -493,6 +506,7 @@ function OpeningProperties({
           onCommit={(value) => onResult(setOpeningStartDistance(services, single, value))}
         />
       )}
+      {single && <SlopeOpeningNote floor={activeFloor(services)} opening={single} />}
       {single?.kind === 'door' && (
         <div className="button-row">
           {single.doorStyle !== 'lift-slide' && (
@@ -526,7 +540,9 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
   const sizes = objects.map((object) => objectSize(object));
   const set = (values: Parameters<typeof setObjectProperties>[2]) => setObjectProperties(services, ids, values);
   const commonSize = (pick: (size: (typeof sizes)[number]) => number) => common(sizes, pick);
-  const allStairs = objects.every((object) => objectItem(object).stair);
+  const ladders = objects.every(isAtticLadder);
+  const allStairs = !ladders && objects.every((object) => objectItem(object).stair);
+  const tooHigh = single ? tooHighForSlope(activeFloor(services), single) : null;
   // Stairs made to measure get their width and depth from their dimensions (see StairConfigEditor)
   const custom = objects.some((object) => object.catalogId === CUSTOM_STAIR_ID);
   const placeholders = objects.every((object) => isPlaceholderId(object.catalogId));
@@ -545,14 +561,20 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
           <NumberField label="Tiefe" value={commonSize((size) => round1(size.depth))} unit="cm" min={1} onCommit={(depth) => set({ depth })} />
         </>
       )}
-      <NumberField label="Höhe" value={commonSize((size) => round1(size.height))} unit="cm" min={1} onCommit={(height) => set({ height })} />
+      {!ladders && <NumberField label="Höhe" value={commonSize((size) => round1(size.height))} unit="cm" min={1} onCommit={(height) => set({ height })} />}
       <NumberField label="Drehung" value={common(objects, (object) => object.rotation)} unit="°" onCommit={(rotation) => set({ rotation })} />
-      <NumberField
-        label="Höhe über Boden"
-        value={common(objects, (object) => object.elevation)}
-        unit="cm"
-        onCommit={(elevation) => set({ elevation })}
-      />
+      {!ladders && (
+        <NumberField
+          label="Höhe über Boden"
+          value={common(objects, (object) => object.elevation)}
+          unit="cm"
+          onCommit={(elevation) => set({ elevation })}
+        />
+      )}
+      {tooHigh !== null && (
+        <p className="error">Zu hoch für die Dachschräge: An dieser Stelle sind nur {formatMeters(tooHigh)} Platz. In 3D ragt es durch das Dach.</p>
+      )}
+      {ladders && <AtticLadderNote services={services} ladder={single} />}
       {allStairs && (
         <>
           <StairConfigEditor services={services} stairs={objects} />
@@ -574,7 +596,7 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
           title="Auf- oder zuklappen (beim Begehen und in VR auch mit F, Klick oder Trigger)"
         >
           <Icon name="fold" />
-          {allFolded ? 'Aufklappen' : 'Zuklappen'}
+          {allFolded ? (ladders ? 'Ausklappen' : 'Aufklappen') : 'Zuklappen'}
         </button>
       )}
       {objects.every((object) => findCatalogItem(object.catalogId).openSides) && <ShelfSidesPicker services={services} objects={objects} />}
@@ -608,6 +630,43 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
           </button>
         )}
       </div>
+    </>
+  );
+}
+
+/** A door or window that reaches into the slope of the roof is built lower in 3D: say so. */
+function SlopeOpeningNote({ floor, opening }: { floor: Floor; opening: Opening }) {
+  const attic = hasAtticRooms(floor) ? atticShape(floor) : null;
+  const room = attic ? openingRoom(floor, attic, opening) : Infinity;
+  if (opening.sillHeight + opening.height <= room) return null;
+  return (
+    <p className="note">
+      Unter der Dachschräge ist hier nur Platz bis {formatMeters(Math.max(0, room))} Höhe. In 3D wird {opening.kind === 'door' ? 'die Tür' : 'das Fenster'} deshalb
+      niedriger gebaut oder weggelassen. Mehr Licht bringen Dachfenster und Gauben (unter „Dach“).
+    </p>
+  );
+}
+
+/** Where an attic ladder leads, how to climb it, and whether there is room to step off at the top. */
+function AtticLadderNote({ services, ladder }: { services: EditorServices; ladder: PlacedObject | undefined }) {
+  const floor = activeFloor(services);
+  const target = ladderTarget(services.project.project, floor);
+  const room = ladder && target === 'loft' ? landingHeadroom(floor, ladder) : Infinity;
+  const climb = 'Beim Begehen klappst du sie davor mit F (am Handy mit dem Knopf) aus und läufst dann einfach hinauf.';
+  return (
+    <>
+      <p className="note">
+        {target === 'floor' && `Führt ins Geschoss darüber. ${climb}`}
+        {target === 'loft' && `Führt auf den Dachboden, unter dem First ${formatMeters(loftHeight(floor))} hoch. ${climb}`}
+        {target === 'low' && `Unter dem First sind nur ${formatMeters(loftHeight(floor))} Platz, das ist zu niedrig zum Hinaufsteigen. Ein steileres Dach schafft Raum.`}
+        {target === 'open' && 'Hier reichen die Räume offen bis unter den First, es gibt also keinen Dachboden darüber.'}
+        {target === 'none' && 'Darüber ist noch nichts: Der Dachboden entsteht unter einem Sattel- oder Pultdach.'}
+      </p>
+      {room < Math.min(150, loftHeight(floor) * 0.7) && (
+        <p className="error">
+          Oben am Ausstieg sind nur {formatMeters(Math.max(0, room))} Platz unter der Schräge. Dreh die Treppe längs zum First oder rück sie näher darunter.
+        </p>
+      )}
     </>
   );
 }
@@ -692,6 +751,7 @@ function LampBrightness({ services, objects }: { services: EditorServices; objec
 }
 
 function RoomProperties({ services, room }: { services: EditorServices; room: Room }) {
+  const living = atticPlan(activeFloor(services))?.living.get(room.id);
   const [name, setName] = useState(room.name);
   useEffect(() => setName(room.name), [room.name]);
   return (
@@ -716,6 +776,12 @@ function RoomProperties({ services, room }: { services: EditorServices; room: Ro
       <dl className="facts">
         <dt>Nettofläche</dt>
         <dd>{formatSquareMeters(roomAreaSquareMeters(room))}</dd>
+        {living !== undefined && (
+          <>
+            <dt>Wohnfläche</dt>
+            <dd>{formatSquareMeters(living)}</dd>
+          </>
+        )}
         <dt>Umfang</dt>
         <dd>{formatMeters(polygonPerimeter(room.polygon))}</dd>
       </dl>
@@ -723,6 +789,7 @@ function RoomProperties({ services, room }: { services: EditorServices; room: Ro
       <RoomMaterials services={services} room={room} />
       <p className="note">
         Räume werden automatisch aus den Wänden erkannt. Die Fläche wird bis zu den Wandinnenseiten gemessen.
+        {living !== undefined && ' Zur Wohnfläche zählt unter der Schräge der Teil unter 1 m Höhe nicht, der zwischen 1 und 2 m halb.'}
       </p>
     </>
   );

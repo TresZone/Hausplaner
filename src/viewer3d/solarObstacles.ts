@@ -3,7 +3,9 @@ import { objectItem } from '../catalog/objectItem';
 import type { Part } from '../catalog/types';
 import { annexParts, annexRoofSite, convexPieces, floorRoofSite, partAt, type RoofSite } from '../model/buildingParts';
 import { isHouseObject } from '../model/housePlacement';
-import { PARAPET_HEIGHT, PARAPET_WIDTH, roofBase } from '../model/roofShape';
+import { atticShape, hasAtticRooms } from '../model/attic';
+import { type Plane, planeAt } from '../model/roofWall';
+import { eaveHeight, PARAPET_HEIGHT, PARAPET_WIDTH, ROOF_THICKNESS, roofBase } from '../model/roofShape';
 import { detectOutlines } from '../model/rooms';
 import { compassAzimuth, compassName, facePoint, roofFaces } from '../model/solar';
 import { solidPart, type ShadePart, type ShadeSource } from '../model/solarYield';
@@ -38,6 +40,7 @@ const ROUND = 8;
 
 const OWN_HOUSE = 'Eigene Hausteile';
 const PARAPET = 'Dachrand (Attika)';
+const DORMERS = 'Gauben';
 
 /** Upright solid over a convex footprint (plan cm), from `bottom` to `top`. */
 export function prismPart(footprint: readonly Vec2[], bottom: number, top: number): ShadePart {
@@ -117,13 +120,30 @@ function rectangle(l0: number, c0: number, l1: number, c1: number, face: { reado
   );
 }
 
+/** The dormers of a floor as solids: from the slope they stand on up to the top of their own roof. */
+function dormerParts(floor: Floor): ShadePart[] {
+  const attic = hasAtticRooms(floor) ? atticShape(floor) : null;
+  if (!attic) return [];
+  return attic.dormers.flatMap((dormer) => dormer.cover.map((cell) => {
+    const lift = floor.elevation + ROOF_THICKNESS;
+    const plane = ({ a, b, c }: Plane, up: 1 | -1) => {
+      const length = Math.hypot(a, b, 1);
+      return { normal: { x: (-a * up) / length, y: (-b * up) / length, z: up / length }, offset: ((c + lift) * up) / length };
+    };
+    const corners = cell.polygon.flatMap((p) => [dormer.slope, cell.plane].map((face) => ({ ...p, z: planeAt(face, p) + lift })));
+    return solidPart(corners, [...sidePlanes(cell.polygon), plane(cell.plane, 1), plane(dormer.slope, -1)]);
+  }));
+}
+
 function houseSources(project: Project): ShadeSource[] {
   const body: ShadePart[] = [];
   const parapets: ShadePart[] = [];
+  const dormers: ShadePart[] = [];
   const floors = floorsBottomUp(project);
   floors.forEach((floor, index) => {
     const above = floors[index + 1];
-    const height = above ? Math.max(floor.height, roofBase(floor)) : roofBase(floor);
+    // Under a roof that comes down into the rooms the walls count up to where it begins
+    const height = above ? Math.max(floor.height, roofBase(floor)) : floor.roof ? eaveHeight(floor, floor.roof) : roofBase(floor);
     const outlines = detectOutlines(floor.walls);
     // Walls that do not close to a house (a garden wall, a house being drawn) stand for themselves
     const walls = outlines.length > 0 ? outlines : [...computeWallOutlines(floor.walls).values()];
@@ -140,11 +160,15 @@ function houseSources(project: Project): ShadeSource[] {
         const part = partAt(parts, annex.at);
         if (part) add(annex, annexRoofSite(floor, above, part, annex));
       }
-    } else if (floor.roof) add(floor.roof, floorRoofSite(floor, floor.roof));
+    } else if (floor.roof) {
+      add(floor.roof, floorRoofSite(floor, floor.roof));
+      dormers.push(...dormerParts(floor));
+    }
   });
   return [
     { name: OWN_HOUSE, throughLeaves: 0, throughBare: 0, parts: body },
     { name: PARAPET, throughLeaves: 0, throughBare: 0, parts: parapets },
+    { name: DORMERS, throughLeaves: 0, throughBare: 0, parts: dormers },
   ];
 }
 

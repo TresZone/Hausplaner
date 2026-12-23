@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CATALOG, CATEGORIES, matchesSearch } from '../catalog/catalog';
 import type { CatalogItem } from '../catalog/types';
-import { placeCatalogItem } from '../editor2d/actions';
+import { placeFromCatalog } from '../editor2d/actions';
 import { isCatalogTool } from '../editor2d/editorState';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
@@ -38,7 +38,8 @@ export function CatalogPanel({ kind = 'furniture', onInserted }: { kind?: 'furni
   const choose = (item: CatalogItem, pointerType: string) => {
     const touch = pointerType === 'touch' || pointerType === 'pen' || window.matchMedia('(pointer: coarse)').matches;
     if (touch || editor.get().viewMode === '3d') {
-      placeCatalogItem(services, item.id);
+      // Without a slope for it, a roof window says what is missing instead
+      if (!placeFromCatalog(services, item.id)) return;
       editor.notify(`${item.name} eingefügt – zum Verschieben ziehen`);
       onInserted?.();
     } else {
@@ -52,7 +53,7 @@ export function CatalogPanel({ kind = 'furniture', onInserted }: { kind?: 'furni
     <div className="panel-content catalog">
       <h2>{stairs ? 'Treppen' : 'Möbel'}</h2>
       {stairs && <p className="note">Jede Treppe reicht genau bis zum Geschoss darüber; die Öffnung in der Decke entsteht von selbst.</p>}
-      {stairs && <p className="note">Eine ausklappbare Dachbodentreppe findest du bei den Möbeln unter „Technik & Haushalt“.</p>}
+      {stairs && <p className="note">Die Dachbodentreppe klappt aus der Decke. Unter einem Sattel- oder Pultdach führt sie auf den Dachboden.</p>}
       {!stairs && (
         <label className="catalog-search">
           <Icon name="search" size={18} />

@@ -1,5 +1,6 @@
 import { fitOpenings } from './openings';
 import { samePoint } from './queries';
+import { refitRoofElements } from './roofElements';
 import { detectRooms, reconcileRooms } from './rooms';
 import type { Floor, Id, Opening, PlacedObject, Project, Room, Vec2, Wall } from './types';
 
@@ -82,7 +83,8 @@ export function editFloor(
   const openings = fitOpenings(walls, changes.openings ?? floor.openings);
   const rooms =
     changes.rooms ?? (walls !== floor.walls ? reconcileRooms(floor.rooms, detectRooms(walls)) : floor.rooms);
-  const objects = changes.objects ?? floor.objects;
+  // Roof windows and dormers stay on the roof, wherever they are moved and however the walls change
+  const { objects } = refitRoofElements(floor, { ...floor, walls, rooms, objects: changes.objects ?? floor.objects });
   return new FloorEditCommand(
     floor.id,
     label,

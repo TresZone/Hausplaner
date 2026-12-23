@@ -1941,7 +1941,7 @@ export class Viewer3D {
       const rig = object.userData[FOLD_RIG] as FoldRigData | undefined;
       if (rig) {
         // Tables start as stored in the plan and fold when that changes (the button in the panel)
-        this.foldStates.sync(rig.id, rig.folded);
+        this.foldStates.sync(rig.id, rig.folded, rig.seconds);
         this.foldRigs.push({ object, data: rig });
       }
       const data = object.userData[DOOR_PIVOT] as DoorPivotData | undefined;

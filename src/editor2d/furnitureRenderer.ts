@@ -18,7 +18,8 @@ export type ObjectLook = 'normal' | 'hover' | 'selected' | 'preview';
 /** Handles of a selected piece of furniture (plan coordinates). */
 export interface ObjectHandles {
   readonly corners: readonly Vec2[];
-  readonly rotate: Vec2;
+  /** null: it cannot be turned (roof windows and dormers follow the roof). */
+  readonly rotate: Vec2 | null;
   /** Front-center of the object, start of the line to the rotate handle. */
   readonly anchor: Vec2;
 }
@@ -39,11 +40,11 @@ export function drawObject(
   ctx.save();
   ctx.translate(center.x, center.y);
   ctx.rotate(degToRad(object.rotation) + viewRotation(view));
-  if (look === 'preview') ctx.globalAlpha = 0.65;
   ctx.lineWidth = 1;
   ctx.lineJoin = 'round';
   ctx.strokeStyle = palette.objectStroke;
-  const alpha = look === 'preview' ? 0.65 : 1;
+  // Roof windows and dormers lie overhead: what stands below them stays visible
+  const alpha = item.roofElement ? 0.45 : look === 'preview' ? 0.65 : 1;
   for (const part of planParts(item)) {
     const outline = partOutline(part);
     const fill = mixColor(part.color, palette.background, OBJECT_FADE);
@@ -52,8 +53,9 @@ export function drawObject(
     ctx.fillStyle = fill;
     ctx.globalAlpha = alpha * (translucent ? 0.35 : 1);
     ctx.fill();
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = item.roofElement ? 1 : alpha;
     ctx.stroke();
+    ctx.globalAlpha = alpha;
     if (outline.hollow) {
       // Opening of a bathtub or basin: a little darker, with its own outline
       tracePolygon(ctx, outline.hollow, sx, sy);
@@ -120,6 +122,7 @@ export function objectHandles(object: PlacedObject, view: ViewState): ObjectHand
     y: object.position.y + front.y * (depth / 2),
   };
   const offset = ROTATE_HANDLE_OFFSET_PX / view.scale;
+  if (objectItem(object).roofElement) return { corners, anchor, rotate: null };
   return { corners, anchor, rotate: { x: anchor.x + front.x * offset, y: anchor.y + front.y * offset } };
 }
 
@@ -132,8 +135,24 @@ export function drawObjectHandles(
   hover: ObjectHandleId | null,
   palette: PlanPalette,
 ): void {
-  const anchor = worldToScreen(view, handles.anchor);
-  const rotate = worldToScreen(view, handles.rotate);
+  if (handles.rotate) drawRotateHandle(ctx, worldToScreen(view, handles.anchor), worldToScreen(view, handles.rotate), hover?.type === 'rotate', palette);
+
+  handles.corners.forEach((corner, index) => {
+    const p = worldToScreen(view, corner);
+    const isHover = hover?.type === 'corner' && hover.index === index;
+    const size = isHover ? 11 : 9;
+    ctx.beginPath();
+    ctx.rect(p.x - size / 2, p.y - size / 2, size, size);
+    ctx.fillStyle = isHover ? palette.wallSelected : palette.handle;
+    ctx.fill();
+    ctx.strokeStyle = palette.wallSelected;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
+}
+
+/** Filled circle with a small circular arrow, on a line from the front of the object. */
+function drawRotateHandle(ctx: CanvasRenderingContext2D, anchor: Vec2, rotate: Vec2, rotateHover: boolean, palette: PlanPalette): void {
   ctx.beginPath();
   ctx.moveTo(anchor.x, anchor.y);
   ctx.lineTo(rotate.x, rotate.y);
@@ -141,8 +160,6 @@ export function drawObjectHandles(
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Rotate handle: filled circle with a small circular arrow
-  const rotateHover = hover?.type === 'rotate';
   ctx.beginPath();
   ctx.arc(rotate.x, rotate.y, rotateHover ? 10 : 9, 0, Math.PI * 2);
   ctx.fillStyle = palette.wallSelected;
@@ -158,17 +175,4 @@ export function drawObjectHandles(
   ctx.lineTo(tip.x, tip.y);
   ctx.lineTo(tip.x + 0.5, tip.y - 3.2);
   ctx.stroke();
-
-  handles.corners.forEach((corner, index) => {
-    const p = worldToScreen(view, corner);
-    const isHover = hover?.type === 'corner' && hover.index === index;
-    const size = isHover ? 11 : 9;
-    ctx.beginPath();
-    ctx.rect(p.x - size / 2, p.y - size / 2, size, size);
-    ctx.fillStyle = isHover ? palette.wallSelected : palette.handle;
-    ctx.fill();
-    ctx.strokeStyle = palette.wallSelected;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  });
 }

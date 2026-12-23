@@ -1,4 +1,5 @@
 import { boxesOverlap, canvasMeasure, drawTextBlock, fitText, keepApart, rotatedLabelBox, type ScreenBox, type TextBlock } from './textLayout';
+import type { AtticPlan } from '../model/atticPlan';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type TerrainPoint, type Wall } from '../model/types';
@@ -48,6 +49,7 @@ export const PLAN_PALETTES = {
     plotFill: 'rgba(200, 100, 30, 0.05)',
     neighbourLine: '#a7a196',
     contour: '#8d6b3c',
+    slopeLine: '#7a5aa6',
   },
   dark: {
     background: '#1b1d21',
@@ -76,6 +78,7 @@ export const PLAN_PALETTES = {
     plotFill: 'rgba(240, 154, 79, 0.06)',
     neighbourLine: '#5d626b',
     contour: '#c4a477',
+    slopeLine: '#b79be0',
   },
 } as const;
 
@@ -156,6 +159,8 @@ export interface RenderInput {
   readonly openings: readonly Opening[];
   readonly rooms: readonly Room[];
   readonly objects: readonly PlacedObject[];
+  /** Rooms under a sloped roof: height lines and living areas (format 20). */
+  readonly attic?: AtticPlan | null;
   /** Selected walls, openings, rooms and furniture. */
   readonly selectedIds: ReadonlySet<string>;
   readonly hoverId: string | null;
@@ -260,6 +265,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
     const look = input.selectedIds.has(object.id) ? 'selected' : object.id === input.hoverId ? 'hover' : 'normal';
     drawObject(ctx, view, object, COLORS, look);
   }
+  if (input.attic) drawAtticLines(ctx, view, input.attic, COLORS);
   if (input.objectPreview) drawObject(ctx, view, input.objectPreview, COLORS, 'preview');
   for (const item of placed) drawOpeningSymbol(ctx, view, item.wall, item.opening, item.color, COLORS, input.rooms);
 
@@ -295,6 +301,45 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   drawHandles(ctx, view, input.chainPoint ? [...input.handles, input.chainPoint] : input.handles, input.hoverHandle, COLORS);
   if (input.snap) drawSnapIndicator(ctx, view, input.snap, COLORS);
   if (input.north !== undefined && input.north !== null) drawNorthArrow(ctx, view, input.north, input);
+}
+
+/** Dashed lines where the slopes are 1 m and 2 m high, and the ridge of rooms open up to it. */
+function drawAtticLines(ctx: CanvasRenderingContext2D, view: ViewState, attic: AtticPlan, COLORS: PlanPalette): void {
+  const line = (a: Vec2, b: Vec2) => {
+    const p = worldToScreen(view, a);
+    const q = worldToScreen(view, b);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+    ctx.stroke();
+    return Math.hypot(q.x - p.x, q.y - p.y);
+  };
+  ctx.save();
+  ctx.strokeStyle = COLORS.slopeLine;
+  for (const { height, segments } of attic.lines) {
+    ctx.lineWidth = height === 200 ? 1.4 : 1;
+    ctx.setLineDash(height === 200 ? [9, 5] : [3, 4]);
+    let longest: { segment: readonly [Vec2, Vec2]; length: number } | null = null;
+    for (const segment of segments) {
+      const length = line(segment[0], segment[1]);
+      if (!longest || length > longest.length) longest = { segment, length };
+    }
+    if (!longest || longest.length < 90) continue;
+    // Label near one end, where furniture and room names are rarely in the way
+    const { segment: [a, b] } = longest;
+    const start = worldToScreen(view, a);
+    const end = worldToScreen(view, b);
+    const t = Math.min(0.5, 30 / longest.length);
+    const steep = Math.abs(end.y - start.y) > Math.abs(end.x - start.x);
+    ctx.setLineDash([]);
+    drawLabel(ctx, { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t }, steep ? -Math.PI / 2 : 0, `${height / 100} m`, COLORS.slopeLine, Infinity, COLORS);
+  }
+  if (attic.ridge) {
+    ctx.lineWidth = 1;
+    ctx.setLineDash([12, 4, 2, 4]);
+    line(attic.ridge[0], attic.ridge[1]);
+  }
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------- real plot (format 6)
@@ -1394,6 +1439,8 @@ interface RoomLabel {
   readonly at: Vec2;
   readonly name: TextBlock | null;
   readonly area: string;
+  /** Second line under a sloped roof: how much of it counts as living area. */
+  readonly living: string | null;
   readonly box: ScreenBox;
 }
 
@@ -1413,13 +1460,17 @@ function layoutRoomLabels(ctx: CanvasRenderingContext2D, view: ViewState, input:
     // Long names wrap (and get a little smaller if needed) instead of being squeezed sideways
     const name = fitText(room.name, screenWidth - 8, Math.min(screenHeight - 26, 52), canvasMeasure(ctx, '600'), { size: 13, minSize: 10 });
     const area = formatSquareMeters(roomAreaSquareMeters(room));
+    const square = input.attic?.living.get(room.id);
+    const living = square !== undefined && screenHeight >= 60 && square < roomAreaSquareMeters(room) - 0.05 ? `Wohnfläche ${formatSquareMeters(square)}` : null;
+    ctx.font = '11px system-ui, sans-serif';
+    const livingWidth = living ? ctx.measureText(living).width : 0;
     ctx.font = '12px system-ui, sans-serif';
-    let width = ctx.measureText(area).width;
+    let width = Math.max(ctx.measureText(area).width, livingWidth);
     const measureName = canvasMeasure(ctx, '600');
     if (name) for (const line of name.lines) width = Math.max(width, measureName(line, name.size));
     const nameHeight = name ? name.lines.length * name.lineHeight : 0;
-    const box = { minX: at.x - width / 2 - 2, maxX: at.x + width / 2 + 2, minY: at.y - 8 - nameHeight + 4, maxY: at.y + 16 };
-    labels.push({ room, at, name, area, box, size: screenWidth * screenHeight });
+    const box = { minX: at.x - width / 2 - 2, maxX: at.x + width / 2 + 2, minY: at.y - 8 - nameHeight + 4, maxY: at.y + (living ? 31 : 16) };
+    labels.push({ room, at, name, area, living, box, size: screenWidth * screenHeight });
   }
   return keepApart([...labels].sort((a, b) => b.size - a.size));
 }
@@ -1427,7 +1478,7 @@ function layoutRoomLabels(ctx: CanvasRenderingContext2D, view: ViewState, input:
 /** Room name and net area in the middle of each room. */
 function drawRoomLabels(ctx: CanvasRenderingContext2D, input: RenderInput, labels: readonly RoomLabel[]): void {
   const COLORS = input.palette;
-  for (const { room, at, name, area } of labels) {
+  for (const { room, at, name, area, living } of labels) {
     ctx.fillStyle = input.selectedIds.has(room.id) ? COLORS.wallSelected : COLORS.roomText;
     // The name's last line sits where a one-line name always sat; more lines grow upwards
     if (name) drawTextBlock(ctx, name, at.x, at.y - 8 - ((name.lines.length - 1) * name.lineHeight) / 2, '600');
@@ -1435,6 +1486,10 @@ function drawRoomLabels(ctx: CanvasRenderingContext2D, input: RenderInput, label
     ctx.textBaseline = 'middle';
     ctx.font = '12px system-ui, sans-serif';
     ctx.fillText(area, at.x, at.y + 9);
+    if (living) {
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.fillText(living, at.x, at.y + 24);
+    }
   }
 }
 

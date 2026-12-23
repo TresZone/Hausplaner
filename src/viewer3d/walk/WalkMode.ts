@@ -12,15 +12,17 @@ import {
   type GroundHeight,
   type Obstacle,
   PLAYER,
+  type RoofHeight,
   type WalkDoor,
   type WalkFoldable,
   buildWorld,
+  eyeHeight,
   flatGround,
   isFree,
   pushOut,
-  stepBody,
   worldGround,
 } from './physics';
+import { type WalkLadder, hatchGround, ladderUnder, openLadders, standsOnHatch, walkStep } from './ladder';
 import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, sameSeat, targetSeat } from './seats';
 import { isTypingTarget } from '../../utils/typing';
 
@@ -36,6 +38,8 @@ export interface WalkStatus {
   readonly windowSide?: PaneSide | null;
   /** A folding table is within reach in front of the player (when no door is): open or folded? */
   readonly table?: 'open' | 'folded' | null;
+  /** What `table` is: a folding table or an attic ladder. */
+  readonly foldable?: 'table' | 'ladder';
   /** A seat within reach ('free': the action sits down) or the player sits ('sitting': the action gets up). */
   readonly seat?: 'free' | 'sitting' | null;
 }
@@ -119,12 +123,15 @@ export class WalkMode {
   /** Folding table within reach in front of the player (when no door is). */
   private targetedTable: WalkFoldable | null = null;
   private tableStatus: WalkStatus['table'] = null;
+  private tableKind: NonNullable<WalkStatus['foldable']> = 'table';
   private seats: readonly WalkSeat[] = [];
   /** Seat within reach in front of the player (when no door is). */
   private targetedSeat: WalkSeat | null = null;
   /** Sitting: the seat and where the player stood before (they get up there again). */
   private sitting: { readonly seat: WalkSeat; readonly standing: BodyState } | null = null;
   private seatStatus: WalkStatus['seat'] = null;
+  private ladders: readonly WalkLadder[] = [];
+  private roof: RoofHeight | undefined;
   private ground: GroundHeight = flatGround;
   private active = false;
   private touch = false;
@@ -339,13 +346,15 @@ export class WalkMode {
     this.obstacles = world.obstacles;
     this.doors = world.doors;
     this.foldables = world.foldables ?? [];
+    this.ladders = world.ladders ?? [];
+    this.roof = world.roof;
     // Garage doors start closed and move slowly
     for (const door of this.doors) ensureDoorStart(this.doorStates, door.layout);
     this.seats = buildSeats(project);
     // The seat was moved or removed while sitting: get up
     if (this.sitting && !this.seats.some((seat) => sameSeat(seat, this.sitting!.seat))) this.standUp();
-    this.ground = worldGround(world);
-    if (this.active) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
+    this.ground = hatchGround(worldGround(world), this.ladders, this.foldStates);
+    if (this.active && !this.onLadder()) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
   }
 
   /** Look speed for mouse, touchpad and swiping (1 = normal), from the settings. */
@@ -430,6 +439,17 @@ export class WalkMode {
     return [...this.obstacles, ...glass, ...this.doorObstacles(), ...foldableObstacles(this.foldables, this.foldStates)];
   }
 
+  private onLadder(): boolean {
+    return ladderUnder(openLadders(this.ladders, this.foldStates), this.body.position, this.body.feet) !== null;
+  }
+
+  /** The folding table or attic ladder in front of the player; a ladder one stands on is left as it is. */
+  private foldableAhead(yaw: number): WalkFoldable | null {
+    const { position, feet } = this.body;
+    if (this.onLadder() || this.ladders.some((ladder) => standsOnHatch(ladder, position, feet))) return null;
+    return targetFoldable(this.foldables, this.foldStates, position, feet, yaw);
+  }
+
   /** What the action (F, click, buttons) would do now: door in front, table in front, seat in front, or getting up. */
   private updateDoorStatus(): void {
     const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
@@ -437,15 +457,17 @@ export class WalkMode {
     const pane = this.sitting ? null : this.windows?.target(this.camera, (ray) => doorAhead(this.doors, this.doorStates, ray));
     const side = pane?.side ?? null;
     this.targetedDoor = this.sitting ? null : pane?.id ?? targetDoor(this.doors, this.doorStates, position, feet, yaw)?.layout.openingId ?? null;
-    this.targetedTable = this.sitting || this.targetedDoor ? null : targetFoldable(this.foldables, this.foldStates, position, feet, yaw);
+    this.targetedTable = this.sitting || this.targetedDoor ? null : this.foldableAhead(yaw);
     this.targetedSeat = this.sitting || this.targetedDoor || this.targetedTable ? null : targetSeat(this.seats, position, feet, yaw);
     const status = this.targetedDoor ? (this.doorStates.isOpen(this.targetedDoor) ? 'open' : 'closed') : null;
     const table = this.targetedTable ? (this.foldStates.isFolded(this.targetedTable.id) ? 'folded' : 'open') : null;
     const seat = this.sitting ? 'sitting' : this.targetedSeat ? 'free' : null;
-    if (side !== this.windowSide || status !== this.doorStatus || table !== this.tableStatus || seat !== this.seatStatus) {
+    const kind = this.targetedTable?.kind ?? 'table';
+    if (side !== this.windowSide || status !== this.doorStatus || table !== this.tableStatus || kind !== this.tableKind || seat !== this.seatStatus) {
       this.windowSide = side;
       this.doorStatus = status;
       this.tableStatus = table;
+      this.tableKind = kind;
       this.seatStatus = seat;
       this.emit();
     }
@@ -491,10 +513,11 @@ export class WalkMode {
     const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || stickRun;
     // Door leaves near the player block the way at their current angle, folding tables open or folded
     const obstacles = this.currentObstacles();
+    const ladders = openLadders(this.ladders, this.foldStates);
     for (const step of physicsSteps(dt)) {
       const jump = this.jumpBuffer > 0 || this.jumpHeld || this.keys.has('Space');
       const wasOnGround = this.body.onGround;
-      this.body = stepBody(this.body, { direction, run, jump }, obstacles, step, this.ground);
+      this.body = walkStep(this.body, { direction, run, jump }, obstacles, step, this.ground, ladders);
       // A jump that started is used up; otherwise the press waits a moment for the landing
       this.jumpBuffer = jump && wasOnGround && this.body.velocityY > 0 ? 0 : Math.max(0, this.jumpBuffer - step);
     }
@@ -516,7 +539,7 @@ export class WalkMode {
       return;
     }
     const { position, feet } = this.body;
-    this.camera.position.set(position.x, feet + PLAYER.eyeHeight, position.y);
+    this.camera.position.set(position.x, feet + eyeHeight(this.roof, position, feet), position.y);
   }
 
   private blocking(): Obstacle[] {
@@ -532,6 +555,7 @@ export class WalkMode {
       door: this.active ? this.doorStatus : null,
       windowSide: this.active ? this.windowSide : null,
       table: this.active ? this.tableStatus : null,
+      foldable: this.tableKind,
       seat: this.active ? this.seatStatus : null,
     });
   }

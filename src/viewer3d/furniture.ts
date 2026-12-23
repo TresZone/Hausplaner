@@ -1,3 +1,4 @@
+import { LADDER_SECONDS } from './walk/folding';
 import { catalogBase, designItem, designPart, samples } from '../catalog/design';
 import { MarbleBacks, marbleUVs } from './marble';
 import { withSplash } from './furnitureOptions';
@@ -65,6 +66,8 @@ export interface FoldPivot {
 export interface FoldRigData {
   readonly id: Id;
   readonly folded: boolean;
+  /** How long folding takes when it is not the usual time (seconds). */
+  readonly seconds?: number;
   readonly pivots: readonly FoldPivot[];
 }
 
@@ -421,7 +424,7 @@ export class FurnitureLibrary {
         parent.add(mesh);
       }
     }
-    const rig: FoldRigData = { id: object.id, folded: !!object.folded, pivots };
+    const rig: FoldRigData = { id: object.id, folded: !!object.folded, pivots, ...(catalog.stair?.hatch ? { seconds: LADDER_SECONDS } : {}) };
     holder.userData[FOLD_RIG] = rig;
     applyFold(rig, rig.folded ? 1 : 0);
     return holder;

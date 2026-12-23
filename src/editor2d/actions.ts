@@ -6,7 +6,7 @@ import { isPlaceholderId } from '../catalog/items/placeholder';
 import { isHexColor, objectItem } from '../catalog/objectItem';
 import { CUSTOM_STAIR_ID, customStairItem, normalizeStairConfig } from '../catalog/stairs';
 import { createId } from '../model/ids';
-import { createPlacedObject, normalizeRotation, snapObject } from '../catalog/placement';
+import { createPlacedObject, localToPlan, normalizeRotation, snapObject } from '../catalog/placement';
 import {
   addObjects,
   type Command,
@@ -46,7 +46,11 @@ import {
   setRoof as setRoofCommand,
   updateSiteAreas,
 } from '../model/projectCommands';
-import { floorsBottomUp } from '../model/stairs';
+import { isPitched, isRoofElement, MIN_ATTIC_PITCH, onSlope, roofSlopes } from '../model/attic';
+import { bestLadderRotation } from '../model/building';
+import { freeRoofElement, newRoofElement, roofElementSize } from '../model/roofElements';
+import type { CatalogItem } from '../catalog/types';
+import { floorsBottomUp, stairHeightScale } from '../model/stairs';
 import { canPlaceOpening, clampOffset } from '../model/openings';
 import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
@@ -579,12 +583,66 @@ export function placeCatalogItem(services: EditorServices, itemId: string, posit
   const floor = activeFloor(services);
   const created = createPlacedObject(item, position ?? placementCenter(services));
   // Stairs are as high as the floor, so their top step ends at the floor above
-  const draft = item.stair ? { ...created, scale: { x: 1, y: 1, z: floor.height / item.height } } : created;
+  // New attic ladders are folded: the hatch is closed until one goes up
+  const draft = item.stair
+    ? { ...created, scale: { x: 1, y: 1, z: stairHeightScale(floor, item) }, ...(item.stair.hatch ? { folded: true } : {}) }
+    : created;
   const placement = snapObjectTo(services, draft, draft.position);
-  const object = { ...draft, position: placement.position, rotation: placement.rotation };
+  const placed = { ...draft, position: placement.position, rotation: placement.rotation };
+  // An attic ladder turns so that there is room to step off under the roof
+  const object = item.stair?.hatch ? { ...placed, rotation: bestLadderRotation(floor, placed) } : placed;
   services.project.execute(addObjects(floor, [object], `${item.name} einfügen`));
   services.editor.set({ tool: 'select', selectedIds: [object.id], placingItemId: null });
   return object;
+}
+
+/** Adds what was picked in the catalog: furniture where it is put, roof windows and dormers (format 20) into the roof. */
+export function placeFromCatalog(services: EditorServices, itemId: string, position?: Vec2): PlacedObject | null {
+  const item = findCatalogItem(itemId);
+  return item.roofElement ? placeRoofElement(services, item, position) : placeCatalogItem(services, itemId, position);
+}
+
+function placeRoofElement(services: EditorServices, item: CatalogItem, position?: Vec2): PlacedObject | null {
+  const floor = activeFloor(services);
+  // Without a point in the plan: beside what is there already
+  const object = position ? newRoofElement(floor, item.id, position) : freeRoofElement(floor, item.id, placementCenter(services));
+  if (!object) {
+    const top = floorsBottomUp(services.project.project).at(-1);
+    services.editor.notify(
+      top && top.id !== floor.id && isPitched(top.roof)
+        ? `${item.name}: bitte zuerst zum obersten Geschoss „${top.name}“ wechseln`
+        : isPitched(floor.roof)
+          ? `${item.name}: Auf dieser Dachfläche ist nicht genug Platz`
+          : `${item.name}: Dafür braucht das Haus ein Sattel- oder Pultdach mit mindestens ${MIN_ATTIC_PITCH}° (Eigenschaften, „Dach“)`,
+      'error',
+    );
+    return null;
+  }
+  services.project.execute(addObjects(floor, [object], `${item.name} einfügen`));
+  services.editor.set({ tool: 'select', selectedIds: [object.id], placingItemId: null });
+  return object;
+}
+
+/** Size of roof windows and dormers (cm): windows are measured up the slope, `sill` moves them up or down it. */
+export function setRoofElementSize(services: EditorServices, ids: readonly Id[], values: { readonly width?: number; readonly length?: number; readonly sill?: number }): void {
+  const floor = activeFloor(services);
+  const slopes = roofSlopes(floor);
+  const changes = new Map<Id, Partial<ObjectProps>>();
+  for (const object of floor.objects) {
+    if (!ids.includes(object.id)) continue;
+    const size = roofElementSize(floor, object);
+    const place = onSlope(slopes, object);
+    if (!size || !place) continue;
+    const item = findCatalogItem(object.catalogId);
+    const { slope } = place;
+    const depth = (values.length ?? size.length) / (size.kind === 'window' ? Math.hypot(1, slope.tan) : 1);
+    const up = values.sill !== undefined && size.sill !== null ? (values.sill - size.sill) / slope.tan : 0;
+    changes.set(object.id, {
+      position: slope.at(place.along, (place.front + place.back) / 2 + up),
+      scale: { x: (values.width ?? size.width) / item.width, y: depth / item.depth, z: 1 },
+    });
+  }
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Größe ändern'));
 }
 
 export interface ObjectDimensions {
@@ -651,7 +709,7 @@ export function resetObjectSize(services: EditorServices, ids: readonly Id[]): v
     floor.objects.filter((object) => ids.includes(object.id)).map((object) => {
       const item = objectItem(object);
       // Stairs keep the floor height
-      return [object.id, { scale: { x: 1, y: 1, z: item.stair ? floor.height / item.height : 1 } }];
+      return [object.id, { scale: { x: 1, y: 1, z: item.stair ? stairHeightScale(floor, item) : 1 } }];
     }),
   );
   if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Originalgröße'));
@@ -664,7 +722,14 @@ export function duplicateObjects(services: EditorServices, ids: readonly Id[]): 
   const offset = Math.max(roundToStep(30, snap.gridSize), snap.gridSize);
   const copies = floor.objects
     .filter((object) => ids.includes(object.id))
-    .map((object) => ({ ...object, id: createId('object'), position: add(object.position, { x: offset, y: offset }) }));
+    .map((object) => ({
+      ...object,
+      id: createId('object'),
+      // Roof windows and dormers: beside the first one on the same slope
+      position: isRoofElement(object)
+        ? localToPlan(object, { x: findCatalogItem(object.catalogId).width + 40 / object.scale.x, y: 0 })
+        : add(object.position, { x: offset, y: offset }),
+    }));
   if (copies.length === 0) return;
   services.project.execute(addObjects(floor, copies, copies.length === 1 ? 'Duplizieren' : `${copies.length} Möbel duplizieren`));
   services.editor.set({ selectedIds: copies.map((copy) => copy.id) });

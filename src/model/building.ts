@@ -70,6 +70,13 @@ export function landingHeadroom(floor: Floor, ladder: PlacedObject): number {
   return roofAt(attic, landing) - Math.max(floor.height, ceilingUnderside(floor));
 }
 
+/** Rotation (degrees) in which one steps off a ladder at `ladder` with the most room under the roof; its own if that is enough. */
+export function bestLadderRotation(floor: Floor, ladder: PlacedObject): number {
+  if (roofSlopes(floor).length === 0) return ladder.rotation;
+  const turned = [0, 90, 180, 270].map((turn) => ({ ...ladder, rotation: (ladder.rotation + turn) % 360 }));
+  return turned.reduce((best, next) => (landingHeadroom(floor, next) > Math.min(landingHeadroom(floor, best), 200) + 5 ? next : best)).rotation;
+}
+
 const built = new WeakMap<Project, Project>();
 interface BuiltFloor {
   readonly top: boolean;
@@ -121,10 +128,45 @@ function buildFloors(floor: Floor, top: boolean, frames: Frames): readonly Floor
   // Without anything to see in the rooms (only a ladder), the floor below the loft keeps its plain ceiling
   const shape: Attic = { ...attic, ...(frames.inside ? { frame: frames.inside } : {}) };
   const dormers = shape.dormers.filter((dormer) => !dormer.inLoft || !loft);
-  const under: AtticFloor = { ...plain, rooms: roomsWithReveals(floor.rooms, dormers), attic: shape, ...dormerWalls(floor, facadeMaterialId(floor), dormers, frames) };
+  const fitted: Floor = { ...plain, openings: openingsUnderRoof(floor, shape) };
+  const under: AtticFloor = { ...fitted, rooms: roomsWithReveals(floor.rooms, dormers), attic: shape, ...dormerWalls(fitted, facadeMaterialId(floor), dormers, frames) };
   if (!loft) return [under];
   const { roof, ...below } = under;
   return [below, loftFloor(floor, shape, height, frames)];
+}
+
+/** Space between a window or door and the slope above it, and the least height worth building (cm). */
+const LINTEL = 6;
+const MIN_WINDOW = 35;
+const MIN_DOOR = 120;
+
+/** Height a door or window can reach under the slopes (cm above the floor). */
+export function openingRoom(floor: Floor, attic: Attic, opening: Opening): number {
+  const wall = floor.walls.find((candidate) => candidate.id === opening.wallId);
+  if (!wall) return Infinity;
+  const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) || 1;
+  const along = { x: (wall.end.x - wall.start.x) / length, y: (wall.end.y - wall.start.y) / length };
+  const sides = wallSideRooms(wall, floor.rooms);
+  // Outer walls end at the main slope, inner walls go up into dormers
+  const outer = !sides.left || !sides.right;
+  const height = (p: Vec2) => (outer ? Math.min(...attic.slopes.map((cell) => cell.plane.a * p.x + cell.plane.b * p.y + cell.plane.c)) : roofAt(attic, p));
+  return Math.min(...[-1, 1].flatMap((end) => [-1, 1].map((side) => {
+    const s = opening.offset + (end * opening.width) / 2;
+    const d = (side * wall.thickness) / 2;
+    return height({ x: wall.start.x + along.x * s - along.y * d, y: wall.start.y + along.y * s + along.x * d });
+  }))) - LINTEL;
+}
+
+/** Doors and windows end below the slopes; where no usable height is left the wall stays closed. */
+function openingsUnderRoof(floor: Floor, attic: Attic): readonly Opening[] {
+  let changed = false;
+  const openings = floor.openings.flatMap((opening) => {
+    const height = Math.min(opening.height, openingRoom(floor, attic, opening) - opening.sillHeight);
+    if (height >= opening.height) return [opening];
+    changed = true;
+    return height >= (opening.kind === 'door' ? MIN_DOOR : MIN_WINDOW) ? [{ ...opening, height }] : [];
+  });
+  return changed ? openings : floor.openings;
 }
 
 // ------------------------------------------------------------ dormers

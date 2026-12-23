@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { DEFAULT_MATERIALS } from '../catalog/materials';
-import { type EditorServices, setAnnexRoof, setRoof, switchFloor } from '../editor2d/actions';
+import { ROOF_ITEMS } from '../catalog/items/roof';
+import { type EditorServices, placeFromCatalog, setAnnexRoof, setRoof, switchFloor } from '../editor2d/actions';
 import { annexParts, annexRoofDefaults, annexRoofOf, annexRoofSite, partSize, type BuildingPart, type RoofSite } from '../model/buildingParts';
+import { isPitched } from '../model/attic';
 import { northRotation } from '../model/parcels';
-import { DEFAULT_ROOF } from '../model/projectCommands';
+import { DEFAULT_ROOF, MAX_KNEE } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
 import { compassAzimuth, compassName } from '../model/solar';
 import type { AnnexRoof, Floor, Project, Roof, RoofKind } from '../model/types';
@@ -120,6 +122,7 @@ function RoofEditor({ services, floor, target }: { services: EditorServices; flo
               </button>
             </div>
           )}
+          {!annex && isPitched(roof) && <AtticSettings services={services} roof={roof} update={update} />}
           {roof.kind === 'shed' && (
             <button onClick={() => update({ flipped: !roof.flipped })} title="Hohe und niedrige Seite des Pultdachs tauschen">
               <Icon name="swapSide" />
@@ -144,6 +147,54 @@ function RoofEditor({ services, floor, target }: { services: EditorServices; flo
           <SolarSettings services={services} floor={floor} roof={roof} roofSite={site} onSet={(next) => set(next)} />
         </>
       )}
+    </>
+  );
+}
+
+/** Knee wall of a roof that newly comes down into the rooms (cm). */
+const DEFAULT_KNEE = 100;
+const ROOF_ELEMENTS = ROOF_ITEMS.map((item) => ({ id: item.id, name: item.name }));
+
+/** Rooms right under the roof (format 20): knee wall, open up to the ridge, roof windows and dormers. */
+function AtticSettings({ services, roof, update }: { services: EditorServices; roof: Roof; update: (values: Partial<Roof>) => void }) {
+  const sloped = roof.knee !== undefined;
+  return (
+    <>
+      <h3>Räume unter dem Dach</h3>
+      <div className="button-pair">
+        <button className={sloped ? undefined : 'active'} aria-pressed={!sloped} onClick={() => update({ knee: undefined })} title="Das Dach sitzt oben auf den Wänden, die Räume haben überall die volle Höhe">
+          Volle Wände
+        </button>
+        <button className={sloped ? 'active' : undefined} aria-pressed={sloped} onClick={() => !sloped && update({ knee: DEFAULT_KNEE })} title="Dachgeschoss: Die Schrägen reichen in die Räume hinein">
+          Dachschräge
+        </button>
+      </div>
+      {sloped && (
+        <>
+          <NumberField label="Kniestock" value={roof.knee ?? null} unit="cm" onCommit={(knee) => update({ knee: Math.min(knee, MAX_KNEE) })} />
+          <InfoNote label="Was ist der Kniestock?">
+            So hoch ist die Außenwand innen, bevor die Schräge beginnt. 0 cm heißt: Die Schräge reicht bis zum Boden. Im Plan zeigen
+            gestrichelte Linien, wo der Raum 1 m und 2 m hoch ist. Als Wohnfläche zählt der Teil darunter gar nicht (unter 1 m) oder halb
+            (1 bis 2 m).
+          </InfoNote>
+        </>
+      )}
+      <div className="button-pair">
+        <button className={roof.open ? undefined : 'active'} aria-pressed={!roof.open} onClick={() => update({ open: undefined })} title="Waagerechte Decke in Höhe der Wände, darüber der Dachboden">
+          Flache Decke
+        </button>
+        <button className={roof.open ? 'active' : undefined} aria-pressed={!!roof.open} onClick={() => update({ open: true })} title="Ohne waagerechte Decke: Die Räume reichen bis unter den First">
+          Offen bis zum First
+        </button>
+      </div>
+      <p className="note">In das Dach einsetzen, danach im Plan zurechtziehen:</p>
+      <div className="button-pair" role="group" aria-label="Dachfenster und Gauben einsetzen">
+        {ROOF_ELEMENTS.map((item) => (
+          <button key={item.id} onClick={() => placeFromCatalog(services, item.id)} title={`${item.name} in das Dach einsetzen; danach im Plan an die richtige Stelle ziehen`}>
+            {item.name}
+          </button>
+        ))}
+      </div>
     </>
   );
 }

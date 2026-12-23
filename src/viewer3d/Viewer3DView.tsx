@@ -33,6 +33,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
   const leaf = walk.windowSide === 'left' ? 'Fenster links' : walk.windowSide === 'right' ? 'Fenster rechts' : walk.windowSide ? 'Fenster' : 'Tür';
   const verb = walk.door === 'open' ? 'schließen' : 'öffnen';
   const action = leaf + ' ' + verb;
+  const foldAction = (walk.foldable === 'ladder' ? 'Dachbodentreppe ' : 'Tisch ') + (walk.table === 'folded' ? (walk.foldable === 'ladder' ? 'ausklappen' : 'aufklappen') : 'zuklappen');
   const touchAction = walk.windowSide === 'left' ? 'Links ' + verb : walk.windowSide === 'right' ? 'Rechts ' + verb
     : walk.door === 'open' ? 'Schließen' : 'Öffnen';
   const [vrSupported, setVRSupported] = useState(false);
@@ -358,14 +359,14 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
             </div>
           ) : walk.table ? (
             <div className="walk-door-hint" role="status">
-              <kbd>F</kbd> {walk.table === 'folded' ? 'Tisch aufklappen' : 'Tisch zuklappen'}
+              <kbd>F</kbd> {foldAction}
             </div>
           ) : walk.seat ? (
             <div className="walk-door-hint" role="status">
               <kbd>F</kbd> {walk.seat === 'sitting' ? 'Aufstehen (oder einfach loslaufen)' : 'Hinsetzen'}
             </div>
           ) : null}
-          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür, Fenster, Klapptisch oder Hinsetzen · Esc beenden</div>
+          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür, Fenster, Klapptisch, Dachbodentreppe oder Hinsetzen · Esc beenden</div>
         </>
       )}
 
@@ -412,10 +413,10 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
                 viewerRef.current?.toggleTable();
               }}
               onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.toggleTable()}
-              title={walk.table === 'folded' ? 'Tisch aufklappen' : 'Tisch zuklappen'}
+              title={foldAction}
             >
               <Icon name="fold" size={22} />
-              {walk.table === 'folded' ? 'Aufklappen' : 'Zuklappen'}
+              {walk.table === 'folded' ? (walk.foldable === 'ladder' ? 'Ausklappen' : 'Aufklappen') : 'Zuklappen'}
             </button>
           )}
           {!walk.door && !walk.table && walk.seat && (

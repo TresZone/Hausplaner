@@ -4,11 +4,15 @@ import type { CatalogItem, Part } from '../../catalog/types';
 import { objectItem } from '../../catalog/objectItem';
 import { type FootprintRect, solidFootprint } from '../../catalog/collisionShape';
 import { localToPlan, objectCorners, objectSize } from '../../catalog/placement';
-import { floorBelow, HANDRAIL_HEIGHT, RAILING_HEIGHT, stairCutouts, stairRailings, stairSideRailings } from '../../model/stairs';
+import { atticOf, ceilingPieces, keepWhere, LINING, roofAt } from '../../model/attic';
+import { isAtticLadder } from '../../model/building';
+import { roofWall } from '../../model/roofWall';
+import { floorAbove, floorBelow, HANDRAIL_HEIGHT, RAILING_HEIGHT, stairCutouts, stairRailings, stairSideRailings } from '../../model/stairs';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
-import { pointInPolygon, projectOnSegment } from '../../utils/geometry';
+import { pointInPolygon, polygonArea, projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../../utils/vec2';
 import { wallPieces } from '../wallPieces';
+import { ladderObstacles, walkLadder, type WalkLadder } from './ladder';
 import { type SceneGround, groundRange, sceneGround } from '../terrainScene';
 import { DOOR_OPEN_ANGLE, type DoorLayout, doorLayout, doorLeafFootprint, garageDoorClearance } from '../../catalog/doors';
 
@@ -73,6 +77,11 @@ export interface WalkFoldable {
   readonly folded: readonly Obstacle[];
   readonly openEdge: readonly [Vec2, Vec2];
   readonly foldedEdge: readonly [Vec2, Vec2];
+  /** Attic ladders: the edge to point at from the floor above, and the height of that floor (m). */
+  readonly upper?: { readonly base: number; readonly edge: readonly [Vec2, Vec2] };
+  /** From this fold share on it is out of the way (default: only when folded completely). */
+  readonly clearFrom?: number;
+  readonly kind?: 'table' | 'ladder';
 }
 
 /** Everything the walk needs: what blocks the way and what carries the player. */
@@ -83,9 +92,16 @@ export interface WalkWorld {
   readonly doors: readonly WalkDoor[];
   /** Folding tables: they block the way open or folded (see walk/folding.ts). */
   readonly foldables?: readonly WalkFoldable[];
+  /** Attic ladders that lead somewhere (see walk/ladder.ts). */
+  readonly ladders?: readonly WalkLadder[];
+  /** Under a sloped roof: its height (m above the ground) over a point for someone with their feet at `feet`. */
+  readonly roof?: RoofHeight;
   /** Height of the sloped ground (m) at a point (m); missing: flat ground at 0 (format 12). */
   readonly ground?: (p: Vec2) => number;
 }
+
+/** Height of the roof over a point (m, absolute); Infinity where nothing is overhead. */
+export type RoofHeight = (p: Vec2, feet: number) => number;
 
 const toMeters = (polygon: readonly Vec2[]): Vec2[] => polygon.map((p) => ({ x: p.x / 100, y: p.y / 100 }));
 
@@ -95,10 +111,17 @@ export function buildWorld(project: Project): WalkWorld {
   const surfaces: WalkSurface[] = [];
   const doors: WalkDoor[] = [];
   const foldables: WalkFoldable[] = [];
+  const ladders: WalkLadder[] = [];
   for (const floor of project.floors) {
-    obstacles.push(...buildObstacles(floor));
+    obstacles.push(...buildObstacles(floor), ...slopeObstacles(floor));
     doors.push(...buildDoors(floor));
     foldables.push(...buildFoldables(floor));
+    const above = floorAbove(project, floor);
+    for (const object of floor.objects.filter(isAtticLadder)) {
+      const ladder = walkLadder(floor, object, above ? above.elevation / 100 : (floor.elevation + objectSize(object).height) / 100);
+      foldables.push(ladderFoldable(ladder));
+      if (above) ladders.push(ladder);
+    }
     const height = floor.elevation / 100;
     // Upper floors: their floor has holes where the stairs from below come up, with railings around them
     const below = floorBelow(project, floor);
@@ -117,12 +140,83 @@ export function buildWorld(project: Project): WalkWorld {
     for (const room of floor.rooms) surfaces.push({ polygon: toMeters(room.polygon), height, holes });
     // Under doorways (between two rooms) the floor is the wall's footprint
     const outlines = computeWallOutlines(floor.walls);
-    for (const outline of outlines.values()) surfaces.push({ polygon: toMeters(outline), height, holes: [] });
+    for (const wall of floor.walls) {
+      const outline = outlines.get(wall.id);
+      if (outline && !roofWall(wall)) surfaces.push({ polygon: toMeters(outline), height, holes: [] });
+    }
   }
   const ground = sceneGround(project);
   obstacles.push(...siteObstacles(project.site.areas, ground));
-  if (!ground) return { obstacles, surfaces, doors, foldables };
-  return { obstacles, surfaces, doors, foldables, ground: (p) => ground.heightAt({ x: p.x * 100, y: p.y * 100 }) / 100 };
+  const roof = roofHeight(project);
+  const world: WalkWorld = { obstacles, surfaces, doors, foldables, ladders, ...(roof ? { roof } : {}) };
+  if (!ground) return world;
+  return { ...world, ground: (p) => ground.heightAt({ x: p.x * 100, y: p.y * 100 }) / 100 };
+}
+
+/** Where the roof is lower than this one cannot go, even ducking (cm): in rooms, and crawling around in the loft. */
+const LOWEST_SLOPE = 120;
+const LOWEST_LOFT = 55;
+
+/** The strips under a sloped roof that are too low to walk into. */
+function slopeObstacles(floor: Floor): Obstacle[] {
+  const attic = atticOf(floor);
+  if (!attic) return [];
+  const lowest = attic.loft ? LOWEST_LOFT : LOWEST_SLOPE;
+  const base = floor.elevation / 100;
+  return floor.rooms.flatMap((room) =>
+    ceilingPieces(attic, room.polygon).flatMap((piece) => {
+      if (piece.flat) return [];
+      const { a, b, c } = piece.plane;
+      const low = keepWhere(piece.polygon, { a: -a, b: -b, c: lowest - c });
+      return low.length >= 3 && polygonArea(low) > 20 ? [{ polygon: toMeters(low), bottom: base, top: base + lowest / 100 }] : [];
+    }));
+}
+
+/** Height of the sloped roof over the rooms: whoever walks there ducks (see eyeHeight). */
+function roofHeight(project: Project): RoofHeight | null {
+  const floors = project.floors.flatMap((floor) => {
+    const attic = atticOf(floor);
+    return attic ? [{ attic, elevation: floor.elevation, rooms: floor.rooms }] : [];
+  });
+  if (floors.length === 0) return null;
+  return (p, feet) => {
+    const plan = { x: p.x * 100, y: p.y * 100 };
+    for (const { attic, elevation, rooms } of floors) {
+      if (feet * 100 < elevation - 30 || !rooms.some((room) => pointInPolygon(plan, room.polygon))) continue;
+      return (elevation + roofAt(attic, plan) - (attic.loft ? 0 : LINING)) / 100;
+    }
+    return Infinity;
+  };
+}
+
+/** Space kept between the eyes and a roof overhead (m), and the lowest the eyes get when ducking. */
+const HEAD_ROOM = 0.14;
+const LOWEST_EYES = 0.5;
+
+/** Height of the eyes above the feet: under a sloped roof one ducks. */
+export function eyeHeight(roof: RoofHeight | undefined, p: Vec2, feet: number, standing: number = PLAYER.eyeHeight): number {
+  if (!roof) return standing;
+  return Math.min(standing, Math.max(LOWEST_EYES, roof(p, feet) - feet - HEAD_ROOM));
+}
+
+/** An attic ladder as something to fold: pointed at in front of its foot, or upstairs at the edge of the hatch. */
+function ladderFoldable(ladder: WalkLadder): WalkFoldable {
+  const { hinge, out, run, halfWidth, base, upper } = ladder;
+  const across = (u: number): [Vec2, Vec2] => [-1, 1].map((side) => ({
+    x: hinge.x + out.x * u - out.y * side * halfWidth,
+    y: hinge.y + out.y * u + out.x * side * halfWidth,
+  })) as [Vec2, Vec2];
+  return {
+    id: ladder.id,
+    base,
+    open: ladderObstacles(ladder),
+    folded: [],
+    openEdge: across(run),
+    foldedEdge: across(run),
+    upper: { base: upper, edge: across(0) },
+    clearFrom: 0.5,
+    kind: 'ladder',
+  };
 }
 
 /** Raised garden areas (m above the ground): decks and sidewalks are stepped onto, house blocks stop the player. */
@@ -230,7 +324,8 @@ export function buildFoldables(floor: Floor): WalkFoldable[] {
   const result: WalkFoldable[] = [];
   for (const object of floor.objects) {
     const open = objectItem({ ...object, folded: false });
-    if (!open.foldable) continue;
+    // Attic ladders are more than an obstacle (see ladderFoldable)
+    if (!open.foldable || isAtticLadder(object)) continue;
     const folded = objectItem({ ...object, folded: true });
     result.push({
       id: object.id,
@@ -316,12 +411,12 @@ export function buildObstacles(floor: Floor): Obstacle[] {
       });
     }
     for (const cap of caps.get(wall.id) ?? []) {
-      obstacles.push({ polygon: cap.map((p) => ({ x: p.x / 100, y: p.y / 100 })), bottom: base, top: base + wall.height / 100 });
+      obstacles.push({ polygon: cap.map((p) => ({ x: p.x / 100, y: p.y / 100 })), bottom: base + (roofWall(wall)?.bottom ?? 0) / 100, top: base + wall.height / 100 });
     }
   }
   for (const object of floor.objects) {
     const item = objectItem(object);
-    if (item.stair) {
+    if (item.stair && !item.stair.hatch) {
       // Every step is its own block you can step onto
       for (const part of item.parts) {
         const z = object.scale.z;

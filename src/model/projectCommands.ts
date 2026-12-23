@@ -8,7 +8,9 @@ import { createFloor, DEFAULT_FLOOR_HEIGHT } from './factory';
 import { createId } from './ids';
 import { detectRooms, reconcileRooms } from './rooms';
 import { wallSideRooms } from './surfaces';
-import { isStair } from './stairs';
+import { isRoofElement } from './attic';
+import { refitRoofElements } from './roofElements';
+import { isStair, stairHeightScale } from './stairs';
 import { TERRAIN_HEIGHT_RANGE, type AnnexRoof, type Floor, type Id, type Project, type Roof, type Site, type SiteArea, type SiteAreaKind, type Terrain, type TerrainPoint, type Vec2, type Wall } from './types';
 
 /** The parts of the project that floor and garden commands change. */
@@ -43,10 +45,12 @@ export class ProjectEditCommand implements Command {
 }
 
 function editProject(project: Project, label: string, changes: Partial<ProjectContent>): ProjectEditCommand {
+  // Roof windows and dormers follow every change of the roof and of the floor below it
+  const floors = changes.floors?.map((floor) => refitRoofElements(project.floors.find((before) => before.id === floor.id) ?? floor, floor));
   return new ProjectEditCommand(
     label,
     { floors: project.floors, site: project.site },
-    { floors: changes.floors ?? project.floors, site: changes.site ?? project.site },
+    { floors: floors ?? project.floors, site: changes.site ?? project.site },
   );
 }
 
@@ -89,9 +93,10 @@ export function addFloorOnTop(project: Project): { command: ProjectEditCommand; 
     ...base,
     height: top?.height ?? DEFAULT_FLOOR_HEIGHT,
     walls,
-    ...(top?.roof ? { roof: top.roof } : {}),
+    // What lies in the roof moves up with it
+    ...(top?.roof ? { roof: top.roof, objects: top.objects.filter(isRoofElement) } : {}),
   };
-  const lowered = floors.map((candidate) => (candidate === top && top.roof ? withoutRoof(top) : candidate));
+  const lowered = floors.map((candidate) => (candidate === top && top.roof ? withoutRoofElements(withoutRoof(top)) : candidate));
   const withRooms = withDetectedRooms(floor);
   return {
     command: editProject(project, 'Geschoss hinzufügen', { floors: stackFloors([...lowered, withRooms]) }),
@@ -102,6 +107,10 @@ export function addFloorOnTop(project: Project): { command: ProjectEditCommand; 
 function withoutRoof(floor: Floor): Floor {
   const { roof: _roof, ...rest } = floor;
   return rest;
+}
+
+function withoutRoofElements(floor: Floor): Floor {
+  return floor.objects.some(isRoofElement) ? { ...floor, objects: floor.objects.filter((object) => !isRoofElement(object)) } : floor;
 }
 
 /** Walls of a floor that have the outside on at least one side. */
@@ -124,7 +133,7 @@ export function deleteFloor(project: Project, floorId: Id): ProjectEditCommand |
   let floors = stackFloors(project.floors.filter((floor) => floor.id !== floorId));
   const top = floors[floors.length - 1];
   if (removed.roof && top && !top.roof && removed.elevation > top.elevation) {
-    floors = floors.map((floor) => (floor === top ? { ...floor, roof: removed.roof } : floor));
+    floors = floors.map((floor) => (floor === top ? { ...floor, roof: removed.roof, objects: [...floor.objects, ...removed.objects.filter(isRoofElement)] } : floor));
   }
   return editProject(project, `${removed.name} löschen`, { floors });
 }
@@ -148,8 +157,9 @@ export function moveFloor(project: Project, floorId: Id, direction: 'up' | 'down
   const levelNames = LEVEL_NAME.test(moved.name) && LEVEL_NAME.test(swapped.name);
   // Content changes places, the level keeps its name (if it is a level name) and its roof
   const onLevel = (floor: Floor, level: Floor): Floor => {
-    const { roof: _roof, ...content } = floor;
-    return { ...content, ...(levelNames ? { name: level.name } : {}), ...(level.roof ? { roof: level.roof } : {}) };
+    const { roof: _roof, ...content } = withoutRoofElements(floor);
+    const objects = level.roof ? [...content.objects, ...level.objects.filter(isRoofElement)] : content.objects;
+    return { ...content, objects, ...(levelNames ? { name: level.name } : {}), ...(level.roof ? { roof: level.roof } : {}) };
   };
   const order = [...floors];
   order[index] = onLevel(swapped, moved);
@@ -197,7 +207,7 @@ export function setFloorHeight(project: Project, floorId: Id, height: number): P
     height: value,
     objects: floor.objects.map((object) =>
       isStair(object)
-        ? { ...object, scale: { ...object.scale, z: value / objectItem(object).height } }
+        ? { ...object, scale: { ...object.scale, z: stairHeightScale({ ...floor, height: value }, objectItem(object)) } }
         : object,
     ),
   }));
@@ -208,10 +218,19 @@ export function setFloorHeight(project: Project, floorId: Id, height: number): P
 
 export const DEFAULT_ROOF: Roof = { kind: 'gable', pitch: 35, overhang: 50, ridge: 'x' };
 
+/** The roof without fields that were switched off, as in files that never had them. */
+function cleanRoof(roof: Roof): Roof {
+  const { knee, open, ...rest } = roof;
+  return { ...rest, ...(knee !== undefined ? { knee } : {}), ...(open ? { open: true } : {}) };
+}
+
+/** Highest knee wall (Roof.knee, cm). */
+export const MAX_KNEE = 400;
+
 /** Sets, changes or (with null) removes the roof of a floor. */
 export function setRoof(project: Project, floorId: Id, roof: Roof | null, label = 'Dach ändern'): ProjectEditCommand {
   return editProject(project, label, {
-    floors: updateFloorById(project, floorId, (floor) => (roof ? { ...floor, roof } : withoutRoof(floor))),
+    floors: updateFloorById(project, floorId, (floor) => (roof ? { ...floor, roof: cleanRoof(roof) } : withoutRoof(floor))),
   });
 }
 

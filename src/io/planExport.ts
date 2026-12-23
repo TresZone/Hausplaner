@@ -1,6 +1,8 @@
 import { objectItem } from '../catalog/objectItem';
+import { isRoofElement } from '../model/attic';
+import { atticPlan, floorLivingArea } from '../model/atticPlan';
 import { terrainContours } from '../model/terrain';
-import { floorArea, groundFloor } from '../editor2d/actions';
+import { groundFloor } from '../editor2d/actions';
 import { PLAN_PALETTES, type PlanImage, renderPlan, type PlanPalette } from '../editor2d/renderer';
 import type { ViewState } from '../editor2d/viewport';
 import { floorBelow, floorsBottomUp, stairCutouts, stairRailings } from '../model/stairs';
@@ -136,7 +138,9 @@ function renderSheet(
     walls: floor.walls,
     openings: floor.openings,
     rooms: floor.rooms,
-    objects: content.furniture ? floor.objects : [],
+    attic: atticPlan(floor),
+    // Roof windows and dormers belong to the building
+    objects: content.furniture ? floor.objects : floor.objects.filter(isRoofElement),
     selectedIds: new Set(),
     hoverId: null,
     showDimensions: content.dimensions,
@@ -232,7 +236,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, layout: SheetLayout, text: She
 }
 
 function sheetText(project: Project, floor: Floor, details: string, note: string): SheetText {
-  const area = floorArea(floor);
+  const area = floorLivingArea(floor);
   return {
     title: project.name || 'Hausplan',
     subtitle: area > 0 ? `${floor.name} · Wohnfläche ${formatSquareMeters(area)}` : floor.name,

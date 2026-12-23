@@ -2,6 +2,9 @@ import { findCatalogItem } from '../catalog/catalog';
 import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject, normalizeRotation, objectContains, objectSize, planToObjectAxes } from '../catalog/placement';
 import { addOpening, addWalls, movePoints, updateObjects, updateOpenings, type ObjectProps } from '../model/commands';
+import { isRoofElement } from '../model/attic';
+import { atticPlan } from '../model/atticPlan';
+import { newRoofElement } from '../model/roofElements';
 import { createOpening, createWall } from '../model/factory';
 import { canPlaceOpening, clampOffset } from '../model/openings';
 import { samePoint } from '../model/queries';
@@ -32,7 +35,7 @@ import {
   moveTerrainPoints,
   duplicateObjects,
   fitView,
-  placeCatalogItem,
+  placeFromCatalog,
   mirrorObjects,
   nudgeSelection,
   rotateObjects,
@@ -534,7 +537,7 @@ export class EditorController {
     const object = this.selectedObject();
     if (!object) return null;
     const handles = objectHandles(object, this.state.view);
-    if (distance(world, handles.rotate) <= this.pickTolerance * 1.2) {
+    if (handles.rotate && distance(world, handles.rotate) <= this.pickTolerance * 1.2) {
       return { type: 'objectHandle', id: object.id, handle: { type: 'rotate' } };
     }
     const index = handles.corners.findIndex((corner) => distance(world, corner) <= this.pickTolerance);
@@ -668,7 +671,7 @@ export class EditorController {
     }
     if (isCatalogTool(tool)) {
       const itemId = this.state.placingItemId;
-      if (itemId) placeCatalogItem(this.services, itemId, world);
+      if (itemId) placeFromCatalog(this.services, itemId, world);
       return;
     }
 
@@ -806,7 +809,7 @@ export class EditorController {
       if (tool === 'wall' && this.preview) this.placePoint(this.preview.point);
       else if (tool === 'site' && this.preview) this.addSitePoint(this.preview.point);
       else if (tool === 'door' || tool === 'window') this.insertOpening(tool, world);
-      else if (isCatalogTool(tool) && this.state.placingItemId) placeCatalogItem(this.services, this.state.placingItemId, world);
+      else if (isCatalogTool(tool) && this.state.placingItemId) placeFromCatalog(this.services, this.state.placingItemId, world);
       // No hover on touch screens: hide the preview once the finger is gone
       this.preview = null;
       this.openingPreview = null;
@@ -1281,7 +1284,8 @@ export class EditorController {
     const primary = drag.floor.objects.find((object) => object.id === drag.primaryId);
     if (!primary) return;
     const target = add(primary.position, sub(world, drag.startWorld));
-    const placement = snapObjectTo(this.services, primary, target, !this.shiftPressed);
+    // What lies in the roof keeps to the slope by itself (see editFloor)
+    const placement = isRoofElement(primary) ? { position: target, rotation: primary.rotation } : snapObjectTo(this.services, primary, target, !this.shiftPressed);
     const delta = sub(placement.position, primary.position);
     this.publishStatus(world, 'none');
     const changes = new Map<Id, Partial<ObjectProps>>();
@@ -1352,6 +1356,10 @@ export class EditorController {
   private previewObject(world: Vec2): PlacedObject | null {
     const itemId = this.state.placingItemId;
     if (!itemId) return null;
+    if (findCatalogItem(itemId).roofElement) {
+      const element = newRoofElement(activeFloor(this.services), itemId, world);
+      return element && { ...element, id: PREVIEW_OBJECT_ID };
+    }
     const draft = { ...createPlacedObject(findCatalogItem(itemId), world), id: PREVIEW_OBJECT_ID };
     const placement = snapObjectTo(this.services, draft, world, !this.shiftPressed);
     return { ...draft, position: placement.position, rotation: placement.rotation };
@@ -1610,6 +1618,7 @@ export class EditorController {
       hoverHandle: this.hoverHandle,
       openingPreview: state.tool === 'door' || state.tool === 'window' ? this.openingPreview : null,
       chainPoint: isDrawing ? (this.chain?.last ?? null) : null,
+      attic: atticPlan(floor),
       objects: floor.objects,
       objectPreview: isCatalogTool(state.tool) ? this.objectPreview : null,
       objectHandles: (() => {

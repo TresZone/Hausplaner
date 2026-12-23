@@ -112,6 +112,9 @@ function clipToBox(polygon: readonly Vec2[], box: { minX: number; maxX: number; 
   return points;
 }
 
+/** Height factor of a stair on `floor`: up to the floor above, an attic ladder up to the ceiling. */
+export const stairHeightScale = (floor: Floor, item: CatalogItem): number => (item.stair?.hatch ? ceilingUnderside(floor) : floor.height) / item.height;
+
 /** Floors sorted from bottom to top. */
 export function floorsBottomUp(project: Project): Floor[] {
   return [...project.floors].sort((a, b) => a.elevation - b.elevation);

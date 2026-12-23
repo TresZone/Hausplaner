@@ -4,18 +4,21 @@ import type { Floor, Project } from '../../model/types';
 import type { Vec2 } from '../../utils/vec2';
 import { type DoorStates, ensureDoorStart, nearbyDoorObstacles, targetDoor } from '../walk/doors';
 import { FoldStates, foldableObstacles, targetFoldable } from '../walk/folding';
+import { type WalkLadder, climb, hatchGround, ladderUnder, openLadders, standsOnHatch, walkStep } from '../walk/ladder';
 import {
   type BodyState,
   type GroundHeight,
   type Obstacle,
   PLAYER,
+  type RoofHeight,
   type WalkDoor,
   type WalkFoldable,
   buildWorld,
+  eyeHeight,
   flatGround,
+  isFree,
   moveWithCollisions,
   pushOut,
-  stepBody,
   worldGround,
 } from '../walk/physics';
 import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, sameSeat, seatOfObject } from '../walk/seats';
@@ -90,6 +93,8 @@ export class VRMode {
   private obstacles: readonly Obstacle[] = [];
   private doors: readonly WalkDoor[] = [];
   private foldables: readonly WalkFoldable[] = [];
+  private ladders: readonly WalkLadder[] = [];
+  private roof: RoofHeight | undefined;
   private ground: GroundHeight = flatGround;
   private seats: readonly WalkSeat[] = [];
   /** Sitting: the seat and where the player stood before (they get up there again). */
@@ -177,7 +182,7 @@ export class VRMode {
       const { position, height } = this.sitting.seat;
       return target.set(position.x, height + SEATED_EYE_HEIGHT, position.y);
     }
-    return target.set(this.body.position.x, this.body.feet + PLAYER.eyeHeight, this.body.position.y);
+    return target.set(this.body.position.x, this.body.feet + eyeHeight(this.roof, this.body.position, this.body.feet), this.body.position.y);
   }
 
   /** Height of the floor under the player (m, world). */
@@ -242,12 +247,14 @@ export class VRMode {
     this.obstacles = world.obstacles;
     this.doors = world.doors;
     this.foldables = world.foldables ?? [];
+    this.ladders = world.ladders ?? [];
+    this.roof = world.roof;
     for (const door of this.doors) ensureDoorStart(this.doorStates, door.layout);
-    this.ground = worldGround(world);
+    this.ground = hatchGround(worldGround(world), this.ladders, this.foldStates);
     this.seats = buildSeats(project);
     // The seat was moved or removed while sitting (e.g. in the plan on the PC): get up
     if (this.sitting && !this.seats.some((seat) => sameSeat(seat, this.sitting!.seat))) this.standUp(this.lastHead);
-    if (this.active) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
+    if (this.active && !this.onLadder()) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
   }
 
   /** One frame: read the controllers and the headset, move the player, aim and teleport, open doors. */
@@ -285,7 +292,7 @@ export class VRMode {
 
     // The play area follows: the head stands above the body, the floor under the feet. Sitting, it stays
     // where sitting down put it, so the head moves freely (leaning, looking around, crouching).
-    if (!this.sitting) this.pose = { ...placeHeadAt(this.pose, head, this.body.position), y: this.body.feet };
+    if (!this.sitting) this.pose = { ...placeHeadAt(this.pose, head, this.body.position), y: this.floorUnder(head) };
     this.applyPose();
     this.lastHead = head;
 
@@ -319,9 +326,9 @@ export class VRMode {
             ? this.doorStates.isOpen(action.id) ? 'closeWindow' : 'openWindow'
             : this.doorStates.isOpen(action.id) ? 'close' : 'open'
           : action.kind === 'table'
-            ? this.foldStates.isFolded(action.id)
-              ? 'unfold'
-              : 'fold'
+            ? this.foldables.some((table) => table.id === action.id && table.kind === 'ladder')
+              ? this.foldStates.isFolded(action.id) ? 'unfoldLadder' : 'foldLadder'
+              : this.foldStates.isFolded(action.id) ? 'unfold' : 'fold'
             : action.kind;
       this.actionHint.show(hint);
       const pointing = action && action.kind !== 'stand' ? action.hand : null;
@@ -392,6 +399,7 @@ export class VRMode {
   /** Walking for real in the room and with the stick, with collisions, gravity and stairs. */
   private walk(dt: number, head: Vec3, orientation: DOMPointReadOnly, actions: VRActions): void {
     const obstacles = this.currentObstacles();
+    const ladders = openLadders(this.ladders, this.foldStates);
 
     // Walking for real in the room: the body follows the head, but not through walls
     const headWorld = rigToWorld(this.pose, head);
@@ -400,14 +408,35 @@ export class VRMode {
       // Tracking jumped (recentered): take the new place if one can stand there
       this.body = { ...this.body, position: pushOut({ x: headWorld.x, y: headWorld.z }, PLAYER.radius, this.blocking()) };
     } else {
-      this.body = { ...this.body, position: moveWithCollisions(this.body.position, step, this.body.feet, obstacles) };
+      const length = Math.hypot(step.x, step.y);
+      const climbed = length > 1e-5 && ladders.length > 0
+        ? climb(ladders, this.body, { x: step.x / length, y: step.y / length }, () => length, (p, feet) => isFree(p, obstacles, feet))
+        : null;
+      this.body = climbed ?? { ...this.body, position: moveWithCollisions(this.body.position, step, this.body.feet, obstacles) };
     }
 
     // Walking with the stick, gravity and stairs
     const direction = moveDirection(actions.move, headHeading(this.pose, orientation));
     for (const physicsStep of physicsSteps(dt)) {
-      this.body = stepBody(this.body, { direction, run: actions.run, jump: false, speeds: VR_SPEEDS }, obstacles, physicsStep, this.ground);
+      this.body = walkStep(this.body, { direction, run: actions.run, jump: false, speeds: VR_SPEEDS }, obstacles, physicsStep, this.ground, ladders);
     }
+  }
+
+  private onLadder(): boolean {
+    return ladderUnder(openLadders(this.ladders, this.foldStates), this.body.position, this.body.feet) !== null;
+  }
+
+  /** Whether folding this one would move the ground under the player (an attic ladder or hatch they stand on). */
+  private standsOn(id: string): boolean {
+    const { position, feet } = this.body;
+    const own = this.ladders.filter((ladder) => ladder.id === id);
+    return ladderUnder(openLadders(own, this.foldStates), position, feet) !== null || own.some((ladder) => standsOnHatch(ladder, position, feet));
+  }
+
+  /** Height of the play area: under a sloped roof it sinks, so the head stays below the roof without crouching. */
+  private floorUnder(head: Vec3): number {
+    const { position, feet } = this.body;
+    return feet + Math.min(0, eyeHeight(this.roof, position, feet, head.y) - head.y);
   }
 
   /** Teleport with the right stick: shows the arc while aiming, jumps when the stick is let go (also from a seat). */
@@ -449,7 +478,7 @@ export class VRMode {
     if (!this.sitting) {
       for (const { handedness, origin, direction } of rays) {
         const id = this.pickTable(origin, direction, DOOR_POINT_REACH);
-        if (id) return { kind: 'table', id, hand: handedness };
+        if (id && !this.standsOn(id)) return { kind: 'table', id, hand: handedness };
       }
     }
     if (this.sitting) return { kind: 'stand' };
@@ -462,7 +491,7 @@ export class VRMode {
     const door = targetDoor(this.doors, this.doorStates, this.body.position, this.body.feet, heading);
     if (door) return { kind: 'door', id: door.layout.openingId, hand: null };
     const table = targetFoldable(this.foldables, this.foldStates, this.body.position, this.body.feet, heading);
-    return table ? { kind: 'table', id: table.id, hand: null } : null;
+    return table && !this.standsOn(table.id) ? { kind: 'table', id: table.id, hand: null } : null;
   }
 
   /** Trigger or A / X pressed: does what triggerAction says. */

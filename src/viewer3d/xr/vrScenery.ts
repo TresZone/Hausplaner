@@ -120,7 +120,7 @@ export function createSwapHint(): THREE.Mesh {
 export const SWAP_HINT_TEXT = 'Blau mit L in die linke Hand, Orange mit R in die rechte.';
 
 /** What pressing the trigger (or A / X) would do now. */
-export type TriggerHint = 'open' | 'close' | 'openWindow' | 'closeWindow' | 'fold' | 'unfold' | 'sit' | 'stand';
+export type TriggerHint = 'open' | 'close' | 'openWindow' | 'closeWindow' | 'fold' | 'unfold' | 'foldLadder' | 'unfoldLadder' | 'sit' | 'stand';
 
 /** Text of the small hint low in the view (German, like the app). */
 export const TRIGGER_HINT_TEXT: Record<TriggerHint, string> = {
@@ -130,6 +130,8 @@ export const TRIGGER_HINT_TEXT: Record<TriggerHint, string> = {
   closeWindow: 'Trigger: Fenster schließen',
   fold: 'Trigger: Tisch zuklappen',
   unfold: 'Trigger: Tisch aufklappen',
+  foldLadder: 'Trigger: Dachbodentreppe zuklappen',
+  unfoldLadder: 'Trigger: Dachbodentreppe ausklappen',
   sit: 'Trigger: hinsetzen',
   stand: 'Trigger: aufstehen',
 };

@@ -17,6 +17,7 @@ export const hoverHeight = 15;
 export const floatingBeds = new Set(['double-bed', 'single-bed', 'boxspring-bed']);
 export function channelsFor(id: string): LedChannel[] {
   const item = findCatalogItem(id);
+  if (item.stair?.hatch) return [];
   if (item.stair || id === 'stair-custom') return ['step'];
   if (id === 'led-cove' || id === 'led-task') return ['strip'];
   const keys: LedChannel[] = [];

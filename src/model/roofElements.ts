@@ -135,6 +135,24 @@ export function newRoofElement(floor: Floor, catalogId: string, at: Vec2): Place
   return fitRoofElement(floor, { ...object, scale: { x: 1, y: depth / item.depth, z: 1 } });
 }
 
+/** Like newRoofElement, but beside what already lies in the roof: along the ridge, then on the other slope. */
+export function freeRoofElement(floor: Floor, catalogId: string, at: Vec2): PlacedObject | null {
+  const slopes = roofSlopes(floor);
+  const near = slopeAt(slopes, at);
+  if (!near) return null;
+  const first = newRoofElement(floor, catalogId, at);
+  for (const slope of [near, ...slopes.filter((other) => other !== near)]) {
+    const { along, up } = near.of(at);
+    for (let step = 0; step <= 40; step++) {
+      const offset = Math.ceil(step / 2) * 45 * (step % 2 === 0 ? 1 : -1);
+      if (along + offset < slope.start || along + offset > slope.end) continue;
+      const object = newRoofElement(floor, catalogId, slope.at(along + offset, up));
+      if (object && !overlappingRoofElements({ ...floor, objects: [...floor.objects, object] }).includes(object.id)) return object;
+    }
+  }
+  return first;
+}
+
 /**
  * The objects of a floor after its roof, walls or height changed: roof windows keep their length up the slope,
  * and everything on the roof is moved to where it fits. What no longer fits stays as it is and is not built.
