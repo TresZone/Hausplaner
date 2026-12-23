@@ -7,7 +7,7 @@ import { CATALOG, findCatalogItem } from '../catalog/catalog';
 import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject } from '../catalog/placement';
 import { planParts } from '../catalog/symbol';
-import { createEmptyProject } from '../model/factory';
+import { createEmptyProject, createWall } from '../model/factory';
 import type { PlacedObject, FurnitureDesign, Room } from '../model/types';
 import { createSampleProject } from '../model/sampleProject';
 import { ProjectStore } from '../model/projectStore';
@@ -21,7 +21,7 @@ import { RoomLight } from '../viewer3d/roomLight';
 import { packLines, AccentField } from '../viewer3d/accentField';
 import { designedModel } from '../viewer3d/designModels';
 import { withSplash } from '../viewer3d/furnitureOptions';
-import { lampPositions } from '../viewer3d/furniture';
+import { FurnitureLibrary, lampPositions } from '../viewer3d/furniture';
 import { ledMeshes } from '../viewer3d/ledMeshes';
 import { snapshot } from '../viewer3d/architecturePhoto';
 import { pointInPolygon } from '../utils/geometry';
@@ -237,6 +237,44 @@ describe('Linear lighting', () => {
     const adjusted = mountedLights(f);
     expect(adjusted.objects.some((o, i) => o.elevation < f.objects[i]!.elevation)).toBe(true);
     expect(mountedLights(f)).toBe(adjusted);
+  });
+  it.each([1, 1.2])('hangs every lamp from the suspended ceiling, canopy included (height x %f)', (z) => {
+    const looks: [string, FurnitureDesign?][] = [['ceiling-lamp'], ['spot-rail'], ['ventilation-valve'], ['pendant-lamp'], ['globe-brass'],
+      ...(['nordic', 'loft', 'country', 'atelier', 'coast'] as const).map((style): [string, FurnitureDesign] => ['pendant-lamp', { style }])];
+    const polygon = [[0, 0], [400, 0], [400, 400], [0, 400]].map(([x, y]) => ({ x: x!, y: y! }));
+    const heights = (group: THREE.Object3D) => {
+      const { min, max } = new THREE.Box3().setFromObject(group, true);
+      return [min.y * 100, max.y * 100] as const;
+    };
+    for (const finishSize of [undefined, 512] as const)
+      for (const [id, design] of looks)
+        for (const drop of [8, 13, 35]) {
+          const item = findCatalogItem(id);
+          const lamp = piece(id, { position: { x: 200, y: 200 }, scale: { x: 1, y: 1, z }, elevation: 250 - item.height * z, ...(design ? { design } : {}) });
+          const room: Room = { name: 'R', id: 'r', polygon, cove: { ...defaultCove, drop } };
+          const floor = { ...floorOf(lamp), walls: [createWall(polygon[0]!, polygon[1]!)], rooms: [room] };
+          const furniture = new FurnitureLibrary();
+          furniture.configure({ mode: 'realistic', textureSize: 64, detailed: false, ...(finishSize ? { finishSize } : {}) });
+          const [shade] = heights(furniture.build([lamp], new Set(), floor));
+          const [bottom, top] = heights(furniture.build(mountedLights(floor).objects, new Set(), floor));
+          const name = `${id} ${design?.style ?? ''} ${drop} ${finishSize ?? ''}`;
+          expect(top, name).toBeCloseTo(250 - drop, 0);
+          // The shade of a pendant lamp stays where it was planned; the others come down as a whole
+          expect(bottom, name).toBeCloseTo(['pendant-lamp', 'globe-brass'].includes(id) ? shade : shade - drop, 0);
+          furniture.dispose();
+        }
+  });
+  it('leaves lamps next to the panel at the ceiling and never pushes a canopy into its shade', () => {
+    const polygon = [[0, 0], [400, 0], [400, 400], [0, 400]].map(([x, y]) => ({ x: x!, y: y! }));
+    const room: Room = { name: 'R', id: 'r', polygon, cove: { ...defaultCove, drop: 35 } };
+    const beside = piece('pendant-lamp', { position: { x: 5, y: 200 }, elevation: 160 });
+    const high = piece('globe-brass', { position: { x: 200, y: 200 }, elevation: 190 });
+    const floor = { ...floorOf(beside, high), walls: [createWall(polygon[0]!, polygon[1]!)], rooms: [room] };
+    const [first, second] = mountedLights(floor).objects;
+    expect(first).toBe(beside);
+    expect(second!.elevation + objectItem(second!).height).toBeCloseTo(215);
+    expect(objectItem(second!).height).toBe(76 - 35);
+    expect(objectItem(high).height).toBe(76);
   });
   it('batches strip lighting in one re-usable field at the correct floor height', () => {
     const o = piece('tv-board', { indirect: { base: defaultLed, back: defaultLed } });

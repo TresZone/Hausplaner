@@ -28,6 +28,13 @@ const GAINS = ['moving', 'smooth', 'fine', 'sharp'] as const;
 /** Time between two pictures (ms) that is quick enough to try a better one, and too long to keep it (60 Hz: 17). */
 const QUICK_MS = 21;
 const LATE_MS = 25;
+/** Without motion for this long (ms) the view rests and gets its sharp picture. */
+const SETTLE_MS = 185;
+/**
+ * The same while an attic ladder folds: the sharp picture takes longest, and at every short stop the ladder
+ * would hesitate for it.
+ */
+const SETTLE_FOLDING_MS = 700;
 /** Quick pictures before the next step up; doubles whenever that step turned out to be too much. */
 const PATIENCE = 30;
 const LONGEST_PATIENCE = 1920;
@@ -72,7 +79,8 @@ export class MobileFrames {
     this.fast = 0;
   }
 
-  update(camera: Camera, now: number, dirty: boolean): boolean {
+  /** `folding`: something is moving slowly in front of the eye (an attic ladder). */
+  update(camera: Camera, now: number, dirty: boolean, folding = false): boolean {
     const moved =
       this.started &&
       (camera.position.distanceToSquared(this.eye) > 1e-12 || 1 - Math.abs(camera.quaternion.dot(this.look)) > 1e-12);
@@ -94,7 +102,7 @@ export class MobileFrames {
     }
     // Render a single sharp frame on settling. Continue input/physics updates
     // while stationary, but do not keep redrawing the entire house.
-    if (this.phase !== 'still' && now - this.lastMotion >= 185) {
+    if (this.phase !== 'still' && now - this.lastMotion >= (folding ? SETTLE_FOLDING_MS : SETTLE_MS)) {
       this.phase = 'still';
       return true;
     }

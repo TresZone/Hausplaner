@@ -12,6 +12,7 @@ import { createSampleProject } from '../model/sampleProject';
 import { floorsBottomUp, stairwellRailings } from '../model/stairs';
 import { addCeilingSlab, dormerSills } from '../viewer3d/atticScene';
 import { DoorShadowWatch } from '../viewer3d/doorShadows';
+import { createMaterials } from '../viewer3d/materials';
 import { MeshBuilder } from '../viewer3d/meshBuilder';
 import { MobilePost } from '../viewer3d/mobilePost';
 import { MobileFrames } from '../viewer3d/mobileView';
@@ -226,7 +227,8 @@ describe('attic ladder', () => {
     expect(watch.update(false)).toBeNull();
   });
 
-  it('moves in front of a held, sharp picture on phones: the house itself is drawn once', () => {
+  /** A phone in the visit with an attic ladder; `frame` is one picture of the real loop, a sixtieth of a second later. */
+  const visitWithLadder = () => {
     const { stepDoors, renderFrame, drawLadder } = Viewer3D.prototype as unknown as Record<string, (this: unknown, dt?: number) => void>;
     const post = Object.assign(Object.create(MobilePost.prototype) as MobilePost, { phase: 'still' as const });
     const hold = vi.spyOn(post, 'hold').mockImplementation(() => {});
@@ -237,7 +239,7 @@ describe('attic ladder', () => {
     const ladder = new THREE.Group();
     const now = vi.spyOn(performance, 'now');
     let time = 1000;
-    let house = 0;
+    const count = { house: 0 };
     const viewer = {
       width: 1, height: 1, paintWait: 0, loading: null, mobileVisit: true, lowMemoryDevice: true, desktopVisit: false,
       viewDirty: false, lightDirty: false, shadowsDirty: false, lampShadowsDirty: false, pictureHeld: false, pendingQuality: null,
@@ -249,7 +251,7 @@ describe('attic ladder', () => {
         if (dirty) this.viewDirty = true;
       },
       draw(render?: () => void) {
-        house++;
+        count.house++;
         this.shadowsDirty = false;
         if (render) expect(ladder.visible).toBe(false);
         render?.();
@@ -259,8 +261,13 @@ describe('attic ladder', () => {
       now.mockReturnValue((time += 1000 / 60));
       renderFrame!.call(viewer);
     };
+    return { viewer, frame, foldStates, camera, ladder, hold, parts, count, now };
+  };
+
+  it('moves in front of a held, sharp picture on phones: the house itself is drawn once', () => {
+    const { viewer, frame, foldStates, ladder, hold, parts, count, now } = visitWithLadder();
     for (let i = 0; i < 20; i++) frame();
-    expect(house).toBe(1);
+    expect(count.house).toBe(1);
     foldStates.toggle('ladder');
     let pictures = 0;
     for (; foldStates.moving; pictures++) frame();
@@ -270,8 +277,80 @@ describe('attic ladder', () => {
     expect(parts.mock.calls.length).toBeGreaterThan(200);
     expect(ladder.visible).toBe(true);
     for (let i = 0; i < 20; i++) frame();
-    expect(house).toBeLessThanOrEqual(4);
+    expect(count.house).toBeLessThanOrEqual(4);
     expect(viewer.pictureHeld).toBe(false);
     now.mockRestore();
+  });
+
+  it('keeps moving on phones while one walks or looks around, also in the short pauses in between', () => {
+    const { frame, foldStates, camera, hold, parts, count, now } = visitWithLadder();
+    for (let i = 0; i < 20; i++) frame();
+    foldStates.toggle('ladder');
+    let pictures = 0, stuck = 0;
+    for (; foldStates.moving; pictures++) {
+      // A quarter of a second on the move, nearly half a second at rest, again and again
+      if (pictures % 40 < 14) camera.rotateY(0.01);
+      const drawn = count.house + parts.mock.calls.length;
+      frame();
+      if (count.house + parts.mock.calls.length === drawn) stuck++;
+    }
+    expect(pictures).toBeGreaterThan(200);
+    expect(stuck).toBe(0);
+    // Such short stops are not worth a new sharp picture of the whole house
+    expect(hold).not.toHaveBeenCalled();
+    now.mockRestore();
+  });
+
+  it('goes back to the held picture once the eye really rests', () => {
+    const { frame, foldStates, camera, hold, parts, now } = visitWithLadder();
+    for (let i = 0; i < 20; i++) frame();
+    foldStates.toggle('ladder');
+    for (let i = 0; foldStates.moving; i++) {
+      if (i < 20) camera.rotateY(0.01);
+      frame();
+    }
+    expect(hold).toHaveBeenCalledTimes(1);
+    expect(parts.mock.calls.length).toBeGreaterThan(100);
+    now.mockRestore();
+  });
+
+  it('lets the lamps take turns with their shadows afterwards while a phone is on the move', () => {
+    const { draw, drawNextLampShadow } = Viewer3D.prototype as unknown as Record<string, (this: unknown) => void>;
+    const inTurn = Object.getOwnPropertyDescriptor(Viewer3D.prototype, 'lampShadowsInTurn')!.get!;
+    const run = (phase: string) => {
+      const scene = new THREE.Scene();
+      const lampHolders = new Map<string, { holder: THREE.Group }>();
+      const lamps = ['a', 'b', 'c'].map((key) => {
+        const lamp = new THREE.PointLight(), holder = new THREE.Group();
+        lamp.castShadow = true;
+        lamp.shadow.autoUpdate = false;
+        scene.add(holder.add(lamp));
+        lampHolders.set(key, { holder });
+        return lamp;
+      });
+      const sun = new THREE.DirectionalLight();
+      const shadowMap = { needsUpdate: false };
+      const pictures: string[] = [];
+      const viewer = {
+        presentation: false, roomLight: { hasLines: false }, lightDirty: false, photo: false, loading: null, mobileVisit: true, desktopVisit: false,
+        mode: 'realistic', mobileFrames: { phase }, shadowsDirty: true, lampShadowsDirty: true, lastShadowUpdate: -Infinity,
+        pendingLampShadows: [], lampHolders, scene, camera: null, materials: createMaterials(), post: {}, renderer: { shadowMap, xr: { isPresenting: false } },
+        lighting: { sun, updateEnvironment: () => {} }, cover: { root: null }, visibility: { render: () => {} },
+        fitNearPlane: () => {}, updateMirrors: () => {}, requestRender: () => {}, drawNextLampShadow,
+        get lampShadowsInTurn() {
+          return inTurn.call(this) as boolean;
+        },
+        drawShadowMaps() {
+          pictures.push([...(sun.shadow.autoUpdate ? ['sun'] : []), ...lamps.map((lamp, i) => (lamp.shadow.needsUpdate ? 'abc'[i] : ''))].join(''));
+          for (const lamp of lamps) lamp.shadow.needsUpdate = false;
+          shadowMap.needsUpdate = false;
+        },
+      };
+      for (let i = 0; i < 6; i++) draw!.call(viewer);
+      expect(sun.shadow.autoUpdate).toBe(true);
+      return pictures;
+    };
+    expect(run('moving')).toEqual(['sun', 'a', 'b', 'c']);
+    expect(run('still')).toEqual(['sunabc']);
   });
 });

@@ -201,6 +201,31 @@ describe('Mobile frame budget', () => {
     expect(still.height).toBe(817);
     post.dispose();
   });
+  it('gives an attic ladder in front of the held picture its own buffer, so the first step resizes nothing', () => {
+    const drawn: (THREE.WebGLRenderTarget | null)[] = [];
+    let target: THREE.WebGLRenderTarget | null = null;
+    const renderer = { autoClear: true, getRenderTarget: () => target, setRenderTarget: (t: typeof target) => { target = t; }, render: () => { drawn.push(target); } };
+    const post = new MobilePost(renderer as unknown as THREE.WebGLRenderer, new THREE.Scene(), new THREE.PerspectiveCamera());
+    vi.spyOn(post as unknown as { finish: () => void }, 'finish').mockImplementation(() => {});
+    post.setSize(430, 818, 1.9);
+    const still = post.sourceSize;
+    post.phase = 'moving';
+    const moving = post.sourceSize, size = [moving.width, moving.height];
+    const released = vi.fn();
+    moving.addEventListener('dispose', released);
+    post.phase = 'still';
+    post.renderParts([]);
+    const front = drawn[0]!;
+    expect(front).not.toBe(moving);
+    expect([front.width, front.height]).toEqual([still.width, still.height]);
+    expect([moving.width, moving.height]).toEqual(size);
+    expect(released).not.toHaveBeenCalled();
+    const freed = vi.fn();
+    front.addEventListener('dispose', freed);
+    post.release();
+    expect(freed).toHaveBeenCalledTimes(1);
+    post.dispose();
+  });
 });
 
 describe('Antialiasing on mobile', () => {

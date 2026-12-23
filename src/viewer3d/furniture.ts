@@ -21,7 +21,7 @@ import { partFinish } from '../catalog/catalog';
 import { type JoinedSurface, kitchenJoins } from '../catalog/kitchenRuns';
 import { findCatalogItem } from '../catalog/catalog';
 import { hingeShare } from '../catalog/folding';
-import { mirroredItem, objectItem } from '../catalog/objectItem';
+import { cordPart, mirroredItem, objectItem } from '../catalog/objectItem';
 import { localToPlan, objectSize, objectContains } from '../catalog/placement';
 import type { DetailPattern } from '../catalog/texturePixels';
 import { ARC_SEGMENTS, CUSHION_ROUNDNESS, hollowRings, prismCorners, rimBevel, roundedOutline, signedPow } from '../catalog/shapes';
@@ -468,8 +468,9 @@ export class FurnitureLibrary {
     for (const raw of partsToDraw) {
       // A subpixel cord breaks up when walking. Use a sleeved cable on the
       // compact visit model without changing the mounting point or shade.
-      const source = this.options.finishSize === 512 && item.id.split('|')[0] === 'pendant-lamp'
+      const sleeved = this.options.finishSize === 512 && item.id.split('|')[0] === 'pendant-lamp'
         && raw.shape === 'cylinder' && raw.w < 1.2 && raw.h > 50 ? { ...raw, w: 1.2, d: 1.2 } : raw;
+      const source = cordPart(item, sleeved);
       const part = designPart(item, source);
       const drum = this.options.finishSize && part.glow && part.color === C.shade &&
         (part.shape === 'lathe' && part.h >= 20 && !!source.mesh);

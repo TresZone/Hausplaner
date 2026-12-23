@@ -215,6 +215,8 @@ export interface CatalogItem {
   readonly againstWall?: boolean;
   /** Lines up along the plot boundary when moved close to it, on the inner side (hedges, privacy screens). */
   readonly againstBoundary?: boolean;
+  /** Resolved by objectItem: this much (cm) is missing from the catalog lamp's cord, already taken off `height`. */
+  readonly shorterCord?: number;
   /** Lamps: where the light comes from. */
   readonly light?: LampLight;
   /** Stairs: every step is its own obstacle you can climb, and the floor above gets a hole. */

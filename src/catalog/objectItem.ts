@@ -7,7 +7,13 @@ import { isPlaceholderId } from './items/placeholder';
 import { CUSTOM_STAIR_ID, customStairItem } from './stairs';
 import type { CatalogItem, Part, StairRailPoint } from './types';
 
-type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides' | 'folded' | 'design' | 'indirect'> & { readonly scale?: PlacedObject['scale'] };
+type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides' | 'folded' | 'design' | 'indirect'> & { readonly scale?: PlacedObject['scale']; readonly shorterCord?: number };
+
+/** An object as it hangs in the 3D view: derived from the plan, never saved (see accentLines.ts). */
+export interface HungObject extends PlacedObject {
+  /** Pendant lamps below a suspended ceiling: shortens the cord (catalog cm); the shade stays where it is. */
+  readonly shorterCord?: number;
+}
 
 /**
  * The catalog item a placed object is drawn and built from (format 7). Mostly this is simply the catalog
@@ -19,6 +25,7 @@ type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair
  * - a folded folding table (format 17) is rebuilt in its folded state,
  * - a furniture design (format 18) applies surfaces and profiles to the resulting model,
  * - an illuminated floating bed (format 19) has a recessed pedestal,
+ * - a pendant lamp below a suspended ceiling has a shorter cord,
  * - a mirrored object (e.g. a corner sofa) gets every part mirrored left–right.
  * Variants get their own id, so 3D models are still built once and shared by all objects that look the same.
  */
@@ -33,6 +40,7 @@ export function objectItem(object: ItemSource): CatalogItem {
   }
   if (object.color && isPlaceholderId(object.catalogId)) item = recolored(item, object.color);
   if (object.mirrored) item = mirroredItem(item);
+  if (object.shorterCord) item = withShorterCord(item, object.shorterCord);
   if (floating(object)) {
     const parts = item.parts
       .filter((p) => !(p.z === 0 && p.h <= 10 && p.w < 10 && p.d < 10))
@@ -44,6 +52,22 @@ export function objectItem(object: ItemSource): CatalogItem {
     item = { ...item, id: item.id + '|floating', parts };
   }
   return designItem(item, object.design);
+}
+
+function withShorterCord(item: CatalogItem, by: number): CatalogItem {
+  return { ...item, id: `${item.id}|cord=${by}`, height: item.height - by, shorterCord: by };
+}
+
+/**
+ * A part of a pendant lamp whose cord is shorter (see CatalogItem.shorterCord): the canopy comes down with the
+ * ceiling, the cord ends at it and the shade keeps its place. Works for every model of the lamp.
+ */
+export function cordPart<T extends Part>(item: CatalogItem, part: T): T {
+  const by = item.shorterCord;
+  if (!by) return part;
+  const canopy = (item.height + by) * 0.9;
+  if (part.z >= canopy) return { ...part, z: part.z - by };
+  return part.z + part.h > canopy ? { ...part, h: part.h - by } : part;
 }
 
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { objectItem } from '../catalog/objectItem';
+import { type HungObject, objectItem } from '../catalog/objectItem';
 import { localToPlan, objectCorners } from '../catalog/placement';
 import { floatingBeds, hoverHeight } from '../catalog/accents';
 import type { Floor, LedSetting, PlacedObject, Room, Vec2 } from '../model/types';
@@ -65,7 +65,13 @@ export function mountedLights(floor: Floor): Floor {
   return result;
 }
 
-const CEILING_LAMPS = ['ceiling-lamp', 'spot-rail', 'pendant-lamp'];
+/** Lamps on a cord: a suspended ceiling shortens it, so the shade stays at the planned height. */
+const PENDANT_LAMPS = ['pendant-lamp', 'globe-brass'];
+const CEILING_LAMPS = ['ceiling-lamp', 'spot-rail', ...PENDANT_LAMPS];
+/** Everything that sits at the ceiling and comes down with a suspended one. */
+const CEILING_MOUNTED = [...CEILING_LAMPS, 'ventilation-valve'];
+/** Longest piece (cm) that can go from a cord before the canopy meets the shade: the lowest suspended ceiling. */
+const SPARE_CORD = 35;
 
 /** Lamps mounted at the ceiling hang lower under a slope and go up with rooms that are open to the ridge. */
 function underSlope(floor: Floor, attic: Attic): Floor {
@@ -80,21 +86,21 @@ function underSlope(floor: Floor, attic: Attic): Floor {
   return objects.every((o, i) => o === floor.objects[i]) ? floor : { ...floor, objects };
 }
 
-/** Lamps below a suspended ceiling. */
+/** Lamps and air valves sit at the suspended ceiling, not at the one hidden above it. */
 function belowPanels(floor: Floor): Floor {
   const height = ceilingOf(floor);
   const ceilings = floor.rooms
     .filter((r) => r.cove && hasFlatCeiling(atticOf(floor), r))
     .map((room) => ({ polygon: ceilingInset(room), bottom: height - room.cove!.drop }));
-  const objects = floor.objects.map((o) => {
-    if (!CEILING_LAMPS.includes(o.catalogId)) return o;
+  const objects = floor.objects.map((o): HungObject => {
+    if (!CEILING_MOUNTED.includes(o.catalogId)) return o;
     const c = ceilings.find((p) => pointInPolygon(o.position, p.polygon));
     if (!c) return o;
-    const h = objectItem(o).height * o.scale.z;
-    // The pendant cable can pass through the panel, so the shade stays at the planned height.
-    if (o.catalogId === 'pendant-lamp' && o.elevation + 30 * o.scale.z < c.bottom) return o;
-    const elevation = Math.max(0, Math.min(o.elevation, c.bottom - h));
-    return elevation === o.elevation ? o : { ...o, elevation };
+    const over = (o.elevation - c.bottom) / o.scale.z + objectItem(o).height;
+    if (over <= 0) return o;
+    const shorterCord = PENDANT_LAMPS.includes(o.catalogId) ? Math.min(over, SPARE_CORD) : 0;
+    const elevation = Math.max(0, o.elevation - (over - shorterCord) * o.scale.z);
+    return { ...o, elevation, ...(shorterCord ? { shorterCord } : {}) };
   });
   return { ...floor, objects };
 }

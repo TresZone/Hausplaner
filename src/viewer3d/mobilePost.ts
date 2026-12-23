@@ -175,6 +175,8 @@ export class MobilePost {
   });
   private readonly quad = new FullScreenQuad(this.screenEffect);
   private held?: FullScreenQuad;
+  /** The held picture with the moving parts. Its own one, so a first step does not have to resize `moving`. */
+  private front?: THREE.WebGLRenderTarget;
   private occlusion = false;
   private readonly detail = { value: 0.22 };
   private readonly withAccents = { value: false };
@@ -282,13 +284,10 @@ export class MobilePost {
 
   /** The held picture with `parts` in front, in full resolution: costs next to nothing, however large the house is. */
   renderParts(parts: readonly THREE.Object3D[]) {
-    const { renderer: r, scene, camera, moving, still } = this;
+    const { renderer: r, scene, camera, still } = this;
     const { autoClear } = r, { background } = scene, { mask } = camera.layers, prev = r.getRenderTarget();
-    if (moving.samples) {
-      moving.dispose();
-      moving.samples = 0;
-    }
-    moving.setSize(still.width, still.height);
+    const front = (this.front ??= sceneTarget());
+    front.setSize(still.width, still.height);
     this.held ??= new FullScreenQuad(restore());
     const { uniforms } = this.held.material as THREE.ShaderMaterial;
     uniforms['hdr']!.value = still.texture;
@@ -299,20 +298,26 @@ export class MobilePost {
     });
     for (const part of parts) part.traverse((object) => object.layers.enable(PARTS_LAYER));
     try {
-      r.setRenderTarget(moving);
+      r.setRenderTarget(front);
       this.held.render(r);
       r.autoClear = false;
       scene.background = null;
       camera.layers.set(PARTS_LAYER);
       r.render(scene, camera);
       r.autoClear = autoClear;
-      this.finish(moving);
+      this.finish(front);
     } finally {
       r.autoClear = autoClear;
       scene.background = background;
       camera.layers.mask = mask;
       r.setRenderTarget(prev);
     }
+  }
+
+  /** The held picture is no longer needed: its memory comes back. */
+  release() {
+    this.front?.dispose();
+    this.front = undefined;
   }
 
   private drawScene(sceneTarget: THREE.WebGLRenderTarget, prev: THREE.WebGLRenderTarget | null) {
@@ -353,6 +358,7 @@ export class MobilePost {
   dispose() {
     this.still.dispose();
     this.moving.dispose();
+    this.release();
     this.effects.dispose();
     this.screenEffect.dispose();
     this.quad.dispose();
