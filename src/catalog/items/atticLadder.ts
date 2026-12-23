@@ -55,7 +55,7 @@ function ladderParts({ width, depth, height, folded }: FitSize): Part[] {
   const parts: Part[] = [
     ...[-1, 1].map((side) => box(side * (width - frame) / 2, 0, height - 1.6, frame, depth, 1.6, C.white)),
     ...[-1, 1].map((side) => box(0, side * (depth - frame) / 2, height - 1.6, width - 2 * frame, frame, 1.6, C.white)),
-    board(0, clear, frame + 0.5, depth - frame - 0.5, -LID, 0, C.white, [lid]),
+    board(0, clear, frame + 1.9, depth - frame - 0.5, -LID, 0, C.white, [lid]),
     { ...board(0, 10, depth - 16, depth - 14, -LID - 1.2, -LID, C.metal, [lid]), hideInPlan: true },
   ];
   // Rails and treads of the three sections; the treads are level when the ladder stands open

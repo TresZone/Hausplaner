@@ -21,7 +21,9 @@ const CATEGORY_NOTES: Partial<Record<CategoryId, string>> = {
   garage:
     'Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür im Design `garage`. Autos und Fahrräder zeigen mit der Front nach +y (bei `rotation: 0` nach unten im Plan).',
   stairs:
-    'Eine ausklappbare **Dachbodentreppe** ist keine Treppe ins nächste Geschoss, sondern ein Gegenstand: `attic-ladder` (Kategorie Technik & Haushalt).',
+    'Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, sondern auf den Dachboden unter dem Dach. Sie gehört unter die flache Decke des obersten Geschosses, siehe Abschnitt 7.',
+  roof:
+    'Dachfenster und Gauben liegen in der Dachschräge des obersten Geschosses (ab Format 20). B × T ist die Fläche im Plan, die Höhe ergibt sich aus der Schräge. Wie man sie setzt, steht in Abschnitt 7.',
 };
 
 const CATEGORY_TITLES: Partial<Record<CategoryId, string>> = { placeholder: 'Platzhalter (`placeholder`, ab Format 7)' };

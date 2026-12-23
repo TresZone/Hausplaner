@@ -1,4 +1,5 @@
-import type { Project } from '../model/types';
+import { isRoofElement } from '../model/attic';
+import type { Project, Roof } from '../model/types';
 import { type ExportFile, safeFileName } from './download';
 import { type ParsedProject, parseProjectWithReport, serializeProject } from './projectJson';
 
@@ -10,13 +11,17 @@ export function projectFile(project: Project): ExportFile {
   return { blob, name: `${safeFileName(project.name)}${FILE_EXTENSION}` };
 }
 
+/** The roof on top of full-height walls, as releases before the attic floors know it. */
+const plainRoof = ({ knee: _knee, open: _open, ...roof }: Roof): Roof => roof;
+
 /** Export a copy for the previous release without changing the open design. */
 export function projectFileV17(project: Project): ExportFile {
   const { designs: _designs, ...legacy } = project;
-  const floors = project.floors.map((floor) => ({
+  const floors = project.floors.map(({ roof, ...floor }) => ({
     ...floor,
+    ...(roof ? { roof: plainRoof(roof) } : {}),
     rooms: floor.rooms.map(({ cove: _cove, ...room }) => room),
-    objects: floor.objects.map(({ design: _design, indirect: _indirect, ...object }) => object),
+    objects: floor.objects.filter((object) => !isRoofElement(object)).map(({ design: _design, indirect: _indirect, ...object }) => object),
   }));
   const blob = new Blob([JSON.stringify({ format: 'hausplaner', ...legacy, floors, version: 17 }, null, 2)], {
     type: 'application/json',

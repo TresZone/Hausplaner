@@ -1,5 +1,5 @@
 import { objectItem } from '../catalog/objectItem';
-import { objectCorners, objectSize } from '../catalog/placement';
+import { objectSize } from '../catalog/placement';
 import type { RoofElementKind } from '../catalog/types';
 import { clipToHalfPlane, pointInPolygon, polygonArea, polygonCentroid, subtractConvexAll } from '../utils/geometry';
 import { type Vec2, add, rotate, scale } from '../utils/vec2';
@@ -522,6 +522,3 @@ export function heightLines(attic: Attic, polygon: readonly Vec2[], height: numb
   }
   return lines;
 }
-
-/** Footprints of the roof windows and dormers of a floor, for everything that has to keep clear of them (plan cm). */
-export const roofElementFootprints = (floor: Floor): Vec2[][] => floor.objects.filter(isRoofElement).map((object) => [...objectCorners(object)]);

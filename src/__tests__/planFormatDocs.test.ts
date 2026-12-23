@@ -163,7 +163,7 @@ describe('example files for other AI assistants', () => {
     ]) {
       expect(houseExample, field).toContain(`"${field}"`);
     }
-    for (const value of ['garage', 'lift-slide', 'sliding', 'entrance', 'placeholder', 'kitchen-corner-carousel']) expect(houseExample, value).toContain(`"${value}"`);
+    for (const value of ['roof-window', 'dormer-gable', 'attic-ladder', 'garage', 'lift-slide', 'sliding', 'entrance', 'placeholder', 'kitchen-corner-carousel']) expect(houseExample, value).toContain(`"${value}"`);
   });
 });
 

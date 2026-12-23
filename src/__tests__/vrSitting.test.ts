@@ -243,6 +243,8 @@ describe('sitting down in VR without crouching', () => {
       'Trigger: Fenster schließen',
       'Trigger: Tisch zuklappen',
       'Trigger: Tisch aufklappen',
+      'Trigger: Dachbodentreppe zuklappen',
+      'Trigger: Dachbodentreppe ausklappen',
       'Trigger: hinsetzen',
       'Trigger: aufstehen',
     ]);

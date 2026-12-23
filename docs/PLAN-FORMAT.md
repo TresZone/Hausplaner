@@ -11,7 +11,7 @@ Diese Seite beschreibt das Dateiformat des Hausplaners so, dass **Claude oder ei
 Dazugehörige Dateien:
 
 - [`beispiel-plan.hausplan.json`](beispiel-plan.hausplan.json) – kleines, vollständiges Beispiel (ein Geschoss, zwei Räume, Türen, Fenster, Möbel, gespiegeltes Ecksofa, Platzhalter, Dach, Terrasse)
-- [`beispiel-haus-komplett.hausplan.json`](beispiel-haus-komplett.hausplan.json) – großes Beispiel mit fast allen Funktionen: zwei Geschosse mit Treppe nach Maß, Garage mit eigenem Dach, Küche über Eck mit Design und Licht, Bad, Ankleide über Eck, Solarmodule, Garten und Gelände
+- [`beispiel-haus-komplett.hausplan.json`](beispiel-haus-komplett.hausplan.json) – großes Beispiel mit fast allen Funktionen: zwei Geschosse und Dachgeschoss mit Schrägen, Gaube, Dachfenstern und Dachbodentreppe, Treppen nach Maß, Garage mit eigenem Dach, Küche über Eck mit Design und Licht, Bad, Ankleide über Eck, Solarmodule, Garten und Gelände
 - [`plan-format.schema.json`](plan-format.schema.json) – JSON-Schema zum Prüfen
 
 **Welche Fassung lesen?** Diese Seite gibt es für die Hauptversion und für die Testversion (Beta). Die Beta kann ein neueres Format haben. Nimm die Fassung, die zu deiner App passt:
@@ -34,6 +34,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | Licht unter Schränken, am Sockel, hinter Spiegel und Fernseher, an Treppenstufen | `indirect` | 6 |
 | Treppen nach Maß mit Geländer | `stair`, `railing` | 6 |
 | Dach, Dächer von Anbauten, Solarmodule | `roof`, `annexRoofs`, `solar` | 7 |
+| Dachgeschoss mit Schrägen: Kniestock, offen bis zum First, Dachfenster, Gauben, Dachbodentreppe | `knee`, `open`, `objects` | 7 |
 | Garten, Straße, Nachbarhäuser, Hang, Grundstück | `site` | 8 |
 
 **Nicht in der Datei:** Uhrzeit, Datum und Sonnenstand, Lampen an oder aus, Detailgrad, Kamera und ob eine Tür gerade offen steht. Das stellt man in der App ein. Raumflächen, Decken, Treppenlöcher, durchgehende Arbeitsplatten und die Zahl der Solarmodule berechnet die App selbst.
@@ -47,7 +48,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 19` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 20` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -56,7 +57,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 19,
+  "version": 20,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -147,7 +148,7 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
 - `mirrored: true` (ab Format 7) – Möbel links/rechts gespiegelt. Beispiel Ecksofa (`corner-sofa`): bei `rotation: 0` liegt die lange Liegefläche (Récamiere) **rechts**, mit `mirrored: true` **links**. Gilt für alle Möbel.
 - Lampen haben optional `brightness` (0 … 3, 1 = normal).
 - `openSides` (ab Format 16) – nur bei offenen Regalen und Kleiderschränken (in Abschnitt 10 mit „Seitenwände weglassbar“ markiert): `"left"`, `"right"` oder `"both"` lässt die Seitenwand links, rechts oder beide weg (von vorne gesehen). So gehen die Böden in einer Ecke ohne Doppelwand ins Eckregal (`shelf-corner`) oder den Eck-Kleiderschrank (`wardrobe-open-corner`) über. Beim Eckteil ist „links“ das vordere Ende des linken Schenkels, „rechts“ das Ende des hinteren Schenkels.
-- `folded` (ab Format 17) – nur beim Klapptisch (`wall-table`, in Abschnitt 10 mit „auf- und zuklappbar“ markiert): `true` heißt zugeklappt, fehlt es, ist er aufgeklappt. Beim Begehen und in VR lässt er sich zusätzlich zum Ausprobieren auf- und zuklappen, das ändert die Datei nicht. Die frühere Id `wall-table-folded` wird beim Öffnen zu `wall-table` mit `"folded": true`.
+- `folded` (ab Format 17) – nur bei klappbaren Objekten (in Abschnitt 10 mit „auf- und zuklappbar“ markiert): beim Klapptisch (`wall-table`) und ab Format 20 bei der Dachbodentreppe (`attic-ladder`, Abschnitt 7). `true` heißt zugeklappt, fehlt es, ist das Objekt aufgeklappt. Beim Begehen und in VR lässt es sich zusätzlich zum Ausprobieren auf- und zuklappen, das ändert die Datei nicht. Die frühere Id `wall-table-folded` wird beim Öffnen zu `wall-table` mit `"folded": true`.
 
 ### Möbel richtig stellen
 
@@ -348,6 +349,45 @@ So baut die App das Dach:
 ```
 
 Beim Pultdach an der Hauswand gehört die hohe Seite ans Haus: First parallel zur Hauswand; `flipped`, wenn das Haus rechts bzw. unten vom Anbau steht.
+
+### Dachgeschoss mit Schrägen (ab Format 20)
+
+Ohne weitere Angaben sitzt das Dach oben auf den Wänden: Die Räume haben überall die volle Höhe und eine flache Decke. Für ein echtes Dachgeschoss bekommt das Dach des **obersten** Geschosses (Satteldach oder Pultdach ab 10° Neigung) diese Felder:
+
+```json
+"roof": { "kind": "gable", "pitch": 42, "overhang": 50, "ridge": "x", "knee": 100 }
+```
+
+- `knee`: Höhe des **Kniestocks** in cm (0–400): so hoch ist die Außenwand innen, bevor die Schräge beginnt. Bei `0` beginnt sie so tief wie möglich, nämlich außen an der Wand auf Höhe des Fußbodens (innen bleiben je nach Wanddicke und Neigung etwa 20–35 cm). Üblich sind 50–120. Fehlt der Wert, beginnt das Dach erst über den Wänden (volle Raumhöhe).
+- `open`: `true` = keine flache Decke, die Räume sind **offen bis zum First**. Fehlt der Wert, gibt es in Höhe der Wände (`height` der Wände, z. B. 250) eine flache Decke; ist der First hoch genug, liegt darüber ein Dachboden.
+
+So wird es richtig:
+- Die **Wände bleiben ganz normal** mit der vollen lichten Höhe (`height`, z. B. 250) in der Datei, auch an der Traufe. Die App schneidet sie, Innenwände und Decken selbst an der Schräge ab. Keine niedrigen Wände für den Kniestock zeichnen.
+- Die niedrigen Seiten liegen quer zum First: Bei `ridge: "x"` beginnen die Schrägen an der oberen und unteren Außenwand, die Giebel sind links und rechts. Bei `ridge: "y"` umgekehrt.
+- Höhe unter der Schräge = `knee` + Abstand zur Innenseite der Außenwand × tan(`pitch`). Beispiel: Kniestock 100, 42°: nach 111 cm sind 2 m erreicht. Hohe Möbel und Türen dorthin stellen, wo die Höhe reicht; Betten, Schreibtische und Sideboards passen unter die Schräge.
+- Fenster in der Traufwand passen nur unter den Kniestock und werden sonst niedriger gebaut oder weggelassen. Dafür gibt es Dachfenster und Gauben; in den Giebelwänden sind normale Fenster möglich.
+- **Wohnfläche:** Unter 1 m Höhe zählt nichts, zwischen 1 m und 2 m die Hälfte. Das rechnet die App selbst.
+
+**Dachfenster und Gauben** sind Objekte (`objects`) des obersten Geschosses, Kategorie „Dach“:
+
+| `catalogId` | Was | Grundmaß B × T im Plan | Größe über `scale` |
+|---|---|---|---|
+| `roof-window` | Dachfenster | 78 × 118 | Breite 45–200. Tiefe im Plan = Fensterlänge × cos(`pitch`), Länge 55–300 |
+| `dormer-gable` | Giebelgaube (kleines Satteldach) | 200 × 200 | Breite ab 110, Tiefe bis 800 |
+| `dormer-shed` | Schleppgaube (flach geneigtes Dach) | 260 × 200 | wie oben |
+| `dormer-flat` | Flachdachgaube | 260 × 200 | wie oben |
+
+```json
+{ "id": "object_dachfenster", "catalogId": "roof-window", "position": { "x": 250, "y": 190 }, "rotation": 180, "scale": { "x": 1, "y": 0.74, "z": 1 } },
+{ "id": "object_gaube", "catalogId": "dormer-gable", "position": { "x": 480, "y": 590 }, "rotation": 0, "scale": { "x": 1, "y": 1, "z": 1 } }
+```
+
+- `position` ist die Mitte der Fläche, die Fenster oder Gaube **von oben gesehen** auf der Dachschräge bedeckt. Die Vorderseite zeigt zur Traufe hinunter: `rotation` 0 auf der unteren Dachhälfte, 180 auf der oberen, 90 auf der linken, 270 auf der rechten.
+- `elevation` und `scale.z` weglassen, die Höhe ergibt sich aus der Schräge. Unterkante eines Dachfensters = Höhe der Schräge an der vorderen Kante, Oberkante an der hinteren Kante. Üblich: Oberkante um 200–215 cm.
+- Bei einer Gaube ist die vordere Kante die Fensterfront; sie reicht höchstens bis zur Außenwand. Das Gaubendach beginnt dort, wo die Schräge an der hinteren Kante steht. Das Fenster in der Front entsteht von selbst.
+- Dreht oder ragt etwas falsch (über den First, über die Außenwand, quer zur flachen Decke), rückt die App es beim Öffnen auf der Dachfläche zurecht. Wo ein Dachfenster oder eine Gaube liegt, setzt sie keine Solarmodule.
+
+**Dachbodentreppe** (`attic-ladder`, Kategorie Treppen): eine Klappe in der Decke mit einer dreiteiligen Klappleiter. Sie steht als Objekt in dem Geschoss, **aus dem** man hinaufsteigt, unter der flachen Decke (nicht bei `open: true`). Mit ihr ist der Dachboden über dem obersten Geschoss begehbar, wenn unter dem First mindestens 110 cm frei sind. Grundfläche 70 × 150 ist die Luke; die Leiter steigt von der Vorderseite (+y) nach hinten (−y), oben tritt man an der hinteren Kante aus, am besten zur Hausmitte hin, wo der Dachboden am höchsten ist. Die Höhe folgt der Decke (`scale.z` weglassen). `"folded": true` = zugeklappt (üblich), fehlt es, ist sie ausgeklappt. Beim Begehen klappt man sie per Klick oder Tippen auf und zu.
 
 ## 8. Garten (`site.areas`)
 
@@ -601,7 +641,6 @@ Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etw
 | `robot-vacuum` | Saugroboter mit Station | 38 × 50 × 42 |  | `appliance` |  |
 | `drying-rack` | Wäscheständer | 180 × 58 × 100 |  | `body` `textile` `trim` |  |
 | `dryer` | Wäschetrockner | 60 × 62 × 85 |  | `trim` `appliance` |  |
-| `attic-ladder` | Dachbodentreppe (ausgeklappt) | 70 × 150 × 250 | Bodentreppe, Speichertreppe, Klapptreppe, Treppe, Dachboden, Leiter, Bodenluke | `body` |  |
 | `rack-19` | 19-Zoll-Netzwerkschrank, 12 HE | 60 × 60 × 64 (Höhe über Boden 120) |  | `trim` |  |
 
 ### Garten & Außen (`outdoor`)
@@ -652,7 +691,7 @@ Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür
 
 ### Treppen (`stairs`)
 
-Eine ausklappbare **Dachbodentreppe** ist keine Treppe ins nächste Geschoss, sondern ein Gegenstand: `attic-ladder` (Kategorie Technik & Haushalt).
+Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, sondern auf den Dachboden unter dem Dach. Sie gehört unter die flache Decke des obersten Geschosses, siehe Abschnitt 7.
 
 | catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
 |---|---|---|---|---|---|
@@ -661,6 +700,18 @@ Eine ausklappbare **Dachbodentreppe** ist keine Treppe ins nächste Geschoss, so
 | `stair-l-right` | L-Treppe, nach rechts | 275 × 275 × 275 |  |  | `step` |
 | `stair-spiral` | Wendeltreppe | 170 × 170 × 275 |  |  | `step` |
 | `stair-custom` | Treppe nach Maß (mit Podest) (ab Format 7) | aus `stair` berechnet, siehe Abschnitt 6 |  |  | `step` |
+| `attic-ladder` | Dachbodentreppe | 70 × 150 × 250 | Bodentreppe, Speichertreppe, Klapptreppe, Treppe, Dachboden, Leiter, Bodenluke; auf- und zuklappbar (`folded`) |  |  |
+
+### Dachfenster & Gauben (`roof`)
+
+Dachfenster und Gauben liegen in der Dachschräge des obersten Geschosses (ab Format 20). B × T ist die Fläche im Plan, die Höhe ergibt sich aus der Schräge. Wie man sie setzt, steht in Abschnitt 7.
+
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `roof-window` | Dachfenster | 78 × 118 × 10 | Dachflächenfenster, Velux, Fenster, Dachschräge, Dach, Oberlicht |  |  |
+| `dormer-gable` | Giebelgaube | 200 × 200 × 100 | Gaube, Dachgaube, Satteldachgaube, Spitzgaube, Dach |  |  |
+| `dormer-shed` | Schleppgaube | 260 × 200 × 100 | Gaube, Dachgaube, Schleppdachgaube, Dach |  |  |
+| `dormer-flat` | Flachdachgaube | 260 × 200 × 100 | Gaube, Dachgaube, Kastengaube, Dach |  |  |
 
 ### Platzhalter (`placeholder`, ab Format 7)
 
@@ -684,7 +735,7 @@ Ein Garagentor, das nach außen statt in die Garage fahren würde (`swingFlipped
 
 **Ohne Meldung ignoriert** werden unbekannte Feldnamen und Werte, die es nicht gibt (z. B. ein erfundener `doorStyle`, eine `design`-Oberfläche an der falschen Stelle oder `indirect` ohne `power`). Deshalb Werte immer genau aus dieser Seite übernehmen und die Datei am besten mit dem [Schema](plan-format.schema.json) prüfen.
 
-**Ältere App.** Meldet die App „Die Datei stammt aus einer neueren Programmversion“, kennt sie dieses Format noch nicht. Dann in der App, aus der die Datei stammt, **Exportieren → Projektdatei → Kopie für die Hauptversion** wählen. Diese Kopie hat Format 17, ohne `design`, `designs`, `indirect` und `cove`. Neuere Möbel erscheinen in der älteren App als graue Kästen.
+**Ältere App.** Meldet die App „Die Datei stammt aus einer neueren Programmversion“, kennt sie dieses Format noch nicht. Dann in der App, aus der die Datei stammt, **Exportieren → Projektdatei → Kopie für die Hauptversion** wählen. Diese Kopie hat Format 17, ohne `design`, `designs`, `indirect` und `cove`, ohne Dachschrägen (`knee`, `open`), Dachfenster und Gauben. Neuere Möbel erscheinen in der älteren App als graue Kästen.
 
 Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateien (kein JSON, keine Stockwerke, neuere Formatversion) werden mit einer verständlichen Meldung abgelehnt – der aktuelle Plan bleibt dann unverändert.
 
@@ -695,10 +746,10 @@ Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateie
 3. Geschosshöhe = Fußboden bis Fußboden (z. B. 280), Wandhöhe = lichte Raumhöhe (z. B. 255).
 4. Türen/Fenster: `offset` = Abstand vom `start` der Wand bis zur **Mitte** der Öffnung. Öffnungsrichtung mit `swingFlipped` nach der Regel in Abschnitt 4 bestimmen. **Garagentor: `swingFlipped` weglassen.** Schiebetüren sind Türen mit `doorStyle: "sliding"` (innen) oder `"lift-slide"` (zur Terrasse), keine Fenster.
 5. Räume benennen (`rooms` mit grobem Polygon im Raum).
-6. Möbel nur mit Ids aus dem Katalog; Vorderseite zeigt bei `rotation: 0` nach unten. Seitenverkehrte Möbel (z. B. Ecksofa) mit `mirrored: true`. **Vor jedem Platzhalter den ganzen Katalog durchsuchen** (Namen und „Auch gesucht als“, alle Kategorien; z. B. Dachbodentreppe = `attic-ladder` unter Technik & Haushalt). Nur was es wirklich nicht gibt als **Platzhalter** (`placeholder` mit `label`), nicht als verzerrtes Möbel.
+6. Möbel nur mit Ids aus dem Katalog; Vorderseite zeigt bei `rotation: 0` nach unten. Seitenverkehrte Möbel (z. B. Ecksofa) mit `mirrored: true`. **Vor jedem Platzhalter den ganzen Katalog durchsuchen** (Namen und „Auch gesucht als“, alle Kategorien; z. B. Dachbodentreppe = `attic-ladder` unter Treppen). Nur was es wirklich nicht gibt als **Platzhalter** (`placeholder` mit `label`), nicht als verzerrtes Möbel.
    Jedes Möbel an der Wand mit der Formel aus Abschnitt 6 rechnen (`Wanddicke/2 + Tiefe/2`) und die `rotation` nach der Tabelle dort wählen. Türen, Laufwege und Fenster frei halten.
 7. Treppen aus echten Plänen als **`stair-custom`** mit den Maßen aus dem Plan (Laufbreite, Steigungen, Auftritt, Podest), **ohne `scale`**. Grundfläche mit den Formeln aus Abschnitt 6 nachrechnen und mit dem Treppenhaus im Plan vergleichen. Treppe im unteren Geschoss, unterste Stufe vorne (+y bei `rotation: 0`). Das Loch im oberen Geschoss und sein Geländer entstehen von selbst, keine eigenen Geländer-Möbel dafür setzen.
-8. Mehrere Geschosse: `elevation` stapeln, Dach nur beim obersten. Eingeschossige Anbauten bekommen ihr Flachdach automatisch.
+8. Mehrere Geschosse: `elevation` stapeln, Dach nur beim obersten. Eingeschossige Anbauten bekommen ihr Flachdach automatisch. **Dachgeschoss mit Schrägen:** `knee` am Dach setzen, Wände trotzdem mit voller Höhe eintragen, Dachfenster und Gauben als Objekte (Abschnitt 7).
 9. Farben und Stil gewünscht? Wände und Böden über Abschnitt 9, Möbel über `design` und `indirect` (Abschnitt 6). Nur Felder verwenden, die in Abschnitt 10 beim Möbel stehen.
 10. Komplette Datei in **einem** JSON-Codeblock ausgeben.
 11. **Eine vorhandene Datei überarbeiten?** Nicht nur die neuen Teile ergänzen, sondern die ganze Datei noch einmal gegen diese Checkliste prüfen. Alte Fehler (z. B. `swingFlipped` am Garagentor, doppelte Wände, gestreckte Möbel) bleiben sonst einfach stehen.

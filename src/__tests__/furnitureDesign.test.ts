@@ -55,7 +55,7 @@ describe('Design & Farben', () => {
   });
   it('exposes working controls for every kitchen unit and furniture category in all five collections', () => {
     for (const c of CATALOG) {
-      if (c.stair || c.category === 'placeholder' || ['tree', 'shrub', 'hedge', 'hedge-low'].includes(c.id)) continue;
+      if (c.stair || c.roofElement || c.category === 'placeholder' || ['tree', 'shrub', 'hedge', 'hedge-low'].includes(c.id)) continue;
       const zones = availableZones(c);
       expect(zones.length, c.id).toBeGreaterThan(0);
       for (const style of Object.keys(collections) as FurnitureStyle[]) {

@@ -27,9 +27,10 @@ describe('new furniture (package 4)', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(CATEGORIES.map((category) => category.id)).toContain('utility');
     const utility = itemsInCategory('utility').map((item) => item.id);
-    for (const id of ['inverter', 'home-battery', 'meter-cabinet', 'heat-pump', 'robot-vacuum', 'drying-rack', 'attic-ladder']) {
+    for (const id of ['inverter', 'home-battery', 'meter-cabinet', 'heat-pump', 'robot-vacuum', 'drying-rack']) {
       expect(utility).toContain(id);
     }
+    expect(itemsInCategory('stairs').map((item) => item.id)).toContain('attic-ladder');
     for (const id of ['fridge-side-by-side', 'cooktop-induction', 'cooktop-downdraft', 'kitchen-island-flush', 'wall-cabinet-glass']) {
       expect(findCatalogItem(id).category).toBe('kitchen');
     }

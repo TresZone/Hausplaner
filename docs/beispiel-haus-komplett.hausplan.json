@@ -1,6 +1,6 @@
 {
   "format": "hausplaner",
-  "version": 19,
+  "version": 20,
   "id": "project_beispiel_haus",
   "name": "Beispiel: Haus mit Garage",
   "mode": "offline",
@@ -163,9 +163,49 @@
         {"id": "object_og_ceiling_lamp_3", "catalogId": "ceiling-lamp", "position": {"x": 1235, "y": 400}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_og_bookshelf", "catalogId": "bookshelf", "position": {"x": 435.75, "y": 420}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "oak"}},
         {"id": "object_og_ceiling_lamp_4", "catalogId": "ceiling-lamp", "position": {"x": 700, "y": 700}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
-        {"id": "object_og_plant_large", "catalogId": "plant-large", "position": {"x": 1030, "y": 740}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}}
+        {"id": "object_og_plant_large", "catalogId": "plant-large", "position": {"x": 1030, "y": 740}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_treppe", "catalogId": "stair-custom", "position": {"x": 676.25, "y": 454.75}, "elevation": 0, "rotation": 0, "railing": "glass", "stair": {"shape": "u", "turn": "left", "width": 90, "risers": 16, "tread": 26, "landingAfter": 7, "landingDepth": 90, "gap": 10, "construction": "open"}}
+      ]
+    },
+    {
+      "id": "floor_dg",
+      "name": "Dachgeschoss",
+      "elevation": 560,
+      "height": 270,
+      "walls": [
+        {"id": "wall_dg_oben", "start": {"x": 400, "y": 0}, "end": {"x": 1400, "y": 0}, "thickness": 36.5, "height": 245, "materialRightId": "plaster-white"},
+        {"id": "wall_dg_rechts", "start": {"x": 1400, "y": 0}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 245},
+        {"id": "wall_dg_unten", "start": {"x": 400, "y": 800}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 245, "materialLeftId": "plaster-white"},
+        {"id": "wall_dg_links", "start": {"x": 400, "y": 0}, "end": {"x": 400, "y": 800}, "thickness": 36.5, "height": 245, "materialLeftId": "plaster-white"},
+        {"id": "wall_dg_mitte", "start": {"x": 900, "y": 0}, "end": {"x": 900, "y": 800}, "thickness": 11.5, "height": 245}
       ],
-      "roof": {"kind": "gable", "pitch": 35, "overhang": 50, "ridge": "x", "materialId": "roof-tiles-anthracite", "solar": {"faces": ["b"], "module": {"length": 172, "width": 113, "watts": 430}, "portrait": true, "margin": 30}}
+      "openings": [
+        {"id": "door_dg_gast", "wallId": "wall_dg_mitte", "kind": "door", "offset": 470, "width": 88.5, "height": 201, "sillHeight": 0},
+        {"id": "window_dg_links", "wallId": "wall_dg_links", "kind": "window", "offset": 400, "width": 126, "height": 138.5, "sillHeight": 80, "frameOutside": "anthracite"},
+        {"id": "window_dg_rechts", "wallId": "wall_dg_rechts", "kind": "window", "offset": 400, "width": 126, "height": 138.5, "sillHeight": 80, "frameOutside": "anthracite"}
+      ],
+      "rooms": [
+        {"id": "room_dg_studio", "name": "Studio", "polygon": [{"x": 420, "y": 20}, {"x": 890, "y": 20}, {"x": 890, "y": 780}, {"x": 420, "y": 780}], "floorMaterialId": "oak-parquet"},
+        {"id": "room_dg_gast", "name": "Gast & Büro", "polygon": [{"x": 910, "y": 20}, {"x": 1380, "y": 20}, {"x": 1380, "y": 780}, {"x": 910, "y": 780}], "floorMaterialId": "oak-light"}
+      ],
+      "objects": [
+        {"id": "object_dg_dachfenster_1", "catalogId": "roof-window", "position": {"x": 560, "y": 109.9}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 0.7431, "z": 1}},
+        {"id": "object_dg_dachfenster_2", "catalogId": "roof-window", "position": {"x": 700, "y": 109.9}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 0.7431, "z": 1}},
+        {"id": "object_dg_dachfenster_3", "catalogId": "roof-window", "position": {"x": 620, "y": 690.1}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 0.7431, "z": 1}},
+        {"id": "object_dg_gaube", "catalogId": "dormer-gable", "position": {"x": 1150, "y": 694.57}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 0.9274, "z": 1}},
+        {"id": "object_dg_bodentreppe", "catalogId": "attic-ladder", "position": {"x": 835, "y": 330}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 0.98}, "folded": true},
+        {"id": "object_dg_sofa", "catalogId": "sofa-2", "position": {"x": 630, "y": 63.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_dg_rug", "catalogId": "rug", "position": {"x": 630, "y": 190}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_dg_sideboard", "catalogId": "sideboard", "position": {"x": 520, "y": 759.25}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "oak"}},
+        {"id": "object_dg_sessel", "catalogId": "armchair-fabric", "position": {"x": 790, "y": 700}, "elevation": 0, "rotation": 150, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_dg_lampe", "catalogId": "ceiling-lamp", "position": {"x": 500, "y": 250}, "elevation": 233, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_dg_schrank", "catalogId": "wardrobe", "position": {"x": 935.75, "y": 300}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_dg_bett", "catalogId": "single-bed", "position": {"x": 1279.25, "y": 95}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"textile": "linen", "accent": "petrol"}},
+        {"id": "object_dg_schreibtisch", "catalogId": "desk", "position": {"x": 1150, "y": 746}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"top": "oak"}},
+        {"id": "object_dg_stuhl", "catalogId": "office-chair", "position": {"x": 1150, "y": 690}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_dg_lampe_2", "catalogId": "ceiling-lamp", "position": {"x": 1150, "y": 400}, "elevation": 233, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}}
+      ],
+      "roof": {"kind": "gable", "pitch": 42, "overhang": 50, "ridge": "x", "knee": 90, "materialId": "roof-tiles-anthracite", "solar": {"faces": ["b"], "module": {"length": 172, "width": 113, "watts": 430}, "portrait": true, "margin": 30}}
     }
   ],
   "materials": [],

@@ -173,7 +173,7 @@ function AtticSettings({ services, roof, update }: { services: EditorServices; r
         <>
           <NumberField label="Kniestock" value={roof.knee ?? null} unit="cm" onCommit={(knee) => update({ knee: Math.min(knee, MAX_KNEE) })} />
           <InfoNote label="Was ist der Kniestock?">
-            So hoch ist die Außenwand innen, bevor die Schräge beginnt. 0 cm heißt: Die Schräge reicht bis zum Boden. Im Plan zeigen
+            So hoch ist die Außenwand innen, bevor die Schräge beginnt. Mit 0 cm beginnt sie so tief wie möglich: außen an der Wand auf Höhe des Bodens, innen je nach Wanddicke 20 bis 35 cm darüber. Im Plan zeigen
             gestrichelte Linien, wo der Raum 1 m und 2 m hoch ist. Als Wohnfläche zählt der Teil darunter gar nicht (unter 1 m) oder halb
             (1 bis 2 m).
           </InfoNote>
