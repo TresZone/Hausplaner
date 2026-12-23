@@ -11,7 +11,7 @@ import { createSampleProject } from '../model/sampleProject';
 import { MODEL_VERSION, STAIR_RAILING_STYLES } from '../model/types';
 import { DOOR_STYLES } from '../catalog/doors';
 import { STAIR_CONSTRUCTIONS } from '../catalog/stairs';
-import { withCatalogSection } from '../io/catalogDocs';
+import { withGeneratedSections } from '../io/catalogDocs';
 
 // Files in docs/ that a foreign tool (or a Claude chat) uses to write plans (read as plain text)
 import example from '../../docs/beispiel-plan.hausplan.json?raw';
@@ -49,7 +49,7 @@ describe('plan format for other tools (docs/PLAN-FORMAT.md)', () => {
   });
 
   it('keeps the catalog list in docs/PLAN-FORMAT.md exactly as the catalog (names, sizes, search words)', async () => {
-    const expected = withCatalogSection(formatDescription);
+    const expected = withGeneratedSections(formatDescription);
     // UPDATE_DOCS=1 npm test writes the current list into the file (no Node types in this project, hence the casts)
     const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
     if (env.UPDATE_DOCS === '1' && expected !== formatDescription) {

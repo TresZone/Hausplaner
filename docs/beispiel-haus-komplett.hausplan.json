@@ -1,0 +1,193 @@
+{
+  "format": "hausplaner",
+  "version": 19,
+  "id": "project_beispiel_haus",
+  "name": "Beispiel: Haus mit Garage",
+  "mode": "offline",
+  "designs": [
+    {"name": "Küche Tanne und Porzellan", "entries": [{"catalogId": "kitchen-base", "design": {"profile": "frame", "body": "pine", "top": "marble", "trim": "brass", "handles": "rail", "splash": "tile"}}, {"catalogId": "wall-cabinet", "design": {"profile": "frame", "upper": "pearl", "trim": "brass", "handles": "rail"}}]}
+  ],
+  "floors": [
+    {
+      "id": "floor_eg",
+      "name": "Erdgeschoss",
+      "elevation": 0,
+      "height": 280,
+      "walls": [
+        {"id": "wall_eg_oben", "start": {"x": 400, "y": 0}, "end": {"x": 1400, "y": 0}, "thickness": 36.5, "height": 255, "materialRightId": "plaster-white"},
+        {"id": "wall_eg_rechts", "start": {"x": 1400, "y": 0}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255},
+        {"id": "wall_eg_unten", "start": {"x": 400, "y": 800}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255, "materialLeftId": "plaster-white"},
+        {"id": "wall_eg_links", "start": {"x": 400, "y": 0}, "end": {"x": 400, "y": 800}, "thickness": 36.5, "height": 255},
+        {"id": "wall_eg_garage_oben", "start": {"x": 0, "y": 200}, "end": {"x": 400, "y": 200}, "thickness": 24, "height": 255},
+        {"id": "wall_eg_garage_links", "start": {"x": 0, "y": 200}, "end": {"x": 0, "y": 800}, "thickness": 24, "height": 255},
+        {"id": "wall_eg_garage_unten", "start": {"x": 0, "y": 800}, "end": {"x": 400, "y": 800}, "thickness": 24, "height": 255},
+        {"id": "wall_eg_mitte", "start": {"x": 780, "y": 0}, "end": {"x": 780, "y": 800}, "thickness": 17.5, "height": 255},
+        {"id": "wall_eg_wc", "start": {"x": 400, "y": 300}, "end": {"x": 780, "y": 300}, "thickness": 11.5, "height": 255}
+      ],
+      "openings": [
+        {"id": "door_eg_haustuer", "wallId": "wall_eg_unten", "kind": "door", "offset": 130, "width": 101, "height": 213.5, "sillHeight": 0, "swingFlipped": true, "hingeFlipped": true, "doorStyle": "entrance", "doorFinish": "anthracite"},
+        {"id": "door_eg_garagentor", "wallId": "wall_eg_garage_unten", "kind": "door", "offset": 200, "width": 250, "height": 212.5, "sillHeight": 0, "doorStyle": "garage", "doorFinish": "anthracite"},
+        {"id": "door_eg_garage", "wallId": "wall_eg_links", "kind": "door", "offset": 690, "width": 88.5, "height": 201, "sillHeight": 0, "doorStyle": "flat"},
+        {"id": "door_eg_wc", "wallId": "wall_eg_wc", "kind": "door", "offset": 100, "width": 76, "height": 201, "sillHeight": 0, "swingFlipped": true},
+        {"id": "door_eg_wohnen", "wallId": "wall_eg_mitte", "kind": "door", "offset": 690, "width": 88.5, "height": 201, "sillHeight": 0, "swingFlipped": true, "doorStyle": "sliding", "doorFinish": "oak"},
+        {"id": "door_eg_terrasse", "wallId": "wall_eg_rechts", "kind": "door", "offset": 460, "width": 240, "height": 215, "sillHeight": 0, "doorStyle": "lift-slide", "frameInside": "white", "frameOutside": "anthracite"},
+        {"id": "window_eg_wc", "wallId": "wall_eg_oben", "kind": "window", "offset": 80, "width": 76, "height": 101, "sillHeight": 115, "frameOutside": "anthracite"},
+        {"id": "window_eg_kueche", "wallId": "wall_eg_oben", "kind": "window", "offset": 525, "width": 101, "height": 101, "sillHeight": 115, "frameOutside": "anthracite"},
+        {"id": "window_eg_essen", "wallId": "wall_eg_rechts", "kind": "window", "offset": 190, "width": 151, "height": 138.5, "sillHeight": 90, "windowMode": "left", "frameOutside": "anthracite"},
+        {"id": "window_eg_wohnen", "wallId": "wall_eg_unten", "kind": "window", "offset": 690, "width": 201, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"},
+        {"id": "window_eg_panorama", "wallId": "wall_eg_unten", "kind": "window", "offset": 890, "width": 76, "height": 213.5, "sillHeight": 0, "windowMode": "fixed", "frameOutside": "anthracite"}
+      ],
+      "rooms": [
+        {"id": "room_eg_wohnen", "name": "Wohnen / Essen / Kochen", "polygon": [{"x": 790, "y": 20}, {"x": 1380, "y": 20}, {"x": 1380, "y": 780}, {"x": 790, "y": 780}], "floorMaterialId": "oak-herringbone", "cove": {"color": "#ffbc78", "power": 0.8, "drop": 13, "gap": 16}},
+        {"id": "room_eg_diele", "name": "Diele", "polygon": [{"x": 420, "y": 306}, {"x": 770, "y": 306}, {"x": 770, "y": 780}, {"x": 420, "y": 780}], "floorMaterialId": "tiles-grey"},
+        {"id": "room_eg_wc", "name": "Gäste-WC / Hauswirtschaft", "polygon": [{"x": 420, "y": 20}, {"x": 770, "y": 20}, {"x": 770, "y": 294}, {"x": 420, "y": 294}], "floorMaterialId": "tiles-sand"},
+        {"id": "room_eg_garage", "name": "Garage", "polygon": [{"x": 12, "y": 212}, {"x": 380, "y": 212}, {"x": 380, "y": 788}, {"x": 12, "y": 788}], "floorMaterialId": "concrete"}
+      ],
+      "objects": [
+        {"id": "object_eg_kitchen_corner_carousel", "catalogId": "kitchen-corner-carousel", "position": {"x": 833.75, "y": 63.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "body": "pine", "top": "marble", "trim": "brass", "handles": "rail", "splash": "tile"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.8}}},
+        {"id": "object_eg_kitchen_sink", "catalogId": "kitchen-sink", "position": {"x": 918.75, "y": 48.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "body": "pine", "top": "marble", "trim": "brass", "handles": "rail", "splash": "tile"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.8}}},
+        {"id": "object_eg_dishwasher", "catalogId": "dishwasher", "position": {"x": 988.75, "y": 48.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "body": "pine", "top": "marble", "trim": "brass", "handles": "rail", "splash": "tile"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.8}}},
+        {"id": "object_eg_cooktop_induction", "catalogId": "cooktop-induction", "position": {"x": 1058.75, "y": 48.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "body": "pine", "top": "marble", "trim": "brass", "handles": "rail", "splash": "tile"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.8}}},
+        {"id": "object_eg_tall_oven", "catalogId": "tall-oven", "position": {"x": 1128.75, "y": 48.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "body": "pine", "trim": "brass", "handles": "rail"}},
+        {"id": "object_eg_tall_fridge_cabinet", "catalogId": "tall-fridge-cabinet", "position": {"x": 1188.75, "y": 48.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "body": "pine", "trim": "brass", "handles": "rail"}},
+        {"id": "object_eg_kitchen_drawers", "catalogId": "kitchen-drawers", "position": {"x": 818.75, "y": 138.25}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "body": "pine", "top": "marble", "trim": "brass", "handles": "rail", "splash": "tile"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.8}}},
+        {"id": "object_eg_kitchen_base", "catalogId": "kitchen-base", "position": {"x": 818.75, "y": 198.25}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "body": "pine", "top": "marble", "trim": "brass", "handles": "rail", "splash": "tile"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.8}}},
+        {"id": "object_eg_wall_cabinet_corner", "catalogId": "wall-cabinet-corner", "position": {"x": 821.25, "y": 50.75}, "elevation": 145, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "upper": "pearl", "trim": "brass", "handles": "rail"}, "indirect": {"task": {"color": "#fff2dd", "power": 0.9}}},
+        {"id": "object_eg_wall_cabinet", "catalogId": "wall-cabinet", "position": {"x": 806.25, "y": 123.25}, "elevation": 145, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "upper": "pearl", "trim": "brass", "handles": "rail"}, "indirect": {"task": {"color": "#fff2dd", "power": 0.9}}},
+        {"id": "object_eg_wall_cabinet_glass", "catalogId": "wall-cabinet-glass", "position": {"x": 806.25, "y": 193.25}, "elevation": 145, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"upper": "pearl", "trim": "brass", "handles": "rail"}, "indirect": {"task": {"color": "#fff2dd", "power": 0.9}}},
+        {"id": "object_eg_range_hood", "catalogId": "range-hood", "position": {"x": 1058.75, "y": 43.25}, "elevation": 150, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"appliance": "black"}},
+        {"id": "object_eg_coffee_machine", "catalogId": "coffee-machine", "position": {"x": 818.75, "y": 193.25}, "elevation": 90, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_kitchen_island_flush", "catalogId": "kitchen-island-flush", "position": {"x": 1030, "y": 250}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"profile": "frame", "body": "pine", "top": "marble", "handles": "push"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.8}}},
+        {"id": "object_eg_bar_stool", "catalogId": "bar-stool", "position": {"x": 985, "y": 320}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"textile": "leather", "trim": "brass"}},
+        {"id": "object_eg_bar_stool_2", "catalogId": "bar-stool", "position": {"x": 1075, "y": 320}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"textile": "leather", "trim": "brass"}},
+        {"id": "object_eg_globe_brass", "catalogId": "globe-brass", "position": {"x": 985, "y": 250}, "elevation": 179, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "brightness": 0.8},
+        {"id": "object_eg_globe_brass_2", "catalogId": "globe-brass", "position": {"x": 1075, "y": 250}, "elevation": 179, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "brightness": 0.8},
+        {"id": "object_eg_fruit_bowl", "catalogId": "fruit-bowl", "position": {"x": 1030, "y": 250}, "elevation": 92, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_table_oval", "catalogId": "table-oval", "position": {"x": 1275, "y": 205}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_chair", "catalogId": "chair", "position": {"x": 1198, "y": 160}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "walnut", "textile": "petrol", "legs": "taper"}},
+        {"id": "object_eg_chair_2", "catalogId": "chair", "position": {"x": 1198, "y": 250}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "walnut", "textile": "petrol", "legs": "taper"}},
+        {"id": "object_eg_chair_3", "catalogId": "chair", "position": {"x": 1352, "y": 160}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "walnut", "textile": "petrol", "legs": "taper"}},
+        {"id": "object_eg_chair_4", "catalogId": "chair", "position": {"x": 1352, "y": 250}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "walnut", "textile": "petrol", "legs": "taper"}},
+        {"id": "object_eg_pendant_lamp", "catalogId": "pendant-lamp", "position": {"x": 1275, "y": 205}, "elevation": 165, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "brightness": 1.2},
+        {"id": "object_eg_eucalyptus_vase", "catalogId": "eucalyptus-vase", "position": {"x": 1275, "y": 205}, "elevation": 76, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_tv_board", "catalogId": "tv-board", "position": {"x": 811.25, "y": 450}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "walnut", "trim": "black"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.6}, "back": {"color": "#fff2dd", "power": 0.8}}},
+        {"id": "object_eg_corner_sofa", "catalogId": "corner-sofa", "position": {"x": 1130, "y": 500}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "mirrored": true, "design": {"textile": "boucle", "accent": "moss", "padding": "cloud"}},
+        {"id": "object_eg_rug", "catalogId": "rug", "position": {"x": 985, "y": 490}, "elevation": 0, "rotation": 90, "scale": {"x": 1.2, "y": 1.2, "z": 1}},
+        {"id": "object_eg_table_pair", "catalogId": "table-pair", "position": {"x": 955, "y": 480}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_fireplace_stove", "catalogId": "fireplace-stove", "position": {"x": 1335, "y": 759.25}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_floor_lamp", "catalogId": "floor-lamp", "position": {"x": 1060, "y": 710}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_plant_monstera", "catalogId": "plant-monstera", "position": {"x": 1325, "y": 650}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_ceiling_lamp", "catalogId": "ceiling-lamp", "position": {"x": 1000, "y": 620}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_treppe", "catalogId": "stair-custom", "position": {"x": 676.25, "y": 454.75}, "elevation": 0, "rotation": 0, "railing": "glass", "stair": {"shape": "u", "turn": "left", "width": 90, "risers": 16, "tread": 26, "landingAfter": 7, "landingDepth": 90, "gap": 10, "construction": "storage"}, "indirect": {"step": {"color": "#ffbc78", "power": 0.8}}},
+        {"id": "object_eg_einbauschrank", "catalogId": "placeholder", "position": {"x": 438.25, "y": 440}, "elevation": 0, "rotation": 270, "scale": {"x": 1.8, "y": 0.4, "z": 2.3}, "label": "Einbaugarderobe", "color": "#c9b79c"},
+        {"id": "object_eg_ceiling_lamp_2", "catalogId": "ceiling-lamp", "position": {"x": 530, "y": 640}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_toilet_wall", "catalogId": "toilet-wall", "position": {"x": 447.25, "y": 130}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_washbasin_vanity", "catalogId": "washbasin-vanity", "position": {"x": 600, "y": 42.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"style": "nordic"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.7}}},
+        {"id": "object_eg_mirror_round", "catalogId": "mirror-round", "position": {"x": 600, "y": 20.25}, "elevation": 120, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"trim": "black"}, "indirect": {"back": {"color": "#fff2dd", "power": 0.8}}},
+        {"id": "object_eg_washing_machine", "catalogId": "washing-machine", "position": {"x": 741.25, "y": 60}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_dryer", "catalogId": "dryer", "position": {"x": 740.25, "y": 60}, "elevation": 85, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_heat_pump_indoor", "catalogId": "heat-pump-indoor", "position": {"x": 736.25, "y": 240}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_ceiling_lamp_3", "catalogId": "ceiling-lamp", "position": {"x": 590, "y": 150}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_car_estate", "catalogId": "car-estate", "position": {"x": 165, "y": 500}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "#304862"}},
+        {"id": "object_eg_inverter", "catalogId": "inverter", "position": {"x": 80, "y": 222}, "elevation": 114, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_home_battery", "catalogId": "home-battery", "position": {"x": 180, "y": 225}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_wallbox", "catalogId": "wallbox", "position": {"x": 374.75, "y": 560}, "elevation": 100, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_wall_table", "catalogId": "wall-table", "position": {"x": 42, "y": 350}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "folded": true},
+        {"id": "object_eg_shelf_open", "catalogId": "shelf-open", "position": {"x": 364.25, "y": 300}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "openSides": "both"},
+        {"id": "object_eg_ceiling_lamp_4", "catalogId": "ceiling-lamp", "position": {"x": 190, "y": 500}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_garden_lounge", "catalogId": "garden-lounge", "position": {"x": 1560, "y": 400}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_parasol", "catalogId": "parasol", "position": {"x": 1600, "y": 620}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_hedge", "catalogId": "hedge", "position": {"x": 1900, "y": 200}, "elevation": 0, "rotation": 90, "scale": {"x": 4, "y": 1, "z": 1}},
+        {"id": "object_eg_tree", "catalogId": "tree", "position": {"x": 1750, "y": 1000}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_tree_2", "catalogId": "tree", "position": {"x": 200, "y": -250}, "elevation": 0, "rotation": 0, "scale": {"x": 0.8, "y": 0.8, "z": 0.8}},
+        {"id": "object_eg_heat_pump", "catalogId": "heat-pump", "position": {"x": 600, "y": -60}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_shrub", "catalogId": "shrub", "position": {"x": 1000, "y": -120}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}}
+      ],
+      "annexRoofs": [
+        {"at": {"x": 200, "y": 500}, "kind": "shed", "pitch": 8, "overhang": 30, "ridge": "y", "flipped": true, "materialId": "roof-metal"}
+      ]
+    },
+    {
+      "id": "floor_og",
+      "name": "Obergeschoss",
+      "elevation": 280,
+      "height": 280,
+      "walls": [
+        {"id": "wall_og_oben", "start": {"x": 400, "y": 0}, "end": {"x": 1400, "y": 0}, "thickness": 36.5, "height": 255, "materialRightId": "plaster-white"},
+        {"id": "wall_og_rechts", "start": {"x": 1400, "y": 0}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255},
+        {"id": "wall_og_unten", "start": {"x": 400, "y": 800}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255, "materialLeftId": "plaster-white"},
+        {"id": "wall_og_links", "start": {"x": 400, "y": 0}, "end": {"x": 400, "y": 800}, "thickness": 36.5, "height": 255, "materialLeftId": "plaster-white"},
+        {"id": "wall_og_bad", "start": {"x": 400, "y": 300}, "end": {"x": 780, "y": 300}, "thickness": 11.5, "height": 255, "materialRightId": "tiles-white"},
+        {"id": "wall_og_mitte", "start": {"x": 780, "y": 0}, "end": {"x": 780, "y": 600}, "thickness": 17.5, "height": 255, "materialRightId": "paint-sage"},
+        {"id": "wall_og_schlafen", "start": {"x": 780, "y": 600}, "end": {"x": 1080, "y": 600}, "thickness": 11.5, "height": 255},
+        {"id": "wall_og_kind", "start": {"x": 1080, "y": 0}, "end": {"x": 1080, "y": 800}, "thickness": 11.5, "height": 255, "materialRightId": "color:#cfe0d2"}
+      ],
+      "openings": [
+        {"id": "door_og_bad", "wallId": "wall_og_bad", "kind": "door", "offset": 100, "width": 76, "height": 201, "sillHeight": 0, "swingFlipped": true},
+        {"id": "door_og_schlafen", "wallId": "wall_og_schlafen", "kind": "door", "offset": 150, "width": 88.5, "height": 201, "sillHeight": 0, "swingFlipped": true, "doorStyle": "panels"},
+        {"id": "door_og_kind", "wallId": "wall_og_kind", "kind": "door", "offset": 700, "width": 88.5, "height": 201, "sillHeight": 0, "swingFlipped": true, "hingeFlipped": true},
+        {"id": "window_og_bad", "wallId": "wall_og_oben", "kind": "window", "offset": 250, "width": 101, "height": 101, "sillHeight": 110, "frameOutside": "anthracite"},
+        {"id": "window_og_schlafen", "wallId": "wall_og_oben", "kind": "window", "offset": 530, "width": 151, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"},
+        {"id": "window_og_kind_rechts", "wallId": "wall_og_rechts", "kind": "window", "offset": 400, "width": 126, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"},
+        {"id": "window_og_kind_unten", "wallId": "wall_og_unten", "kind": "window", "offset": 840, "width": 126, "height": 138.5, "sillHeight": 90, "windowMode": "right", "frameOutside": "anthracite"},
+        {"id": "window_og_flur", "wallId": "wall_og_unten", "kind": "window", "offset": 300, "width": 201, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"},
+        {"id": "window_og_flur_links", "wallId": "wall_og_links", "kind": "window", "offset": 540, "width": 76, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"}
+      ],
+      "rooms": [
+        {"id": "room_og_flur", "name": "Flur", "polygon": [{"x": 420, "y": 310}, {"x": 770, "y": 310}, {"x": 770, "y": 610}, {"x": 1070, "y": 610}, {"x": 1070, "y": 780}, {"x": 420, "y": 780}], "floorMaterialId": "oak-parquet"},
+        {"id": "room_og_bad", "name": "Bad", "polygon": [{"x": 420, "y": 20}, {"x": 770, "y": 20}, {"x": 770, "y": 290}, {"x": 420, "y": 290}], "floorMaterialId": "tiles-anthracite"},
+        {"id": "room_og_schlafen", "name": "Schlafen", "polygon": [{"x": 790, "y": 20}, {"x": 1070, "y": 20}, {"x": 1070, "y": 590}, {"x": 790, "y": 590}], "floorMaterialId": "carpet-beige"},
+        {"id": "room_og_kind", "name": "Kinderzimmer", "polygon": [{"x": 1090, "y": 20}, {"x": 1380, "y": 20}, {"x": 1380, "y": 780}, {"x": 1090, "y": 780}], "floorMaterialId": "oak-light"}
+      ],
+      "objects": [
+        {"id": "object_og_bathtub", "catalogId": "bathtub", "position": {"x": 455.75, "y": 103.25}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_shower", "catalogId": "shower", "position": {"x": 726.25, "y": 63.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "mirrored": true},
+        {"id": "object_og_washbasin_double", "catalogId": "washbasin-double", "position": {"x": 746.25, "y": 200}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "oak", "handles": "push", "trim": "black"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.7}}},
+        {"id": "object_og_mirror_cabinet", "catalogId": "mirror-cabinet", "position": {"x": 763.75, "y": 200}, "elevation": 130, "rotation": 90, "scale": {"x": 1.5, "y": 1, "z": 1}, "indirect": {"back": {"color": "#fff2dd", "power": 0.8}}},
+        {"id": "object_og_toilet_wall", "catalogId": "toilet-wall", "position": {"x": 600, "y": 265.25}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_ceiling_lamp", "catalogId": "ceiling-lamp", "position": {"x": 590, "y": 150}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_boxspring_bed", "catalogId": "boxspring-bed", "position": {"x": 893.75, "y": 400}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"textile": "tweed", "accent": "rust"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.7}}},
+        {"id": "object_og_nightstand", "catalogId": "nightstand", "position": {"x": 808.75, "y": 286}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "walnut"}},
+        {"id": "object_og_nightstand_2", "catalogId": "nightstand", "position": {"x": 808.75, "y": 514}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "walnut"}},
+        {"id": "object_og_table_lamp", "catalogId": "table-lamp", "position": {"x": 810, "y": 286}, "elevation": 50, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_table_lamp_2", "catalogId": "table-lamp", "position": {"x": 810, "y": 514}, "elevation": 50, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_wardrobe", "catalogId": "wardrobe", "position": {"x": 1044.25, "y": 150}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"style": "country", "body": "pearl"}},
+        {"id": "object_og_ceiling_lamp_2", "catalogId": "ceiling-lamp", "position": {"x": 930, "y": 300}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_wardrobe_open_corner", "catalogId": "wardrobe-open-corner", "position": {"x": 1170.75, "y": 103.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "openSides": "right"},
+        {"id": "object_og_wardrobe_open", "catalogId": "wardrobe-open", "position": {"x": 1315.75, "y": 45.75}, "elevation": 0, "rotation": 0, "scale": {"x": 0.75, "y": 1, "z": 1}, "openSides": "left"},
+        {"id": "object_og_desk", "catalogId": "desk", "position": {"x": 1346.75, "y": 400}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"top": "oak", "legs": "round"}},
+        {"id": "object_og_office_chair", "catalogId": "office-chair", "position": {"x": 1295, "y": 400}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_laptop", "catalogId": "laptop", "position": {"x": 1345, "y": 400}, "elevation": 75, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_single_bed", "catalogId": "single-bed", "position": {"x": 1279.25, "y": 600}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"textile": "linen", "accent": "petrol"}},
+        {"id": "object_og_rug_round", "catalogId": "rug-round", "position": {"x": 1180, "y": 440}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"textile": "moss"}},
+        {"id": "object_og_ceiling_lamp_3", "catalogId": "ceiling-lamp", "position": {"x": 1235, "y": 400}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_bookshelf", "catalogId": "bookshelf", "position": {"x": 435.75, "y": 420}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "oak"}},
+        {"id": "object_og_ceiling_lamp_4", "catalogId": "ceiling-lamp", "position": {"x": 700, "y": 700}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_og_plant_large", "catalogId": "plant-large", "position": {"x": 1030, "y": 740}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}}
+      ],
+      "roof": {"kind": "gable", "pitch": 35, "overhang": 50, "ridge": "x", "materialId": "roof-tiles-anthracite", "solar": {"faces": ["b"], "module": {"length": 172, "width": 113, "watts": 430}, "portrait": true, "margin": 30}}
+    }
+  ],
+  "materials": [],
+  "site": {
+    "areas": [
+      {"id": "site_terrasse", "kind": "terrace", "polygon": [{"x": 1420, "y": 250}, {"x": 1750, "y": 250}, {"x": 1750, "y": 720}, {"x": 1420, "y": 720}]},
+      {"id": "site_einfahrt", "kind": "paving", "polygon": [{"x": 40, "y": 815}, {"x": 360, "y": 815}, {"x": 360, "y": 1300}, {"x": 40, "y": 1300}]},
+      {"id": "site_weg", "kind": "paving", "polygon": [{"x": 470, "y": 820}, {"x": 600, "y": 820}, {"x": 600, "y": 1300}, {"x": 470, "y": 1300}]},
+      {"id": "site_beet", "kind": "bed", "polygon": [{"x": 700, "y": -250}, {"x": 1300, "y": -250}, {"x": 1300, "y": -60}, {"x": 700, "y": -60}]},
+      {"id": "site_gehweg", "kind": "sidewalk", "polygon": [{"x": -600, "y": 1300}, {"x": 2400, "y": 1300}, {"x": 2400, "y": 1450}, {"x": -600, "y": 1450}]},
+      {"id": "site_strasse", "kind": "road", "polygon": [{"x": -600, "y": 1450}, {"x": 2400, "y": 1450}, {"x": 2400, "y": 1950}, {"x": -600, "y": 1950}]},
+      {"id": "site_nachbar", "kind": "neighbour", "polygon": [{"x": 2300, "y": 100}, {"x": 3200, "y": 100}, {"x": 3200, "y": 1000}, {"x": 2300, "y": 1000}], "height": 700}
+    ],
+    "terrain": {
+      "points": [
+        {"id": "height_1", "position": {"x": -500, "y": -800}, "height": 40},
+        {"id": "height_2", "position": {"x": 2200, "y": -800}, "height": 40},
+        {"id": "height_3", "position": {"x": -500, "y": -100}, "height": -5},
+        {"id": "height_4", "position": {"x": 2200, "y": -100}, "height": -5},
+        {"id": "height_5", "position": {"x": -500, "y": 1300}, "height": -5},
+        {"id": "height_6", "position": {"x": 2200, "y": 1300}, "height": -5}
+      ]
+    }
+  }
+}

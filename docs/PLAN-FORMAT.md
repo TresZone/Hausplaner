@@ -11,7 +11,32 @@ Diese Seite beschreibt das Dateiformat des Hausplaners so, dass **Claude oder ei
 Dazugehörige Dateien:
 
 - [`beispiel-plan.hausplan.json`](beispiel-plan.hausplan.json) – kleines, vollständiges Beispiel (ein Geschoss, zwei Räume, Türen, Fenster, Möbel, gespiegeltes Ecksofa, Platzhalter, Dach, Terrasse)
+- [`beispiel-haus-komplett.hausplan.json`](beispiel-haus-komplett.hausplan.json) – großes Beispiel mit fast allen Funktionen: zwei Geschosse mit Treppe nach Maß, Garage mit eigenem Dach, Küche über Eck mit Design und Licht, Bad, Ankleide über Eck, Solarmodule, Garten und Gelände
 - [`plan-format.schema.json`](plan-format.schema.json) – JSON-Schema zum Prüfen
+
+**Welche Fassung lesen?** Diese Seite gibt es für die Hauptversion und für die Testversion (Beta). Die Beta kann ein neueres Format haben. Nimm die Fassung, die zu deiner App passt:
+
+- Hauptversion: `https://github.com/TresZone/Hausplaner/blob/main/docs/PLAN-FORMAT.md`
+- Beta: `https://github.com/TresZone/Hausplaner/blob/codex/realistische-hausbesichtigung/docs/PLAN-FORMAT.md`
+
+Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverlässiger), ersetzt `github.com/TresZone/Hausplaner/blob/` durch `raw.githubusercontent.com/TresZone/Hausplaner/`.
+
+**Was der Plan alles enthalten kann**
+
+| Was | Feld | Abschnitt |
+| --- | --- | --- |
+| Stockwerke, Wände, Wandfarben | `floors`, `walls`, `materialLeftId` / `materialRightId` | 2, 3, 9 |
+| Türen (auch Garagentor, Schiebetür, Terrassentür) und Fenster mit Öffnungsart und Rahmenfarbe | `openings` | 4 |
+| Raumnamen, Böden, Decken, abgehängte Decke mit Lichtband | `rooms`, `cove` | 5 |
+| Möbel, Lampen, Bad, Küche, Technik, Pflanzen, Autos, Gartenmöbel | `objects` | 6, 10 |
+| Möbel gespiegelt, in anderer Größe, ohne Seitenwand, zugeklappt | `mirrored`, `scale`, `openSides`, `folded` | 6 |
+| Möbeldesigns: Stil, Farben, Fronten, Griffe, Rückwand, Füße, Polster | `design`, `designs` | 6 |
+| Licht unter Schränken, am Sockel, hinter Spiegel und Fernseher, an Treppenstufen | `indirect` | 6 |
+| Treppen nach Maß mit Geländer | `stair`, `railing` | 6 |
+| Dach, Dächer von Anbauten, Solarmodule | `roof`, `annexRoofs`, `solar` | 7 |
+| Garten, Straße, Nachbarhäuser, Hang, Grundstück | `site` | 8 |
+
+**Nicht in der Datei:** Uhrzeit, Datum und Sonnenstand, Lampen an oder aus, Detailgrad, Kamera und ob eine Tür gerade offen steht. Das stellt man in der App ein. Raumflächen, Decken, Treppenlöcher, durchgehende Arbeitsplatten und die Zahl der Solarmodule berechnet die App selbst.
 
 ---
 
@@ -35,11 +60,13 @@ Grundgerüst:
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
-  "floors": [ /* Stockwerke, unterstes zuerst */ ],
+  "floors": [],
   "materials": [],
-  "site": { "areas": [ /* Garten */ ] }
+  "site": { "areas": [] }
 }
 ```
+
+`floors` enthält die Stockwerke, das unterste zuerst (Abschnitt 2), `site.areas` die Gartenflächen (Abschnitt 8). `materials` bleibt immer leer. Optional kommt `designs` dazu (eigene Designvorlagen, Abschnitt 6).
 
 ## 2. Stockwerke (`floors`)
 
@@ -78,7 +105,7 @@ Grundgerüst:
 - Nur Türen, optional:
   - `swingFlipped: true` – Türblatt öffnet zur anderen Wandseite. Ohne: zur „linken“ Seite der Wand (siehe Wände: bei einer Wand von links nach rechts ist das **unten**, bei einer Wand von oben nach unten **links**). So rechnest du es aus: Liegt der Raum, in den die Tür aufgehen soll, auf der linken Seite der Wandrichtung, `swingFlipped` weglassen, sonst `true`.
   - `hingeFlipped: true` – Türband auf der Seite des Wandendes (`end`) statt des Wandanfangs (`start`).
-  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`), ab Format 8 außerdem `terrace` (Terrassentür: Glastür mit Fensterrahmen, übliche Größe `101 × 215`), `sliding` (Schiebetür, läuft vor der Wand zur Seite; `swingFlipped` wählt die Wandseite, `hingeFlipped` die Richtung) und `lift-slide` (Hebeschiebetür zur Terrasse, übliche Größe `240 × 215`; `hingeFlipped` wählt, welcher Flügel schiebt). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
+  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`), ab Format 8 außerdem `terrace` (Terrassentür: Glastür mit Fensterrahmen, übliche Größe `101 × 215`), `sliding` (Schiebetür, läuft vor der Wand zur Seite: ohne Angabe auf der linken Wandseite in Richtung Wandanfang `start`; `swingFlipped` wählt die andere Wandseite, `hingeFlipped` die Richtung zum Wandende. Dort eine Türbreite Wand frei lassen) und `lift-slide` (Hebeschiebetür zur Terrasse, übliche Größe `240 × 215`; `hingeFlipped` wählt, welcher Flügel schiebt). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
   - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite` (nicht bei `terrace` und `lift-slide`: die haben Rahmenfarben).
 - Bei Fenstern bestimmt `windowMode`, welche Flügel sich öffnen lassen. Ohne Angabe oder bei `openable` sind alle Flügel beweglich. `fixed` ergibt eine durchgehende Festverglasung. Bei mehr als 110 cm Breite lassen sich mit `left` oder `right` auch ein beweglicher Flügel links oder rechts und ein festes Feld kombinieren. Die Angabe gilt von innen gesehen. Die Stellung beim Begehen wird nicht gespeichert.
 - Fenster, Terrassentüren und Hebeschiebetüren, optional (ab Format 8): `frameInside` und `frameOutside` – Rahmenfarbe innen und außen: `white`, `grey` (Silbergrau), `anthracite`, `black`, `oak`. Ohne Angabe: weiß. Innen und außen richten sich nach den Räumen, nicht nach der Wandrichtung.
@@ -94,6 +121,15 @@ Räume erkennt der Hausplaner **selbst** aus den geschlossenen Wandzügen und be
 ```
 
 Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wände); die App ersetzt es durch die exakt erkannte Form. Optional `floorMaterialId` und `ceilingMaterialId`.
+
+**Abgehängte Decke mit Lichtband** (`cove`, ab Format 19), am Raum:
+
+```json
+"cove": { "color": "#ffbc78", "power": 1, "drop": 13, "gap": 16 }
+```
+
+- `color`: Lichtfarbe als `#rrggbb` (Warmweiß `#ffbc78`, Neutralweiß `#fff2dd`), `power`: Helligkeit 0–2. Beide sind Pflicht, sonst entfällt die Decke.
+- `drop`: wie tief die Decke abgehängt ist, 8–35 cm (Standard 13). `gap`: Abstand zu den Wänden, 8–45 cm (Standard 16). In schmalen Räumen verkleinert die App den Abstand selbst.
 
 ## 6. Möbel, Treppen und Gegenstände (`objects`)
 
@@ -113,28 +149,138 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
 - `openSides` (ab Format 16) – nur bei offenen Regalen und Kleiderschränken (in Abschnitt 10 mit „Seitenwände weglassbar“ markiert): `"left"`, `"right"` oder `"both"` lässt die Seitenwand links, rechts oder beide weg (von vorne gesehen). So gehen die Böden in einer Ecke ohne Doppelwand ins Eckregal (`shelf-corner`) oder den Eck-Kleiderschrank (`wardrobe-open-corner`) über. Beim Eckteil ist „links“ das vordere Ende des linken Schenkels, „rechts“ das Ende des hinteren Schenkels.
 - `folded` (ab Format 17) – nur beim Klapptisch (`wall-table`, in Abschnitt 10 mit „auf- und zuklappbar“ markiert): `true` heißt zugeklappt, fehlt es, ist er aufgeklappt. Beim Begehen und in VR lässt er sich zusätzlich zum Ausprobieren auf- und zuklappen, das ändert die Datei nicht. Die frühere Id `wall-table-folded` wird beim Öffnen zu `wall-table` mit `"folded": true`.
 
+### Möbel richtig stellen
+
+**An die Wand.** Wände liegen auf ihrer Mittellinie, Möbel auf ihrer Mitte. Damit ein Möbel bündig steht, gilt:
+
+> Abstand der Möbelmitte von der Wand-Mittellinie = Wanddicke ÷ 2 + Möbeltiefe ÷ 2
+
+| Wand des Raums | `rotation` | Mitte des Möbels |
+|---|---|---|
+| obere Wand | `0` | `y` = Wand-y + Wanddicke/2 + Tiefe/2 |
+| rechte Wand | `90` | `x` = Wand-x − Wanddicke/2 − Tiefe/2 |
+| untere Wand | `180` | `y` = Wand-y − Wanddicke/2 − Tiefe/2 |
+| linke Wand | `270` | `x` = Wand-x + Wanddicke/2 + Tiefe/2 |
+
+Beispiel: Kleiderschrank (`wardrobe`, 200 × 60) an der rechten Außenwand (Mittellinie x = 1000, Dicke 36.5): `rotation: 90`, `x` = 1000 − 18.25 − 30 = 951.75. Im Plan belegt er dann 60 cm in x und 200 cm in y.
+
+**Höhe (`elevation`).** Standardhöhen stehen im Katalog und gelten für 250 cm Raumhöhe. Bei Deckenlampen (`ceiling-lamp`, `spot-rail`, `pendant-lamp`, `globe-brass`) und anderer Raumhöhe: `elevation` = Raumhöhe − Höhe der Lampe. Dinge auf Möbeln bekommen deren Höhe: Esstisch 75, Arbeitsplatte 90, Kücheninsel 92, Couchtisch 42.
+
+**Eckteile** (`kitchen-corner`, `kitchen-corner-carousel`, `wall-cabinet-corner`, `shelf-corner`, `shelf-corner-oak`, `wardrobe-open-corner`, `bathtub-corner`, `shower`) sitzen bei `rotation: 0` in der **oberen linken Ecke** des Raums. Für die anderen Ecken drehen: oben rechts `90`, unten rechts `180`, unten links `270`. Bei der Dusche sind die beiden anderen Seiten aus Glas, die Tür ist vorne. Mit `mirrored: true` sitzt ein Eckteil bei `rotation: 0` oben rechts.
+
+**Küchen.** Unterschränke, Spüle, Kochfeld und Geschirrspüler direkt aneinander stellen (Lücke höchstens 3 cm). Dann zeichnet die App **eine** durchgehende Arbeitsplatte und einen durchgehenden Sockel, auch um die Ecke und über eine direkt angestellte Insel. Voraussetzung ist dieselbe Farbe der Arbeitsplatte (`design.top`). Die Oberschränke gehören als eigene Objekte darüber (Standardhöhe 145). `kitchen-row` ist eine fertige Zeile in einem Stück.
+
+**Platz lassen.** Vor Türen den Schwenkbereich (eine Türbreite) frei halten, vor Schränken und Küchenzeilen mindestens 90 cm, für Durchgänge mindestens 70 cm. Möbel dürfen nicht in Wänden stecken und keine Fenster verdecken (Ausnahme: Unterschränke unter einem Fenster mit `sillHeight` ab 95).
+
 ### Design und Farben (ab Format 18)
 
-Am platzierten Objekt kann `design` die Materialien und die Form einzelner Details ändern. Ohne dieses Feld bleibt das ursprüngliche Modell erhalten. Maße, Ausrichtung, Klappfunktion und Sitzplätze bleiben gleich. Die Vorlage gilt für das einzelne Möbelstück. Eine Bearbeitung mehrerer Möbel setzt die Werte für jedes davon separat.
-
-Ein Unterschrank im Landhausstil mit gesonderter Arbeitsplatte und eigenen Griffen kann dieses Feld enthalten.
+Mit `design` bekommt ein einzelnes Möbel andere Farben, Materialien und Details. Ohne dieses Feld sieht es aus wie im Katalog. Maße, Ausrichtung und Funktion ändern sich nicht. Soll eine ganze Küche gleich aussehen, bekommt **jeder** Schrank das Feld.
 
 ```json
-"design": { "style": "country", "top": "marble", "trim": "#615449" }
+{ "id": "object_unterschrank", "catalogId": "kitchen-base", "position": { "x": 300, "y": 48.25 }, "rotation": 0,
+  "design": { "style": "country", "body": "pine", "top": "marble", "handles": "button" } }
 ```
 
-- `style` wählt `nordic`, `country`, `loft`, `atelier` oder `coast`.
-- `profile` überschreibt die geschlossenen Fronten mit `plain`, `frame` oder `fluted`.
-- `body` (Fronten und Korpus), `top` (Arbeits- oder Tischplatte), `trim` (Griffe, Gestell und Armaturen), `appliance` (Geräte), `textile` (Bezug), `accent` (Textilakzente) und `ceramic` (Keramik) sind einzeln optional. Erlaubt sind je nach Oberfläche die Materialnamen im [Schema](plan-format.schema.json) oder eine eigene Farbe in der Form `#rrggbb`. Unbekannte oder nicht passende Werte werden ignoriert.
-### Eigene Designs und Licht (ab Format 19)
+`style` setzt alle Flächen auf einmal. Einzelne Felder ändern danach nur ihre Fläche; sie gehen auch ohne `style`.
 
-- `upper` enthält die Oberfläche der Oberschränke. Die Materialauswahl entspricht `body`. Die kompakte Küchenzeile erlaubt beide Felder.
-- `handles` wählt `push` (grifflos), `rail`, `button` oder `bridge`. `splash` wählt `glass`, `marble`, `tile` oder `oak`.
-- `legs` wählt `block`, `round`, `taper` oder `brass`. `padding` wählt `box`, `cloud` oder `tuft`.
-- Das Projekt enthält optional `designs`, eine Liste benannter Vorlagen. Beispiel für einen Eintrag ist `{"name":"Kücheninsel","entries":[{"catalogId":"kitchen-island","design":{"style":"atelier","handles":"rail"}}]}`. Die Reihenfolge zählt bei mehreren Objekten derselben Art. Ohne Design wird das Original gespeichert.
-- `indirect` am Objekt enthält je nach Modell `task` (Unterbau), `base` (Sockel, bei Betten zusätzlich zurückgesetztes Gestell), `step` (Treppe), `back` (TV, Spiegel) oder `strip` (Farbe einer einzelnen LED-Leiste). Der Wert ist jeweils ein Objekt wie `{"color":"#ffbc78","power":0.8}`. Die Lichtstärke geht von 0 bis 2. Die bestehende Lampeneinstellung schaltet die Lichtbänder mit.
-- Am Raum erzeugt `"cove":{"color":"#ffbc78","power":1,"drop":13,"gap":16}` eine abgehängte Decke mit Lichtvoute. Abhängung 8–35 cm, Wandabstand 8–45 cm. Bei schmalen Räumen verkleinert die Darstellung den Abstand bei Bedarf.
-- Eine separate Kopie für die Hauptversion lässt sich unter **Exportieren** im Format 17 ohne Vorlagen, Designanpassungen und indirekte Beleuchtung speichern. Beim Öffnen in der Hauptversion können Katalogeinträge fehlen, die nur die Beta kennt.
+| Feld | Wofür | Werte |
+|---|---|---|
+| `style` | Stil als Ausgangspunkt | siehe erste Tabelle unten |
+| `body` | Korpus und Fronten; bei Küchen nur die unteren und hohen Schränke | Oberfläche oder `#rrggbb` |
+| `upper` | Oberschränke (`wall-cabinet` usw.) und der obere Teil von `kitchen-row`. **Oberschränke haben kein `body`** | wie `body` |
+| `top` | Arbeitsplatte, Tischplatte | Oberfläche oder `#rrggbb` |
+| `trim` | Griffe, Gestell, Armaturen, Lampengehäuse | Oberfläche oder `#rrggbb` |
+| `appliance` | Gehäuse von Geräten (Kühlschrank, Herd, Waschmaschine) | Oberfläche oder `#rrggbb` |
+| `textile` | Bezug von Sofa, Stuhl, Bett, Teppich, Vorhang | Oberfläche oder `#rrggbb` |
+| `accent` | Kissen, Decke, Teppichrand | Oberfläche oder `#rrggbb` |
+| `ceramic` | Waschbecken, WC, Töpfe, Vasen | Oberfläche oder `#rrggbb` |
+| `profile` | Form der Schrankfronten | `plain` (glatt), `frame` (Rahmen), `fluted` (Rillen) |
+| `handles` | Griffe | `push` (grifflos), `rail` (Griffleiste), `button` (Knopf), `bridge` (Bügel) |
+| `splash` | Rückwand über der Arbeitsplatte | `glass`, `marble`, `tile` (Fliesen), `oak` |
+| `legs` | Möbelfüße | `block` (eckig), `round` (rund), `taper` (konisch), `brass` (Messingkappe) |
+| `padding` | Polsterform von Sofas und Sesseln | `box` (gerade), `cloud` (weich gerundet), `tuft` (gesteppt) |
+
+**Welche Felder ein Möbel kennt, steht in Abschnitt 10 in der Spalte `design`.** Unbekannte oder nicht passende Werte ignoriert die App ohne Meldung.
+
+<!-- design tables: generated from src/catalog/design.ts, do not edit by hand -->
+
+Was jeder Stil (`style`) vorgibt:
+
+| `style` | Name | `profile` | `body` | `upper` | `top` | `textile` | `accent` | `trim` | `appliance` | `ceramic` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `nordic` | Nordisch | `plain` (Glatt) | `ash` | `ash` | `marble` | `boucle` | `moss` | `steel` | `pearl` | `ivory` |
+| `country` | Landhaus | `frame` (Rahmen) | `sage` | `sage` | `oak` | `linen` | `rust` | `brass` | `sand` | `jade` |
+| `loft` | Loft | `plain` (Glatt) | `graphite` | `graphite` | `smoked` | `leather` | `tweed` | `black` | `black` | `slate` |
+| `atelier` | Atelier | `fluted` (Rillen) | `walnut` | `walnut` | `marble` | `petrol` | `boucle` | `bronze` | `graphite` | `terra` |
+| `coast` | Küste | `frame` (Rahmen) | `ocean` | `ocean` | `stone` | `velvet` | `linen` | `chrome` | `steel` | `blue` |
+
+Alle Oberflächen (gelten nur für die genannten Felder; Bezüge aus Leder, `leather` und `hide`, nur auf Sitzmöbeln):
+
+| Wert | Name | Farbe | Erlaubt bei |
+|---|---|---|---|
+| `pearl` | Porzellan | `#f4f1e9` | `body` `upper` `top` `trim` `appliance` |
+| `sand` | Sand | `#c4b29b` | `body` `upper` `top` `appliance` |
+| `fog` | Kiesel | `#92958f` | `body` `upper` |
+| `graphite` | Graphit | `#35393d` | `body` `upper` `top` `appliance` |
+| `sage` | Salbei | `#879880` | `body` `upper` `appliance` |
+| `pine` | Tanne | `#34534e` | `body` `upper` `appliance` |
+| `ocean` | Tintenblau | `#304862` | `body` `upper` `appliance` |
+| `clay` | Ton | `#aa6249` | `body` `upper` `appliance` |
+| `ash` | Ahorn | `#d8bc94` | `body` `upper` |
+| `oak` | Eiche | `#c49a6c` | `body` `upper` `top` |
+| `walnut` | Nussbaum | `#7a5236` | `body` `upper` `top` |
+| `smoked` | Räuchereiche | `#6e5340` | `body` `upper` `top` |
+| `marble` | Marmor | `#e8e5df` | `top` |
+| `stone` | Kalkstein | `#d2cabc` | `top` |
+| `basalt` | Basalt | `#45494a` | `top` |
+| `brass` | Messing | `#c2a167` | `trim` |
+| `chrome` | Chrom | `#d9dde1` | `trim` |
+| `bronze` | Bronze | `#976845` | `trim` |
+| `steel` | Edelstahl | `#b8bcc0` | `trim` `appliance` |
+| `black` | Schwarz | `#34373c` | `trim` `appliance` |
+| `linen` | Leinen | `#ece7dd` | `textile` `accent` |
+| `tweed` | Tweed | `#a3a39d` | `textile` `accent` |
+| `boucle` | Bouclé | `#dfcba6` | `textile` `accent` |
+| `moss` | Moos | `#7f9479` | `textile` `accent` |
+| `rust` | Rostrot | `#b06f4f` | `textile` `accent` |
+| `velvet` | Samtblau | `#5d6f86` | `textile` `accent` |
+| `petrol` | Petrol | `#275358` | `textile` `accent` |
+| `leather` | Cognac | `#a7653f` | `textile` |
+| `hide` | Espresso | `#523b34` | `textile` |
+| `ivory` | Elfenbein | `#f4efdf` | `ceramic` |
+| `slate` | Schiefer | `#525353` | `ceramic` |
+| `jade` | Jade | `#7e9e92` | `ceramic` |
+| `terra` | Terrakotta | `#b26a4c` | `ceramic` |
+| `blush` | Rosé | `#d1aa98` | `ceramic` |
+| `blue` | Kobalt | `#425d83` | `ceramic` |
+
+<!-- end of design tables -->
+
+**Eigene Vorlagen (`designs`, ab Format 19).** Das Projekt kann benannte Vorlagen enthalten, die in der App unter „Meine Designs“ erscheinen. Sie ändern von selbst nichts an den Möbeln im Plan; dafür braucht jedes Möbel sein eigenes `design`.
+
+```json
+"designs": [{ "name": "Kücheninsel", "entries": [{ "catalogId": "kitchen-island", "design": { "style": "atelier", "handles": "rail" } }] }]
+```
+
+`name` hat höchstens 55 Zeichen und kommt nur einmal vor. In `entries` steht je Möbel ein Eintrag. Gibt es dieselbe `catalogId` mehrmals, gelten die Einträge der Reihe nach. Ein Eintrag ohne `design` steht für das Original.
+
+### Indirektes Licht (ab Format 19)
+
+Lichtbänder an Möbeln und Treppen stehen in `indirect`, je Kanal ein Objekt mit `color` (`#rrggbb`) und `power` (0–2, 1 = normal). **Beide sind Pflicht**, sonst entfällt das Licht.
+
+```json
+"indirect": { "base": { "color": "#ffbc78", "power": 0.8 }, "back": { "color": "#fff2dd", "power": 1 } }
+```
+
+| Kanal | Wo | Geht bei |
+|---|---|---|
+| `task` | unter dem Schrank, auf die Arbeitsfläche | Oberschränke, `wall-shelf-kitchen`, `kitchen-row` |
+| `base` | am Sockel; Betten schweben dann über einem zurückgesetzten Sockel | Unterschränke, Hochschränke, Inseln, Sideboards, Kommoden, Schränke, Waschtische, Betten |
+| `back` | hinter dem Möbel, an die Wand | Fernseher, TV-Board, Spiegel, Spiegelschrank, Schminktisch |
+| `step` | unter den Stufen | alle Treppen, auch `stair-custom` |
+| `strip` | die Leiste selbst | `led-cove`, `led-task` |
+
+Genau steht es in Abschnitt 10 in der Spalte `indirect`. Die Lichtbänder gehen mit den Lampen in der App an und aus. Licht in der Decke gehört zum Raum: `cove`, Abschnitt 5.
 
 ### Platzhalter (ab Format 7)
 
@@ -213,7 +359,8 @@ Beim Pultdach an der Hauswand gehört die hohe Seite ans Haus: First parallel zu
 
 **Grundstück (ab Format 6, optional):** `mode` ist `"offline"` (Standard) oder `"online"`. Ein geladenes Grundstück steht in
 `site.parcels` (Flurstücke mit `polygon` in cm, `main: true` für das eigene Grundstück, dazu `label`, `district` = Gemarkung,
-`flur`, `number`, `officialArea` in m²) und `site.geo` (UTM-Koordinaten EPSG:25832 des Planpunkts (0, 0) und `rotation` gegen Norden).
+`flur`, `number`, `officialArea` in m²) und `site.geo` (UTM-Koordinaten EPSG:25832 in Metern des Planpunkts (0, 0) als `easting` und `northing`, dazu `rotation` gegen Norden).
+Danach richten sich Sonnenstand und Solarmodule; ohne `site.geo` gilt: oben im Plan ist Norden.
 Beides erzeugt der Hausplaner selbst beim Laden des Grundstücks – beim Schreiben von Hand einfach weglassen.
 
 **Gelände mit Hang (ab Format 12, optional):** `site.terrain.points` ist eine Liste von Höhenpunkten
@@ -226,7 +373,7 @@ Hand weglassen. Ist `grid` vorhanden, gilt es statt der Höhenpunkte.
 
 ## 9. Materialien
 
-Für `materialLeftId`/`materialRightId` (Wände), `floorMaterialId`/`ceilingMaterialId` (Räume) und `roof.materialId`. Statt einer Id geht auch jede Farbe als `"color:#rrggbb"`.
+Für `materialLeftId`/`materialRightId` (Wände), `floorMaterialId`/`ceilingMaterialId` (Räume) und `roof.materialId`. Statt einer Id geht auch jede Farbe als `"color:#rrggbb"`. Diese Ids gelten **nicht** für `design` an Möbeln: dort gibt es eigene Werte (Abschnitt 6). `oak-herringbone` ist nur für Böden gedacht.
 
 | Id | Name | Gruppe |
 |---|---|---|
@@ -275,250 +422,252 @@ Für `materialLeftId`/`materialRightId` (Wände), `floorMaterialId`/`ceilingMate
 
 Maße bei Standardgröße (`scale` 1). Die Ids ändern sich nie; neue kommen dazu. **Vor einem Platzhalter hier suchen**, auch in anderen Kategorien und in der Spalte „Auch gesucht als“: Wärmepumpe, Lüftungsanlage, Batteriespeicher, Zählerschrank und Dachbodentreppe gibt es zum Beispiel.
 
+Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etwas bewirken (siehe „Design und Farben“ und „Indirektes Licht“ in Abschnitt 6). Andere Felder ignoriert die App. Leer heißt: nicht einstellbar.
+
 <!-- Generated from the catalog (src/io/catalogDocs.ts). Do not edit by hand: run `UPDATE_DOCS=1 npm test`. -->
 
 ### Wohnen (`living`)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `sofa-3` | Sofa, 3-Sitzer | 220 × 92 × 85 |  |
-| `sofa-2` | Sofa, 2-Sitzer | 165 × 90 × 85 |  |
-| `corner-sofa` | Ecksofa | 260 × 180 × 85 |  |
-| `armchair` | Ledersessel | 85 × 85 × 90 |  |
-| `armchair-fabric` | Sessel | 80 × 82 × 95 |  |
-| `pouf` | Pouf | 50 × 50 × 42 |  |
-| `coffee-table` | Couchtisch | 110 × 60 × 42 |  |
-| `coffee-table-round` | Couchtisch, rund | 80 × 80 × 40 |  |
-| `tv-board` | TV-Board mit Fernseher | 180 × 45 × 125 |  |
-| `tv-wall` | Fernseher an der Wand | 145 × 5 × 84 (Höhe über Boden 100) |  |
-| `bookshelf` | Bücherregal | 100 × 35 × 200 |  |
-| `sideboard` | Sideboard | 180 × 45 × 80 |  |
-| `dining-table` | Esstisch | 160 × 90 × 75 |  |
-| `round-table` | Esstisch, rund | 110 × 110 × 75 |  |
-| `chair` | Stuhl | 45 × 50 × 90 |  |
-| `bench` | Sitzbank | 140 × 40 × 46 |  |
-| `rug` | Teppich | 200 × 140 × 1 |  |
-| `rug-round` | Teppich, rund | 160 × 160 × 1 |  |
-| `fireplace-stove` | Kaminofen | 55 × 45 × 110 |  |
-| `piano` | Klavier | 150 × 60 × 125 |  |
-| `shelf-open` | Regal ohne Bücher | 80 × 35 × 180 | leer, offenes Regal, Schrank; Seitenwände weglassbar (`openSides`) |
-| `shelf-open-oak` | Regal ohne Bücher, Eiche | 120 × 35 × 180 | leer, offenes Regal, Schrank, Holz; Seitenwände weglassbar (`openSides`) |
-| `shelf-corner` | Eckregal | 100 × 100 × 180 | Ecke, Regal, L-Form, Eckschrank, leer; Seitenwände weglassbar (`openSides`) |
-| `shelf-corner-oak` | Eckregal, Eiche | 100 × 100 × 180 | Ecke, Regal, L-Form, Eckschrank, leer, Holz; Seitenwände weglassbar (`openSides`) |
-| `sofa-lounge` | Loungesofa, Bouclé | 300 × 110 × 88 |  |
-| `bench-hall` | Garderobenbank mit Ablage | 116 × 42 × 46 |  |
-| `table-pair` | Satztische, Marmor und Nussbaum | 119 × 75 × 43 |  |
-| `console-slats` | Lamellen-Sideboard | 160 × 44 × 74 |  |
-| `chair-wrap` | Loungesessel mit Rundrücken | 82 × 82 × 80 | Clubsessel, Lesesessel, Bouclé |
-| `table-oval` | Esstisch oval mit Rillenfüßen | 200 × 100 × 76 | Säulentisch, Nussbaum, Lamellen |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `sofa-3` | Sofa, 3-Sitzer | 220 × 92 × 85 |  | `body` `textile` `accent` `legs` `padding` |  |
+| `sofa-2` | Sofa, 2-Sitzer | 165 × 90 × 85 |  | `body` `textile` `accent` `legs` `padding` |  |
+| `corner-sofa` | Ecksofa | 260 × 180 × 85 |  | `textile` `accent` `trim` `legs` `padding` |  |
+| `armchair` | Ledersessel | 85 × 85 × 90 |  | `textile` `trim` `legs` `padding` |  |
+| `armchair-fabric` | Sessel | 80 × 82 × 95 |  | `body` `textile` `legs` `padding` |  |
+| `pouf` | Pouf | 50 × 50 × 42 |  | `textile` |  |
+| `coffee-table` | Couchtisch | 110 × 60 × 42 |  | `body` `top` `legs` |  |
+| `coffee-table-round` | Couchtisch, rund | 80 × 80 × 40 |  | `top` `trim` |  |
+| `tv-board` | TV-Board mit Fernseher | 180 × 45 × 125 |  | `body` `trim` `profile` `handles` `legs` | `base` `back` |
+| `tv-wall` | Fernseher an der Wand | 145 × 5 × 84 (Höhe über Boden 100) |  | `trim` | `back` |
+| `bookshelf` | Bücherregal | 100 × 35 × 200 |  | `body` | `base` |
+| `sideboard` | Sideboard | 180 × 45 × 80 |  | `body` `trim` `profile` `handles` `legs` | `base` |
+| `dining-table` | Esstisch | 160 × 90 × 75 |  | `body` `top` `legs` |  |
+| `round-table` | Esstisch, rund | 110 × 110 × 75 |  | `body` `top` |  |
+| `chair` | Stuhl | 45 × 50 × 90 |  | `body` `textile` `legs` |  |
+| `bench` | Sitzbank | 140 × 40 × 46 |  | `body` `top` |  |
+| `rug` | Teppich | 200 × 140 × 1 |  | `textile` `accent` |  |
+| `rug-round` | Teppich, rund | 160 × 160 × 1 |  | `textile` `accent` |  |
+| `fireplace-stove` | Kaminofen | 55 × 45 × 110 |  | `trim` |  |
+| `piano` | Klavier | 150 × 60 × 125 |  | `body` `trim` |  |
+| `shelf-open` | Regal ohne Bücher | 80 × 35 × 180 | leer, offenes Regal, Schrank; Seitenwände weglassbar (`openSides`) | `body` |  |
+| `shelf-open-oak` | Regal ohne Bücher, Eiche | 120 × 35 × 180 | leer, offenes Regal, Schrank, Holz; Seitenwände weglassbar (`openSides`) | `body` |  |
+| `shelf-corner` | Eckregal | 100 × 100 × 180 | Ecke, Regal, L-Form, Eckschrank, leer; Seitenwände weglassbar (`openSides`) | `body` |  |
+| `shelf-corner-oak` | Eckregal, Eiche | 100 × 100 × 180 | Ecke, Regal, L-Form, Eckschrank, leer, Holz; Seitenwände weglassbar (`openSides`) | `body` |  |
+| `sofa-lounge` | Loungesofa, Bouclé | 300 × 110 × 88 |  | `body` `textile` `accent` `legs` `padding` |  |
+| `bench-hall` | Garderobenbank mit Ablage | 116 × 42 × 46 |  | `body` `textile` `legs` |  |
+| `table-pair` | Satztische, Marmor und Nussbaum | 119 × 75 × 43 |  | `body` `top` |  |
+| `console-slats` | Lamellen-Sideboard | 160 × 44 × 74 |  | `body` `trim` `legs` | `base` |
+| `chair-wrap` | Loungesessel mit Rundrücken | 82 × 82 × 80 | Clubsessel, Lesesessel, Bouclé | `body` `textile` `legs` |  |
+| `table-oval` | Esstisch oval mit Rillenfüßen | 200 × 100 × 76 | Säulentisch, Nussbaum, Lamellen | `body` `top` |  |
 
 ### Schlafen (`sleeping`)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `double-bed` | Doppelbett | 180 × 205 × 95 |  |
-| `single-bed` | Einzelbett | 90 × 205 × 95 |  |
-| `boxspring-bed` | Boxspringbett | 180 × 210 × 120 |  |
-| `bunk-bed` | Etagenbett | 100 × 208 × 165 |  |
-| `nightstand` | Nachttisch | 45 × 40 × 50 |  |
-| `wardrobe` | Kleiderschrank | 200 × 60 × 220 |  |
-| `wardrobe-sliding` | Schwebetürenschrank | 220 × 65 × 230 |  |
-| `wardrobe-open` | Kleiderschrank, offen | 160 × 55 × 210 | Kleiderstange, offen, Ankleide, Garderobe, begehbar, Regal; Seitenwände weglassbar (`openSides`) |
-| `wardrobe-open-white` | Kleiderschrank, offen, weiß | 160 × 55 × 210 | Kleiderstange, offen, Ankleide, Garderobe, begehbar, Regal; Seitenwände weglassbar (`openSides`) |
-| `wardrobe-open-corner` | Kleiderschrank, offen, Ecke | 170 × 170 × 210 | Kleiderstange, offen, Ankleide, Ecke, Eckschrank, L-Form, begehbar; Seitenwände weglassbar (`openSides`) |
-| `dresser` | Kommode | 120 × 50 × 85 |  |
-| `crib` | Kinderbett | 75 × 145 × 90 |  |
-| `wall-desk` | Schminktisch mit Rundspiegel | 110 × 48 × 150 |  |
-| `bench-bed` | Bettbank mit Lederrollen | 140 × 46 × 60 | Polsterbank, Sitzbank |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `double-bed` | Doppelbett | 180 × 205 × 95 |  | `body` `textile` `accent` `legs` | `base` |
+| `single-bed` | Einzelbett | 90 × 205 × 95 |  | `body` `textile` `accent` `legs` | `base` |
+| `boxspring-bed` | Boxspringbett | 180 × 210 × 120 |  | `textile` `accent` `trim` `legs` | `base` |
+| `bunk-bed` | Etagenbett | 100 × 208 × 165 |  | `body` `textile` |  |
+| `nightstand` | Nachttisch | 45 × 40 × 50 |  | `body` `trim` `profile` `handles` `legs` | `base` |
+| `wardrobe` | Kleiderschrank | 200 × 60 × 220 |  | `body` `trim` `profile` `handles` | `base` |
+| `wardrobe-sliding` | Schwebetürenschrank | 220 × 65 × 230 |  | `body` `trim` `handles` | `base` |
+| `wardrobe-open` | Kleiderschrank, offen | 160 × 55 × 210 | Kleiderstange, offen, Ankleide, Garderobe, begehbar, Regal; Seitenwände weglassbar (`openSides`) | `body` `trim` |  |
+| `wardrobe-open-white` | Kleiderschrank, offen, weiß | 160 × 55 × 210 | Kleiderstange, offen, Ankleide, Garderobe, begehbar, Regal; Seitenwände weglassbar (`openSides`) | `body` `trim` |  |
+| `wardrobe-open-corner` | Kleiderschrank, offen, Ecke | 170 × 170 × 210 | Kleiderstange, offen, Ankleide, Ecke, Eckschrank, L-Form, begehbar; Seitenwände weglassbar (`openSides`) | `body` `trim` |  |
+| `dresser` | Kommode | 120 × 50 × 85 |  | `body` `trim` `profile` `handles` `legs` | `base` |
+| `crib` | Kinderbett | 75 × 145 × 90 |  | `body` `accent` |  |
+| `wall-desk` | Schminktisch mit Rundspiegel | 110 × 48 × 150 |  | `body` `top` `trim` `legs` | `back` |
+| `bench-bed` | Bettbank mit Lederrollen | 140 × 46 × 60 | Polsterbank, Sitzbank | `body` `textile` `legs` |  |
 
 ### Küche (`kitchen`)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `kitchen-base` | Unterschrank | 60 × 60 × 90 |  |
-| `kitchen-drawers` | Schubladenschrank | 60 × 60 × 90 |  |
-| `kitchen-sink` | Spüle | 80 × 60 × 112 |  |
-| `stove` | Herd mit Kochfeld | 60 × 60 × 91 |  |
-| `dishwasher` | Geschirrspüler | 60 × 60 × 90 |  |
-| `fridge` | Kühlschrank | 60 × 68 × 200 |  |
-| `tall-cabinet` | Hochschrank | 60 × 60 × 220 |  |
-| `tall-oven` | Hochschrank mit Backofen | 60 × 60 × 220 |  |
-| `wall-cabinet` | Oberschrank | 80 × 35 × 70 (Höhe über Boden 145) |  |
-| `range-hood` | Dunstabzugshaube | 60 × 50 × 90 (Höhe über Boden 150) |  |
-| `kitchen-island` | Kücheninsel | 180 × 90 × 92 |  |
-| `kitchen-corner` | Eckunterschrank, groß | 110 × 110 × 90 | Eckschrank, Ecke, L-Form, Falttür, Karussell |
-| `kitchen-row` | Küchenzeile, komplett | 300 × 65 × 220 |  |
-| `bar-stool` | Barhocker | 40 × 40 × 75 |  |
-| `fridge-side-by-side` | Side-by-Side-Kühlschrank | 91 × 72 × 178 | Kühlschrank, Side by Side, amerikanisch, zwei Türen, Eiswürfel, Kühl-Gefrier-Kombination |
-| `cooktop-induction` | Induktionskochfeld mit Schubladen | 80 × 60 × 91 |  |
-| `cooktop-downdraft` | Kochfeld mit Muldenlüfter | 80 × 60 × 91 |  |
-| `tall-fridge-cabinet` | Hochschrank mit Einbaukühlschrank | 60 × 60 × 220 |  |
-| `tall-cabinet-double` | Hochschrank, doppelt | 120 × 60 × 220 |  |
-| `wall-cabinet-glass` | Oberschrank mit Glastür | 60 × 35 × 70 (Höhe über Boden 145) |  |
-| `wall-shelf-kitchen` | Wandboard mit Gläsern | 80 × 25 × 28 (Höhe über Boden 144) |  |
-| `kitchen-island-flush` | Kücheninsel ohne Überstand | 180 × 90 × 92 |  |
-| `wall-table` | Klapptisch | 80 × 60 × 75 | Wandklapptisch, Tisch, klappbar, Esstisch, Wandtisch, zuklappen, aufklappen; auf- und zuklappbar (`folded`) |
-| `fridge-french-door` | Kühlschrank mit Doppeltür (French Door) | 91 × 74 × 178 | Kühlschrank, Side by Side, amerikanisch, Doppeltür, Kühl-Gefrier-Kombination |
-| `kitchen-corner-carousel` | Eckunterschrank mit Karussell | 90 × 90 × 90 | Eckschrank, Ecke, L-Form, Falttür, Drehboden, Unterschrank |
-| `wall-cabinet-corner` | Eck-Oberschrank | 65 × 65 × 70 (Höhe über Boden 145) | Eckschrank, Ecke, Hängeschrank, Hängeschrank Ecke, L-Form, Falttür, Oberschrank |
-| `kitchen-wine` | Weinkühlschrank, Unterbau | 60 × 60 × 86 |  |
-| `coffee-machine` | Siebträgermaschine | 32 × 38 × 38 (Höhe über Boden 90) |  |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `kitchen-base` | Unterschrank | 60 × 60 × 90 |  | `body` `top` `trim` `profile` `handles` `splash` | `base` |
+| `kitchen-drawers` | Schubladenschrank | 60 × 60 × 90 |  | `body` `top` `trim` `profile` `handles` `splash` | `base` |
+| `kitchen-sink` | Spüle | 80 × 60 × 112 |  | `body` `top` `trim` `profile` `handles` `splash` | `base` |
+| `stove` | Herd mit Kochfeld | 60 × 60 × 91 |  | `top` `trim` `appliance` `splash` | `base` |
+| `dishwasher` | Geschirrspüler | 60 × 60 × 90 |  | `body` `top` `trim` `profile` `handles` `splash` | `base` |
+| `fridge` | Kühlschrank | 60 × 68 × 200 |  | `trim` `appliance` |  |
+| `tall-cabinet` | Hochschrank | 60 × 60 × 220 |  | `body` `trim` `profile` `handles` | `base` |
+| `tall-oven` | Hochschrank mit Backofen | 60 × 60 × 220 |  | `body` `trim` `appliance` `profile` `handles` | `base` |
+| `wall-cabinet` | Oberschrank | 80 × 35 × 70 (Höhe über Boden 145) |  | `upper` `trim` `profile` `handles` | `task` |
+| `range-hood` | Dunstabzugshaube | 60 × 50 × 90 (Höhe über Boden 150) |  | `appliance` |  |
+| `kitchen-island` | Kücheninsel | 180 × 90 × 92 |  | `body` `top` `trim` `profile` `handles` | `base` |
+| `kitchen-corner` | Eckunterschrank, groß | 110 × 110 × 90 | Eckschrank, Ecke, L-Form, Falttür, Karussell | `body` `top` `trim` `profile` `handles` `splash` | `base` |
+| `kitchen-row` | Küchenzeile, komplett | 300 × 65 × 220 |  | `body` `upper` `top` `trim` `appliance` `profile` `handles` `splash` | `task` `base` |
+| `bar-stool` | Barhocker | 40 × 40 × 75 |  | `textile` `trim` |  |
+| `fridge-side-by-side` | Side-by-Side-Kühlschrank | 91 × 72 × 178 | Kühlschrank, Side by Side, amerikanisch, zwei Türen, Eiswürfel, Kühl-Gefrier-Kombination | `trim` `appliance` |  |
+| `cooktop-induction` | Induktionskochfeld mit Schubladen | 80 × 60 × 91 |  | `body` `top` `trim` `profile` `handles` `splash` | `base` |
+| `cooktop-downdraft` | Kochfeld mit Muldenlüfter | 80 × 60 × 91 |  | `body` `top` `trim` `profile` `handles` `splash` | `base` |
+| `tall-fridge-cabinet` | Hochschrank mit Einbaukühlschrank | 60 × 60 × 220 |  | `body` `trim` `profile` `handles` | `base` |
+| `tall-cabinet-double` | Hochschrank, doppelt | 120 × 60 × 220 |  | `body` `trim` `profile` `handles` | `base` |
+| `wall-cabinet-glass` | Oberschrank mit Glastür | 60 × 35 × 70 (Höhe über Boden 145) |  | `upper` `trim` `handles` | `task` |
+| `wall-shelf-kitchen` | Wandboard mit Gläsern | 80 × 25 × 28 (Höhe über Boden 144) |  | `upper` `trim` | `task` |
+| `kitchen-island-flush` | Kücheninsel ohne Überstand | 180 × 90 × 92 |  | `body` `top` `profile` `handles` | `base` |
+| `wall-table` | Klapptisch | 80 × 60 × 75 | Wandklapptisch, Tisch, klappbar, Esstisch, Wandtisch, zuklappen, aufklappen; auf- und zuklappbar (`folded`) | `top` `trim` |  |
+| `fridge-french-door` | Kühlschrank mit Doppeltür (French Door) | 91 × 74 × 178 | Kühlschrank, Side by Side, amerikanisch, Doppeltür, Kühl-Gefrier-Kombination | `trim` `appliance` |  |
+| `kitchen-corner-carousel` | Eckunterschrank mit Karussell | 90 × 90 × 90 | Eckschrank, Ecke, L-Form, Falttür, Drehboden, Unterschrank | `body` `top` `trim` `profile` `handles` `splash` | `base` |
+| `wall-cabinet-corner` | Eck-Oberschrank | 65 × 65 × 70 (Höhe über Boden 145) | Eckschrank, Ecke, Hängeschrank, Hängeschrank Ecke, L-Form, Falttür, Oberschrank | `upper` `trim` `profile` `handles` | `task` |
+| `kitchen-wine` | Weinkühlschrank, Unterbau | 60 × 60 × 86 |  | `trim` `appliance` | `base` |
+| `coffee-machine` | Siebträgermaschine | 32 × 38 × 38 (Höhe über Boden 90) |  | `trim` `appliance` |  |
 
 ### Bad (`bath`)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `toilet` | WC | 40 × 62 × 80 |  |
-| `toilet-wall` | WC, wandhängend | 38 × 58 × 116 |  |
-| `washbasin` | Waschtisch mit Unterschrank, hängend | 70 × 48 × 103 | Waschbecken, Unterschrank, Waschtisch |
-| `washbasin-double` | Doppelwaschtisch | 140 × 50 × 103 |  |
-| `washbasin-vanity` | Waschtisch mit Unterschrank, stehend | 80 × 48 × 112 | Waschbecken, Unterschrank, Aufsatzbecken, Waschtisch |
-| `handbasin` | Handwaschbecken | 45 × 32 × 100 |  |
-| `bathtub` | Badewanne | 170 × 75 × 70 |  |
-| `bathtub-corner` | Eckbadewanne | 140 × 140 × 70 |  |
-| `bathtub-freestanding` | Freistehende Badewanne | 175 × 80 × 60 |  |
-| `bath-tap-floor` | Standarmatur | 25 × 25 × 110 |  |
-| `shower` | Dusche | 90 × 90 × 200 |  |
-| `shower-walkin` | Walk-in-Dusche | 140 × 90 × 200 |  |
-| `washing-machine` | Waschmaschine | 60 × 60 × 85 |  |
-| `towel-radiator` | Handtuchheizkörper | 50 × 12 × 120 (Höhe über Boden 20) |  |
-| `mirror-cabinet` | Spiegelschrank | 80 × 15 × 70 (Höhe über Boden 130) |  |
-| `bath-tall-cabinet` | Hochschrank Bad | 40 × 33 × 170 |  |
-| `bath-mat` | Badvorleger | 80 × 50 × 1.5 |  |
-| `bath-ladder` | Handtuchleiter | 50 × 14 × 166 |  |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `toilet` | WC | 40 × 62 × 80 |  | `body` `trim` `ceramic` |  |
+| `toilet-wall` | WC, wandhängend | 38 × 58 × 116 |  | `body` `trim` `ceramic` |  |
+| `washbasin` | Waschtisch mit Unterschrank, hängend | 70 × 48 × 103 | Waschbecken, Unterschrank, Waschtisch | `body` `trim` `ceramic` `profile` `handles` | `base` |
+| `washbasin-double` | Doppelwaschtisch | 140 × 50 × 103 |  | `body` `trim` `ceramic` `profile` `handles` | `base` |
+| `washbasin-vanity` | Waschtisch mit Unterschrank, stehend | 80 × 48 × 112 | Waschbecken, Unterschrank, Aufsatzbecken, Waschtisch | `body` `trim` `ceramic` `profile` `handles` | `base` |
+| `handbasin` | Handwaschbecken | 45 × 32 × 100 |  | `trim` `ceramic` |  |
+| `bathtub` | Badewanne | 170 × 75 × 70 |  | `trim` `ceramic` |  |
+| `bathtub-corner` | Eckbadewanne | 140 × 140 × 70 |  | `trim` `ceramic` |  |
+| `bathtub-freestanding` | Freistehende Badewanne | 175 × 80 × 60 |  | `trim` `ceramic` |  |
+| `bath-tap-floor` | Standarmatur | 25 × 25 × 110 |  | `trim` |  |
+| `shower` | Dusche | 90 × 90 × 200 |  | `trim` `ceramic` |  |
+| `shower-walkin` | Walk-in-Dusche | 140 × 90 × 200 |  | `trim` |  |
+| `washing-machine` | Waschmaschine | 60 × 60 × 85 |  | `trim` `appliance` |  |
+| `towel-radiator` | Handtuchheizkörper | 50 × 12 × 120 (Höhe über Boden 20) |  | `body` `textile` |  |
+| `mirror-cabinet` | Spiegelschrank | 80 × 15 × 70 (Höhe über Boden 130) |  | `body` | `back` |
+| `bath-tall-cabinet` | Hochschrank Bad | 40 × 33 × 170 |  | `body` `trim` `profile` `handles` | `base` |
+| `bath-mat` | Badvorleger | 80 × 50 × 1.5 |  | `textile` |  |
+| `bath-ladder` | Handtuchleiter | 50 × 14 × 166 |  | `body` `textile` |  |
 
 ### Büro (`office`)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `desk` | Schreibtisch | 140 × 70 × 75 |  |
-| `standing-desk` | Sitz-Steh-Schreibtisch | 160 × 80 × 75 |  |
-| `office-chair` | Bürostuhl | 62 × 62 × 110 |  |
-| `office-shelf` | Regal | 80 × 40 × 180 |  |
-| `file-cabinet` | Rollcontainer | 42 × 58 × 60 |  |
-| `monitor` | Bildschirm | 62 × 22 × 46 (Höhe über Boden 75) |  |
-| `laptop` | Laptop | 34 × 24 × 24 (Höhe über Boden 75) |  |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `desk` | Schreibtisch | 140 × 70 × 75 |  | `top` `trim` `legs` |  |
+| `standing-desk` | Sitz-Steh-Schreibtisch | 160 × 80 × 75 |  | `top` `trim` |  |
+| `office-chair` | Bürostuhl | 62 × 62 × 110 |  | `textile` `trim` `legs` |  |
+| `office-shelf` | Regal | 80 × 40 × 180 |  | `body` |  |
+| `file-cabinet` | Rollcontainer | 42 × 58 × 60 |  | `body` `trim` `profile` `handles` `legs` | `base` |
+| `monitor` | Bildschirm | 62 × 22 × 46 (Höhe über Boden 75) |  | `trim` |  |
+| `laptop` | Laptop | 34 × 24 × 24 (Höhe über Boden 75) |  | `trim` |  |
 
 ### Beleuchtung (`lighting`)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `floor-lamp` | Stehlampe | 40 × 40 × 165 |  |
-| `table-lamp` | Tischlampe | 28 × 28 × 48 |  |
-| `ceiling-lamp` | Deckenleuchte | 45 × 45 × 12 (Höhe über Boden 238) |  |
-| `pendant-lamp` | Pendelleuchte | 40 × 40 × 90 (Höhe über Boden 160) |  |
-| `wall-lamp` | Wandleuchte | 20 × 16 × 22 (Höhe über Boden 180) |  |
-| `arc-lamp` | Bogenleuchte | 40 × 180 × 210 |  |
-| `led-cove` | LED-Lichtvoute | 120 × 10 × 6 (Höhe über Boden 218) | indirekt, Wandleiste, Deckenlicht, Lichtband |
-| `led-task` | LED-Unterbauleuchte | 60 × 4 × 2 (Höhe über Boden 143) | Arbeitslicht, Lichtleiste, Küche, Lichtband |
-| `spot-rail` | Strahlerschiene | 120 × 12 × 22 (Höhe über Boden 228) |  |
-| `globe-brass` | Pendelkugel, Opalglas | 32 × 32 × 76 (Höhe über Boden 174) |  |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `floor-lamp` | Stehlampe | 40 × 40 × 165 |  | `trim` |  |
+| `table-lamp` | Tischlampe | 28 × 28 × 48 |  | `ceramic` |  |
+| `ceiling-lamp` | Deckenleuchte | 45 × 45 × 12 (Höhe über Boden 238) |  | `trim` |  |
+| `pendant-lamp` | Pendelleuchte | 40 × 40 × 90 (Höhe über Boden 160) |  | `trim` |  |
+| `wall-lamp` | Wandleuchte | 20 × 16 × 22 (Höhe über Boden 180) |  | `trim` |  |
+| `arc-lamp` | Bogenleuchte | 40 × 180 × 210 |  | `trim` |  |
+| `led-cove` | LED-Lichtvoute | 120 × 10 × 6 (Höhe über Boden 218) | indirekt, Wandleiste, Deckenlicht, Lichtband | `trim` | `strip` |
+| `led-task` | LED-Unterbauleuchte | 60 × 4 × 2 (Höhe über Boden 143) | Arbeitslicht, Lichtleiste, Küche, Lichtband | `trim` | `strip` |
+| `spot-rail` | Strahlerschiene | 120 × 12 × 22 (Höhe über Boden 228) |  | `trim` |  |
+| `globe-brass` | Pendelkugel, Opalglas | 32 × 32 × 76 (Höhe über Boden 174) |  | `trim` |  |
 
 ### Pflanzen & Deko (`decor`)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `plant-large` | Zimmerpflanze, groß | 60 × 60 × 160 |  |
-| `plant-small` | Zimmerpflanze, klein | 32 × 32 × 60 |  |
-| `plant-monstera` | Monstera | 90 × 90 × 140 |  |
-| `cactus` | Kaktus | 30 × 30 × 90 |  |
-| `vanity-set` | Seifenspender und Tiegel auf Steintablett | 14 × 26 × 21 (Höhe über Boden 84) |  |
-| `eucalyptus-vase` | Eukalyptus in Keramikvase | 44 × 44 × 56 (Höhe über Boden 75) |  |
-| `coffee-tray` | Holztablett mit Kerze und Tasse | 41 × 24 × 16 (Höhe über Boden 42) |  |
-| `vase-branches` | Vase mit Zweigen | 40 × 40 × 120 |  |
-| `fruit-bowl` | Obstschale | 30 × 30 × 13 (Höhe über Boden 75) |  |
-| `mirror` | Spiegel | 60 × 4 × 160 (Höhe über Boden 20) |  |
-| `mirror-round` | Spiegel, rund | 70 × 4 × 70 (Höhe über Boden 120) |  |
-| `picture` | Bild | 80 × 3 × 60 (Höhe über Boden 130) |  |
-| `wall-clock` | Wanduhr | 35 × 4 × 35 (Höhe über Boden 180) |  |
-| `curtain` | Vorhang | 150 × 12 × 250 |  |
-| `acoustic-oak` | Akustikpaneel, Eiche auf Filz | 60 × 2.4 × 240 |  |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `plant-large` | Zimmerpflanze, groß | 60 × 60 × 160 |  | `ceramic` |  |
+| `plant-small` | Zimmerpflanze, klein | 32 × 32 × 60 |  | `ceramic` |  |
+| `plant-monstera` | Monstera | 90 × 90 × 140 |  | `ceramic` |  |
+| `cactus` | Kaktus | 30 × 30 × 90 |  | `ceramic` |  |
+| `vanity-set` | Seifenspender und Tiegel auf Steintablett | 14 × 26 × 21 (Höhe über Boden 84) |  | `body` `trim` `ceramic` |  |
+| `eucalyptus-vase` | Eukalyptus in Keramikvase | 44 × 44 × 56 (Höhe über Boden 75) |  | `ceramic` |  |
+| `coffee-tray` | Holztablett mit Kerze und Tasse | 41 × 24 × 16 (Höhe über Boden 42) |  | `body` `textile` `ceramic` |  |
+| `vase-branches` | Vase mit Zweigen | 40 × 40 × 120 |  | `ceramic` |  |
+| `fruit-bowl` | Obstschale | 30 × 30 × 13 (Höhe über Boden 75) |  | `ceramic` |  |
+| `mirror` | Spiegel | 60 × 4 × 160 (Höhe über Boden 20) |  | `body` | `back` |
+| `mirror-round` | Spiegel, rund | 70 × 4 × 70 (Höhe über Boden 120) |  | `trim` | `back` |
+| `picture` | Bild | 80 × 3 × 60 (Höhe über Boden 130) |  | `body` |  |
+| `wall-clock` | Wanduhr | 35 × 4 × 35 (Höhe über Boden 180) |  | `trim` |  |
+| `curtain` | Vorhang | 150 × 12 × 250 |  | `textile` `trim` |  |
+| `acoustic-oak` | Akustikpaneel, Eiche auf Filz | 60 × 2.4 × 240 |  | `body` |  |
 
 ### Technik & Haushalt (`utility`)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `inverter` | Wechselrichter (PV) | 52 × 20 × 68 (Höhe über Boden 114) | Photovoltaik, Solar, PV |
-| `home-battery` | Batteriespeicher | 62 × 26 × 125 | Stromspeicher, PV-Speicher, Akku, Solar |
-| `meter-cabinet` | Zählerschrank / Verteilerkasten | 80 × 22 × 110 (Höhe über Boden 50) | Sicherungskasten, Stromkasten, Hausanschluss |
-| `distribution-box` | Unterverteilung (klein) | 40 × 12 × 50 (Höhe über Boden 140) | Sicherungskasten, Sicherungen |
-| `heat-pump` | Wärmepumpe, Außengerät | 110 × 45 × 95 | Heizung, Luftwärmepumpe, Außeneinheit, WP |
-| `heat-pump-indoor` | Wärmepumpe, Innengerät mit Speicher | 60 × 70 × 200 | Heizung, Hydraulikmodul, Innenteil, Inneneinheit, WP, Hydraulikturm |
-| `heat-pump-indoor-wall` | Wärmepumpe, Innengerät (Wand) | 45 × 35 × 80 (Höhe über Boden 110) | Heizung, Hydraulikmodul, Inneneinheit, WP |
-| `hot-water-tank` | Warmwasserspeicher | 65 × 68 × 185 | Boiler, Pufferspeicher, Speicher, Warmwasser, Heizung |
-| `ventilation-unit` | Lüftungsanlage, Zentralgerät | 60 × 55 × 160 (Höhe über Boden 90) | Lüftung, KWL, Wohnraumlüftung, Wärmerückgewinnung, Lüftungsgerät |
-| `ventilation-valve` | Lüftungsventil (Decke) | 20 × 20 × 5 (Höhe über Boden 245) | Lüftung, KWL, Tellerventil, Zuluft, Abluft |
-| `ventilation-wall` | Lüfter, dezentral (Wand) | 30 × 8 × 30 (Höhe über Boden 200) | Lüftung, Wohnraumlüftung, Pendellüfter, Lüftungsgerät |
-| `robot-vacuum` | Saugroboter mit Station | 38 × 50 × 42 |  |
-| `drying-rack` | Wäscheständer | 180 × 58 × 100 |  |
-| `dryer` | Wäschetrockner | 60 × 62 × 85 |  |
-| `attic-ladder` | Dachbodentreppe (ausgeklappt) | 70 × 150 × 250 | Bodentreppe, Speichertreppe, Klapptreppe, Treppe, Dachboden, Leiter, Bodenluke |
-| `rack-19` | 19-Zoll-Netzwerkschrank, 12 HE | 60 × 60 × 64 (Höhe über Boden 120) |  |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `inverter` | Wechselrichter (PV) | 52 × 20 × 68 (Höhe über Boden 114) | Photovoltaik, Solar, PV | `appliance` |  |
+| `home-battery` | Batteriespeicher | 62 × 26 × 125 | Stromspeicher, PV-Speicher, Akku, Solar | `appliance` |  |
+| `meter-cabinet` | Zählerschrank / Verteilerkasten | 80 × 22 × 110 (Höhe über Boden 50) | Sicherungskasten, Stromkasten, Hausanschluss | `body` `trim` `appliance` |  |
+| `distribution-box` | Unterverteilung (klein) | 40 × 12 × 50 (Höhe über Boden 140) | Sicherungskasten, Sicherungen | `body` `trim` `appliance` |  |
+| `heat-pump` | Wärmepumpe, Außengerät | 110 × 45 × 95 | Heizung, Luftwärmepumpe, Außeneinheit, WP | `trim` |  |
+| `heat-pump-indoor` | Wärmepumpe, Innengerät mit Speicher | 60 × 70 × 200 | Heizung, Hydraulikmodul, Innenteil, Inneneinheit, WP, Hydraulikturm | `trim` `appliance` |  |
+| `heat-pump-indoor-wall` | Wärmepumpe, Innengerät (Wand) | 45 × 35 × 80 (Höhe über Boden 110) | Heizung, Hydraulikmodul, Inneneinheit, WP | `trim` `appliance` |  |
+| `hot-water-tank` | Warmwasserspeicher | 65 × 68 × 185 | Boiler, Pufferspeicher, Speicher, Warmwasser, Heizung | `trim` `appliance` |  |
+| `ventilation-unit` | Lüftungsanlage, Zentralgerät | 60 × 55 × 160 (Höhe über Boden 90) | Lüftung, KWL, Wohnraumlüftung, Wärmerückgewinnung, Lüftungsgerät | `body` `appliance` |  |
+| `ventilation-valve` | Lüftungsventil (Decke) | 20 × 20 × 5 (Höhe über Boden 245) | Lüftung, KWL, Tellerventil, Zuluft, Abluft | `body` |  |
+| `ventilation-wall` | Lüfter, dezentral (Wand) | 30 × 8 × 30 (Höhe über Boden 200) | Lüftung, Wohnraumlüftung, Pendellüfter, Lüftungsgerät | `body` |  |
+| `robot-vacuum` | Saugroboter mit Station | 38 × 50 × 42 |  | `appliance` |  |
+| `drying-rack` | Wäscheständer | 180 × 58 × 100 |  | `body` `textile` `trim` |  |
+| `dryer` | Wäschetrockner | 60 × 62 × 85 |  | `trim` `appliance` |  |
+| `attic-ladder` | Dachbodentreppe (ausgeklappt) | 70 × 150 × 250 | Bodentreppe, Speichertreppe, Klapptreppe, Treppe, Dachboden, Leiter, Bodenluke | `body` |  |
+| `rack-19` | 19-Zoll-Netzwerkschrank, 12 HE | 60 × 60 × 64 (Höhe über Boden 120) |  | `trim` |  |
 
 ### Garten & Außen (`outdoor`)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `garden-table` | Gartentisch | 150 × 90 × 74 |  |
-| `garden-chair` | Gartenstuhl | 55 × 58 × 88 |  |
-| `garden-bench` | Gartenbank | 150 × 62 × 85 |  |
-| `lounger` | Sonnenliege | 70 × 195 × 75 |  |
-| `parasol` | Sonnenschirm | 250 × 250 × 245 |  |
-| `tree` | Baum | 320 × 320 × 520 |  |
-| `shrub` | Strauch | 120 × 120 × 100 |  |
-| `hedge` | Hecke | 200 × 60 × 150 |  |
-| `hedge-low` | Hecke, niedrig (Buchs) | 150 × 40 × 60 |  |
-| `grill` | Grill | 60 × 55 × 100 |  |
-| `raised-bed` | Hochbeet | 120 × 80 × 95 |  |
-| `planter` | Pflanzkübel | 60 × 60 × 110 |  |
-| `fire-bowl` | Feuerschale | 80 × 80 × 50 |  |
-| `pool-round` | Aufstellpool, rund | 366 × 366 × 107 |  |
-| `bins` | Mülltonnen | 130 × 75 × 107 |  |
-| `garden-shed` | Gartenhaus | 250 × 210 × 232 |  |
-| `privacy-screen` | Sichtschutz, Holz | 180 × 9 × 180 |  |
-| `lawn-mower` | Rasenmäher | 55 × 150 × 100 |  |
-| `robot-mower` | Mähroboter mit Ladestation | 62 × 100 × 32 |  |
-| `wheelbarrow` | Schubkarre | 65 × 145 × 70 |  |
-| `garden-tools` | Gartengeräte am Wandhalter | 110 × 22 × 175 |  |
-| `tool-shed` | Geräteschuppen, Metall | 210 × 130 × 200 |  |
-| `garden-house-modern` | Gartenhaus, modern (Flachdach) | 400 × 300 × 250 |  |
-| `pergola-slat` | Lamellenpergola | 400 × 320 × 260 |  |
-| `garden-lounge` | Gartenlounge, Teak | 224 × 86 × 80 |  |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `garden-table` | Gartentisch | 150 × 90 × 74 |  | `body` `trim` |  |
+| `garden-chair` | Gartenstuhl | 55 × 58 × 88 |  | `body` |  |
+| `garden-bench` | Gartenbank | 150 × 62 × 85 |  | `body` `trim` |  |
+| `lounger` | Sonnenliege | 70 × 195 × 75 |  | `textile` `trim` |  |
+| `parasol` | Sonnenschirm | 250 × 250 × 245 |  | `body` `textile` |  |
+| `tree` | Baum | 320 × 320 × 520 |  |  |  |
+| `shrub` | Strauch | 120 × 120 × 100 |  |  |  |
+| `hedge` | Hecke | 200 × 60 × 150 |  |  |  |
+| `hedge-low` | Hecke, niedrig (Buchs) | 150 × 40 × 60 |  |  |  |
+| `grill` | Grill | 60 × 55 × 100 |  | `body` `trim` |  |
+| `raised-bed` | Hochbeet | 120 × 80 × 95 |  | `body` |  |
+| `planter` | Pflanzkübel | 60 × 60 × 110 |  | `ceramic` |  |
+| `fire-bowl` | Feuerschale | 80 × 80 × 50 |  | `trim` |  |
+| `pool-round` | Aufstellpool, rund | 366 × 366 × 107 |  | `appliance` |  |
+| `bins` | Mülltonnen | 130 × 75 × 107 |  | `appliance` |  |
+| `garden-shed` | Gartenhaus | 250 × 210 × 232 |  | `body` `trim` |  |
+| `privacy-screen` | Sichtschutz, Holz | 180 × 9 × 180 |  | `body` |  |
+| `lawn-mower` | Rasenmäher | 55 × 150 × 100 |  | `textile` `trim` |  |
+| `robot-mower` | Mähroboter mit Ladestation | 62 × 100 × 32 |  | `appliance` |  |
+| `wheelbarrow` | Schubkarre | 65 × 145 × 70 |  | `body` `trim` |  |
+| `garden-tools` | Gartengeräte am Wandhalter | 110 × 22 × 175 |  | `body` `textile` `trim` |  |
+| `tool-shed` | Geräteschuppen, Metall | 210 × 130 × 200 |  | `trim` |  |
+| `garden-house-modern` | Gartenhaus, modern (Flachdach) | 400 × 300 × 250 |  | `body` `trim` |  |
+| `pergola-slat` | Lamellenpergola | 400 × 320 × 260 |  | `trim` |  |
+| `garden-lounge` | Gartenlounge, Teak | 224 × 86 × 80 |  | `body` `textile` |  |
 
 ### Garage & Auto (`garage`)
 
 Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür im Design `garage`. Autos und Fahrräder zeigen mit der Front nach +y (bei `rotation: 0` nach unten im Plan).
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `car-small` | Kleinwagen | 170 × 385 × 150 |  |
-| `car-estate` | Kombi | 185 × 480 × 150 |  |
-| `car-suv` | SUV | 192 × 470 × 170 |  |
-| `carport-single` | Carport | 320 × 520 × 240 |  |
-| `carport-double` | Doppelcarport | 600 × 520 × 240 |  |
-| `wallbox` | Wallbox | 26 × 14 × 40 (Höhe über Boden 100) |  |
-| `garage-shelf` | Schwerlastregal | 180 × 50 × 200 |  |
-| `bicycle` | Fahrrad | 60 × 180 × 100 | Rad, Bike, Fahrräder |
-| `e-bike` | E-Bike | 60 × 180 × 100 | Fahrrad, Pedelec, Rad, Elektrofahrrad |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `car-small` | Kleinwagen | 170 × 385 × 150 |  | `body` `trim` |  |
+| `car-estate` | Kombi | 185 × 480 × 150 |  | `body` `trim` |  |
+| `car-suv` | SUV | 192 × 470 × 170 |  | `body` `trim` |  |
+| `carport-single` | Carport | 320 × 520 × 240 |  | `body` |  |
+| `carport-double` | Doppelcarport | 600 × 520 × 240 |  | `trim` |  |
+| `wallbox` | Wallbox | 26 × 14 × 40 (Höhe über Boden 100) |  | `body` |  |
+| `garage-shelf` | Schwerlastregal | 180 × 50 × 200 |  | `body` `trim` |  |
+| `bicycle` | Fahrrad | 60 × 180 × 100 | Rad, Bike, Fahrräder | `body` `textile` `trim` |  |
+| `e-bike` | E-Bike | 60 × 180 × 100 | Fahrrad, Pedelec, Rad, Elektrofahrrad | `body` `textile` `trim` |  |
 
 ### Treppen (`stairs`)
 
 Eine ausklappbare **Dachbodentreppe** ist keine Treppe ins nächste Geschoss, sondern ein Gegenstand: `attic-ladder` (Kategorie Technik & Haushalt).
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `stair-straight` | Gerade Treppe | 100 × 375 × 275 |  |
-| `stair-l-left` | L-Treppe, nach links | 275 × 275 × 275 |  |
-| `stair-l-right` | L-Treppe, nach rechts | 275 × 275 × 275 |  |
-| `stair-spiral` | Wendeltreppe | 170 × 170 × 275 |  |
-| `stair-custom` | Treppe nach Maß (mit Podest) (ab Format 7) | aus `stair` berechnet, siehe Abschnitt 6 |  |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `stair-straight` | Gerade Treppe | 100 × 375 × 275 |  |  | `step` |
+| `stair-l-left` | L-Treppe, nach links | 275 × 275 × 275 |  |  | `step` |
+| `stair-l-right` | L-Treppe, nach rechts | 275 × 275 × 275 |  |  | `step` |
+| `stair-spiral` | Wendeltreppe | 170 × 170 × 275 |  |  | `step` |
+| `stair-custom` | Treppe nach Maß (mit Podest) (ab Format 7) | aus `stair` berechnet, siehe Abschnitt 6 |  |  | `step` |
 
 ### Platzhalter (`placeholder`, ab Format 7)
 
-| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise |
-|---|---|---|---|
-| `placeholder` | Platzhalter, eckig | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |  |
-| `placeholder-round` | Platzhalter, rund | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |  |
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `placeholder` | Platzhalter, eckig | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |  |  |  |
+| `placeholder-round` | Platzhalter, rund | 100 × 100 × 100 (Größe über `scale`, dazu `label` und `color`) |  |  |  |
 
 ## 11. Prüfen und Fehler
 
@@ -533,6 +682,10 @@ Beim Öffnen prüft die App die Datei und repariert, was geht:
 
 Ein Garagentor, das nach außen statt in die Garage fahren würde (`swingFlipped` an einer Wand mit nur einer Raumseite), wird umgedreht. Doppelt eingetragene Wände (gleiche Endpunkte, auch in umgekehrter Richtung, bis 1 cm Abweichung) werden zu einer zusammengefasst; Türen und Fenster der doppelten Wand wandern mit, an dieselbe Stelle und mit derselben Öffnungsrichtung. Decken gibt es in der Datei nicht: sie entstehen aus den erkannten Räumen und können daher nicht doppelt sein.
 
+**Ohne Meldung ignoriert** werden unbekannte Feldnamen und Werte, die es nicht gibt (z. B. ein erfundener `doorStyle`, eine `design`-Oberfläche an der falschen Stelle oder `indirect` ohne `power`). Deshalb Werte immer genau aus dieser Seite übernehmen und die Datei am besten mit dem [Schema](plan-format.schema.json) prüfen.
+
+**Ältere App.** Meldet die App „Die Datei stammt aus einer neueren Programmversion“, kennt sie dieses Format noch nicht. Dann in der App, aus der die Datei stammt, **Exportieren → Projektdatei → Kopie für die Hauptversion** wählen. Diese Kopie hat Format 17, ohne `design`, `designs`, `indirect` und `cove`. Neuere Möbel erscheinen in der älteren App als graue Kästen.
+
 Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateien (kein JSON, keine Stockwerke, neuere Formatversion) werden mit einer verständlichen Meldung abgelehnt – der aktuelle Plan bleibt dann unverändert.
 
 ## 12. Checkliste für KI-Assistenten
@@ -540,10 +693,12 @@ Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateie
 1. Maßstab bestimmen (bekannte Bemaßung im Bild), alle Werte in **cm**, **y zeigt nach unten**. Plan so übernehmen, wie er gezeichnet ist (nicht selbst drehen).
 2. Außenwände als geschlossenen Zug mit exakt gleichen Eckpunkten anlegen, dann Innenwände mit Endpunkten genau auf den Mittellinien. **Keine Wand doppelt.**
 3. Geschosshöhe = Fußboden bis Fußboden (z. B. 280), Wandhöhe = lichte Raumhöhe (z. B. 255).
-4. Türen/Fenster: `offset` = Abstand vom `start` der Wand bis zur **Mitte** der Öffnung. Öffnungsrichtung mit `swingFlipped` nach der Regel in Abschnitt 4 bestimmen. **Garagentor: `swingFlipped` weglassen.** Schiebetüren als bodentiefes Fenster.
+4. Türen/Fenster: `offset` = Abstand vom `start` der Wand bis zur **Mitte** der Öffnung. Öffnungsrichtung mit `swingFlipped` nach der Regel in Abschnitt 4 bestimmen. **Garagentor: `swingFlipped` weglassen.** Schiebetüren sind Türen mit `doorStyle: "sliding"` (innen) oder `"lift-slide"` (zur Terrasse), keine Fenster.
 5. Räume benennen (`rooms` mit grobem Polygon im Raum).
 6. Möbel nur mit Ids aus dem Katalog; Vorderseite zeigt bei `rotation: 0` nach unten. Seitenverkehrte Möbel (z. B. Ecksofa) mit `mirrored: true`. **Vor jedem Platzhalter den ganzen Katalog durchsuchen** (Namen und „Auch gesucht als“, alle Kategorien; z. B. Dachbodentreppe = `attic-ladder` unter Technik & Haushalt). Nur was es wirklich nicht gibt als **Platzhalter** (`placeholder` mit `label`), nicht als verzerrtes Möbel.
+   Jedes Möbel an der Wand mit der Formel aus Abschnitt 6 rechnen (`Wanddicke/2 + Tiefe/2`) und die `rotation` nach der Tabelle dort wählen. Türen, Laufwege und Fenster frei halten.
 7. Treppen aus echten Plänen als **`stair-custom`** mit den Maßen aus dem Plan (Laufbreite, Steigungen, Auftritt, Podest), **ohne `scale`**. Grundfläche mit den Formeln aus Abschnitt 6 nachrechnen und mit dem Treppenhaus im Plan vergleichen. Treppe im unteren Geschoss, unterste Stufe vorne (+y bei `rotation: 0`). Das Loch im oberen Geschoss und sein Geländer entstehen von selbst, keine eigenen Geländer-Möbel dafür setzen.
 8. Mehrere Geschosse: `elevation` stapeln, Dach nur beim obersten. Eingeschossige Anbauten bekommen ihr Flachdach automatisch.
-9. Komplette Datei in **einem** JSON-Codeblock ausgeben.
-10. **Eine vorhandene Datei überarbeiten?** Nicht nur die neuen Teile ergänzen, sondern die ganze Datei noch einmal gegen diese Checkliste prüfen. Alte Fehler (z. B. `swingFlipped` am Garagentor, doppelte Wände, gestreckte Möbel) bleiben sonst einfach stehen.
+9. Farben und Stil gewünscht? Wände und Böden über Abschnitt 9, Möbel über `design` und `indirect` (Abschnitt 6). Nur Felder verwenden, die in Abschnitt 10 beim Möbel stehen.
+10. Komplette Datei in **einem** JSON-Codeblock ausgeben.
+11. **Eine vorhandene Datei überarbeiten?** Nicht nur die neuen Teile ergänzen, sondern die ganze Datei noch einmal gegen diese Checkliste prüfen. Alte Fehler (z. B. `swingFlipped` am Garagentor, doppelte Wände, gestreckte Möbel) bleiben sonst einfach stehen.

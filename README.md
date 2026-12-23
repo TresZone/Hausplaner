@@ -70,7 +70,7 @@ Am PC mit Maus, am Handy mit den Fingern: zwei Finger zoomen und verschieben, la
 ## Pläne mit Claude oder anderen KI-Assistenten
 
 - **In der App:** Menü › **Mit Claude bearbeiten** kopiert einen fertigen Auftrag samt Plan. Du fügst ihn in deinen Claude-Chat ein und holst die Antwort mit **Aus Zwischenablage laden** zurück (mit Rückgängig). Die App schickt dabei nichts ins Internet.
-- **Ohne App:** Sag deinem KI-Assistenten, er soll **[docs/PLAN-FORMAT.md](docs/PLAN-FORMAT.md)** lesen. Dort steht das ganze Dateiformat mit allen Möbeln, Materialien, Türen, Treppen, Dach, Garten und Gelände, dazu eine [Beispieldatei](docs/beispiel-plan.hausplan.json) und ein [JSON-Schema](docs/plan-format.schema.json). Die fertige `.hausplan.json` öffnest du mit **Datei laden**; typische Fehler repariert die App beim Öffnen selbst.
+- **Ohne App:** Sag deinem KI-Assistenten, er soll **[docs/PLAN-FORMAT.md](docs/PLAN-FORMAT.md)** lesen. Dort steht das ganze Dateiformat mit allen Möbeln, Möbeldesigns, Materialien, Türen, Treppen, Licht, Dach, Garten und Gelände, dazu ein [kleines](docs/beispiel-plan.hausplan.json) und ein [großes Beispiel](docs/beispiel-haus-komplett.hausplan.json) und ein [JSON-Schema](docs/plan-format.schema.json). Ein Test vergleicht die Beschreibung mit dem Programm, damit neue Funktionen dort nicht fehlen. Die fertige `.hausplan.json` öffnest du mit **Datei laden**; typische Fehler repariert die App beim Öffnen selbst.
 
 ## Deine Daten und der Online-Modus
 

@@ -1,4 +1,6 @@
 import { CATALOG, CATEGORIES } from '../catalog/catalog';
+import { channels } from '../catalog/accents';
+import { collections, detailOptions, zoneKeys, zones } from '../catalog/design';
 import { DOOR_FINISHES, DOOR_STYLES, FRAME_COLORS } from '../catalog/doors';
 import { STAIR_CONSTRUCTIONS } from '../catalog/stairs';
 import { SURFACE_MATERIALS } from '../catalog/materials';
@@ -12,8 +14,15 @@ import { type ParsedProject, ProjectFormatError, readProjectData, serializeProje
  * the answer back. Nothing is sent anywhere by the app itself.
  */
 
-/** Full format description in the public repository (for chats that can read web pages). */
-export const PLAN_FORMAT_URL = 'https://github.com/TresZone/Hausplaner/blob/main/docs/PLAN-FORMAT.md';
+/**
+ * Full format description in the public repository (for chats that can read web pages). The beta may know a
+ * newer format than main, so its chats must read the description on the beta branch.
+ */
+export function planFormatUrl(beta = import.meta.env.MODE === 'beta'): string {
+  const branch = beta ? 'codex/realistische-hausbesichtigung' : 'main';
+  return `https://github.com/TresZone/Hausplaner/blob/${branch}/docs/PLAN-FORMAT.md`;
+}
+export const PLAN_FORMAT_URL = planFormatUrl();
 
 /** Short version of docs/PLAN-FORMAT.md, enough for a chat to write a valid file. */
 export function formatSummary(): string {
@@ -42,12 +51,18 @@ export function formatSummary(): string {
     '  Typische Maße: Innentür 88.5×201, Haustür 101×213.5, Fenster 126×138.5 mit Brüstung 90.',
     '- Räume (rooms[]) erkennt das Programm selbst aus den Wänden. Für Raumnamen: {"id","name","polygon":[Punkte innerhalb des Raums]}; optional "floorMaterialId", "ceilingMaterialId".',
     '- Möbel (objects[]): {"id","catalogId","position":{"x","y"} (Mitte),"elevation" (cm über Boden, meist 0),"rotation" (Grad, im Uhrzeigersinn; 0 = Vorderseite zeigt nach unten/+y),"scale":{"x":1,"y":1,"z":1}}.',
+    '  An der Wand: Abstand der Möbelmitte zur Wand-Mittellinie = Wanddicke/2 + Möbeltiefe/2; rotation 0 an der oberen Wand, 90 an der rechten, 180 an der unteren, 270 an der linken Wand eines Raums. Bei 90 und 270 sind Breite und Tiefe im Plan vertauscht. Hängende Lampen: elevation = Raumhöhe − Lampenhöhe. Dinge auf Tisch oder Arbeitsplatte: elevation = deren Höhe (75 bzw. 90).',
     '  "mirrored":true spiegelt ein Möbel links/rechts (Ecksofa: lange Seite bei rotation 0 rechts, gespiegelt links).',
     '  Erst den GANZEN Katalog unten durchsuchen (alle Kategorien, Namen und "auch:"-Wörter), z. B. Wärmepumpe = heat-pump/heat-pump-indoor, Lüftung = ventilation-unit, Dachbodentreppe = attic-ladder. Nur was es wirklich nicht gibt (Einbauschrank, Sauna, Kachelofen …): "catalogId":"placeholder" mit "label" (Text), optional "color" ("#rrggbb"); Grundmaß 100×100×100, scale = Größe in Metern.',
     '  Offene Regale und Kleiderschränke optional "openSides":"left"|"right"|"both" (Seitenwand weglassen, von vorne gesehen), damit sie in einer Ecke ohne Doppelwand ans Eckregal (shelf-corner) oder den Eck-Kleiderschrank (wardrobe-open-corner) anschließen.',
-    '  Möbel optional mit "design", etwa {"style":"country","top":"marble","trim":"brass"}. Stile sind nordic, country, loft, atelier und coast. Ohne design bleibt das Original erhalten.',
-    '  Weitere Designfelder sind upper (Oberschränke), handles (push, rail, button, bridge), splash (glass, marble, tile, oak), legs (block, round, taper, brass) und padding (box, cloud, tuft). Vorlagen in designs unverändert übernehmen.',
-    '  Indirektes Licht am Objekt z. B. "indirect":{"base":{"color":"#ffbc78","power":1}}. Kanäle sind base, task, back, step oder strip für Sockel, Unterbau, Hinterleuchtung, Treppe oder separate Leisten. Am Raum optional "cove":{"color":"#ffbc78","power":1,"drop":13,"gap":16}.',
+    `  Möbel optional mit "design", etwa {"style":"country","top":"marble","handles":"button"}. "style" (${Object.keys(collections).join('|')}) setzt alle Flächen auf einmal; ohne design bleibt das Original. Einzelne Flächen (nur wo das Möbel sie hat, sonst wirkungslos), jeweils einer dieser Werte oder "#rrggbb":`,
+    ...zoneKeys.map((zone) => `    - ${zone} (${zones[zone].name}): ${zones[zone].options.join(', ')}`),
+    `  Weitere Designfelder: "profile" (Fronten: plain|frame|fluted), ${Object.entries(detailOptions)
+      .map(([key, detail]) => `"${key}" (${detail.label}: ${Object.keys(detail.values).join('|')})`)
+      .join(', ')}. Oberschränke färbt "upper", nicht "body". Vorlagen in "designs" unverändert übernehmen.`,
+    `  Indirektes Licht am Möbel: "indirect":{"base":{"color":"#ffbc78","power":1}} (power 0–2). Kanäle: ${Object.entries(channels)
+      .map(([key, name]) => `${key} (${name})`)
+      .join(', ')}. base: Unterschränke, Sideboards, Schränke, Betten; task: Oberschränke; back: Fernseher, Spiegel; step: Treppen; strip: led-cove, led-task. Am Raum optional "cove":{"color":"#ffbc78","power":1,"drop":13,"gap":16} (abgehängte Decke mit Lichtband).`,
     '  Klapptisch (wall-table) optional "folded":true (zugeklappt); fehlt es, ist er aufgeklappt.',
     '  Küchen: Unterschränke direkt aneinander stellen (Abstand höchstens 3 cm), dann bekommen sie eine durchgehende Arbeitsplatte, auch über eine direkt angestellte Insel. Ecken mit "kitchen-corner-carousel" (unten) und "wall-cabinet-corner" (oben); beide sitzen bei rotation 0 in der hinteren linken Ecke, "mirrored":true für die rechte Ecke.',
     '  Treppen sind Möbel (Kategorie Treppen) und gehen von vorne (unterste Stufe, +y) nach hinten (−y) nach oben; sie stehen im unteren Stockwerk.',
