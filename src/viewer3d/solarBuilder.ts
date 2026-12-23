@@ -133,6 +133,8 @@ export function buildSolarModules(
   if (posts) meshes.push([posts, 'solar-racks']);
   for (const [mesh, name] of meshes) {
     mesh.name = name;
+    // On top of the roof, not in the rooms below its slopes (RoomLight.attach)
+    mesh.userData.outdoor = true;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();

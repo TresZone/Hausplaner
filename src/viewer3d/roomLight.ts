@@ -581,7 +581,7 @@ export class RoomLight {
     }
     const seen = new Set<Mat>();
     root.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
+      if (!(o instanceof THREE.Mesh) || o.userData.outdoor) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
         if (!(m instanceof THREE.MeshStandardMaterial) || m.transparent || seen.has(m)) continue;
         seen.add(m);

@@ -28,13 +28,21 @@ export function roomCeilingPieces(attic: Attic, room: Room, holes: readonly (rea
   );
 }
 
+/** Corners closer than this are the same one, cut twice (cm). */
+const SAME_CORNER = 0.05;
+
 /**
- * Adds the corners of neighbouring pieces that lie on an edge, so all pieces share their corners. Without them the
- * graphics card can leave hairline cracks along the edge.
+ * Makes neighbouring pieces share their corners: corners that were cut twice become one, and corners of a neighbour
+ * that lie on an edge are added to it. Otherwise the graphics card can leave hairline cracks along the edge.
  */
 export function withSharedCorners(polygons: readonly (readonly Vec2[])[]): Vec2[][] {
-  const all = polygons.flat();
-  return polygons.map((polygon) =>
+  const all: Vec2[] = [];
+  const shared = (p: Vec2): Vec2 => {
+    const known = all.find((q) => Math.abs(q.x - p.x) < SAME_CORNER && Math.abs(q.y - p.y) < SAME_CORNER);
+    if (!known) all.push(p);
+    return known ?? p;
+  };
+  return polygons.map((polygon) => polygon.map(shared)).map((polygon) =>
     polygon.flatMap((a, i) => {
       const b = polygon[(i + 1) % polygon.length]!;
       const dx = b.x - a.x;
@@ -43,7 +51,7 @@ export function withSharedCorners(polygons: readonly (readonly Vec2[])[]): Vec2[
       if (length < 0.01) return [];
       const between = all
         .map((p) => ({ p, t: ((p.x - a.x) * dx + (p.y - a.y) * dy) / length, d: ((p.y - a.y) * dx - (p.x - a.x) * dy) / length }))
-        .filter(({ t, d }) => Math.abs(d) < 0.01 && t > 0.01 && t < length - 0.01)
+        .filter(({ t, d }) => Math.abs(d) < SAME_CORNER && t > 0.01 && t < length - 0.01)
         .sort((p, q) => p.t - q.t);
       return [a, ...between.filter(({ t }, k) => k === 0 || t - between[k - 1]!.t > 0.01).map(({ p }) => p)];
     }),
@@ -55,11 +63,19 @@ export function atticCeiling(attic: Attic, room: Room, holes: readonly (readonly
   const builder = new MeshBuilder();
   const pieces = roomCeilingPieces(attic, room, holes);
   const outlines = withSharedCorners(pieces.map((piece) => piece.polygon));
+  // Where two slopes meet, both must end at exactly the same height too
+  const heights = new Map<Vec2, number[]>();
+  const sharedHeight = (p: Vec2, z: number): number => {
+    const known = heights.get(p) ?? [];
+    const same = known.find((other) => Math.abs(other - z) < 2 * SAME_CORNER);
+    if (same === undefined) heights.set(p, [...known, z]);
+    return same ?? z;
+  };
   pieces.forEach((piece, i) => {
     const middle = polygonCentroid(piece.polygon);
     const centre = lift(middle, piece.plane);
     const above = { ...middle, z: centre.z + 10 };
-    const corners = outlines[i]!.map((p) => lift(p, piece.plane));
+    const corners = outlines[i]!.map((p) => ({ x: p.x, y: p.y, z: sharedHeight(p, planeAt(piece.plane, p)) }));
     corners.forEach((p, k) => builder.addPolygon([centre, p, corners[(k + 1) % corners.length]!], above));
   });
   if (builder.isEmpty) return null;
@@ -83,6 +99,9 @@ export function addCeilingSlab(builder: MeshBuilder, piece: CeilingPiece, from: 
 }
 
 // ------------------------------------------------------------ the roof
+
+/** Parts on top of the roof: they lie over the rooms, but get no light from them (RoomLight.attach). */
+const OUTDOOR = new Set(['roof-covering', 'dormer-roofs', 'roof-window-casings']);
 
 export interface AtticRoofMaterials {
   readonly surfaces: SurfaceMaterials;
@@ -323,6 +342,7 @@ function raftersOf(floor: AtticFloor, attic: Attic): THREE.BufferGeometry | null
 function solid(builder: MeshBuilder, material: THREE.Material | THREE.Material[], name: string): THREE.Mesh {
   const mesh = new THREE.Mesh(builder.build(), material);
   mesh.name = name;
+  mesh.userData.outdoor = OUTDOOR.has(name);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;

@@ -283,7 +283,8 @@ function buildDormer(attic: { readonly ceiling: number; readonly open: boolean; 
     slope: main,
     front: aIsLeft ? [a, b] : [b, a],
     out,
-    depth,
+    // A gable's cheeks end where its roof runs into the slope; further up they would show in the ceiling
+    depth: kind === 'gable' ? Math.min(depth, upAtHeight(slope, top - (width / 2 - DORMER_WALL) * tan) - front) : depth,
     reveal: Math.max(0, slope.wall - front),
     inLoft,
     window: height >= 35 && windowWidth >= 40 ? { offset: width / 2, width: windowWidth, height, sill } : null,
