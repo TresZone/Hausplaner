@@ -259,9 +259,11 @@ describe('online mode: safety rules for every request', () => {
     const offenders = Object.entries(sources)
       .filter(([, source]) => /\bfetch\(|XMLHttpRequest|WebSocket\(|EventSource\(|sendBeacon/.test(source))
       .map(([file]) => file)
-      .filter((file) => !file.endsWith('onlineFetch.ts') && !file.endsWith('deliverFile.ts'));
+      .filter((file) => !file.endsWith('onlineFetch.ts') && !file.endsWith('deliverFile.ts') && file !== '../pwa/ownFiles.ts');
     expect(offenders).toEqual([]);
-    // The one other fetch only reads a data URL that the app created itself (the photo)
+    // Reads only files of the app itself and refuses every other server (see channel.test.tsx)
+    expect(sources['../pwa/ownFiles.ts']).toMatch(/url\.origin !== new URL\(page\)\.origin\) throw/);
+    // The other one only reads a data URL that the app created itself (the photo)
     expect(sources['../ui/deliverFile.ts']).toMatch(/Data URL/);
   });
 });

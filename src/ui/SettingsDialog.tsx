@@ -23,6 +23,7 @@ import {
   saveTheme,
   systemTheme,
 } from './preferences';
+import { ChannelSetting } from './ChannelSetting';
 import { TOOLS } from './ToolRail';
 import { LayoutSketch } from './LayoutChoice';
 import { LAYOUTS } from './workAreas';
@@ -251,6 +252,7 @@ export function SettingsDialog({
 
           <section className="export-section">
             <h3>Version</h3>
+            <ChannelSetting />
             <div className="export-card">
               <div className="export-card-head">
                 <span className="export-icon" aria-hidden="true">

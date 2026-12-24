@@ -51,6 +51,8 @@ Kostenlos · keine Anmeldung · funktioniert offline · auf Wunsch mit deinem ec
 
 Danach startet der Hausplaner im Vollbild und läuft auch ohne Internet. Neue Versionen kommen von selbst; die App zeigt dann „Neue Version verfügbar“.
 
+**Hauptversion und Beta:** Unter **Einstellungen → Version → Kanal** wechselst du zwischen beiden. Die installierte App startet danach mit der gewählten Version, auch ohne Internet. Beide haben einen eigenen Speicher, dein Haus bleibt also beim Wechseln, wie es ist. Willst du es mitnehmen, speichere es als Datei und öffne sie in der anderen Version. Dateien aus der Beta kann die Hauptversion ablehnen, wenn das Dateiformat neuer ist; die Datei bleibt dabei unverändert. Startet die Beta zweimal nicht richtig, öffnet sich wieder die Hauptversion.
+
 ## Bedienung in Kürze
 
 Am PC mit Maus, am Handy mit den Fingern: zwei Finger zoomen und verschieben, langes Drücken ersetzt den Rechtsklick, beim Begehen ein Joystick. Am Handy stecken Wand, Tür, Fenster und Treppe unter **Bauen**. Das **Haus-Symbol** oben links öffnet das Menü.
@@ -132,7 +134,7 @@ npm run build:single   # eine einzelne HTML-Datei in dist-single/
 | `src/catalog` | Möbel aus Grundformen, Türen, Treppen, Materialien, Texturen |
 | `src/ui` | React-Oberfläche: Leisten, Arbeitsbereiche, Panel (Dach- und Solar-Einstellungen in `RoofSettings.tsx` und `SolarSettings.tsx`), Dialoge, Startbildschirm, Ansichtswahl, Tutorial |
 | `src/io` | Speichern/Laden, Export, Austausch mit Claude, GeoTIFF/ZIP; `online/` alle Internetzugriffe |
-| `src/pwa` | Web-App: Service Worker, Updates, Bildschirm und Bildschirmtastatur am Handy |
+| `src/pwa` | Web-App: Service Worker, Updates, Wechsel zwischen Hauptversion und Beta (`channel.ts`), Bildschirm und Bildschirmtastatur am Handy |
 | `src/utils` | Mathematik, Formatierung, Store, Umrechnung in Kartenkoordinaten |
 | `public` | Manifest, App-Icons, Fotostrukturen (`textures/v1/`) |
 | `docs` | Dateiformat für KI-Assistenten (die Möbelliste darin erzeugt `src/io/catalogDocs.ts`; `UPDATE_DOCS=1 npm test` aktualisiert sie), Beispieldatei, Schema, Bilder für diese Seite |
