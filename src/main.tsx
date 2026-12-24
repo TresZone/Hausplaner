@@ -25,13 +25,14 @@ installKeyboardViewport(window, document);
 // Created once per page (not inside React, so StrictMode's double rendering does not create two)
 const updates = createUpdateService();
 
+registerServiceWorker();
+
 const start = () => {
   createRoot(root).render(
     <StrictMode>
       <App updates={updates} />
     </StrictMode>,
   );
-  registerServiceWorker();
   if (CURRENT_CHANNEL === 'beta') setTimeout(markStarted, 3000);
 };
 
