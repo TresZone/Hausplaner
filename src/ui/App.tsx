@@ -41,7 +41,7 @@ import { ToolRail } from './ToolRail';
 import { openFile, TopBar } from './TopBar';
 import { Tour, type TourResult } from './Tour';
 import { beginTour, endTour, type TourSession } from './tourSteps';
-import { UpdateBanner } from './UpdateBanner';
+import { UpdateBanner, VersionLine } from './UpdateBanner';
 import { WelcomeDialog } from './WelcomeDialog';
 import { PlotDialog } from './PlotDialog';
 import { startAerialLoader } from '../editor2d/aerialLoader';
@@ -80,6 +80,7 @@ function createStartup(): Startup {
         layout: settings.layout,
         lookSensitivity: settings.lookSensitivity,
         furnished: settings.furnished,
+        landscape: settings.landscape,
         ...loadViewPreferences(),
       }),
     },
@@ -252,7 +253,12 @@ export function App({ updates }: { updates: UpdateService }) {
             onNew={startDrawing}
             onOpen={openFromWelcome}
             onDismiss={closeWelcome}
-            update={<UpdateBanner updates={updates} dismissed={updateDismissed} onDismiss={() => setUpdateDismissed(true)} inline />}
+            update={
+              <>
+                <UpdateBanner updates={updates} dismissed={updateDismissed} onDismiss={() => setUpdateDismissed(true)} inline />
+                <VersionLine updates={updates} />
+              </>
+            }
           />
         )}
         {plotDialogOpen && !tour && <PlotDialog onClose={closePlotDialog} />}

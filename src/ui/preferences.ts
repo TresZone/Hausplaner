@@ -147,6 +147,8 @@ export interface AppSettings {
   readonly lookSensitivity: number;
   /** Optional decorative props, independent of the saved floor plan. */
   readonly furnished: boolean;
+  /** Soft hills on the horizon of the visit. */
+  readonly landscape: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -156,6 +158,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   startView: 'auto',
   lookSensitivity: 1,
   furnished: false,
+  landscape: true,
 };
 
 export const LOOK_SENSITIVITY_MIN = 0.3;
@@ -190,6 +193,7 @@ export function parseSettings(text: string | null): AppSettings {
     startView: pick(data.startView, ['auto', '2d', 'split', '3d'] as const, DEFAULT_SETTINGS.startView),
     lookSensitivity: sensitivity,
     furnished: data.furnished === true,
+    landscape: data.landscape !== false,
   };
 }
 

@@ -29,7 +29,7 @@ describe('settings', () => {
 
   it('reads saved values and replaces unknown ones one by one', () => {
     const settings = parseSettings(JSON.stringify({ version: 2, startTool: 'wall', startup: 'new', startView: 'laser', lookSensitivity: 1.5 }));
-    expect(settings).toEqual({ layout: 'classic', startTool: 'wall', startup: 'new', startView: 'auto', lookSensitivity: 1.5, furnished: false });
+    expect(settings).toEqual({ layout: 'classic', startTool: 'wall', startup: 'new', startView: 'auto', lookSensitivity: 1.5, furnished: false, landscape: true });
   });
 
   it('moves older start settings to the welcome screen ("Nachfragen" and the old default "Weitermachen")', () => {
@@ -67,6 +67,8 @@ describe('start tool', () => {
 
   it('enables decorative props only when explicitly selected', () => {
     expect(parseSettings('{"furnished":"true"}').furnished).toBe(false);
+    expect(parseSettings('{"landscape":false}').landscape).toBe(false);
+    expect(parseSettings('{}').landscape).toBe(true);
     const settings = parseSettings('{"furnished":true}');
     expect(new EditorStore('eg', { furnished: settings.furnished }).get().furnished).toBe(true);
   });

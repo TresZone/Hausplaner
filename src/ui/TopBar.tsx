@@ -10,6 +10,7 @@ import { ClaudeDialog } from './ClaudeDialog';
 import { ExportDialog } from './ExportDialog';
 import type { UpdateService } from '../pwa/updates';
 import { SettingsDialog } from './SettingsDialog';
+import { FullscreenButton } from './FullscreenButton';
 import { Icon, type IconName } from './icons';
 import { COMPACT_QUERY, saveTheme } from './preferences';
 import { useMediaQuery } from './useMediaQuery';
@@ -188,6 +189,7 @@ export function TopBar({
           <Icon name="redo" />
         </button>
       </div>}
+      <FullscreenButton />
       <button className="icon-button hide-compact" onClick={toggleTheme} title={theme === 'dark' ? 'Heller Modus' : 'Dunkler Modus'} aria-label="Farbmodus wechseln">
         <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
       </button>

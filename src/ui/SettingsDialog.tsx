@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { loadProject } from '../editor2d/actions';
 import type { ToolId } from '../editor2d/editorState';
 import { loadBackup } from '../io/autosave';
-import { BUILD_INFO, describeBuild } from '../pwa/version';
+import { APP_VERSION, BUILD_INFO, describeBuild, versionName } from '../pwa/version';
 import type { UpdateService, UpdateState } from '../pwa/updates';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
@@ -23,6 +23,7 @@ import {
   saveTheme,
   systemTheme,
 } from './preferences';
+import { ChannelSetting } from './ChannelSetting';
 import { TOOLS } from './ToolRail';
 import { LayoutSketch } from './LayoutChoice';
 import { LAYOUTS } from './workAreas';
@@ -83,6 +84,7 @@ export function SettingsDialog({
   const layoutInfo = LAYOUTS.find((entry) => entry.id === settings.layout);
   const [backupAvailable] = useState(() => loadBackup() !== null);
   const update = useStore(updates, (s) => s.state);
+  const newVersion = useStore(updates, (s) => s.newVersion);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -103,6 +105,7 @@ export function SettingsDialog({
       editor.set({ layout: patch.layout });
     }
     if (patch.furnished !== undefined) editor.set({ furnished: patch.furnished });
+    if (patch.landscape !== undefined) editor.set({ landscape: patch.landscape });
     if (patch.lookSensitivity !== undefined) editor.set({ lookSensitivity: patch.lookSensitivity });
   };
 
@@ -199,6 +202,14 @@ export function SettingsDialog({
                 onChange={(value) => change({ furnished: value === 'on' })}
               />
             </Setting>
+            <Setting title="Hügel am Horizont" text="Sanfte Hügel im Dunst rund um das Grundstück. Ausgeschaltet siehst du nur Boden und Himmel.">
+              <Choice
+                label="Hügel am Horizont"
+                options={[{ value: 'off', label: 'Aus' }, { value: 'on', label: 'An' }]}
+                value={settings.landscape ? 'on' : 'off'}
+                onChange={(value) => change({ landscape: value === 'on' })}
+              />
+            </Setting>
           </section>
 
           <section className="export-section">
@@ -260,18 +271,19 @@ export function SettingsDialog({
 
           <section className="export-section">
             <h3>Version</h3>
+            <ChannelSetting />
             <div className="export-card">
               <div className="export-card-head">
                 <span className="export-icon" aria-hidden="true">
                   <Icon name="sample" size={22} />
                 </span>
                 <div>
-                  <strong>Hausplaner</strong>
+                  <strong>Hausplaner{APP_VERSION && ` ${versionName(APP_VERSION)}`}</strong>
                   <p>{describeBuild(BUILD_INFO)}</p>
                 </div>
               </div>
               <p className="export-summary" role="status" aria-live="polite">
-                {UPDATE_TEXT[update]}
+                {update === 'ready' && newVersion ? `Version ${versionName(newVersion)} ist geladen. Neu laden, um sie zu benutzen – dein Plan bleibt erhalten.` : UPDATE_TEXT[update]}
               </p>
               {update !== 'unavailable' && (
                 <div className="settings-actions end">

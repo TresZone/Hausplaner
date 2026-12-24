@@ -10,12 +10,14 @@ export const PUBLIC_FILES = [
   'icons/favicon-64.png',
 ];
 
+export const VERSION_FILE = 'version.json';
+
 /**
  * Generates /sw.js at build time. It precaches every built file (hashed JS/CSS, index.html,
  * manifest, icons) so the installed app starts offline. Each build gets a new cache name,
  * so the browser picks up a new version automatically on the next start.
  */
-export function serviceWorkerPlugin(beta = false): Plugin {
+export function serviceWorkerPlugin(beta = false, appVersion = ''): Plugin {
   return {
     name: 'hausplaner-service-worker',
     apply: 'build',
@@ -23,6 +25,9 @@ export function serviceWorkerPlugin(beta = false): Plugin {
       const files = new Set<string>(['./', 'index.html']);
       for (const name of Object.keys(bundle)) if (!name.endsWith('.map')) files.add(name);
       for (const file of PUBLIC_FILES) files.add(beta && file === 'manifest.webmanifest' ? 'beta.webmanifest' : file);
+      // The page that is still open reads the new number here once the new files have arrived
+      this.emitFile({ type: 'asset', fileName: VERSION_FILE, source: JSON.stringify({ version: appVersion }) });
+      files.add(VERSION_FILE);
       const version = new Date().toISOString();
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: serviceWorkerSource([...files], version, beta) });
     },

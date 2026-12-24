@@ -1,4 +1,7 @@
+import { fetchOwnFile } from './ownFiles';
+
 // Filled in by vite.config.ts at build time ("define"). Missing in tests, hence the typeof checks.
+declare const __APP_VERSION__: string;
 declare const __BUILD_TIME__: string;
 declare const __BUILD_COMMIT__: string;
 
@@ -7,6 +10,23 @@ export interface BuildInfo {
   readonly time: string | null;
   /** Short git commit the build was made from (GitHub Actions), null for local builds. */
   readonly commit: string | null;
+}
+
+/** "0.2.87", null in tests. The beta says so everywhere the number is shown. */
+export const APP_VERSION: string | null = typeof __APP_VERSION__ === 'string' && __APP_VERSION__ ? __APP_VERSION__ : null;
+
+export const versionName = (version: string, beta = import.meta.env.MODE === 'beta'): string => (beta ? `${version} Beta` : version);
+
+/** The version whose files the service worker holds now (after an update: the new one), null if unknown. */
+export async function installedVersion(load: (path: string) => Promise<Pick<Response, 'ok' | 'json'>> = fetchOwnFile): Promise<string | null> {
+  try {
+    const response = await load('./version.json');
+    const data: unknown = response.ok ? await response.json() : null;
+    const version = (data as { version?: unknown } | null)?.version;
+    return typeof version === 'string' && /^\d+(\.\d+)*$/.test(version) ? version : null;
+  } catch {
+    return null;
+  }
 }
 
 export const BUILD_INFO: BuildInfo = {

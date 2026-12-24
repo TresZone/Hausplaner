@@ -5,6 +5,7 @@ import { roofWall } from '../model/roofWall';
 import { computeWallOutlines } from '../model/wallOutlines';
 import { wallPieces } from './wallPieces';
 import { toWorld } from './meshBuilder';
+import { pointInPolygon } from '../utils/geometry';
 
 // For a convex solid patch, the eye and each edge form a half-space. A
 // furnishing is hidden only if the entire world-space box lies strictly
@@ -116,6 +117,70 @@ function slab(mesh: THREE.Mesh, up: boolean) {
   return new Occluder(points, true);
 }
 
+/** Edges closer together than this (m) count as one: rooms end where the walls begin. */
+const SAME_EDGE = 0.012;
+/** Smallest side (m) and number of the rectangles that stand for the floor of a storey. */
+const SLAB_MIN = 0.7;
+const SLAB_MOST = 18;
+
+/**
+ * The largest rectangles (min x, min z, max x, max z) that the given areas cover together. They may overlap: a
+ * hall around a stairwell and a hatch has many pieces, and what lies below is seldom hidden by one of them alone.
+ */
+export function solidRectangles(areas: readonly (readonly { x: number; y: number }[])[]): [number, number, number, number][] {
+  const lines = (values: number[]) => values.sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1]! > SAME_EDGE);
+  const xs = lines(areas.flatMap((area) => area.map((p) => p.x)));
+  const ys = lines(areas.flatMap((area) => area.map((p) => p.y)));
+  const inset = SAME_EDGE * 1.5;
+  // Every corner lies on a grid line: a cell whose corners and middle lie in one area is covered by it
+  const solid = ys.slice(1).map((y1, j) => xs.slice(1).map((x1, i) => {
+    const x0 = xs[i]!, y0 = ys[j]!;
+    if (x1 - x0 < 2 * inset || y1 - y0 < 2 * inset) return false;
+    const spots = [[x0 + inset, y0 + inset], [x1 - inset, y0 + inset], [x1 - inset, y1 - inset], [x0 + inset, y1 - inset], [(x0 + x1) / 2, (y0 + y1) / 2]];
+    return areas.some((area) => spots.every(([x, y]) => pointInPolygon({ x: x!, y: y! }, area)));
+  }));
+  const found: { box: [number, number, number, number]; area: number }[] = [];
+  for (let top = 0; top < solid.length; top++) {
+    const open = solid[top]!.slice();
+    for (let bottom = top; bottom < solid.length; bottom++) {
+      for (let i = 0; i < open.length; i++) open[i] &&= solid[bottom]![i]!;
+      for (let from = 0; from < open.length; from++) {
+        if (!open[from]) continue;
+        let to = from;
+        while (open[to + 1]) to++;
+        const whole = (row: boolean[] | undefined) => !!row && row.slice(from, to + 1).every(Boolean);
+        const box: [number, number, number, number] = [xs[from]!, ys[top]!, xs[to + 1]!, ys[bottom + 1]!];
+        const width = box[2] - box[0], depth = box[3] - box[1];
+        // Not if one more row fits: then the larger one is found, too
+        if (!whole(solid[top - 1]) && !whole(solid[bottom + 1]) && width > SLAB_MIN && depth > SLAB_MIN) found.push({ box, area: width * depth });
+        from = to;
+      }
+    }
+  }
+  return found.sort((a, b) => b.area - a.area).slice(0, SLAB_MOST).map(({ box }) => box);
+}
+
+/** The floor of a storey as one: its rooms and the walls between them, without stairwells and hatches. */
+function storeyFloor(floor: Floor, meshes: readonly THREE.Mesh[]): Occluder[] {
+  const point = new THREE.Vector3();
+  const areas = meshes.flatMap((mesh) => {
+    if (!(mesh.geometry instanceof THREE.ShapeGeometry)) return [];
+    const shape = mesh.geometry.parameters.shapes;
+    if (Array.isArray(shape) || shape.holes.length) return [];
+    // The shape lies in x/y and was turned to the ground (see roomFloor in sceneBuilder.ts)
+    return [shape.getPoints().map((p) => {
+      point.set(p.x, 0, -p.y).applyMatrix4(mesh.matrixWorld);
+      return { x: point.x, y: point.z };
+    })];
+  });
+  if (areas.length < 2) return [];
+  const walls = [...computeWallOutlines(floor.walls.filter((wall) => !roofWall(wall))).values()];
+  for (const outline of walls) areas.push(outline.map((p) => ({ x: p.x / 100, y: p.y / 100 })));
+  const y = floor.elevation / 100;
+  return solidRectangles(areas).map(([x0, z0, x1, z1]) =>
+    new Occluder([new THREE.Vector3(x0, y, z0), new THREE.Vector3(x0, y, z1), new THREE.Vector3(x1, y, z1), new THREE.Vector3(x1, y, z0)], true));
+}
+
 /** Half the thickness of a thick outer wall (m): inner walls are measured up to its middle. */
 const WALL_SLACK = 0.3;
 
@@ -140,6 +205,7 @@ export class MobileVisibility {
     }
     this.patches = floors.flatMap(wallBlockers);
     content.updateWorldMatrix(true, true);
+    const roomFloors = new Map<number, THREE.Mesh[]>();
     content.traverseVisible((mesh) => {
       if (!(mesh instanceof THREE.Mesh)) return;
       if (mesh instanceof THREE.InstancedMesh && mesh.name.startsWith('furniture:') && mesh.parent?.name === 'furniture') {
@@ -154,10 +220,19 @@ export class MobileVisibility {
           this.targets.push({ mesh, boxes });
         }
       } else if (mesh.name.startsWith('room-floor:') || mesh.name.startsWith('room-ceiling:')) {
-        const patch = slab(mesh, mesh.name.startsWith('room-floor:'));
+        const isFloor = mesh.name.startsWith('room-floor:');
+        const patch = slab(mesh, isFloor);
         if (patch) this.patches.push(patch);
+        if (isFloor) {
+          const level = Math.round(mesh.getWorldPosition(new THREE.Vector3()).y * 10);
+          roomFloors.set(level, [...(roomFloors.get(level) ?? []), mesh]);
+        }
       }
     });
+    for (const floor of floors) {
+      // Below the ground floor there is nothing to hide
+      if (floor.elevation > 0) this.patches.push(...storeyFloor(floor, roomFloors.get(Math.round(floor.elevation / 10)) ?? []));
+    }
   }
 
   /** Whether a wall or floor hid the box in the last picture. */

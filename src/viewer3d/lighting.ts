@@ -56,6 +56,8 @@ export class SceneLighting {
   readonly sun = new THREE.DirectionalLight('#fff4e0', 2.4);
   private readonly hemisphere = new THREE.HemisphereLight('#ffffff', '#a89f8c', 1.6);
   private readonly haze = new THREE.Fog('#c9d8e6', HAZE_NEAR, HAZE_FAR);
+  /** Colour of the haze in the distance at this time of day. */
+  readonly hazeColor = this.haze.color;
   private readonly sky = new Sky();
   private readonly pmrem: THREE.PMREMGenerator;
   private environment: THREE.WebGLRenderTarget | null = null;
