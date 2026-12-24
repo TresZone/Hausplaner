@@ -1,4 +1,4 @@
-import { C, PLANTER_PROFILE, ball, beam, box, cone, cyl, disc, fittedItem, item, lamp, lathe, leafCrown, prism, rbox, seat } from '../parts';
+import { C, PLANTER_PROFILE, ball, beam, box, cyl, disc, fireLight, fittedItem, item, lathe, leafCrown, prism, rbox, seat, woodFire } from '../parts';
 import type { CatalogItem, FitSize, Part } from '../types';
 
 /** Garden and terrace. Trees and parasols only collide with their trunk or pole (see physics). */
@@ -34,6 +34,45 @@ export function hedgeParts({ width: w, depth: d, height: h }: FitSize): Part[] {
 /** Wheel standing upright, turning along the depth axis (lawn mower, wheelbarrow). */
 const wheel = (x: number, y: number, diameter: number, width: number, color: string = C.black): Part =>
   disc(x, y, diameter / 2, diameter, width, color, { rotation: 90 });
+
+const FIRE_BOWL_PROFILE: readonly (readonly [number, number])[] = [
+  [0, 0], [0.16, 0], [0.27, 0.1], [0.38, 0.38], [0.45, 0.7], [0.485, 0.95], [0.5, 0.97], [0.5, 1],
+  [0.47, 1], [0.46, 0.94], [0.43, 0.7], [0.365, 0.43], [0.26, 0.18], [0.15, 0.1], [0, 0.1],
+];
+
+/** Sun lounger: the hinge of the backrest (y, z in cm) and how steep it stands (degrees from lying flat). */
+const HINGE = { y: -24, z: 28.4, angle: 30 };
+const RISE = { along: Math.cos((HINGE.angle * Math.PI) / 180), up: Math.sin((HINGE.angle * Math.PI) / 180) };
+/** Point on the backrest: `up` from the hinge along it, `off` away from its front (cm). */
+const backrestAt = (up: number, off = 0) => ({ y: HINGE.y - RISE.along * up + RISE.up * off, z: HINGE.z + RISE.up * up + RISE.along * off });
+
+/** Something flat lying on the raised backrest, by its middle; `length` runs up the backrest. */
+function onBackrest(up: number, off: number, width: number, length: number, thickness: number, color: string, radius: number): Part {
+  const { y, z } = backrestAt(up, off);
+  return rbox(0, y, z - length / 2, width, thickness, length, color, radius, { pitch: 90 - HINGE.angle });
+}
+
+/** Aluminium frame with slats under both cushions, a strut behind the raised backrest and wheels at the head end. */
+function loungerFrame(): Part[] {
+  const top = backrestAt(72);
+  const held = backrestAt(46, -2);
+  return [
+    ...[-1, 1].flatMap((side) => [
+      rbox(side * 33, 0, 23, 3.4, 192, 5, C.metal, 0.8),
+      rbox(side * 33, 84, 0.8, 3.4, 4.5, 22.6, C.metal, 0.6),
+      box(side * 33, 84, 0, 3.8, 4.9, 0.8, C.black),
+      rbox(side * 33, -80, 7, 3.4, 4.5, 16.4, C.metal, 0.6),
+      disc(side * 33, -80, 7, 14, 2.4, C.black, { rotation: 90 }),
+      disc(side * 34.1, -80, 7, 5, 0.8, C.metal, { rotation: 90 }),
+      beam(side * 29, HINGE.y, HINGE.z - 1.6, top.y, top.z - 1.6, 2.6, 2.4, C.metal),
+      beam(side * 26, -79, 25, held.y, held.z, 2, 2, C.metal),
+    ]),
+    ...[-94, -79, 94].map((y) => rbox(0, y, 23.6, 63, 3.6, 3.6, C.metal, 0.7)),
+    ...slats(62.6, 114, 26.4, 1.8, 12, C.metal, 38),
+    ...[6, 20, 34, 48, 62].map((up) => onBackrest(up, 0.2, 60, 7, 1.4, C.metal, 0.3)),
+    onBackrest(71.4, -0.6, 60.6, 2.6, 2.6, C.metal, 0.6),
+  ];
+}
 
 /** Frame of the wheelbarrow (cm): wheel axle at the front, handle grips at the back, legs in between. */
 export const WHEELBARROW = { wheelY: 52, axleZ: 19, gripY: -70, gripZ: 62, legY: -38, tubZ: 38 } as const;
@@ -72,15 +111,12 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     ...[54, 64, 74].map((z) => rbox(0, -18.25, z, 136, 2.5, 7, TEAK, 0.5)),
   ], { seats: [seat(-42, 4, 47), seat(0, 4, 47), seat(42, 4, 47)] }),
   item('lounger', 'Sonnenliege', 'outdoor', [70, 195, 75], [
-    box(-32, 0, 22, 4, 190, 4, C.metal),
-    box(32, 0, 22, 4, 190, 4, C.metal),
-    ...[-88, 88].flatMap((y) => [box(-32, y, 0, 4, 4, 22, C.metal), box(32, y, 0, 4, 4, 22, C.metal)]),
-    disc(-33, 90, 6, 12, 3, C.black, { rotation: 90 }),
-    rbox(0, 25, 26, 66, 140, 7, '#d9cfbf', 3),
-    // Backrest raised by 45°
-    rbox(0, -68, 28, 66, 7, 50, '#d9cfbf', 3, { pitch: 45 }),
-    rbox(0, -69.8, 57.4, 50, 8, 16, C.pillow, 4, { pitch: 45 }),
-  ], { seats: [seat(0, 30, 33)] }),
+    ...loungerFrame(),
+    // One cushion in two parts that meet at the hinge, and a head pillow lying on the raised one
+    rbox(0, 36.5, 28.6, 63, 116, 7, '#d9cfbf', 3),
+    onBackrest(35, 4.6, 63, 72, 7, '#d9cfbf', 3),
+    onBackrest(54, 11.2, 46, 24, 7.5, C.pillow, 3.5),
+  ], { seats: [seat(0, 24, 35.5)] }),
   item('parasol', 'Sonnenschirm', 'outdoor', [250, 250, 245], [
     cyl(0, 0, 0, 50, 50, 8, C.concrete),
     cyl(0, 0, 8, 5, 5, 230, C.white),
@@ -121,20 +157,18 @@ export const OUTDOOR_ITEMS: CatalogItem[] = [
     cyl(0, 0, 53.4, 52, 52, 1.8, C.soil),
     ...leafCrown(0, 0, 55, 60, 60, 55, [C.leaf, C.leafLight, C.leafDark]),
   ]),
-  item('fire-bowl', 'Feuerschale', 'outdoor', [80, 80, 50], [
+  item('fire-bowl', 'Feuerschale', 'outdoor', [80, 80, 54], [
     ...[0, 120, 240].map((angle) => {
       const rad = (angle * Math.PI) / 180;
       return box(-Math.sin(rad) * 26, Math.cos(rad) * 26, 0, 4, 4, 22, C.blackMetal);
     }),
-    prism(0, 0, 18, 80, 80, 20, C.blackMetal, { radius: 40, hollow: { rim: 1.5, depth: 16, radius: 38, taper: 8, bottomRadius: 8 } }),
-    cyl(-8, 0, 8, 6, 6, 34, C.bark, { pitch: 90, rotation: 30 }),
-    cyl(8, 0, 8, 6, 6, 34, C.bark, { pitch: 90, rotation: -30 }),
-    cone(0, 0, 25, 16, 10, 22, C.fire, { glow: true }),
-    cone(-8, 3, 25, 10, 7, 15, C.fire, { glow: true }),
-    cone(8, -2, 25, 9, 7, 13, C.fire, { glow: true }),
-  ], { light: lamp(0, 0, 35, 45) }),
+    // One turned steel bowl: outside up, over the rolled rim and down again on the inside
+    lathe(0, 0, 18, 80, 80, 20, C.blackMetal, FIRE_BOWL_PROFILE),
+    ...woodFire(0, 0, 21.5, 46, 44, 27),
+  ], { light: fireLight(0, 0, 62, 55) }),
   item('pool-round', 'Aufstellpool, rund', 'outdoor', [366, 366, 107], [
-    prism(0, 0, 0, 366, 366, 107, '#4d7fa8', { radius: 183, hollow: { rim: 4, depth: 100, radius: 179, taper: 0, bottomRadius: 3 } }),
+    // Wall with a rolled rim, open at the top
+    lathe(0, 0, 0, 366, 366, 107, '#4d7fa8', [[0, 0], [0.493, 0], [0.493, 0.95], [0.5, 0.965], [0.5, 0.99], [0.495, 1], [0.488, 0.99], [0.486, 0.95], [0.486, 0.07], [0, 0.07]]),
     cyl(0, 0, 7, 356, 356, 83, C.water, { opacity: 0.75 }),
   ]),
   item('bins', 'Mülltonnen', 'outdoor', [130, 75, 107], [

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { floorAbove, floorBelow, floorsBottomUp, stairCutouts, stairwellRailings } from '../model/stairs';
 import type { Project } from '../model/types';
-import { FurnitureLibrary } from '../viewer3d/furniture';
+import { FurnitureLibrary, SOLID_STAND_IN, type SolidStandIn } from '../viewer3d/furniture';
 import { createMaterials, disposeMaterials } from '../viewer3d/materials';
 import { buildingProject } from '../model/building';
 import { buildFloorRoof } from '../viewer3d/roofBuilder';
@@ -66,7 +66,7 @@ export function buildExportScene(stored: Project, options: ModelExportOptions): 
     house.add(group);
   }
   if (options.garden && project.site.areas.length > 0) {
-    const site = buildSite(project.site, surfaces, materials.water, NO_SELECTION, materials.siteSelected);
+    const site = buildSite(project.site, surfaces, materials, NO_SELECTION, materials.siteSelected);
     site.name = 'Garten';
     house.add(site);
   }
@@ -113,7 +113,8 @@ export function prepareForExport(root: THREE.Object3D): void {
       const matrix = new THREE.Matrix4();
       for (let i = 0; i < object.count; i++) {
         object.getMatrixAt(i, matrix);
-        const mesh = new THREE.Mesh(object.geometry, object.material);
+        const solid = object.userData[SOLID_STAND_IN] as SolidStandIn | undefined;
+        const mesh = new THREE.Mesh(solid?.geometry ?? object.geometry, solid?.material ?? object.material);
         mesh.name = object.name;
         matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
         group.add(mesh);

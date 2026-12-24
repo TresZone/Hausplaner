@@ -5,7 +5,7 @@ import { hasTerrain, terrainSurface, type TerrainSurface } from '../model/terrai
 import type { Floor, PlacedObject, Project, Vec2 } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
 import { objectSize } from '../catalog/placement';
-import { pointInPolygon } from '../utils/geometry';
+import { type Bounds, boundsOf, pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { CM } from './meshBuilder';
 
 /**
@@ -60,9 +60,10 @@ function buildGround(project: Project): SceneGround | null {
     .filter((floor) => floor.elevation <= 0)
     .map((floor) => footprintOf(floor))
     .filter((footprint): footprint is Footprint => footprint !== null);
-  const terrainAt = (point: Vec2) => surface.heightAt(point);
+  const ponds = levelPonds(project, surface);
+  const terrainAt = (point: Vec2) => pondGround(point, surface.heightAt(point), ponds);
   const heightAt = (point: Vec2) => {
-    let height = surface.heightAt(point);
+    let height = terrainAt(point);
     for (const footprint of footprints) {
       if (point.x < footprint.minX || point.x > footprint.maxX || point.y < footprint.minY || point.y > footprint.maxY) continue;
       const limit = footprint.floor.elevation - UNDER_FLOOR;
@@ -71,6 +72,42 @@ function buildGround(project: Project): SceneGround | null {
     return height;
   };
   return { surface, heightAt, terrainAt, footprints };
+}
+
+/** Water lies level: in a slope the ground is levelled this far around a pond or pool (cm) … */
+const POND_LEVEL = 90;
+/** … and runs out into the slope up to here (cm). */
+const POND_BLEND = 280;
+/** Greatest difference along the shore (cm) that is levelled; wider water in a steep slope follows it. */
+const POND_MOST = 120;
+
+interface LevelPond {
+  readonly polygon: readonly Vec2[];
+  readonly bounds: Bounds;
+  readonly level: number;
+}
+
+function levelPonds(project: Project, surface: TerrainSurface): LevelPond[] {
+  return project.site.areas.flatMap(({ kind, polygon }) => {
+    if (kind !== 'water' || polygon.length < 3) return [];
+    const { min, max } = groundRange(polygon, (point) => surface.heightAt(point));
+    return max - min > POND_MOST ? [] : [{ polygon, bounds: boundsOf(polygon)!, level: (min + max) / 2 }];
+  });
+}
+
+/** Digs the garden level around the ponds: half of the difference is cut off above, the other half filled up below. */
+function pondGround(point: Vec2, natural: number, ponds: readonly LevelPond[]): number {
+  let height = natural;
+  for (const { polygon, bounds, level } of ponds) {
+    if (point.x < bounds.minX - POND_BLEND || point.x > bounds.maxX + POND_BLEND || point.y < bounds.minY - POND_BLEND || point.y > bounds.maxY + POND_BLEND) continue;
+    let away = 0;
+    if (!pointInPolygon(point, polygon)) {
+      away = Math.min(...polygon.map((a, i) => projectOnSegment(point, a, polygon[(i + 1) % polygon.length]!).distance));
+    }
+    const t = Math.min(1, Math.max(0, (away - POND_LEVEL) / (POND_BLEND - POND_LEVEL)));
+    height = level + (height - level) * t * t * (3 - 2 * t);
+  }
+  return height;
 }
 
 function footprintOf(floor: Floor): Footprint | null {
@@ -90,9 +127,13 @@ function footprintOf(floor: Floor): Footprint | null {
 
 // ------------------------------------------------------------ garden objects on the slope
 
+/** Changes with the outlines of all ponds: the ground around them depends on it. */
+export const pondKey = (project: Project): string =>
+  project.site.areas.filter(({ kind }) => kind === 'water').map(({ polygon }) => polygon.map(({ x, y }) => `${x},${y}`).join(' ')).join('|');
+
 const lifted = new WeakMap<Project, Project>();
 /** Lifted lowest floors, per floor and terrain: other changes of the project keep the same floor object. */
-const liftedFloors = new WeakMap<Floor, { readonly terrain: object; readonly floor: Floor }>();
+const liftedFloors = new WeakMap<Floor, { readonly terrain: object; readonly ponds: string; readonly floor: Floor }>();
 
 /**
  * The project as the 3D view shows it: furniture of the garden (trees, hedges, garden furniture, cars) on the
@@ -107,9 +148,10 @@ export function projectOnGround(project: Project): Project {
   let result = project;
   if (ground && lowest && project.site.terrain) {
     const terrain = project.site.terrain;
+    const ponds = pondKey(project);
     let entry = liftedFloors.get(lowest);
-    if (!entry || entry.terrain !== terrain) {
-      entry = { terrain, floor: liftFloor(lowest, ground) };
+    if (!entry || entry.terrain !== terrain || entry.ponds !== ponds) {
+      entry = { terrain, ponds, floor: liftFloor(lowest, ground) };
       liftedFloors.set(lowest, entry);
     }
     if (entry.floor !== lowest) result = { ...project, floors: project.floors.map((floor) => (floor === lowest ? entry.floor : floor)) };

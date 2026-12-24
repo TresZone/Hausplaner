@@ -171,6 +171,8 @@ export interface LampLight {
   /** A linear diffuser along local X (cm), optionally aimed at the ceiling. */
   readonly span?: number;
   readonly upward?: boolean;
+  /** Light of a fire: more orange than a lamp, and it flickers a little. */
+  readonly fire?: boolean;
 }
 
 /** Real size of a placed object (cm), handed to CatalogItem.fit. */

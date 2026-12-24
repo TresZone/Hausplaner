@@ -15,6 +15,8 @@ export interface LampShadow {
   readonly position: THREE.Vector3;
   /** How far it shines (m). */
   readonly reach: number;
+  /** A shade that only opens to one side: nothing outside this cone gets its light. */
+  readonly cone?: { readonly axis: THREE.Vector3; readonly angle: number } | undefined;
 }
 
 interface Entry {
@@ -89,12 +91,21 @@ export class LiveLampShadows {
     return due.map(({ light }) => light);
   }
 
+  /** Whether the sphere around the moving part lies outside the cone. */
+  private outside(position: THREE.Vector3, { axis, angle }: NonNullable<LampShadow['cone']>): boolean {
+    const radius = this.size.length() / 2;
+    const away = this.point.subVectors(this.center, position);
+    const distance = away.length();
+    if (distance <= radius) return false;
+    return away.angleTo(axis) - Math.asin(radius / distance) > angle;
+  }
+
   private mark(box: THREE.Box3, lamps: readonly LampShadow[]): void {
     box.getCenter(this.center);
     box.getSize(this.size);
-    for (const { light, position, reach } of lamps) {
+    for (const { light, position, reach, cone } of lamps) {
       const distance = box.distanceToPoint(position);
-      if (distance > reach) continue;
+      if (distance > reach || (cone && this.outside(position, cone))) continue;
       const entry = this.entries.get(light) ?? { stale: true, seen: false, next: 0, drawn: 0, distance };
       this.entries.set(light, entry);
       entry.stale = true;

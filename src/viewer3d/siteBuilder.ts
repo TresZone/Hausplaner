@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { SPECIAL_MATERIALS } from '../catalog/materials';
 import { NEIGHBOUR_HEIGHT, type Parcel, type Site, type SiteArea, type SiteAreaKind, type Vec2 } from '../model/types';
 import { CM } from './meshBuilder';
+import { LIVE } from './liveScenery';
+import { buildPond } from './pond';
 import { polygonShape } from './sceneBuilder';
+import { WATER_WITHIN } from './water';
 import type { SurfaceMaterials } from './surfaceMaterials';
 import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, drapeGeometry, groundRange } from './terrainScene';
 
@@ -36,7 +39,7 @@ const FLAT_LEVEL = -2;
 export function buildSite(
   site: Site,
   surfaces: SurfaceMaterials,
-  water: THREE.Material,
+  pond: PondMaterials,
   selected: ReadonlySet<string>,
   highlight: THREE.Material,
   plot?: PlotMaterials,
@@ -45,7 +48,13 @@ export function buildSite(
   const group = new THREE.Group();
   group.name = 'site';
   site.areas.forEach((area, index) => {
-    const material = area.kind === 'water' ? water : surfaces.get(SITE_MATERIAL[area.kind], SPECIAL_MATERIALS.grass.id, area.kind === 'neighbour' ? 'wall' : 'floor');
+    if (area.kind === 'water') {
+      if (area.polygon.length < 3) return;
+      group.add(...pondMeshes(area, index, pond, ground));
+      if (selected.has(area.id)) group.add(outline(area, highlight, ground));
+      return;
+    }
+    const material = surfaces.get(SITE_MATERIAL[area.kind], SPECIAL_MATERIALS.grass.id, area.kind === 'neighbour' ? 'wall' : 'floor');
     const roof = area.kind === 'neighbour' ? surfaces.get(NEIGHBOUR_ROOF, SPECIAL_MATERIALS.grass.id, 'floor') : null;
     const mesh = ground ? areaOnSlope(area, index, roof ? [roof, material] : material, ground) : areaMesh(area, index, roof ? [roof, material] : material);
     if (mesh && area.kind === 'lawn' && surfaces.visiting) {
@@ -58,6 +67,26 @@ export function buildSite(
   });
   if (plot && site.parcels && site.parcels.length > 0) group.add(buildPlotBoundaries(site.parcels, plot, ground));
   return group;
+}
+
+export interface PondMaterials {
+  readonly water: THREE.Material;
+  readonly shore: THREE.Material;
+}
+
+/** Water and shore of a pond or pool. The water carries the area's name, so clicking it selects the area. */
+function pondMeshes(area: SiteArea, index: number, materials: PondMaterials, ground: SceneGround | null): THREE.Mesh[] {
+  const offset = index * 0.05;
+  const lift = ground ? GROUND_OFFSET + SLOPE_LIFT - 0.5 : FLAT_LEVEL + 0.4;
+  const { water, shore } = buildPond(area.polygon, ground ? (p) => ground.heightAt(p) : () => 0, lift + offset);
+  const surface = new THREE.Mesh(water, materials.water);
+  surface.name = `site:${area.id}`;
+  surface.receiveShadow = true;
+  surface.userData[LIVE] = WATER_WITHIN;
+  const bank = new THREE.Mesh(shore, materials.shore);
+  bank.name = `site-shore:${area.id}`;
+  bank.receiveShadow = bank.castShadow = true;
+  return [surface, bank];
 }
 
 export interface PlotMaterials {
@@ -181,7 +210,7 @@ function areaMesh(area: SiteArea, index: number, material: THREE.Material | THRE
   } else {
     geometry = new THREE.ShapeGeometry(shape);
     geometry.rotateX(-Math.PI / 2);
-    geometry.translate(0, (FLAT_LEVEL + (area.kind === 'water' ? -0.5 : 0) + offset) * CM, 0);
+    geometry.translate(0, (FLAT_LEVEL + offset) * CM, 0);
   }
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = `site:${area.id}`;
@@ -194,7 +223,7 @@ function areaMesh(area: SiteArea, index: number, material: THREE.Material | THRE
 const SLOPE_LIFT = 4;
 
 /**
- * A garden area on the sloping ground (format 12): lawns, paths, beds, water and streets follow the slope;
+ * A garden area on the sloping ground (format 12): lawns, paths, beds and streets follow the slope;
  * a terrace stays level (a deck on posts) at the highest ground under it; a sidewalk follows the slope a curb
  * high with a curb along its edges; a neighbouring house stands on the lowest ground under it and is as high as
  * given above the ground in its middle.
@@ -215,7 +244,7 @@ function areaOnSlope(area: SiteArea, index: number, material: THREE.Material | T
   } else {
     const flat = new THREE.ShapeGeometry(shape);
     flat.rotateX(-Math.PI / 2);
-    const lift = area.kind === 'road' ? SLOPE_LIFT - 1 : area.kind === 'water' ? SLOPE_LIFT - 0.5 : SLOPE_LIFT;
+    const lift = area.kind === 'road' ? SLOPE_LIFT - 1 : SLOPE_LIFT;
     const curb = area.kind === 'sidewalk' ? SIDEWALK_HEIGHT - FLAT_LEVEL : 0;
     geometry = drapeGeometry(flat, ground.heightAt, GROUND_OFFSET + lift + curb + offset, 100);
     flat.dispose();

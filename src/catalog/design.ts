@@ -242,7 +242,7 @@ function originalZone(item: CatalogItem, p: Part): FurnitureZone | undefined {
   const f = partFinish(p),
     c = p.color,
     id = catalogBase(item);
-  if (protectedFinishes.has(f) || c === C.bark || c === C.soil || c === C.fire) return;
+  if (protectedFinishes.has(f) || c === C.bark || c === C.soil || c === C.fire || c === C.ember) return;
   if (p.role === 'worktop') return 'top';
   const metal = f === 'chrome' || f === 'metal' || f === 'steel' || c === C.blackMetal;
   if (tables.has(id) && ((p.d >= 32 && p.w >= 35 && p.h <= 6 && p.z > 20) || (id === 'wall-table' && c === C.oak)))

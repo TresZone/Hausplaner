@@ -16,7 +16,7 @@ self.onmessage = ({ data: { floors, size, resolution, shadowIds } }: MessageEven
   for (const floor of floors) {
     const field = bakeLight(floor, size, shadowIds);
     const contact = floorContact(floor, field.area, resolution);
-    const panels = [contact, field.pixels, field.direction, ...field.direct, ...field.diffuse, field.surface];
+    const panels = [contact, field.pixels, field.direction, ...field.direct, ...field.diffuse, field.strips, field.surface];
     self.postMessage({ field, contact } satisfies LightResult, { transfer: panels.map((panel) => panel.buffer) });
   }
 };

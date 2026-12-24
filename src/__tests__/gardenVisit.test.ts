@@ -36,7 +36,7 @@ function plot() {
   const site = { areas };
   const blank = new THREE.MeshBasicMaterial();
   const surfaces = new SurfaceMaterials(new TextureCache());
-  return { project: { ...project, site }, meshes: buildSite(site, surfaces, blank, new Set(), blank) };
+  return { project: { ...project, site }, meshes: buildSite(site, surfaces, { water: blank, shore: blank }, new Set(), blank) };
 }
 
 describe('garden visit', () => {
@@ -86,7 +86,7 @@ describe('garden visit', () => {
     vi.spyOn(surfaces, 'visiting', 'get').mockReturnValue(true);
     const blank = new THREE.MeshBasicMaterial();
     const area = createSiteArea('lawn', square(-250, 40, 300));
-    const site = buildSite({ areas: [area] }, surfaces, blank, new Set(), blank);
+    const site = buildSite({ areas: [area] }, surfaces, { water: blank, shore: blank }, new Set(), blank);
     const lawn = site.getObjectByName('site:' + area.id) as THREE.Mesh;
     const pos = lawn.geometry.getAttribute('position');
     const uv = lawn.geometry.getAttribute('uv');

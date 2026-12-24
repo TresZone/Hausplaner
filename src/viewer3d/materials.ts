@@ -1,5 +1,13 @@
 import * as THREE from 'three';
+import { shoreMaterial } from './pond';
+import { waterMaterial } from './water';
 import { grazingGlass } from './finishDetails';
+
+/** Marks what is only used outside: the light of the rooms does not reach it (RoomLight.attach). */
+function outdoor<T extends THREE.Material>(material: T): T {
+  material.userData['outdoor'] = true;
+  return material;
+}
 
 /**
  * Fixed materials (created once per viewer, disposed with it). Walls, floors and ceilings get their
@@ -53,20 +61,14 @@ export function createMaterials() {
     }),
     openingSelected: new THREE.MeshStandardMaterial({ color: '#2f6fe0', roughness: 0.5 }),
     ground: groundSurface(new THREE.MeshStandardMaterial({ color: '#9fb38a', roughness: 1 })),
-    /** Pond or pool in the garden: dark, smooth, reflects the sky. */
-    water: new THREE.MeshPhysicalMaterial({
-      color: '#2f6378',
-      roughness: 0.06,
-      metalness: 0,
-      transparent: true,
-      opacity: 0.92,
-      envMapIntensity: 1.6,
-    }),
+    /** Pond or pool in the garden, and what grows and lies along its shore (see water.ts and pond.ts). */
+    water: waterMaterial(),
+    shore: shoreMaterial(),
     /** Solar modules: dark blue glass with a faint sheen, and their aluminium frames. */
     solarGlass: new THREE.MeshPhysicalMaterial({ color: '#1b2536', roughness: 0.18, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 }),
     solarFrame: new THREE.MeshStandardMaterial({ color: '#b9bec4', roughness: 0.35, metalness: 0.8 }),
     /** Edges and underside of the roof (painted wood). */
-    fascia: new THREE.MeshStandardMaterial({ color: '#ebe7df', roughness: 0.8 }),
+    fascia: outdoor(new THREE.MeshStandardMaterial({ color: '#ebe7df', roughness: 0.8 })),
     /** Stair railings (dark steel). */
     railing: new THREE.MeshStandardMaterial({ color: '#4d5257', roughness: 0.45, metalness: 0.6 }),
     /** Railing styles of stairs (see railings.ts): oiled oak handrail and posts … */

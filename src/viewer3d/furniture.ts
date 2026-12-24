@@ -31,14 +31,41 @@ import { degToRad } from '../utils/math';
 import { CM } from './meshBuilder';
 import { applianceReflection, mirrorPlanes, mirrorFaces } from './mirrors';
 import type { RenderMode } from './renderSettings';
+import { emberGeometry, emberMaterial, flameGeometry, flameGlow, flameMaterial, isFlame, solidFlames } from './fire';
+import { LIVE } from './liveScenery';
+import { roundWater, WATER_WITHIN, waterMaterial } from './water';
 import type { TextureCache } from './textureCache';
 
 /** One merged geometry per material of a catalog item, in meters at the item's default size. */
 interface TemplatePiece {
   readonly geometry: THREE.BufferGeometry;
-  readonly material: THREE.MeshStandardMaterial;
+  readonly material: THREE.Material;
   readonly castShadow: boolean;
+  /** Flames and water move while the view rests, seen from up to this distance (m). */
+  readonly live?: number;
+  /** What stands in for the piece where our own shading is unknown (exported model, calculated photo). */
+  readonly solid?: SolidStandIn;
 }
+
+/** A plain shape and material instead of a specially shaded mesh (see TemplatePiece.solid). */
+export interface SolidStandIn {
+  readonly geometry: THREE.BufferGeometry;
+  readonly material: THREE.MeshStandardMaterial;
+}
+/** Where a mesh carries its stand-in. */
+export const SOLID_STAND_IN = 'solidStandIn';
+/** Flames are seen to move from this far away (m). */
+const FLAMES_WITHIN = 14;
+
+/** Key of the material of charred logs and embers. */
+const EMBERS = 'embers';
+
+const disposePieces = (pieces: readonly TemplatePiece[]): void => {
+  for (const { geometry, solid } of pieces) {
+    geometry.dispose();
+    solid?.geometry.dispose();
+  }
+};
 
 /** Marks meshes whose geometry belongs to the library (shared between rebuilds, must not be disposed). */
 export const SHARED_GEOMETRY = 'sharedGeometry';
@@ -94,6 +121,7 @@ export interface LampPosition {
   readonly beam?: number;
   readonly upward?: boolean;
   readonly linear?: boolean;
+  readonly fire?: boolean;
 }
 
 /** Fine structure for the realistic view: detail texture, its size in meters, and the surface values. */
@@ -150,6 +178,8 @@ export class FurnitureLibrary {
   private readonly templates = new Map<string, TemplatePiece[]>();
   private readonly materials = new Map<string, THREE.MeshStandardMaterial>();
   private readonly selectionMaterial = new THREE.LineBasicMaterial({ color: SELECTION_COLOR });
+  private flames: THREE.ShaderMaterial | null = null;
+  private water: THREE.MeshStandardMaterial | null = null;
   private options: LibraryOptions = { mode: 'planning', textureSize: 256, detailed: false };
   private glow = 0.55;
 
@@ -178,6 +208,14 @@ export class FurnitureLibrary {
     for (const material of this.materials.values()) {
       if (material.userData.glow) material.emissiveIntensity = value * material.userData.power;
     }
+    this.applyFireGlow();
+  }
+
+  private applyFireGlow(): void {
+    const glow = flameGlow(this.glow);
+    if (this.flames) this.flames.uniforms.glow!.value = glow;
+    const embers = this.materials.get(EMBERS)?.userData.fireGlow as { value: number } | undefined;
+    if (embers) embers.value = glow;
   }
 
   /** All furniture of a floor (relative to the floor's group). */
@@ -241,6 +279,13 @@ export class FurnitureLibrary {
         mesh.receiveShadow = true;
         mesh.userData[SHARED_GEOMETRY] = true;
         mesh.userData[OBJECT_IDS] = list.map((object) => object.id);
+        if (piece.live) mesh.userData[LIVE] = piece.live;
+        if (piece.solid) {
+          mesh.userData[SOLID_STAND_IN] = piece.solid;
+          // Behind the glass of a stove: drawn before it
+          mesh.renderOrder = -1;
+          mesh.receiveShadow = false;
+        }
         group.add(mesh);
       }
     }
@@ -300,10 +345,10 @@ export class FurnitureLibrary {
     });
     for (const [key, pieces] of this.templates) {
       if (key.includes('|design=') && !pieces.some(p => liveGeometry.has(p.geometry))) {
-        for (const p of pieces) p.geometry.dispose();
+        disposePieces(pieces);
         this.templates.delete(key);
       } else {
-        for (const p of pieces) liveMaterials.add(p.material);
+        for (const p of pieces) liveMaterials.add(p.material).add(p.solid?.material ?? p.material);
       }
     }
     for (const [key, material] of this.materials) {
@@ -316,7 +361,10 @@ export class FurnitureLibrary {
 
   private clear(): void {
     this.designsSinceTrim = 0;
-    for (const pieces of this.templates.values()) for (const piece of pieces) piece.geometry.dispose();
+    for (const pieces of this.templates.values()) disposePieces(pieces);
+    this.flames?.dispose();
+    this.water?.dispose();
+    this.flames = this.water = null;
     for (const material of this.materials.values()) {
       this.textures?.release(material);
       material.dispose();
@@ -465,7 +513,24 @@ export class FurnitureLibrary {
     const cover = this.options.finishSize ? beddingCover(item, parts) : undefined;
     const model: readonly ModelPart[] = designedModel(item, parts, !!this.options.finishSize, this.options.detailed);
     const partsToDraw: readonly ModelPart[] = this.options.furnished && !keyId.endsWith('|occupied') ? [...model, ...dressing(item)] : model;
+    const flames: Part[] = [];
+    const embers: THREE.BufferGeometry[] = [];
+    const openWater: TemplatePiece[] = [];
     for (const raw of partsToDraw) {
+      if (isFlame(raw)) {
+        flames.push(raw);
+        continue;
+      }
+      // A pool, not the water in a toilet or a washbasin
+      if (raw.color === C.water && raw.w > 100) {
+        this.water ??= waterMaterial();
+        openWater.push({ geometry: roundWater(raw.x, raw.y, raw.w, raw.z + raw.h), material: this.water, castShadow: false, live: WATER_WITHIN });
+        continue;
+      }
+      if (raw.color === C.ember) {
+        embers.push(emberGeometry(raw, (part) => partGeometry(part, realistic && this.options.detailed, false).toNonIndexed()));
+        continue;
+      }
       // A subpixel cord breaks up when walking. Use a sleeved cable on the
       // compact visit model without changing the mounting point or shade.
       const sleeved = this.options.finishSize === 512 && item.id.split('|')[0] === 'pendant-lamp'
@@ -500,7 +565,7 @@ export class FurnitureLibrary {
       entry.geometries.push(geometry);
       groups.set(key, entry);
     }
-    const pieces: TemplatePiece[] = [];
+    const pieces: TemplatePiece[] = [...openWater];
     for (const [key, { part, geometries }] of groups) {
       // Preserve shared vertices in the curved pieces. Expanding a whole sofa
       // to triangle soup because of one rounded box used several times the RAM.
@@ -520,9 +585,38 @@ export class FurnitureLibrary {
       const castShadow = (part.opacity ?? 1) >= 1 && !item.light;
       pieces.push({ geometry: merged, material: this.material(key, part, power), castShadow });
     }
+    if (embers.length) {
+      pieces.push({ geometry: mergeGeometries(embers), material: this.emberMaterial(), castShadow: false, live: FLAMES_WITHIN });
+      for (const geometry of embers) geometry.dispose();
+    }
+    if (flames.length) {
+      // Sparks only rise where nothing closes the fire at the top
+      const top = Math.max(...flames.map((part) => part.z + part.h));
+      const open = !item.parts.some((part) => !isFlame(part) && part.z >= top);
+      pieces.push({
+        geometry: flameGeometry(flames, open), material: this.flameMaterial(), castShadow: false, live: FLAMES_WITHIN,
+        solid: { geometry: solidFlames(flames), material: this.material('solid-flames', { ...flames[0]!, finish: 'paint' }) },
+      });
+    }
     if (item.design) this.designsSinceTrim++;
     this.templates.set(keyId, pieces);
     return pieces;
+  }
+
+  private flameMaterial(): THREE.ShaderMaterial {
+    this.flames ??= flameMaterial();
+    this.applyFireGlow();
+    return this.flames;
+  }
+
+  private emberMaterial(): THREE.MeshStandardMaterial {
+    let material = this.materials.get(EMBERS);
+    if (!material) {
+      material = emberMaterial();
+      this.materials.set(EMBERS, material);
+      this.applyFireGlow();
+    }
+    return material;
   }
 
   private material(key: string, part: Part, power = 1): THREE.MeshStandardMaterial {
@@ -713,6 +807,7 @@ export function lampPositions(objects: readonly PlacedObject[], distribute = fal
         ...(light.beam !== undefined ? { beam: light.beam } : {}),
         ...(light.span ? {linear:true}:{}),
         ...(light.upward ? { upward: true } : {}),
+        ...(light.fire ? { fire: true } : {}),
       });
     }
   }
@@ -730,7 +825,7 @@ export const LAMP_MERGE_DISTANCE = 1;
 export function mergeNearbyLamps(lamps: readonly LampPosition[], distance = LAMP_MERGE_DISTANCE): LampPosition[] {
   const groups: LampPosition[][] = [];
   const sameKind = (a: LampPosition, b: LampPosition) =>
-    !a.linear && !b.linear && a.upward === b.upward && (a.beam === undefined ? b.beam === undefined : b.beam !== undefined && Math.abs(a.beam - b.beam) <= 15);
+    !a.linear && !b.linear && a.fire === b.fire && a.upward === b.upward && (a.beam === undefined ? b.beam === undefined : b.beam !== undefined && Math.abs(a.beam - b.beam) <= 15);
   for (const lamp of lamps) {
     const group = groups.find(
       (candidate) => sameKind(candidate[0]!, lamp) && candidate.every((other) => other.position.distanceTo(lamp.position) <= distance),

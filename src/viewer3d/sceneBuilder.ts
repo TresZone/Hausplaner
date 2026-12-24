@@ -19,7 +19,7 @@ import type { Materials } from './materials';
 import type { RenderMode } from './renderSettings';
 import type { SurfaceMaterials } from './surfaceMaterials';
 import { atticOf, hasFlatCeiling } from '../model/attic';
-import { roofWall } from '../model/roofWall';
+import { outerSide, roofWall } from '../model/roofWall';
 import { atticWalls, cellsForWall, clipFace, clippedPrism, slopedBottoms, slopedTops } from './atticClip';
 import { addCeilingSlab, atticCeiling, dormerSills, roomCeilingPieces } from './atticScene';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
@@ -131,10 +131,13 @@ export function buildFloor(
       left = right = reveal = slots.index(materials.wallSelected);
     } else {
       const rooms = wallSideRooms(wall, floor.rooms);
-      const sideMaterial = (id: string | undefined, room: unknown) =>
-        surfaces.get(id, room ? DEFAULT_MATERIALS.wall : DEFAULT_MATERIALS.facade, 'wall');
-      left = slots.index(sideMaterial(wall.materialLeftId, rooms.left));
-      right = slots.index(sideMaterial(wall.materialRightId, rooms.right));
+      // Outside of a dormer although the room lies around it
+      const outer = outerSide(wall);
+      const sideMaterial = (side: 'left' | 'right', id: string | undefined) =>
+        side === outer ? surfaces.get(id, DEFAULT_MATERIALS.facade, 'outdoor')
+          : surfaces.get(id, rooms[side] ? DEFAULT_MATERIALS.wall : DEFAULT_MATERIALS.facade, 'wall');
+      left = slots.index(sideMaterial('left', wall.materialLeftId));
+      right = slots.index(sideMaterial('right', wall.materialRightId));
       // Reveals (wall ends, sides of doors and windows) take the inside color
       reveal = !rooms.left && rooms.right ? right : left;
     }
@@ -143,8 +146,11 @@ export function buildFloor(
     if (cells) {
       // Under a sloped roof every face ends at the slope, which leaves a sloped top
       const from = roofWall(wall)?.above;
+      const outer = outerSide(wall);
       for (const face of wallFaces(wall, outline, floor.openings)) {
-        for (const part of clipFace(face.corners, cells, from)) builder.addPolygon(part, face.inside, groups[face.kind]);
+        // The ends of a dormer's front wall are part of its sides: plaster of the facade, not of the room
+        const end = outer && face.kind === 'reveal' && [outline[0], outline[1]].some((p) => p.x === face.corners[0].x && p.y === face.corners[0].y);
+        for (const part of clipFace(face.corners, cells, from)) builder.addPolygon(part, face.inside, groups[end ? outer : face.kind]);
       }
       for (const piece of wallPieces(wall, outline, floor.openings)) {
         const middle = scale(add(piece.footprint[0], piece.footprint[2]), 0.5);
@@ -406,12 +412,13 @@ export function lampLights(lamp: LampPosition, shadowSize: number, index: number
     return [spot, spot.target];
   }
   // A ceiling lamp sends the light that would go up down into the room
-  const light = new THREE.PointLight(LAMP_COLOR, lamp.beam !== undefined ? intensity * CEILING_LAMP_GAIN : intensity, LAMP_RANGE, 2);
+  const light = new THREE.PointLight(lamp.fire ? FIRE_COLOR : LAMP_COLOR, lamp.beam !== undefined ? intensity * CEILING_LAMP_GAIN : intensity, LAMP_RANGE, 2);
   light.position.copy(lamp.position);
   light.name = `lamp:${lamp.objectId}`;
   configureShadow(light, shadowSize);
   light.shadow.camera.near = 0.05;
   light.shadow.camera.far = LAMP_RANGE;
+  if (lamp.fire) light.userData.fire = true;
   if (lamp.beam === undefined) return [light];
   const cap = new THREE.Mesh(lampShadeCapGeometry(), LAMP_SHADE_CAP_MATERIAL);
   cap.name = `lamp-shade:${lamp.objectId}`;
@@ -636,6 +643,8 @@ export const LAMP_RANGE = 8;
 
 /** Warm white (about 2700 K), like a classic light bulb. */
 const LAMP_COLOR = '#ffc98a';
+/** Light of burning wood. */
+export const FIRE_COLOR = '#ff8a3c';
 /** Catalog brightness (candela) to scene units; tuned so lamps and the sun look balanced. */
 export const LAMP_INTENSITY_SCALE = 0.06;
 

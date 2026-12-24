@@ -59,6 +59,7 @@ export const C = {
   hob: '#1b1d20',
   rattan: '#c8a16a',
   fire: '#ffb35c',
+  ember: '#4a342a',
 } as const;
 
 /** Surface type for the "Realistisch" view, derived from the colors above (a part can override it). */
@@ -136,6 +137,27 @@ export function beam(x: number, y0: number, z0: number, y1: number, z1: number, 
   const pitch = (Math.atan2(y0 - y1, z1 - z0) * 180) / Math.PI;
   return box(x, (y0 + y1) / 2, (z0 + z1) / 2 - length / 2, w, d, length, color, { ...extra, ...(pitch ? { pitch } : {}) });
 }
+
+/**
+ * Wood fire of the given size, standing at height `z`: a bed of embers, three charred logs leaning on each other
+ * and a group of flames, the tallest in the middle. In 3D the cones become moving flames (viewer3d/fire.ts).
+ */
+export function woodFire(x: number, y: number, z: number, width: number, depth: number, height: number): Part[] {
+  const log = (dx: number, dy: number, lift: number, thick: number, length: number, rotation: number, pitch: number): Part =>
+    cyl(x + dx * width, y + dy * depth, z + lift - length / 2, thick, thick, length, C.ember, { pitch, rotation });
+  const thick = width * 0.13;
+  const tongues = [[0, 0, 0.34, 1], [-0.2, 0.1, 0.27, 0.72], [0.21, -0.04, 0.26, 0.66], [-0.08, -0.2, 0.25, 0.58], [0.1, 0.22, 0.23, 0.5]] as const;
+  return [
+    ball(x, y, z, width, depth, width * 0.13, C.ember),
+    log(-0.12, 0.05, thick * 1.1, thick, width * 0.86, 62, 86),
+    log(0.13, -0.03, thick * 1.2, thick * 0.92, width * 0.82, -48, 85),
+    log(0, 0.02, thick * 1.95, thick * 0.8, width * 0.74, 8, 80),
+    ...tongues.map(([dx, dy, w, h]) => cone(x + dx * width, y + dy * depth, z + thick * 0.8, w * width, w * depth, h * height, C.fire, { glow: true })),
+  ];
+}
+
+/** Light of a wood fire, at the tips of its flames. */
+export const fireLight = (x: number, y: number, z: number, intensity: number): LampLight => ({ x, y, z, intensity, fire: true });
 
 /** Moves parts (e.g. a cabinet that hangs on the wall instead of standing on the floor). */
 export const shift = (parts: readonly Part[], dx: number, dy: number, dz: number): Part[] =>

@@ -18,6 +18,7 @@ import { GardenCover } from './gardenCover';
 import { Horizon } from './horizon';
 import { WindowMotion } from './windowMotion';
 import { windowReflections } from './windowReflections';
+import { LiveScenery } from './liveScenery';
 import { liveLampBudget, LiveLampShadows, type LampShadow, type Mover } from './liveShadows';
 import { MirrorReflections } from './mirrors';
 import { Sightlines } from './sightlines';
@@ -67,7 +68,7 @@ import { buildSite } from './siteBuilder';
 import { AerialGround } from './aerialGround';
 import { buildingProject } from '../model/building';
 import { eaveHeight } from '../model/roofShape';
-import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, groundGeometry, groundTiles, plinthGeometry, projectOnGround, sceneGround } from './terrainScene';
+import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, groundGeometry, groundTiles, plinthGeometry, pondKey, projectOnGround, sceneGround } from './terrainScene';
 import { boxCorners, northRotation } from '../model/parcels';
 import { sunInPlan } from '../model/sun';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
@@ -405,8 +406,10 @@ export class Viewer3D {
   private readonly timer = new THREE.Timer();
   private lastFrameTime = 0;
   private slowFrames = 0;
-  /** Phones: the picture on screen is held while an attic ladder moves in front of it (see drawLadder). */
+  /** Phones: the picture on screen is held while an ladder or a fire moves in front of it (see drawParts). */
   private pictureHeld = false;
+  private heldParts: readonly THREE.Object3D[] = [];
+  private readonly scenery = new LiveScenery();
   /** Phones: a simpler house to build once the view rests outside a walk (see trackFrameTime). */
   private pendingQuality: QualityLevel | null = null;
   private readonly raycaster = new THREE.Raycaster();
@@ -1044,18 +1047,34 @@ export class Viewer3D {
     const tableMoved = this.foldStates.step(Math.min(dt, 0.1));
     if (tableMoved) this.applyFoldShares();
     const ladder = this.lowMemoryDevice && slowly && tableMoved && !doorMoved;
-    const refresh = this.doorShadows.update(doorMoved || tableMoved, ladder);
+    const moved = doorMoved || tableMoved;
+    const refresh = this.doorShadows.update(moved, ladder, this.mobileFrames.phase === 'still');
     if (this.desktopVisit) {
-      this.followWithShadows(doorMoved || tableMoved, dt);
+      this.followWithShadows(moved, dt);
       return;
     }
+    if (this.mobileVisit) this.refreshLampShadows(moved);
     if (refresh) {
       // Door leaves cast shadows: the sun's follow at once, the lamps' once the door has stopped
       if (refresh.sun) this.shadowsDirty = true;
-      if (refresh.lamps) this.lampShadowsDirty = true;
-      // On phones the ladder moves in front of a held picture (see drawLadder): that one stays as it is
+      if (refresh.lamps && !this.mobileVisit) this.lampShadowsDirty = true;
+      // On phones the ladder moves in front of a held picture (see drawParts): that one stays as it is
       this.requestRender(!ladder || !this.foldStates.slowlyMoving);
     }
+  }
+
+  /**
+   * Visit on phones: once something has stopped, the lamps that shine on it draw their shadows again. Not all
+   * lamps at once: the fire in the garden alone would draw the whole house six times for a ladder upstairs.
+   */
+  private refreshLampShadows(moved: boolean): void {
+    if (!moved && !this.liveShadows.pending) return;
+    const atOnce = this.mobileFrames.phase === 'still' ? Infinity : 1;
+    const lamps = this.liveShadows.step(moved, this.lampShadows(), moved ? 0 : atOnce);
+    if (!lamps.length) return;
+    for (const light of lamps) light.shadow.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.requestRender();
   }
 
   /** Visit on PCs: the shadows of the sun and of the lamps nearby follow what moves, picture by picture. */
@@ -1078,7 +1097,10 @@ export class Viewer3D {
     for (const { holder } of this.lampHolders.values()) {
       holder.traverse((light) => {
         if (!(light instanceof THREE.PointLight || light instanceof THREE.SpotLight) || !light.castShadow) return;
-        lamps.push({ light, position: light.getWorldPosition(new THREE.Vector3()), reach: light.distance || Infinity });
+        const position = light.getWorldPosition(new THREE.Vector3());
+        const cone = light instanceof THREE.SpotLight
+          ? { axis: light.target.getWorldPosition(new THREE.Vector3()).sub(position).normalize(), angle: light.angle } : undefined;
+        lamps.push({ light, position, reach: light.distance || Infinity, cone });
       });
     }
     return lamps;
@@ -1928,7 +1950,7 @@ export class Viewer3D {
       buildSite(
         project.site,
         this.surfaces,
-        this.materials.water,
+        this.materials,
         selected,
         this.materials.siteSelected,
         {
@@ -1988,7 +2010,8 @@ export class Viewer3D {
     });
     this.applyDoorAngles();
     this.applyFoldShares();
-    this.liveShadows.collect(this.desktopVisit ? this.movers() : [], this.sight);
+    this.scenery.collect(content);
+    this.liveShadows.collect(this.desktopVisit || this.mobileVisit ? this.movers() : [], this.sight);
     this.roomLight.attach(content);
     this.updateLamps(this.lampsOn ? shadows : undefined);
     this.lighting.fitTo(this.planBounds(true));
@@ -2011,7 +2034,7 @@ export class Viewer3D {
   private updateGround(project: Project, ground: SceneGround | null): string {
     const onGround = floorsBottomUp(project).filter((floor) => floor.elevation <= 0);
     const key = ground
-      ? [refId(project.site.terrain), refId(project.site.parcels), ...onGround.map((floor) => `${floor.elevation}:${refId(floor.walls)}:${refId(floor.rooms)}`)].join('|')
+      ? [refId(project.site.terrain), refId(project.site.parcels), pondKey(project), ...onGround.map((floor) => `${floor.elevation}:${refId(floor.walls)}:${refId(floor.rooms)}`)].join('|')
       : '';
     if (key === this.groundKey) return key;
     this.groundKey = key;
@@ -2158,7 +2181,7 @@ export class Viewer3D {
       if (this.presentation) {
         for (const light of lights) {
           if (!(light instanceof THREE.SpotLight || light instanceof THREE.PointLight)) continue;
-          light.color.set('#ffdab2');
+          if (!lamp.fire) light.color.set('#ffdab2');
           // Project a broader emitter under a shade. On high settings the
           // blocker search below narrows the filter again at contact.
           const wide = lamp.beam !== undefined && lamp.beam >= 48 && light instanceof THREE.SpotLight;
@@ -2193,12 +2216,19 @@ export class Viewer3D {
     this.requestRender();
   }
 
-  /** Phones on the move: after a door or a ladder the lamps draw their shadows one per picture, so none takes much longer. */
-  private get lampShadowsInTurn(): boolean {
-    return this.mobileVisit && !this.loading && !this.photo && this.mobileFrames.phase !== 'still';
+  /** The light of a fire is never quite still. Its shadows are not drawn again for that. */
+  private flicker(now: number): void {
+    const t = now / 1000;
+    for (const { holder } of this.lampHolders.values()) {
+      for (const light of holder.children) {
+        if (!(light instanceof THREE.PointLight) || !light.userData.fire) continue;
+        light.userData.steady ??= light.intensity;
+        light.intensity = light.userData.steady * (0.95 + 0.04 * Math.sin(t * 7.3) + 0.035 * Math.sin(t * 12.7 + 1.9) + 0.03 * Math.sin(t * 3.1));
+      }
+    }
   }
 
-  /** The next lamp that waits for its turn draws its shadow, one per picture (VR: see updateLamps). */
+  /** VR: the next lamp that just got a light draws its shadow (one per frame, see updateLamps). */
   private drawNextLampShadow(): void {
     while (this.pendingLampShadows.length > 0) {
       const entry = this.lampHolders.get(this.pendingLampShadows.shift()!);
@@ -2372,6 +2402,8 @@ export class Viewer3D {
       // Come back for the sharp picture at rest
       if (this.resolution.moving && !this.walk.isActive) this.requestRender(false);
     }
+    const resting = !this.loading && (this.desktopVisit || this.mobileVisit) ? this.movingScenery() : [];
+    if (this.desktopVisit && resting.length && this.scenery.due(performance.now())) this.viewDirty = true;
     if (this.desktopVisit && !this.desktopFrames.update(this.camera,
       this.viewDirty || this.lightDirty || this.shadowsDirty || this.renderer.shadowMap.needsUpdate || !!this.loading)) {
       this.updateBusy();
@@ -2382,14 +2414,17 @@ export class Viewer3D {
         this.viewDirty || this.lightDirty || this.shadowsDirty || !!this.loading, this.foldStates.slowlyMoving);
       this.post.phase = this.mobileFrames.phase;
       if (this.post.phase !== 'still' && !this.walk.isActive) this.requestRender(false);
-      const held = this.pictureHeld;
-      this.pictureHeld = this.post.phase === 'still' && this.foldStates.slowlyMoving && !this.loading;
+      const parts = [...(this.foldStates.slowlyMoving ? this.ladders() : []), ...resting];
+      // The held picture must not already show a part that begins to move now
+      const held = this.pictureHeld && parts.length === this.heldParts.length && parts.every((part, i) => part === this.heldParts[i]);
+      this.heldParts = parts;
+      this.pictureHeld = this.post.phase === 'still' && parts.length > 0 && !this.loading;
       if (this.pictureHeld) {
-        this.drawLadder(this.post, redraw || !held);
+        if (redraw || !held || this.foldStates.slowlyMoving || this.scenery.due(performance.now())) this.drawParts(this.post, parts, redraw || !held);
         this.updateBusy();
         return;
       }
-      if (!this.foldStates.slowlyMoving) this.post.release();
+      if (!parts.length) this.post.release();
       // Between two steps or turns of the head the eye rests for a moment: the ladder must not stop there, too
       if (!redraw && !this.foldStates.slowlyMoving) {
         this.updateBusy();
@@ -2420,25 +2455,37 @@ export class Viewer3D {
     if (this.mobileVisit ? this.mobileFrames.phase === 'limited' : !this.desktopVisit || this.resolution.exhausted) this.trackFrameTime();
   }
 
+  /** Flames and water in sight that go on moving in the resting view (see LiveScenery). */
+  private movingScenery(): THREE.Mesh[] {
+    return this.walk.isActive && this.qualityLevel !== 'low' ? this.scenery.inSight(this.camera, (box) => this.visibility.hides(box)) : [];
+  }
+
+  private ladders(): THREE.Object3D[] {
+    return this.foldRigs.filter(({ data }) => data.seconds).map(({ object }) => object);
+  }
+
   /**
-   * Phones: an attic ladder moves for seconds in front of a resting eye. Drawing the whole house for each of
-   * these pictures would stutter, so everything else is drawn once and held.
+   * Phones: an attic ladder moves for seconds in front of a resting eye, a fire burns all the time. Drawing the
+   * whole house for each of these pictures would stutter, so everything else is drawn once and held.
    */
-  private drawLadder(post: MobilePost, changed: boolean): void {
-    const ladders = this.foldRigs.filter(({ data }) => data.seconds).map(({ object }) => object);
+  private drawParts(post: MobilePost, parts: readonly THREE.Object3D[], changed: boolean): void {
+    this.scenery.advance(performance.now());
     if (changed) {
       this.viewDirty = false;
-      for (const ladder of ladders) ladder.visible = false;
+      for (const part of parts) part.visible = false;
       try {
         this.draw(() => post.hold());
       } finally {
-        for (const ladder of ladders) ladder.visible = true;
+        for (const part of parts) part.visible = true;
       }
     }
-    post.renderParts(ladders);
+    post.renderParts(parts);
   }
 
   private draw(render = () => this.post!.render()): void {
+    this.scenery.advance(performance.now());
+    // A phone holds the picture of the room at rest: there the light of a fire stays even
+    if (this.desktopVisit) this.flicker(performance.now());
     if (this.presentation) this.cover.update(this.vr.isActive ? this.vr.viewerPosition(this.coverEye) : this.camera.position);
     if (this.lightDirty && (this.presentation || this.roomLight.hasLines) && this.content) this.roomLight.attach(this.content);
     this.lightDirty = false;
@@ -2449,13 +2496,10 @@ export class Viewer3D {
         this.shadowsDirty = false;
         this.lastShadowUpdate = performance.now();
         this.renderer.shadowMap.needsUpdate = true;
-        if (this.lampShadowsDirty && this.lampShadowsInTurn) {
-          this.lampShadowsDirty = false;
-          this.pendingLampShadows = [...this.lampHolders.keys()];
-        } else if (this.lampShadowsDirty) {
+        this.lighting.sun.shadow.needsUpdate = true;
+        if (this.lampShadowsDirty) {
           // Each lamp draws the whole house six times (once per side of a cube) – only after real changes
           this.lampShadowsDirty = false;
-          this.pendingLampShadows = [];
           this.scene.traverse((object) => {
             if ((object instanceof THREE.PointLight || object instanceof THREE.SpotLight) && object.castShadow) {
               object.shadow.needsUpdate = true;
@@ -2481,21 +2525,12 @@ export class Viewer3D {
     } else if (this.mode === 'realistic' && this.post) {
       this.lighting.updateEnvironment();
       this.updateMirrors();
-      const { shadow } = this.lighting.sun;
-      if (this.mobileVisit && this.pendingLampShadows.length && !this.shadowsDirty && !this.renderer.shadowMap.needsUpdate) {
-        // Only this lamp: nothing has changed for the sun since its own turn
-        shadow.autoUpdate = false;
-        do this.drawNextLampShadow();
-        while (this.pendingLampShadows.length && this.mobileFrames.phase === 'still');
-      }
-      if (this.pendingLampShadows.length && this.mobileVisit) this.requestRender();
       if (this.post instanceof PostProcessing) {
         this.post.solids = this.desktopVisit ? this.solids : null;
         this.post.setSharpness(this.sharpness);
       }
       // The light's camera needs all potential casters when refreshing shadows.
       if (this.renderer.shadowMap.needsUpdate && (this.mobileVisit || this.desktopVisit)) this.drawShadowMaps();
-      shadow.autoUpdate = true;
       if (!this.renderer.shadowMap.needsUpdate && (this.mobileVisit || this.desktopVisit)) {
         this.visibility.render(this.scene, this.camera, render, this.cover.root);
       } else render();

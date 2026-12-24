@@ -10,6 +10,7 @@ import { SpecularWindows, windowHighlight, windowUniforms } from './specularWind
 import { bakeVolume, type RadiantSource } from './probeVolume';
 import { padRoomLight } from './probeBorders';
 import { stairLight } from './stairLight';
+import { roomStrips, stripLightAt } from './stripLight';
 import { floorContact } from './floorContact';
 import { softSpotShadows } from './softShadows';
 import { lampPositions } from './furniture';
@@ -25,7 +26,7 @@ export const lightFloors = (floors: readonly Floor[]) => floors.filter((f) => f.
 const LEVELS = 7;
 export const contactResolution = (size: number, floors: number) =>
   Math.min(size * 6, Math.floor(2048 / Math.ceil(Math.sqrt(floors))));
-const PANELS = 4 + LEVELS * 2;
+const PANELS = 5 + LEVELS * 2;
 const heightOf = (f: Floor) => roomTop(f) / 100;
 interface Emitter {
   axis: number;
@@ -60,6 +61,8 @@ interface Field {
   direct: Uint8Array[];
   diffuse: Uint8Array[];
   surface: Uint8Array;
+  /** Light of the LED strips in their own colours, and how much of it comes from above. */
+  strips: Uint8Array;
 }
 const byte = (n: number) => Math.round(255 * THREE.MathUtils.clamp(n, 0, 1));
 function lightKey(floor: Floor, shadowIds: readonly string[]) {
@@ -86,7 +89,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
   const bounds = boundsOf(floor.rooms.flatMap((r) => r.polygon));
   const direction = new Uint8Array(pixels.length);
   const direct = Array.from({ length: LEVELS }, () => new Uint8Array(pixels.length));
-  const result: Field = { area: new THREE.Vector4(), pixels, direction, direct, diffuse: [], surface: new Uint8Array(pixels.length) };
+  const result: Field = { area: new THREE.Vector4(), pixels, direction, direct, diffuse: [], surface: new Uint8Array(pixels.length), strips: new Uint8Array(pixels.length) };
   const lighting = new Float32Array(LEVELS * 4);
   const step = heightOf(floor) / (LEVELS - 1);
   if (!bounds) return result;
@@ -107,6 +110,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
   const attic = atticOf(floor);
   const slopeWindows = attic ? roomWindows(attic) : [];
   const labels = new Int32Array(size * size);
+  const strips = roomStrips(floor), stripLight = new Float32Array(4);
   const emitters: RadiantSource[][]=[];
   for (const [index, room] of floor.rooms.entries()) {
     const lights: RadiantSource[]=[];
@@ -258,6 +262,14 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
         // Weight adjacent segments by flux; room labels are already separate.
         result.surface.set([byte(1-Math.exp(-cove)),byte(weight),byte(above*weight/(step*(LEVELS-1))),
           cove>1e-5 ? byte(coveDepth/(1.6*cove)) : 0],i*4);
+        if (strips[index]!.length) {
+          stripLightAt(p, strips[index]!, stripLight);
+          for (let c = 0; c < 3; c++) {
+            const energy = stripLight[c]! * attenuation;
+            result.strips[i * 4 + c] = byte(energy / (1 + energy));
+          }
+          result.strips[i * 4 + 3] = byte(stripLight[3]!);
+        }
         for (let l = 0; l < LEVELS; l++) {
           const k = l * 4;
           const energy = lighting[k + 3]!;
@@ -314,7 +326,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
       for (const panel of direct) panel.fill(128, i * 4, i * 4 + 3);
     }
   result.diffuse = bakeVolume(floor,result.area,size,LEVELS,heightOf(floor),labels,emitters);
-  padRoomLight(floor, size, result.area, labels, pixels, direction, result.diffuse);
+  padRoomLight(floor, size, result.area, labels, pixels, direction, [...result.diffuse, result.strips]);
   storeLight(floor, size, shadowIds, result);
   return result;
 }
@@ -433,6 +445,16 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   float cornice = wash * (.22+.78*wallEdge) * (.8+.2*up);
   fill += vec3(1.,.76,.56)*(bulb*(.041+.089*probe.g+.58*cornice)+hpSettings.y*.52*irradiance.g);
   fill += vec3(1.,.84,.69)*up*(.24*daylight*probe.r+.16*bulb+.14*pool);
+  // Strips in ceiling gaps and on furniture light the room by way of ceiling and walls
+  vec4 strips = texture2D(hpField,uvField+panel*${PANELS-3}.);
+  if(blend>0.) strips = mix(strips,texture2D(hpField,landingUV+panel*${PANELS-3}.),blend);
+  if(hpSettings.y>0.){
+    vec3 stripLight = strips.rgb/max(vec3(.08),1.-strips.rgb);
+    // The eye gets used to warm light: a room lit by strips alone must not look dyed
+    stripLight = mix(vec3(dot(stripLight,vec3(.3,.5,.2))),stripLight,.78);
+    float fromAbove = mix(.62,.6+.4*hpNormal.y,strips.a);
+    fill += stripLight*hpSettings.y*fromAbove*.37;
+  }
   indirect += diffuseColor.rgb * bounce * fill;
   indirect *= shelter;
   float coveGap = max(0.,limits.y-hpWorld.y);
@@ -540,7 +562,7 @@ export class RoomLight {
       const contact = floorContact(f, field.area, res);
       const tile = (Math.floor(i / cols) * cols * res + (i % cols)) * res;
       for (let y = 0; y < res; y++) atlas.set(contact.subarray(y * res, (y + 1) * res), tile + y * cols * res);
-      const panels = [field.pixels, field.direction, ...field.direct, ...field.diffuse, field.surface, stair.mask];
+      const panels = [field.pixels, field.direction, ...field.direct, ...field.diffuse, field.strips, field.surface, stair.mask];
       for (let row = 0; row < size; row++) {
         const offset = (i * size + row) * size * 4 * PANELS;
         const start = row * size * 4;
@@ -571,7 +593,8 @@ export class RoomLight {
     this.uniforms.hpSettings.value.set(daylight, lamps ? 1 : 0, this.floors.length);
   }
 
-  // Compose with the anti-tiling shader, which can arrive asynchronously.
+  // Compose with the anti-tiling shader, which can arrive asynchronously. What is outside but lies over a
+  // room in the plan (roof edges, walls of dormers) is marked as outdoor and gets no light from the room.
   attach(root: THREE.Object3D): void {
     const baked = this.useProbes && !!this.texture;
     const led = this.hasLines;
@@ -583,7 +606,7 @@ export class RoomLight {
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh) || o.userData.outdoor) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-        if (!(m instanceof THREE.MeshStandardMaterial) || m.transparent || seen.has(m)) continue;
+        if (!(m instanceof THREE.MeshStandardMaterial) || m.transparent || m.userData.outdoor || seen.has(m)) continue;
         seen.add(m);
         if (this.hooks.get(m)?.patched === m.onBeforeCompile) continue;
         const original = m.onBeforeCompile;

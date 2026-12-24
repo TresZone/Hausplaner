@@ -7,6 +7,16 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 const SKETCH_MS = 1420;
 const EXIT_MS = 440;
 
+/** Panes of the drawing. Their dark ground, their light and their outline share these points, so they always coincide. */
+const PANES = {
+  gable: 'M141 231V119L186 76L235 121V248Z',
+  door: 'M306 254V203L364 198V243Z',
+  upper: 'M301 153L325 152V180L301 182ZM345 151L368 150V177L345 179Z',
+  side: 'M386 195V150L414 148V192ZM433 190V147L462 145V187Z',
+  bay: 'M407 207V242L505 224V198ZM386 203V240L402 246V208Z',
+};
+const GLAZING = Object.values(PANES).join('');
+
 const HouseDrawing = memo(function HouseDrawing({ onDrawn }: { onDrawn: () => void }) {
   const drawing = useRef<SVGSVGElement>(null);
 
@@ -117,7 +127,7 @@ const HouseDrawing = memo(function HouseDrawing({ onDrawn }: { onDrawn: () => vo
           />
           <path
             fill="#0b1c2d"
-            d="M140 230V117L186 74L236 120V248Z M304 252V201L366 196V242Z M385 163L480 157V228L385 244Z"
+            d={GLAZING}
           />
         </g>
 
@@ -125,10 +135,10 @@ const HouseDrawing = memo(function HouseDrawing({ onDrawn }: { onDrawn: () => vo
         <g className="visit-lit">
           <path
             fill="url(#visit-glass)"
-            d="M141 230V119L186 76L235 121V247Z M309 250V204L362 200V241Z M383 184L461 176V225L383 236Z"
+            d={GLAZING}
           />
           <ellipse cx="187" cy="210" rx="72" ry="65" fill="url(#visit-light)" />
-          <ellipse cx="415" cy="203" rx="66" ry="44" fill="url(#visit-light)" opacity=".68" />
+          <ellipse cx="452" cy="219" rx="70" ry="40" fill="url(#visit-light)" opacity=".68" />
           <path
             stroke="#ffc678"
             strokeWidth="1.5"
@@ -138,13 +148,13 @@ const HouseDrawing = memo(function HouseDrawing({ onDrawn }: { onDrawn: () => vo
         </g>
         <g className="visit-ink" stroke="#e6f4ff" strokeWidth="2">
           <path strokeWidth="2.8" d="M108 232V121L86 141V132L186 38L296 135L505 127L395 51L186 38" />
-          <path strokeWidth="2.8" d="M108 232L277 264L483 228V136" />
+          <path strokeWidth="2.8" d="M108 232L277 264L402 242M483 185V136" />
           <path strokeWidth="2.8" d="M277 264V127" />
           <path d="M86 132V141L186 47L296 144V135" />
           <path d="M296 144L505 136V127" />
-          <path d="M108 226L277 258L483 223" />
+          <path d="M108 226L277 258L402 237" />
           <path d="M136 237V116L186 68L240 118V257" />
-          <path d="M141 231V119L186 76L235 121V248Z" />
+          <path d={PANES.gable} />
           <path d="M141 160L235 170M141 166L235 176M186 77V239M164 98V162M210 99V167M163 169V235M211 174V244" />
           <path d="M300 259V198L370 192V247M306 254V203L364 198V243M336 201V248" />
           <path d="M301 153L325 152V180L301 182ZM345 151L368 150V177L345 179Z" />

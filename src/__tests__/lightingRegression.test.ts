@@ -30,7 +30,7 @@ describe('rotation and shadow regressions', () => {
       const site = buildSite(
         { areas: [{ id: 'area', kind, polygon }] },
         { get: () => m } as unknown as SurfaceMaterials,
-        m,
+        { water: m, shore: m },
         new Set(),
         m,
       );

@@ -12,10 +12,16 @@ import { createSampleProject } from '../model/sampleProject';
 import { floorsBottomUp, stairwellRailings } from '../model/stairs';
 import { addCeilingSlab, dormerSills } from '../viewer3d/atticScene';
 import { DoorShadowWatch } from '../viewer3d/doorShadows';
-import { createMaterials } from '../viewer3d/materials';
+import { LiveScenery } from '../viewer3d/liveScenery';
+import { LiveLampShadows } from '../viewer3d/liveShadows';
+import { FurnitureLibrary } from '../viewer3d/furniture';
+import { createMaterials, disposeMaterials } from '../viewer3d/materials';
+import { buildFloor } from '../viewer3d/sceneBuilder';
+import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
 import { MeshBuilder } from '../viewer3d/meshBuilder';
 import { MobilePost } from '../viewer3d/mobilePost';
 import { MobileFrames } from '../viewer3d/mobileView';
+import { TextureCache } from '../viewer3d/textureCache';
 import { Viewer3D } from '../viewer3d/Viewer3D';
 import { FoldStates, LADDER_SECONDS } from '../viewer3d/walk/folding';
 import { buildWorld, isFree } from '../viewer3d/walk/physics';
@@ -44,6 +50,37 @@ describe('dormers', () => {
       // From the frame over the outer wall and a little into the room
       expect(min.z, kind).toBeLessThan((800 - slope.wall) / 100 - 0.02);
       expect(max.z, kind).toBeGreaterThanOrEqual((dormer.front[0].y - DORMER_WALL) / 100);
+    }
+  });
+
+  it('stand outside: the light of the room below them never shows on their outer walls', () => {
+    for (const kind of kinds) {
+      const house = buildingProject(atticHouse({ inner: false, elements: [[kind, 500, 790]] }));
+      const floor = house.floors.find((entry) => atticOf(entry) && !isLoft(entry))!;
+      const [front] = atticOf(floor)!.dormers[0]!.front;
+      const materials = createMaterials();
+      const built = buildFloor(floor, new Set(), {
+        materials, surfaces: new SurfaceMaterials(new TextureCache()), furniture: new FurnitureLibrary(), mode: 'realistic', maxLamps: 0, lampsOn: false,
+      }, { floorAbove: true, floorHoles: [], ceilingHoles: [], roofShown: true });
+      const walls = built.getObjectByName('walls') as THREE.Mesh<THREE.BufferGeometry, THREE.Material[]>;
+      const position = walls.geometry.getAttribute('position'), index = walls.geometry.index;
+      const plane = front.y / 100;
+      const outdoor = { outside: new Set<boolean>(), inside: new Set<boolean>() };
+      for (const { start, count, materialIndex } of walls.geometry.groups) {
+        for (let i = start; i < start + count; i += 3) {
+          const corners = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(position, index ? index.getX(i + k) : i + k));
+          // The upright faces of the dormer's front wall: in the plane of its front, and one wall further in
+          // (between the side walls: what lies behind their ends cannot be seen)
+          const half = Math.abs(front.x - 500) / 100, wall = DORMER_WALL / 100;
+          for (const [side, at, width] of [['outside', plane, half], ['inside', plane - wall, half - wall]] as const) {
+            const within = corners.every(({ x }) => Math.abs(x - 5) <= width + 1e-3);
+            if (within && corners.every(({ z }) => Math.abs(z - at) < 1e-3)) outdoor[side].add(walls.material[materialIndex!]!.userData.outdoor === true);
+          }
+        }
+      }
+      expect([...outdoor.outside], kind).toEqual([true]);
+      expect([...outdoor.inside], kind).toEqual([false]);
+      disposeMaterials(materials);
     }
   });
 
@@ -225,11 +262,18 @@ describe('attic ladder', () => {
     expect(watch.update(true, true)).toEqual({ sun: false, lamps: false });
     expect(watch.update(false)).toEqual({ sun: true, lamps: true });
     expect(watch.update(false)).toBeNull();
+    // While one walks on, the sun's shadow waits until the view rests
+    watch.update(true, true);
+    expect(watch.update(false, false, false)).toEqual({ sun: false, lamps: true });
+    expect(watch.update(false, false, false)).toBeNull();
+    expect(watch.update(false, false, true)).toEqual({ sun: true, lamps: false });
+    expect(watch.update(false, false, true)).toBeNull();
   });
 
   /** A phone in the visit with an attic ladder; `frame` is one picture of the real loop, a sixtieth of a second later. */
-  const visitWithLadder = () => {
-    const { stepDoors, renderFrame, drawLadder } = Viewer3D.prototype as unknown as Record<string, (this: unknown, dt?: number) => void>;
+  const visitWithLadder = (fires: THREE.Mesh[] = []) => {
+    const scenery = new LiveScenery();
+    const { stepDoors, renderFrame, drawParts, ladders } = Viewer3D.prototype as unknown as Record<string, (this: unknown, dt?: number) => void>;
     const post = Object.assign(Object.create(MobilePost.prototype) as MobilePost, { phase: 'still' as const });
     const hold = vi.spyOn(post, 'hold').mockImplementation(() => {});
     const parts = vi.spyOn(post, 'renderParts').mockImplementation(() => {});
@@ -246,14 +290,15 @@ describe('attic ladder', () => {
       camera, post, foldStates, foldRigs: [{ object: ladder, data: { seconds: LADDER_SECONDS } }],
       doorStates: { step: () => false }, doorShadows: new DoorShadowWatch(), mobileFrames: new MobileFrames(),
       timer: { update: () => ({ getDelta: () => 1 / 60 }) }, walk: { isActive: true, update: () => {} }, mirrors: { fading: false },
-      applyFoldShares: () => {}, followLamps: () => {}, updateBusy: () => {}, applyPendingQuality: () => {}, stepDoors, drawLadder,
+      applyFoldShares: () => {}, followLamps: () => {}, updateBusy: () => {}, applyPendingQuality: () => {}, refreshLampShadows: () => {}, stepDoors, drawParts, ladders,
+      heldParts: [], movingScenery: () => fires, scenery,
       requestRender(dirty = true) {
         if (dirty) this.viewDirty = true;
       },
       draw(render?: () => void) {
         count.house++;
         this.shadowsDirty = false;
-        if (render) expect(ladder.visible).toBe(false);
+        if (render) expect(ladder.visible).toBe(!foldStates.moving);
         render?.();
       },
     };
@@ -301,6 +346,22 @@ describe('attic ladder', () => {
     now.mockRestore();
   });
 
+  it('lets a fire burn on in front of the held picture on phones, without drawing the house again', () => {
+    const { frame, foldStates, ladder, hold, parts, count, now } = visitWithLadder([new THREE.Mesh()]);
+    for (let i = 0; i < 120; i++) frame();
+    expect(count.house).toBe(1);
+    expect(hold).toHaveBeenCalledTimes(1);
+    // Two seconds: every other picture of the screen
+    expect(parts.mock.calls.length).toBeGreaterThan(50);
+    expect(parts.mock.calls.length).toBeLessThan(65);
+    // A ladder that starts to move must not stay behind in the held picture
+    foldStates.toggle('ladder');
+    frame();
+    expect(hold).toHaveBeenCalledTimes(2);
+    expect(parts.mock.calls.at(-1)![0]).toContain(ladder);
+    now.mockRestore();
+  });
+
   it('goes back to the held picture once the eye really rests', () => {
     const { frame, foldStates, camera, hold, parts, now } = visitWithLadder();
     for (let i = 0; i < 20; i++) frame();
@@ -314,43 +375,47 @@ describe('attic ladder', () => {
     now.mockRestore();
   });
 
-  it('lets the lamps take turns with their shadows afterwards while a phone is on the move', () => {
-    const { draw, drawNextLampShadow } = Viewer3D.prototype as unknown as Record<string, (this: unknown) => void>;
-    const inTurn = Object.getOwnPropertyDescriptor(Viewer3D.prototype, 'lampShadowsInTurn')!.get!;
+  it('has only the lamps that shine on it draw their shadows again, one per picture while a phone is on the move', () => {
+    const { refreshLampShadows, lampShadows } = Viewer3D.prototype as unknown as Record<string, (this: unknown, moved?: boolean) => void>;
     const run = (phase: string) => {
-      const scene = new THREE.Scene();
-      const lampHolders = new Map<string, { holder: THREE.Group }>();
-      const lamps = ['a', 'b', 'c'].map((key) => {
-        const lamp = new THREE.PointLight(), holder = new THREE.Group();
-        lamp.castShadow = true;
-        lamp.shadow.autoUpdate = false;
-        scene.add(holder.add(lamp));
-        lampHolders.set(key, { holder });
-        return lamp;
-      });
-      const sun = new THREE.DirectionalLight();
-      const shadowMap = { needsUpdate: false };
-      const pictures: string[] = [];
-      const viewer = {
-        presentation: false, roomLight: { hasLines: false }, lightDirty: false, photo: false, loading: null, mobileVisit: true, desktopVisit: false,
-        mode: 'realistic', mobileFrames: { phase }, shadowsDirty: true, lampShadowsDirty: true, lastShadowUpdate: -Infinity,
-        pendingLampShadows: [], lampHolders, scene, camera: null, materials: createMaterials(), post: {}, renderer: { shadowMap, xr: { isPresenting: false } },
-        lighting: { sun, updateEnvironment: () => {} }, cover: { root: null }, visibility: { render: () => {} },
-        fitNearPlane: () => {}, updateMirrors: () => {}, requestRender: () => {}, drawNextLampShadow,
-        get lampShadowsInTurn() {
-          return inTurn.call(this) as boolean;
-        },
-        drawShadowMaps() {
-          pictures.push([...(sun.shadow.autoUpdate ? ['sun'] : []), ...lamps.map((lamp, i) => (lamp.shadow.needsUpdate ? 'abc'[i] : ''))].join(''));
-          for (const lamp of lamps) lamp.shadow.needsUpdate = false;
-          shadowMap.needsUpdate = false;
-        },
+      const add = (light: THREE.PointLight | THREE.SpotLight, x: number, y: number) => {
+        light.position.set(x, y, 0);
+        light.castShadow = true;
+        light.shadow.autoUpdate = false;
+        light.shadow.needsUpdate = false;
+        const holder = new THREE.Group();
+        holder.add(light);
+        if (light instanceof THREE.SpotLight) {
+          light.target.position.set(x, y - 1, 0);
+          holder.add(light.target);
+        }
+        return { holder, light };
       };
-      for (let i = 0; i < 6; i++) draw!.call(viewer);
-      expect(sun.shadow.autoUpdate).toBe(true);
-      return pictures;
+      // In the hall below the ladder, in the room next to it, the fire in the garden, a pendant lamp one storey below
+      const lamps = {
+        hall: add(new THREE.PointLight(0, 1, 8), 1, 4.8), room: add(new THREE.PointLight(0, 1, 8), 5, 4.8),
+        fire: add(new THREE.PointLight(0, 1, 8), 12, 0.4), below: add(new THREE.SpotLight(0, 1, 8, 1), 0, 1.7),
+      };
+      let share = 0;
+      const liveShadows = new LiveLampShadows();
+      const box = new THREE.Box3(new THREE.Vector3(-0.5, 2.8, -1), new THREE.Vector3(0.5, 5.2, 1));
+      liveShadows.collect([{ value: () => share, bounds: (target) => target.copy(box) }], null as never);
+      const viewer = {
+        mobileFrames: { phase }, liveShadows, lampHolders: new Map(Object.entries(lamps)), lampShadows,
+        renderer: { shadowMap: { needsUpdate: false } }, requestRender: () => {},
+      };
+      const picture = (moved: boolean) => {
+        if (moved) share += 0.1;
+        refreshLampShadows!.call(viewer, moved);
+        const drawn = Object.entries(lamps).filter(([, { light }]) => light.shadow.needsUpdate).map(([name]) => name);
+        expect(viewer.renderer.shadowMap.needsUpdate).toBe(drawn.length > 0);
+        for (const { light } of Object.values(lamps)) light.shadow.needsUpdate = false;
+        viewer.renderer.shadowMap.needsUpdate = false;
+        return drawn.join(' ');
+      };
+      return [true, true, false, false, false, false].map(picture);
     };
-    expect(run('moving')).toEqual(['sun', 'a', 'b', 'c']);
-    expect(run('still')).toEqual(['sunabc']);
+    expect(run('moving')).toEqual(['', '', 'hall', 'room', '', '']);
+    expect(run('still')).toEqual(['', '', 'hall room', '', '', '']);
   });
 });

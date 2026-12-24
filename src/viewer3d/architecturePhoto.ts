@@ -1,4 +1,5 @@
 import { photoLines } from './ledMeshes';
+import { SOLID_STAND_IN, type SolidStandIn } from './furniture';
 import { WIDE_SHADE_BEAM } from './sceneBuilder';
 import type { FloorLamp } from './lampChoice';
 import type { Floor } from '../model/types';
@@ -147,16 +148,18 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera, fixtures?: r
       photoLines(scene, o);
       return;
     }
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const solid = o.userData[SOLID_STAND_IN] as SolidStandIn | undefined;
+    const geometry = solid?.geometry ?? o.geometry, surface = solid?.material ?? o.material;
+    const mats = Array.isArray(surface) ? surface : [surface];
     if (!mats.some((m) => m instanceof THREE.MeshStandardMaterial && m.visible)) return;
     if (o instanceof THREE.InstancedMesh && o.material instanceof THREE.MeshStandardMaterial && o.material.userData.coverRange) {
       garden.push(o);
       return;
     }
     const count = o instanceof THREE.InstancedMesh ? o.count : 1;
-    const positions = o.geometry.getAttribute('position');
+    const positions = geometry.getAttribute('position');
     if (!positions?.count) return;
-    triangles += (count * (o.geometry.index?.count ?? positions.count)) / 3;
+    triangles += (count * (geometry.index?.count ?? positions.count)) / 3;
     if (triangles > 2_500_000) throw Error('Zu viele Dreiecke für den Fotomodus. Versuche ein einzelnes Geschoss.');
     // The path tracer creates one material slot per mesh when merging. Split
     // material arrays (e.g. joined worktops) or all following slots shift.
@@ -180,10 +183,10 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera, fixtures?: r
         scene.add(mesh);
       }
     };
-    if (!Array.isArray(o.material)) add(o.geometry, o.material);
+    if (!Array.isArray(surface)) add(geometry, surface);
     else
       for (const group of o.geometry.groups) {
-        const material = o.material[group.materialIndex ?? 0];
+        const material = surface[group.materialIndex ?? 0];
         if (!material || !group.count) continue;
         const geo = new THREE.BufferGeometry();
         for (const [key, attribute] of Object.entries(o.geometry.attributes as THREE.BufferGeometry['attributes']))

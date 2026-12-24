@@ -1,4 +1,4 @@
-import { C, box, cone, cabinet, cyl, fittedItem, item, lamp, lathe, legs, rbox, seat, shift, taperedLegs } from '../parts';
+import { C, box, cabinet, cyl, fireLight, fittedItem, item, lathe, legs, rbox, seat, shift, taperedLegs, woodFire } from '../parts';
 import type { CatalogItem, Finish, FitSize, Part, Seat } from '../types';
 
 /** Living and dining: sofas with real cushions, tables, storage, TV, fireplace, piano. */
@@ -228,12 +228,8 @@ export const LIVING_ITEMS: CatalogItem[] = [
     box(0, 0, 66, 55, 45, 24, C.blackMetal),
     box(0, 21, 28, 43, 1, 38, C.darkGlass, { opacity: 0.35 }),
     cyl(0, -6, 90, 15, 15, 20, C.blackMetal),
-    cyl(-6, 0, 17, 6, 6, 28, C.bark, { pitch: 90 }),
-    cyl(6, 2, 18, 6, 6, 26, C.bark, { pitch: 80 }),
-    cone(0, 0, 31, 14, 8, 26, C.fire, { glow: true }),
-    cone(-7, 2, 31, 9, 6, 17, C.fire, { glow: true }),
-    cone(7, -1, 31, 8, 6, 15, C.fire, { glow: true }),
-  ], { light: lamp(0, 4, 42, 40) }),
+    ...woodFire(0, 2, 28.5, 36, 24, 21),
+  ], { light: fireLight(0, 4, 46, 40) }),
   item('piano', 'Klavier', 'living', [150, 60, 125], [
     box(0, -12, 0, 150, 36, 125, C.black, { finish: 'lacquer' }),
     box(-71.5, 10, 0, 7, 40, 74, C.black, { finish: 'lacquer' }),

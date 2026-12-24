@@ -659,7 +659,7 @@ Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etw
 | `grill` | Grill | 60 × 55 × 100 |  | `body` `trim` |  |
 | `raised-bed` | Hochbeet | 120 × 80 × 95 |  | `body` |  |
 | `planter` | Pflanzkübel | 60 × 60 × 110 |  | `ceramic` |  |
-| `fire-bowl` | Feuerschale | 80 × 80 × 50 |  | `trim` |  |
+| `fire-bowl` | Feuerschale | 80 × 80 × 54 |  | `trim` |  |
 | `pool-round` | Aufstellpool, rund | 366 × 366 × 107 |  | `appliance` |  |
 | `bins` | Mülltonnen | 130 × 75 × 107 |  | `appliance` |  |
 | `garden-shed` | Gartenhaus | 250 × 210 × 232 |  | `body` `trim` |  |

@@ -548,23 +548,25 @@ function createSampleGarden(): SiteArea[] {
 /** Outside furniture: cars, bins, terrace, garden. Belongs to the ground floor (the garden lies on its level). */
 function createOutdoorObjects(): PlacedObject[] {
   const hedge = (x: number) => place('hedge', x, 1790);
+  // The boards of the terrace lie this high above the ground
+  const deck = { elevation: 6 };
   return [
     place('car-small', 190, 1420),
     place('bins', 470, 1260, 270),
     // Outdoor unit of the heat pump beside the annex
     place('heat-pump', -410, 150, 90),
     // Terrace: dining set under the slatted pergola, grill, lounge and lounger
-    place('pergola-slat', 1730, 500),
-    place('garden-table', 1730, 520, 90),
-    place('garden-chair', 1650, 470, 270),
-    place('garden-chair', 1650, 570, 270),
-    place('garden-chair', 1810, 470, 90),
-    place('garden-chair', 1810, 570, 90),
-    place('grill', 1900, 320, 90),
-    place('lounger', 1870, 780),
-    place('garden-lounge', 1690, 860, 180),
-    place('planter', 1555, 885),
-    ...[1620, 1800].map((x) => place('privacy-screen', x, 912)),
+    place('pergola-slat', 1730, 500, 0, deck),
+    place('garden-table', 1730, 520, 90, deck),
+    place('garden-chair', 1650, 470, 270, deck),
+    place('garden-chair', 1650, 570, 270, deck),
+    place('garden-chair', 1810, 470, 90, deck),
+    place('garden-chair', 1810, 570, 90, deck),
+    place('grill', 1900, 320, 90, deck),
+    place('lounger', 1870, 780, 0, deck),
+    place('garden-lounge', 1690, 860, 180, deck),
+    place('planter', 1555, 885, 0, deck),
+    ...[1620, 1800].map((x) => place('privacy-screen', x, 912, 0, deck)),
     // Garden
     place('tree', -300, -400),
     place('tree', 2000, -250),

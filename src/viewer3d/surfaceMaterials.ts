@@ -16,7 +16,8 @@ import type { RenderMode } from './renderSettings';
 import type { PhotoSize } from '../catalog/photoTextures';
 import { applySurfaceTextures, type TextureCache } from './textureCache';
 
-export type SurfaceUsage = 'wall' | 'floor' | 'ceiling' | 'ground';
+/** `outdoor`: a wall outside that stands over a room (dormers). It gets a material of its own, without the light of that room. */
+export type SurfaceUsage = 'wall' | 'floor' | 'ceiling' | 'ground' | 'outdoor';
 
 /**
  * Three.js materials for the surface materials of walls, floors and ceilings.
@@ -66,6 +67,7 @@ export class SurfaceMaterials {
     if (!material) {
       material = this.mode === 'planning' ? this.plain(surface, usage) : this.realistic(surface, usage);
       material.name = key;
+      if (usage === 'outdoor') material.userData['outdoor'] = true;
       this.cache.set(key, material);
     }
     return material;

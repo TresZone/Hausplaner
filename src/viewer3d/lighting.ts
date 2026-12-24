@@ -80,6 +80,9 @@ export class SceneLighting {
     this.sun.castShadow = true;
     // The sun also sees the invisible shadow hull of walls, floors and ceilings (see sceneBuilder)
     this.sun.shadow.camera.layers.enable(SHADOW_HULL_LAYER);
+    // Drawn when something changes, not whenever a lamp's shadow is (see Viewer3D.draw)
+    this.sun.shadow.autoUpdate = false;
+    this.sun.shadow.needsUpdate = true;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = SUN_MIN_NORMAL_BIAS;
     scene.add(this.hemisphere, this.sun, this.sun.target);

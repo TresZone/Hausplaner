@@ -160,6 +160,11 @@ export class MobileVisibility {
     });
   }
 
+  /** Whether a wall or floor hid the box in the last picture. */
+  hides(box: THREE.Box3): boolean {
+    return this.active.some((patch) => patch.covers(box));
+  }
+
   clear() {
     this.restore();
     this.patches.length = this.active.length = this.reflectedActive.length = this.targets.length = 0;
