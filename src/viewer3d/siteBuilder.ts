@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { SPECIAL_MATERIALS } from '../catalog/materials';
+import { convexPieces } from '../model/buildingParts';
+import { type NeighbourRoof, openEdges } from '../model/neighbourRoof';
 import { NEIGHBOUR_HEIGHT, type Parcel, type Site, type SiteArea, type SiteAreaKind, type Vec2 } from '../model/types';
-import { CM } from './meshBuilder';
+import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import { LIVE } from './liveScenery';
 import { buildPond } from './pond';
 import { polygonShape } from './sceneBuilder';
@@ -20,8 +22,9 @@ export const SITE_MATERIAL: Record<Exclude<SiteAreaKind, 'water'>, string> = {
   sidewalk: 'garden-sidewalk',
   neighbour: 'neighbour-wall',
 };
-/** Flat top of a neighbouring house block. */
+/** Flat top of a neighbouring house, and its pitched roof if the real one is known (format 21). */
 const NEIGHBOUR_ROOF = 'neighbour-roof';
+const NEIGHBOUR_TILES = 'roof-tiles';
 
 /** Top of a sidewalk above the street (cm): the curb. */
 export const SIDEWALK_HEIGHT = 12;
@@ -33,7 +36,7 @@ const FLAT_LEVEL = -2;
 
 /**
  * Garden areas as flat surfaces on the ground; terraces are low wooden decks, sidewalks stand a curb high
- * above the street and neighbouring houses are plain blocks. Later areas lie a tiny bit higher than earlier
+ * above the street and neighbouring houses have their real roof or are plain blocks. Later areas lie a tiny bit higher than earlier
  * ones, so overlapping areas do not flicker; streets lie below everything else.
  */
 export function buildSite(
@@ -51,6 +54,11 @@ export function buildSite(
     if (area.kind === 'water') {
       if (area.polygon.length < 3) return;
       group.add(...pondMeshes(area, index, pond, ground));
+      if (selected.has(area.id)) group.add(outline(area, highlight, ground));
+      return;
+    }
+    if (area.kind === 'neighbour' && area.roof) {
+      group.add(roofedHouse(area, area.roof, surfaces, ground));
       if (selected.has(area.id)) group.add(outline(area, highlight, ground));
       return;
     }
@@ -183,6 +191,49 @@ function bandGeometry(polygons: ReadonlyArray<readonly Vec2[]>, width: number, l
   return geometry;
 }
 
+/** Roof faces flatter than this (upward share of the normal, about 11°) get the plain cover instead of tiles. */
+const FLAT_ROOF = 0.98;
+
+/**
+ * A neighbouring house with its real roof (format 21): the roof faces and a wall under each of their outer edges.
+ * On a slope it stands on the lowest ground under it.
+ */
+function roofedHouse(area: SiteArea, roof: NeighbourRoof, surfaces: SurfaceMaterials, ground: SceneGround | null): THREE.Mesh {
+  const [TILES, COVER, WALL] = [0, 1, 2];
+  const base = houseBase(area, ground);
+  const bottom = ground ? base - 10 : base;
+  const builder = new MeshBuilder();
+  for (const face of roof) {
+    for (const [a, b, c] of convexPieces(face)) {
+      const corners = [a!, b!, c!].map((p) => ({ ...p, z: base + p.z }));
+      const [p, q, r] = corners.map((corner) => toWorld(corner, corner.z)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+      const normal = q.clone().sub(p).cross(r.clone().sub(p)).normalize();
+      builder.addPolygon(corners, { x: a!.x, y: a!.y, z: bottom - 100 }, Math.abs(normal.y) > FLAT_ROOF ? COVER : TILES);
+    }
+  }
+  for (const [a, b] of openEdges(roof)) {
+    const inside = toWorld({ x: (a.x + b.x) / 2 - (b.y - a.y), y: (a.y + b.y) / 2 + (b.x - a.x) }, bottom);
+    builder.addQuad([toWorld(a, bottom), toWorld(b, bottom), toWorld(b, base + b.z), toWorld(a, base + a.z)], inside, WALL);
+  }
+  const geometry = builder.build();
+  const all = [
+    surfaces.get(NEIGHBOUR_TILES, SPECIAL_MATERIALS.roofTiles.id, 'wall'),
+    surfaces.get(NEIGHBOUR_ROOF, SPECIAL_MATERIALS.grass.id, 'floor'),
+    surfaces.get(SITE_MATERIAL.neighbour, SPECIAL_MATERIALS.grass.id, 'wall'),
+  ];
+  // Only the materials in use, so that the list says what the house shows
+  const used = geometry.groups.map((part) => part.materialIndex!);
+  geometry.groups.forEach((part, index) => (part.materialIndex = index));
+  const mesh = new THREE.Mesh(geometry, used.map((index) => all[index]!));
+  mesh.name = `site:${area.id}`;
+  mesh.receiveShadow = mesh.castShadow = true;
+  return mesh;
+}
+
+/** Height (cm) of the ground a neighbouring house with a real roof stands on. */
+const houseBase = (area: SiteArea, ground: SceneGround | null): number =>
+  ground ? groundRange(area.polygon, ground.heightAt).min + GROUND_OFFSET : 0;
+
 /** Height of the top of an area above the ground (cm): decks, curbs and house blocks stand up. */
 export function areaTop(area: SiteArea): number {
   if (area.kind === 'terrace') return TERRACE_HEIGHT;
@@ -314,6 +365,13 @@ function planarUVs(geometry: THREE.BufferGeometry): void {
 }
 
 function outline(area: SiteArea, material: THREE.Material, ground: SceneGround | null): THREE.Line {
+  if (area.kind === 'neighbour' && area.roof) {
+    const base = houseBase(area, ground) + 2;
+    const edges = area.roof.flatMap((face) => face.flatMap((p, i) => [p, face[(i + 1) % face.length]!]));
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(edges.map((p) => toWorld(p, base + p.z))), material);
+    lines.name = `site-outline:${area.id}`;
+    return lines;
+  }
   const height = areaTop(area) + 1;
   const ring = [...area.polygon, area.polygon[0]!];
   let points: THREE.Vector3[];

@@ -10,6 +10,7 @@ import { createId } from '../model/ids';
 import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import { refitRoofElements } from '../model/roofElements';
+import { type NeighbourRoof, roofTop } from '../model/neighbourRoof';
 import { DEFAULT_SOLAR } from '../model/solar';
 import {
   MODEL_VERSION,
@@ -28,6 +29,7 @@ import {
   type RoofSolar,
   type Room,
   type Site,
+  type NeighbourHeightSource,
   type SiteArea,
   type SiteAreaKind,
   MAX_TERRAIN_CELLS,
@@ -132,6 +134,9 @@ const migrations: Record<number, Migration> = {
   // windows and dormers (objects) and the attic ladder that folds (object.folded). Optional: older plans keep
   // their roof on top of full-height walls; an attic ladder in them stays unfolded, as it was drawn.
   19: (data) => data,
+  // Version 21 adds the real roofs of neighbouring houses (roof, heightFrom "measured"). Optional: older plans
+  // keep their plain blocks until the surroundings are loaded again.
+  20: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -475,6 +480,7 @@ const ROOF_KINDS: readonly Roof['kind'][] = ['gable', 'shed', 'flat'];
 const SITE_KINDS: readonly SiteAreaKind[] = ['lawn', 'terrace', 'paving', 'gravel', 'bed', 'water', 'road', 'sidewalk', 'neighbour'];
 /** Height of a neighbouring house (cm): from a garden shed to a high-rise. */
 const NEIGHBOUR_HEIGHT_RANGE = [100, 10000] as const;
+const HEIGHT_SOURCES: readonly NeighbourHeightSource[] = ['storeys', 'guess', 'measured'];
 
 function readRoof(value: Json): Roof {
   const kind = ROOF_KINDS.includes(value.kind as Roof['kind']) ? (value.kind as Roof['kind']) : 'gable';
@@ -520,6 +526,25 @@ const normalizeAngle = (degrees: number): number => {
   return value >= 360 ? 0 : value;
 };
 
+/** Most faces of one neighbouring roof and corners of one face: far above any real building. */
+const MAX_ROOF_FACES = 400;
+const MAX_ROOF_CORNERS = 200;
+
+/** The real roof of a neighbouring house (format 21); unusable faces are left out, none left: a plain block. */
+function readNeighbourRoof(value: unknown): NeighbourRoof | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const faces = value.slice(0, MAX_ROOF_FACES).flatMap((face: unknown) => {
+    if (!Array.isArray(face) || face.length < 3 || face.length > MAX_ROOF_CORNERS) return [];
+    const corners = face.flatMap((p: unknown) =>
+      isObject(p) && isFiniteNumber(p.x) && isFiniteNumber(p.y) && isFiniteNumber(p.z)
+        ? [{ x: p.x, y: p.y, z: Math.min(Math.max(p.z, 0), NEIGHBOUR_HEIGHT_RANGE[1]) }]
+        : [],
+    );
+    return corners.length === face.length ? [corners] : [];
+  });
+  return faces.length > 0 ? faces : undefined;
+}
+
 function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
   if (!isObject(value)) return { areas: [] };
   let skipped = 0;
@@ -530,14 +555,17 @@ function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
       return [];
     }
     const kind = SITE_KINDS.includes(area.kind as SiteAreaKind) ? (area.kind as SiteAreaKind) : 'lawn';
-    const height = typeof area.height === 'number' && Number.isFinite(area.height) && kind === 'neighbour'
-      ? Math.round(Math.min(Math.max(area.height, NEIGHBOUR_HEIGHT_RANGE[0]), NEIGHBOUR_HEIGHT_RANGE[1]))
+    const roof = kind === 'neighbour' ? readNeighbourRoof(area.roof) : undefined;
+    // With a roof its ridge gives the height
+    const rawHeight = roof ? roofTop(roof) : area.height;
+    const height = isFiniteNumber(rawHeight) && kind === 'neighbour'
+      ? Math.round(Math.min(Math.max(rawHeight, NEIGHBOUR_HEIGHT_RANGE[0]), NEIGHBOUR_HEIGHT_RANGE[1]))
       : undefined;
     const label = typeof area.label === 'string' && area.label.trim() ? area.label.trim().slice(0, 120) : undefined;
     const storeys = kind === 'neighbour' && Number.isInteger(area.storeys) && (area.storeys as number) > 0 && (area.storeys as number) < 60
       ? (area.storeys as number)
       : undefined;
-    const heightFrom = kind === 'neighbour' && (area.heightFrom === 'storeys' || area.heightFrom === 'guess') ? area.heightFrom : undefined;
+    const heightFrom = kind === 'neighbour' ? HEIGHT_SOURCES.find((source) => source === area.heightFrom) : undefined;
     return [
       {
         id: uniqueId(area.id, 'site', ids),
@@ -548,6 +576,7 @@ function readSite(value: unknown, ids: Set<string>, warnings: string[]): Site {
         ...(area.cadastre === true ? { cadastre: true } : {}),
         ...(storeys !== undefined ? { storeys } : {}),
         ...(heightFrom ? { heightFrom } : {}),
+        ...(roof ? { roof } : {}),
       },
     ];
   });

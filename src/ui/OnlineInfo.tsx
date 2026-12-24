@@ -40,7 +40,7 @@ export function OnlineInfo() {
 export function PlotSources() {
   return (
     <p className="note plot-sources">
-      Flurstücke (auch über das Geoportal Hessen), Hausadressen, Gebäude, Straßen, Luftbilder und Karten: Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Datenlizenz Deutschland – Zero – 2.0.
+      Flurstücke (auch über das Geoportal Hessen), Hausadressen, Gebäude (auch das 3D-Gebäudemodell LoD2), Straßen, Luftbilder und Karten: Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Datenlizenz Deutschland – Zero – 2.0.
       Adresssuche: © OpenStreetMap-Mitwirkende (ODbL).
     </p>
   );

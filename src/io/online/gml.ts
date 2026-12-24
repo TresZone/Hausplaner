@@ -51,7 +51,7 @@ export function parseGmlFeatures(text: string, names: readonly string[]): GmlFea
   );
 }
 
-function parseGmlRoot(text: string): XmlElement {
+export function parseGmlRoot(text: string): XmlElement {
   let root: XmlElement;
   try {
     root = parseXml(text);

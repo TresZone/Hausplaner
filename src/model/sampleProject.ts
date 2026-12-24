@@ -4,6 +4,7 @@ import { createId } from './ids';
 import { addFloorOnTop, createSiteArea, DEFAULT_ROOF } from './projectCommands';
 import { newRoofElement } from './roofElements';
 import { DEFAULT_SOLAR, goodFaces } from './solar';
+import { gableRoof } from './neighbourRoof';
 import { splitSidewalks } from './surroundings';
 import { detectRooms, reconcileRooms } from './rooms';
 import { pointInPolygon } from '../utils/geometry';
@@ -589,7 +590,7 @@ function createOutdoorObjects(): PlacedObject[] {
 
 /**
  * The surroundings of the made-up plot: the street in front (south) with sidewalks on both sides, and the
- * houses of the neighbours as blocks.
+ * houses of the neighbours, two of them with a gable roof.
  */
 function createSampleSurroundings(): SiteArea[] {
   const WEST = -2400;
@@ -599,12 +600,17 @@ function createSampleSurroundings(): SiteArea[] {
   const meters = street.map((q) => ({ x: q.x / 100, y: q.y / 100 }));
   const split = splitSidewalks(meters, [], (a, b) => Math.abs(a.x - b.x) < 0.01);
   const toPlan = (ring: readonly Vec2[]) => ring.map((q) => p(Math.round(q.x * 100), Math.round(q.y * 100)));
-  const house = (label: string, height: number, polygon: Vec2[]): SiteArea => ({ ...createSiteArea('neighbour', polygon), height, label });
+  const house = (label: string, height: number, polygon: Vec2[], eaves?: number): SiteArea => ({
+    ...createSiteArea('neighbour', polygon),
+    height,
+    label,
+    ...(eaves ? { roof: gableRoof(polygon, eaves, height) } : {}),
+  });
   return [
     { ...createSiteArea('road', toPlan(split.road)), label: 'Musterweg' },
     ...split.sidewalks.map((sidewalk) => createSiteArea('sidewalk', toPlan(sidewalk))),
-    house('Wohnhaus · Musterweg 1', 650, [p(-1900, 100), p(-1000, 100), p(-1000, 1100), p(-1900, 1100)]),
-    house('Wohnhaus · Musterweg 5', 950, [p(2900, 150), p(3700, 150), p(3700, 1150), p(2900, 1150)]),
+    house('Wohnhaus · Musterweg 1', 850, [p(-1900, 100), p(-1000, 100), p(-1000, 1100), p(-1900, 1100)], 480),
+    house('Wohnhaus · Musterweg 5', 950, [p(2900, 150), p(3700, 150), p(3700, 1150), p(2900, 1150)], 600),
     house('Garage', 280, [p(2450, 1100), p(2750, 1100), p(2750, 1700), p(2450, 1700)]),
     house('Wohnhaus · Lindenweg 2', 650, [p(200, -2300), p(1400, -2300), p(1400, -1700), p(800, -1700), p(800, -1300), p(200, -1300)]),
   ];

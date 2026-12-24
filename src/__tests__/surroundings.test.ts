@@ -75,11 +75,15 @@ describe('surroundings from the land registry', () => {
     expect(buildingHeight({ function: 'Wohnhaus' })).toBe(NEIGHBOUR_HEIGHT);
   });
 
-  it('loads both from the official server only, in online projects', async () => {
+  it('loads both from the official servers only, in online projects', async () => {
     const fetcher = vi.fn(async (input: string) => new Response(input.includes('Gebaeude') ? BUILDINGS : LAND_USE, { status: 200 }));
     const data = await loadSurroundings('online', CENTER, { fetcher });
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(fetcher.mock.calls.every(([url]) => url.startsWith('https://www.gds.hessen.de/'))).toBe(true);
+    // Buildings and land use from the land registry, the roofs from the 3D building model
+    expect(fetcher.mock.calls.map(([url]) => new URL(url).origin).sort()).toEqual([
+      'https://inspire-hessen.de',
+      'https://www.gds.hessen.de',
+      'https://www.gds.hessen.de',
+    ]);
     expect(data.buildings).toHaveLength(3);
     await expect(loadSurroundings('offline', CENTER, { fetcher })).rejects.toMatchObject({ kind: 'blocked' });
   });

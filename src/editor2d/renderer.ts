@@ -656,6 +656,14 @@ function drawSite(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderI
     ctx.lineWidth = selected ? 2 : 1;
     ctx.stroke();
     if (neighbour) hatch(ctx, view, area.polygon, dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.16)');
+    if (area.roof) {
+      // Ridges, hips and valleys of the real roof (format 21)
+      ctx.beginPath();
+      for (const face of area.roof) tracePoints(ctx, view, face);
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.4)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
     // Name in the middle when there is room for it; neighbouring houses also say how tall they are
     const bounds = screenBounds(view, area.polygon);
     if (bounds && bounds.maxX - bounds.minX > 60 && bounds.maxY - bounds.minY > 24) {

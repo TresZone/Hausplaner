@@ -4,6 +4,7 @@ import type { Part } from '../catalog/types';
 import { annexParts, annexRoofSite, convexPieces, floorRoofSite, partAt, type RoofSite } from '../model/buildingParts';
 import { isHouseObject } from '../model/housePlacement';
 import { atticShape, hasAtticRooms } from '../model/attic';
+import type { NeighbourRoof } from '../model/neighbourRoof';
 import { type Plane, planeAt } from '../model/roofWall';
 import { eaveHeight, PARAPET_HEIGHT, PARAPET_WIDTH, ROOF_THICKNESS, roofBase } from '../model/roofShape';
 import { detectOutlines } from '../model/rooms';
@@ -14,7 +15,7 @@ import type { Floor, PlacedObject, Project, Roof, Vec2 } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
 import { offsetPolygon } from '../utils/geometry';
 import { rotate } from '../utils/vec2';
-import type { Vec3 } from '../utils/vec3';
+import { dot3, type Vec3 } from '../utils/vec3';
 import { areaTop } from './siteBuilder';
 import { groundRange, projectOnGround, sceneGround } from './terrainScene';
 
@@ -66,6 +67,20 @@ function sidePlanes(footprint: readonly Vec2[]): { normal: Vec3; offset: number 
 
 const prisms = (polygon: readonly Vec2[], bottom: number, top: number): ShadePart[] =>
   convexPieces(polygon).map((piece) => prismPart(piece, bottom, top));
+
+/** The real roof of a neighbouring house down to its ground at height `base`: a solid under each piece of its faces. */
+function roofedParts(roof: NeighbourRoof, base: number): ShadePart[] {
+  return roof.flatMap((face) => convexPieces(face)).flatMap((piece) => {
+    const [a, b, c] = piece.map((p) => ({ ...p, z: p.z + base })) as [Vec3, Vec3, Vec3];
+    const [u, v] = [b, c].map((p) => ({ x: p.x - a.x, y: p.y - a.y, z: p.z - a.z })) as [Vec3, Vec3];
+    const cross = { x: u.y * v.z - u.z * v.y, y: u.z * v.x - u.x * v.z, z: u.x * v.y - u.y * v.x };
+    if (Math.abs(cross.z) < 1) return [];
+    const length = Math.hypot(cross.x, cross.y, cross.z) * Math.sign(cross.z);
+    const normal = { x: cross.x / length, y: cross.y / length, z: cross.z / length };
+    const corners = [a, b, c].flatMap((p) => [p, { ...p, z: base }]);
+    return [solidPart(corners, [...sidePlanes([a, b, c]), { normal, offset: dot3(normal, a) }, { normal: { x: 0, y: 0, z: -1 }, offset: -base }])];
+  });
+}
 
 // ------------------------------------------------------------ the house itself
 
@@ -223,7 +238,7 @@ export function shadeSources(project: Project, from: Vec2, lowest: number, north
   for (const area of project.site.areas) {
     if (area.kind !== 'neighbour' || area.polygon.length < 3) continue;
     const range = ground ? groundRange(area.polygon, ground.heightAt) : { min: 0, middle: 0 };
-    const parts = prisms(area.polygon, range.min, range.middle + areaTop(area));
+    const parts = area.roof ? roofedParts(area.roof, range.min) : prisms(area.polygon, range.min, range.middle + areaTop(area));
     sources.push({ name: `Nachbarhaus ${inDirection(from, middleOf(area.polygon), north)}`, throughLeaves: 0, throughBare: 0, parts });
   }
   for (const floor of projectOnGround(project).floors) {

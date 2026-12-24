@@ -1,6 +1,6 @@
 {
   "format": "hausplaner",
-  "version": 20,
+  "version": 21,
   "id": "project_beispiel_haus",
   "name": "Beispiel: Haus mit Garage",
   "mode": "offline",
@@ -217,7 +217,11 @@
       {"id": "site_beet", "kind": "bed", "polygon": [{"x": 700, "y": -250}, {"x": 1300, "y": -250}, {"x": 1300, "y": -60}, {"x": 700, "y": -60}]},
       {"id": "site_gehweg", "kind": "sidewalk", "polygon": [{"x": -600, "y": 1300}, {"x": 2400, "y": 1300}, {"x": 2400, "y": 1450}, {"x": -600, "y": 1450}]},
       {"id": "site_strasse", "kind": "road", "polygon": [{"x": -600, "y": 1450}, {"x": 2400, "y": 1450}, {"x": 2400, "y": 1950}, {"x": -600, "y": 1950}]},
-      {"id": "site_nachbar", "kind": "neighbour", "polygon": [{"x": 2300, "y": 100}, {"x": 3200, "y": 100}, {"x": 3200, "y": 1000}, {"x": 2300, "y": 1000}], "height": 700}
+      {"id": "site_nachbar", "kind": "neighbour", "polygon": [{"x": 2300, "y": 100}, {"x": 3200, "y": 100}, {"x": 3200, "y": 1000}, {"x": 2300, "y": 1000}], "height": 850,
+       "roof": [
+         [{"x": 2300, "y": 100, "z": 500}, {"x": 3200, "y": 100, "z": 500}, {"x": 3200, "y": 550, "z": 850}, {"x": 2300, "y": 550, "z": 850}],
+         [{"x": 3200, "y": 1000, "z": 500}, {"x": 2300, "y": 1000, "z": 500}, {"x": 2300, "y": 550, "z": 850}, {"x": 3200, "y": 550, "z": 850}]
+       ]}
     ],
     "terrain": {
       "points": [

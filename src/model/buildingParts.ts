@@ -54,8 +54,8 @@ export interface BuildingPart {
   readonly anchor: Vec2;
 }
 
-/** A simple (possibly concave) polygon as convex pieces (triangles). */
-export function convexPieces(polygon: readonly Vec2[]): Vec2[][] {
+/** A simple (possibly concave) polygon as convex pieces (triangles) of the same points. */
+export function convexPieces<P extends Vec2>(polygon: readonly P[]): P[][] {
   if (polygon.length < 3) return [];
   const contour = polygon.map((p) => new Vector2(p.x, p.y));
   return ShapeUtils.triangulateShape(contour, []).map(([i, j, k]) => [polygon[i!]!, polygon[j!]!, polygon[k!]!]);

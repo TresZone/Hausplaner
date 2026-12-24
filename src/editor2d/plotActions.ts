@@ -127,7 +127,12 @@ export async function loadTheSurroundings(services: EditorServices, signal?: Abo
     services.project.execute(setSurroundings(project, areas));
     const houses = areas.filter((area) => area.kind === 'neighbour').length;
     const streets = areas.filter((area) => area.kind === 'road').length;
-    services.editor.notify(`Umgebung geladen: ${houses} Gebäude und ${streets} ${streets === 1 ? 'Straßenstück' : 'Straßenstücke'}.`);
+    const roofs = areas.filter((area) => area.roof).length;
+    const houseText = `${houses} Gebäude${roofs > 0 ? ` (${roofs} mit echter Dachform)` : ''}`;
+    services.editor.notify(
+      `Umgebung geladen: ${houseText} und ${streets} ${streets === 1 ? 'Straßenstück' : 'Straßenstücke'}.` +
+        (data.roofsMissing ? ' Die Dachformen waren gerade nicht erreichbar, die Häuser sind deshalb schlichte Klötze. „Neu laden“ versucht es erneut.' : ''),
+    );
   } catch (error) {
     if (error instanceof OnlineError && error.kind === 'aborted') return;
     const reason = error instanceof Error ? error.message : 'unbekannter Fehler';

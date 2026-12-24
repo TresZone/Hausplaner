@@ -41,6 +41,13 @@ export const ONLINE_SERVERS = [
     purpose: 'Flurstücke als Ersatz, wenn das Kataster die Anfrage ablehnt (dieselben amtlichen Daten im INSPIRE-Format)',
     sends: 'nur einen Kartenausschnitt (Koordinaten)',
   },
+  {
+    origin: 'https://inspire-hessen.de',
+    name: 'Der 3D-Gebäudedienst Hessen',
+    owner: 'Land Hessen (HVBG)',
+    purpose: 'Dachformen und Höhen der Nachbarhäuser',
+    sends: 'nur einen Kartenausschnitt (Koordinaten)',
+  },
 ] as const;
 
 export const ALLOWED_ORIGINS: readonly string[] = ONLINE_SERVERS.map((server) => server.origin);

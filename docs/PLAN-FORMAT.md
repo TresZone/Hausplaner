@@ -48,7 +48,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 20` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 21` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -57,7 +57,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 20,
+  "version": 21,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -395,7 +395,22 @@ So wird es richtig:
 { "id": "site_terrasse", "kind": "terrace", "polygon": [ {"x": 620, "y": 818}, {"x": 980, "y": 818}, {"x": 980, "y": 1100}, {"x": 620, "y": 1100} ] }
 ```
 
-`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich), ab Format 9 außerdem die Umgebung: `road` (Straße, Asphalt), `sidewalk` (Gehweg, 12 cm hoch mit Bordstein) und `neighbour` (Nachbarhaus als schlichter Klotz, Höhe in `height` in cm, ohne Angabe 650). Optional `label` (kurze Beschreibung) und `cadastre: true` für Flächen, die die App aus dem Kataster geladen hat (sie werden beim erneuten Laden der Umgebung ersetzt). Ab Format 11 haben Nachbarhäuser aus dem Kataster optional `storeys` (Geschosse laut Kataster) und `heightFrom` (`storeys`: Höhe aus den Geschossen geschätzt, `guess`: das Kataster nennt keine Geschosse, die Höhe ist nur angenommen); beim Schreiben von Hand beides weglassen. Bäume, Hecken und Gartenmöbel sind Objekte (Kategorie „Garten & Außen“) im Erdgeschoss. Hecken (`hedge`, `hedge-low`), offene Regale (`shelf-open`), Sichtschutz (`privacy-screen`) und die Kücheninsel ohne Überstand (`kitchen-island-flush`) wachsen beim Strecken mit (mehr Büsche, Böden, Schubladen) statt sich zu verziehen: eine 6 m lange Hecke ist einfach `hedge` mit `scale.x` = 3.
+`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich), ab Format 9 außerdem die Umgebung: `road` (Straße, Asphalt), `sidewalk` (Gehweg, 12 cm hoch mit Bordstein) und `neighbour` (Nachbarhaus als schlichter Klotz, Höhe in `height` in cm, ohne Angabe 650). Optional `label` (kurze Beschreibung) und `cadastre: true` für Flächen, die die App aus dem Kataster geladen hat (sie werden beim erneuten Laden der Umgebung ersetzt). Ab Format 11 haben Nachbarhäuser aus dem Kataster optional `storeys` (Geschosse laut Kataster) und `heightFrom` (`storeys`: Höhe aus den Geschossen geschätzt, `guess`: das Kataster nennt keine Geschosse, die Höhe ist nur angenommen); beim Schreiben von Hand beides weglassen. Ab Format 21 kann ein Nachbarhaus sein echtes Dach haben, siehe unten. Bäume, Hecken und Gartenmöbel sind Objekte (Kategorie „Garten & Außen“) im Erdgeschoss. Hecken (`hedge`, `hedge-low`), offene Regale (`shelf-open`), Sichtschutz (`privacy-screen`) und die Kücheninsel ohne Überstand (`kitchen-island-flush`) wachsen beim Strecken mit (mehr Büsche, Böden, Schubladen) statt sich zu verziehen: eine 6 m lange Hecke ist einfach `hedge` mit `scale.x` = 3.
+
+**Dach eines Nachbarhauses (ab Format 21, optional):** `roof` ist eine Liste von Dachflächen, jede eine Liste von mindestens drei
+Eckpunkten `{ "x", "y", "z" }`: `x` und `y` in Plan-Koordinaten, `z` die Höhe in cm über dem Boden, auf dem das Nachbarhaus steht.
+Jede Fläche ist eben. Die Wände ergänzt die App unter den äußeren Dachkanten, `height` ist dann die Höhe des höchsten Punkts.
+Im Online-Modus schreibt die App die Dächer selbst aus dem 3D-Gebäudemodell des Landes Hessen und setzt `heightFrom: "measured"`.
+Ohne `roof` ist das Haus ein schlichter Klotz. Ein Satteldach mit 6 m Traufhöhe und 9 m Firsthöhe über 10 × 8 m:
+
+```json
+{ "id": "site_nachbar_2", "kind": "neighbour", "height": 900,
+  "polygon": [ {"x": 3000, "y": 0}, {"x": 4000, "y": 0}, {"x": 4000, "y": 800}, {"x": 3000, "y": 800} ],
+  "roof": [
+    [ {"x": 3000, "y": 0, "z": 600}, {"x": 4000, "y": 0, "z": 600}, {"x": 4000, "y": 400, "z": 900}, {"x": 3000, "y": 400, "z": 900} ],
+    [ {"x": 4000, "y": 800, "z": 600}, {"x": 3000, "y": 800, "z": 600}, {"x": 3000, "y": 400, "z": 900}, {"x": 4000, "y": 400, "z": 900} ]
+  ] }
+```
 
 **Grundstück (ab Format 6, optional):** `mode` ist `"offline"` (Standard) oder `"online"`. Ein geladenes Grundstück steht in
 `site.parcels` (Flurstücke mit `polygon` in cm, `main: true` für das eigene Grundstück, dazu `label`, `district` = Gemarkung,
@@ -735,7 +750,7 @@ Ein Garagentor, das nach außen statt in die Garage fahren würde (`swingFlipped
 
 **Ohne Meldung ignoriert** werden unbekannte Feldnamen und Werte, die es nicht gibt (z. B. ein erfundener `doorStyle`, eine `design`-Oberfläche an der falschen Stelle oder `indirect` ohne `power`). Deshalb Werte immer genau aus dieser Seite übernehmen und die Datei am besten mit dem [Schema](plan-format.schema.json) prüfen.
 
-**Ältere App.** Meldet die App „Die Datei stammt aus einer neueren Programmversion“, kennt sie dieses Format noch nicht. Dann in der App, aus der die Datei stammt, **Exportieren → Projektdatei → Kopie für die Hauptversion** wählen. Diese Kopie hat Format 17, ohne `design`, `designs`, `indirect` und `cove`, ohne Dachschrägen (`knee`, `open`), Dachfenster und Gauben. Neuere Möbel erscheinen in der älteren App als graue Kästen.
+**Ältere App.** Meldet die App „Die Datei stammt aus einer neueren Programmversion“, kennt sie dieses Format noch nicht. Dann in der App, aus der die Datei stammt, **Exportieren → Projektdatei → Kopie für die Hauptversion** wählen. Diese Kopie hat Format 17, ohne `design`, `designs`, `indirect` und `cove`, ohne Dachschrägen (`knee`, `open`), Dachfenster und Gauben; Nachbarhäuser werden wieder zu Klötzen (ohne `roof`). Neuere Möbel erscheinen in der älteren App als graue Kästen.
 
 Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateien (kein JSON, keine Stockwerke, neuere Formatversion) werden mit einer verständlichen Meldung abgelehnt – der aktuelle Plan bleibt dann unverändert.
 

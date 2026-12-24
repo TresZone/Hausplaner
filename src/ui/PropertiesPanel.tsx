@@ -973,7 +973,12 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
 
 /** Where the height of a neighbouring house comes from, in plain words. */
 function neighbourHeightNote(area: SiteArea | undefined): string {
-  const blocks = 'Nachbarhäuser sind schlichte Klötze. ';
+  if (area?.roof) {
+    const source = area.heightFrom === 'measured' ? 'Dachform und Höhe stammen aus dem 3D-Gebäudemodell des Landes Hessen (Höhe auf etwa 1 m genau). ' : '';
+    return `${source}Die Höhe zählt bis zum höchsten Punkt des Dachs. Änderst du sie, wachsen Wände und Dach mit. Verschiebst du eine Ecke, wird das Haus zum schlichten Klotz.`;
+  }
+  const blocks = area ? 'Dieses Nachbarhaus ist ein schlichter Klotz. ' : 'Nachbarhäuser ohne bekannte Dachform sind schlichte Klötze. ';
+  if (area?.heightFrom === 'measured') return `${blocks}Die Höhe stammt aus dem 3D-Gebäudemodell des Landes Hessen (auf etwa 1 m genau).`;
   if (area?.heightFrom === 'storeys') {
     return `${blocks}Die Höhe ist aus den Geschossen im Kataster geschätzt (3 m je Geschoss und 0,5 m für Sockel und Dachrand). Kennst du sie genauer, trag sie hier ein.`;
   }

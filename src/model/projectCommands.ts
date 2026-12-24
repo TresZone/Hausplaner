@@ -264,7 +264,7 @@ export function addSiteArea(project: Project, area: SiteArea): ProjectEditComman
 
 export function updateSiteAreas(
   project: Project,
-  changes: ReadonlyMap<Id, { readonly [K in 'kind' | 'polygon' | 'height' | 'heightFrom']?: SiteArea[K] | undefined }>,
+  changes: ReadonlyMap<Id, { readonly [K in 'kind' | 'polygon' | 'height' | 'heightFrom' | 'roof']?: SiteArea[K] | undefined }>,
   label = 'Fläche ändern',
 ): ProjectEditCommand {
   const areas = project.site.areas.map((area) => {
@@ -413,7 +413,14 @@ export function rotatePlan(project: Project, degrees: number, center: Vec2 = pla
     ...(floor.roof ? { roof: turnRoof(floor.roof, degrees) } : {}),
     ...(floor.annexRoofs ? { annexRoofs: floor.annexRoofs.map((roof) => ({ ...turnRoof(roof, degrees), at: turn(roof.at) })) } : {}),
   }));
-  const site = { ...project.site, areas: project.site.areas.map((area) => ({ ...area, polygon: area.polygon.map(turn) })) };
+  const site = {
+    ...project.site,
+    areas: project.site.areas.map((area) => ({
+      ...area,
+      polygon: area.polygon.map(turn),
+      ...(area.roof ? { roof: area.roof.map((face) => face.map((p) => ({ ...turn(p), z: p.z }))) } : {}),
+    })),
+  };
   const label = `Grundriss um ${Math.round(Math.abs(degrees) * 10) / 10}° ${degrees >= 0 ? 'im' : 'gegen den'} Uhrzeigersinn drehen`;
   return editProject(project, label, { floors, site });
 }

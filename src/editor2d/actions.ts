@@ -25,6 +25,7 @@ import {
   type WallProps,
 } from '../model/commands';
 import { createEmptyProject } from '../model/factory';
+import { moveRoof, scaleRoof } from '../model/neighbourRoof';
 import { mainParcel } from '../model/parcels';
 import { createSampleProject } from '../model/sampleProject';
 import {
@@ -481,15 +482,21 @@ export function addHedgeLine(services: EditorServices, points: readonly Vec2[], 
 }
 
 export function setSiteAreaKind(services: EditorServices, ids: readonly Id[], kind: SiteAreaKind): void {
-  const changes = new Map(ids.map((id) => [id, { kind }] as const));
+  // Only a neighbouring house has a roof
+  const changes = new Map(ids.map((id) => [id, kind === 'neighbour' ? { kind } : { kind, roof: undefined }] as const));
   services.project.execute(updateSiteAreas(services.project.project, changes, 'Flächenart ändern'));
 }
 
 /** Height of neighbouring houses (cm). */
 export function setNeighbourHeight(services: EditorServices, ids: readonly Id[], height: number): void {
   // A height entered by hand is no longer an estimate
+  const next = Math.round(Math.min(Math.max(height, 100), 10000));
+  const roofs = new Map(services.project.project.site.areas.map((area) => [area.id, area.roof]));
   const changes = new Map(
-    ids.map((id) => [id, { height: Math.round(Math.min(Math.max(height, 100), 10000)), heightFrom: undefined }] as const),
+    ids.map((id) => {
+      const roof = roofs.get(id);
+      return [id, { height: next, heightFrom: undefined, ...(roof ? { roof: scaleRoof(roof, next) } : {}) }] as const;
+    }),
   );
   services.project.execute(updateSiteAreas(services.project.project, changes, 'Höhe ändern'));
 }
@@ -497,7 +504,9 @@ export function setNeighbourHeight(services: EditorServices, ids: readonly Id[],
 /** Moves garden areas (dragging); mergeKey makes one drag a single undo step. */
 export function moveSiteAreas(services: EditorServices, originals: readonly SiteArea[], delta: Vec2, mergeKey: string): void {
   const changes = new Map(
-    originals.map((area) => [area.id, { polygon: area.polygon.map((p) => add(p, delta)) }] as const),
+    originals.map(
+      (area) => [area.id, { polygon: area.polygon.map((p) => add(p, delta)), ...(area.roof ? { roof: moveRoof(area.roof, delta) } : {}) }] as const,
+    ),
   );
   services.project.execute(updateSiteAreas(services.project.project, changes, 'Fläche verschieben'), { mergeKey });
 }
@@ -505,9 +514,9 @@ export function moveSiteAreas(services: EditorServices, originals: readonly Site
 /** Moves one corner of a garden area. */
 export function moveSiteAreaPoint(services: EditorServices, area: SiteArea, index: number, point: Vec2, mergeKey: string): void {
   const polygon = area.polygon.map((p, i) => (i === index ? point : p));
-  services.project.execute(updateSiteAreas(services.project.project, new Map([[area.id, { polygon }]]), 'Ecke verschieben'), {
-    mergeKey,
-  });
+  // The real roof of a neighbouring house no longer fits another outline: it becomes a plain block
+  const change = area.roof ? { polygon, roof: undefined } : { polygon };
+  services.project.execute(updateSiteAreas(services.project.project, new Map([[area.id, change]]), 'Ecke verschieben'), { mergeKey });
 }
 
 // ------------------------------------------------------------ terrain (format 12)

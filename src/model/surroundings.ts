@@ -4,17 +4,20 @@ import type { Utm } from '../utils/utm';
 import { type Vec2, distance, length, normalize, perp, scale, add, sub } from '../utils/vec2';
 import { createId } from './ids';
 import { mainParcel, utmToPlan } from './parcels';
+import { type NeighbourRoof, roofTop } from './neighbourRoof';
 import { ProjectEditCommand } from './projectCommands';
 import { NEIGHBOUR_HEIGHT, type Project, type SiteArea, type SiteAreaKind } from './types';
 
 /**
- * The surroundings of the plot (format 9): neighbouring houses as plain blocks and the streets with their
- * sidewalks, made from the land registry. They are ordinary site areas marked `cadastre`, so they can be
+ * The surroundings of the plot (format 9): neighbouring houses (with their real roofs where the 3D building model
+ * has them, else as plain blocks) and the streets with their sidewalks, made from the land registry. They are ordinary site areas marked `cadastre`, so they can be
  * selected, changed and deleted like garden areas, and loading the surroundings again replaces them.
  */
 
 /** A building from the land registry: outline (UTM 32N, m) and what is known about it. */
 export interface BuildingData {
+  /** Id of the building in the land registry; the 3D building model uses the same one. */
+  readonly id?: string;
   readonly ring: readonly Utm[];
   /** Function, e.g. "Wohnhaus", "Garage". */
   readonly function?: string;
@@ -22,6 +25,19 @@ export interface BuildingData {
   readonly storeys?: number;
   /** Address, e.g. "Musterweg 3". */
   readonly address?: string;
+  /** Real roof faces, if the 3D building model has the building. */
+  readonly roof?: BuildingRoof['roof'];
+}
+
+/** Corner of a roof: UTM 32N (m) and height above the ground of the building (m). */
+export interface RoofPoint extends Utm {
+  readonly height: number;
+}
+
+/** The roof of a building from the 3D building model. */
+export interface BuildingRoof {
+  readonly id: string;
+  readonly roof: readonly (readonly RoofPoint[])[];
 }
 
 /** A piece of land use from the land registry, e.g. "Straßenverkehr" with the street's name. */
@@ -40,6 +56,8 @@ export interface LandUseData {
 export interface SurroundingsData {
   readonly buildings: readonly BuildingData[];
   readonly landUse: readonly LandUseData[];
+  /** The 3D building model did not answer: all houses are plain blocks. */
+  readonly roofsMissing?: boolean;
 }
 
 /** Height of one storey of a neighbouring house, plus a bit for the base and the roof edge (cm). */
@@ -47,6 +65,8 @@ const STOREY_HEIGHT = 300;
 const BASE_AND_EAVES = 50;
 const SMALL_BUILDING = /garage|carport|schuppen|gartenhaus|nebengebäude|überdachung|gewächshaus|stall|hütte/i;
 const SMALL_HEIGHT = 280;
+/** Lowest height of a neighbouring house in the file format (cm). */
+const MIN_HEIGHT = 100;
 
 /** Height of a neighbouring house block (cm): from its storeys, else small for garages and sheds. */
 export function buildingHeight(building: Pick<BuildingData, 'function' | 'storeys'>): number {
@@ -98,15 +118,21 @@ export function surroundingAreas(project: Project, data: SurroundingsData, cente
     const polygon = ring.map(toPlan);
     if (own && pointInPolygon(polygonCentroid(polygon), own.polygon)) continue;
     const label = [building.function, building.address].filter(Boolean).join(' · ');
+    const roof: NeighbourRoof | undefined = building.roof?.map((face) =>
+      face.map((p) => ({ ...toPlan(local(p)), z: Math.round(p.height * 100) })),
+    );
+    const top = roof ? roofTop(roof) : 0;
     areas.push({
       id: createId('site'),
       kind: 'neighbour',
       polygon,
-      height: buildingHeight(building),
+      height: roof ? Math.max(top, MIN_HEIGHT) : buildingHeight(building),
       ...(label ? { label } : {}),
       cadastre: true,
       ...(building.storeys ? { storeys: building.storeys } : {}),
-      heightFrom: building.storeys ? 'storeys' : 'guess',
+      heightFrom: roof ? 'measured' : building.storeys ? 'storeys' : 'guess',
+      // Lower than any house, e.g. an underground garage: a flat block is enough
+      ...(roof && top >= MIN_HEIGHT ? { roof } : {}),
     });
   }
 

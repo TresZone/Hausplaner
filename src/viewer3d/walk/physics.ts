@@ -246,7 +246,7 @@ export function siteObstacles(areas: readonly SiteArea[], ground: SceneGround | 
       if (area.kind === 'sidewalk') continue;
       const range = groundRange(area.polygon, ground.heightAt);
       bottom = range.min / 100;
-      top = neighbour ? range.middle / 100 + top : range.max / 100 + top;
+      top = neighbour ? (area.roof ? range.min : range.middle) / 100 + top : range.max / 100 + top;
     }
     for (const piece of convexPieces(toMeters(area.polygon))) {
       obstacles.push(neighbour ? { polygon: piece, bottom, top } : { polygon: piece, bottom, top, walkable: true });

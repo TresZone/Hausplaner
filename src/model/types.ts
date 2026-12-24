@@ -1,4 +1,5 @@
 import type { Vec2 } from '../utils/vec2';
+import type { NeighbourRoof } from './neighbourRoof';
 
 export type { Vec2 };
 export type Id = string;
@@ -7,7 +8,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 20;
+export const MODEL_VERSION = 21;
 
 export type LedChannel = 'task' | 'base' | 'back' | 'step' | 'strip';
 export interface LedSetting {
@@ -182,9 +183,15 @@ export interface SiteArea {
    * plain guess because the registry has no storeys. Missing: the height was entered by hand (or is older).
    */
   readonly heightFrom?: NeighbourHeightSource;
+  /**
+   * Neighbouring house (format 21): its real roof from the 3D building model of the state, corners in plan cm
+   * with z above the ground of the house. `height` is then the height of the ridge. Missing: a plain block.
+   */
+  readonly roof?: NeighbourRoof;
 }
 
-export type NeighbourHeightSource = 'storeys' | 'guess';
+/** 'measured' (format 21): from the 3D building model. */
+export type NeighbourHeightSource = 'storeys' | 'guess' | 'measured';
 
 /** Height of a neighbouring house without a known height (cm): two storeys. */
 export const NEIGHBOUR_HEIGHT = 650;

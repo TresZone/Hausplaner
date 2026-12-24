@@ -1,6 +1,7 @@
 import type { BuildingData, LandUseData, SurroundingsData } from '../../model/surroundings';
 import type { Utm } from '../../utils/utm';
 import { ALKIS_WFS, AVE_NAMESPACE } from './alkis';
+import { loadBuildings3d } from './buildings3d';
 import { ParcelFormatError, parseGmlFeatures } from './gml';
 import { type Fetcher, OnlineError, onlineFetchText } from './onlineFetch';
 import { childText } from './xml';
@@ -20,6 +21,9 @@ export const SURROUNDING_RADIUS = 60;
 const MAX_FEATURES = 500;
 /** Land use answers carry large fields and forests with many corners. */
 const MAX_BYTES = 12 * 1024 * 1024;
+
+/** Ids have 16 characters; this service appends the kind of the object ("BL"). */
+const ID_LENGTH = 16;
 
 export type { BuildingData, LandUseData, SurroundingsData };
 
@@ -46,8 +50,10 @@ export function parseBuildings(text: string): BuildingData[] {
     const storeysText = childText(element, 'anzahlgs', 'anzahlDerOberirdischenGeschosse');
     const storeys = storeysText ? Number(storeysText) : NaN;
     const address = childText(element, 'lagebeztxt', 'lagebezeichnung');
+    const id = childText(element, 'oid')?.slice(0, ID_LENGTH);
     return {
       ring,
+      ...(id ? { id } : {}),
       ...(purpose ? { function: purpose.slice(0, 60) } : {}),
       ...(Number.isInteger(storeys) && storeys > 0 && storeys < 60 ? { storeys } : {}),
       ...(address ? { address: address.slice(0, 80) } : {}),
@@ -64,7 +70,10 @@ export function parseLandUse(text: string): LandUseData[] {
   });
 }
 
-/** Loads buildings and land use around a point (the middle of the own plot). */
+/**
+ * Loads buildings with their roofs and the land use around a point (the middle of the own plot). The roofs come
+ * from another server; without its answer the houses are plain blocks.
+ */
 export async function loadSurroundings(
   mode: 'offline' | 'online',
   center: Utm,
@@ -72,10 +81,21 @@ export async function loadSurroundings(
 ): Promise<SurroundingsData> {
   const fetchText = (url: string) =>
     onlineFetchText({ mode, url, accept: 'application/gml+xml, text/xml, */*', signal: options.signal, maxBytes: MAX_BYTES }, options.fetcher);
+  const loadingRoofs = loadBuildings3d(mode, center, SURROUNDING_RADIUS, options).catch(() => null);
   try {
     const buildings = parseBuildings(await fetchText(surroundingsUrl(BUILDING_TYPE, center)));
     const landUse = parseLandUse(await fetchText(surroundingsUrl(LAND_USE_TYPE, center)));
-    return { buildings, landUse };
+    const roofs = await loadingRoofs;
+    if (options.signal?.aborted) throw new OnlineError('Abgebrochen.', 'aborted');
+    if (!roofs) return { buildings, landUse, roofsMissing: true };
+    const byId = new Map(roofs.map(({ id, roof }) => [id, roof]));
+    return {
+      buildings: buildings.map((building) => {
+        const roof = building.id ? byId.get(building.id) : undefined;
+        return roof ? { ...building, roof } : building;
+      }),
+      landUse,
+    };
   } catch (error) {
     if (error instanceof ParcelFormatError) throw new OnlineError(error.message, 'server');
     throw error;

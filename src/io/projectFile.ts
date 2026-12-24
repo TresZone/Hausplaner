@@ -23,7 +23,12 @@ export function projectFileV17(project: Project): ExportFile {
     rooms: floor.rooms.map(({ cove: _cove, ...room }) => room),
     objects: floor.objects.filter((object) => !isRoofElement(object)).map(({ design: _design, indirect: _indirect, ...object }) => object),
   }));
-  const blob = new Blob([JSON.stringify({ format: 'hausplaner', ...legacy, floors, version: 17 }, null, 2)], {
+  const areas = project.site.areas.map(({ roof: _roof, heightFrom, ...area }) => ({
+    ...area,
+    ...(heightFrom && heightFrom !== 'measured' ? { heightFrom } : {}),
+  }));
+  const site = { ...project.site, areas };
+  const blob = new Blob([JSON.stringify({ format: 'hausplaner', ...legacy, floors, site, version: 17 }, null, 2)], {
     type: 'application/json',
   });
   return { blob, name: safeFileName(project.name) + '-v17' + FILE_EXTENSION };

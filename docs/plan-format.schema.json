@@ -7,7 +7,7 @@
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Formatversion 20." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 21, "description": "Formatversion 21." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -309,7 +309,23 @@
         "label": { "type": "string", "maxLength": 120, "description": "Ab Format 9: kurze Beschreibung, z. B. Funktion und Adresse aus dem Kataster." },
         "cadastre": { "type": "boolean", "description": "Ab Format 9: aus dem Kataster geladen (wird beim erneuten Laden der Umgebung ersetzt)." },
         "storeys": { "type": "integer", "minimum": 1, "maximum": 59, "description": "Nur Nachbarhaus (ab Format 11): Geschosse laut Kataster." },
-        "heightFrom": { "type": "string", "enum": ["storeys", "guess"], "description": "Nur Nachbarhaus (ab Format 11): woher die App die Höhe geschätzt hat (Geschosse oder grobe Annahme). Weglassen, wenn die Höhe bekannt ist." }
+        "heightFrom": { "type": "string", "enum": ["storeys", "guess", "measured"], "description": "Nur Nachbarhaus (ab Format 11): woher die App die Höhe hat (Geschosse, grobe Annahme oder ab Format 21 das 3D-Gebäudemodell). Beim Schreiben von Hand weglassen." },
+        "roof": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 400,
+          "description": "Nur Nachbarhaus (ab Format 21): Dachflächen als ebene Vielecke, z = Höhe in cm über dem Boden des Hauses. Ohne Angabe ein schlichter Klotz.",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "required": ["x", "y", "z"],
+              "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number", "minimum": 0, "maximum": 10000 } }
+            }
+          }
+        }
       }
     }
   }
