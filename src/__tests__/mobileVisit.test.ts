@@ -5,7 +5,8 @@ import { createSampleProject } from '../model/sampleProject';
 import { packLines } from '../viewer3d/accentField';
 import { accentLines } from '../viewer3d/accentLines';
 import { MobileFrames, mobileRatio } from '../viewer3d/mobileView';
-import { wallBlockers, MobileVisibility } from '../viewer3d/mobileVisibility';
+import { createReflector, MirrorReflections } from '../viewer3d/mirrors';
+import { solidRectangles, wallBlockers, MobileVisibility } from '../viewer3d/mobileVisibility';
 import { QUALITY_PROFILES } from '../viewer3d/renderSettings';
 import { MobilePost } from '../viewer3d/mobilePost';
 import { Viewer3D } from '../viewer3d/Viewer3D';
@@ -307,6 +308,37 @@ describe('Antialiasing on mobile', () => {
     expect(released).toBe(1);
     expect(post.sourceSize.samples).toBe(2);
     post.dispose();
+  });
+});
+
+describe('Way to the attic ladder', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+
+  it('leaves out the mirror of another storey, which costs a whole second picture', () => {
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(80, 0.5, 0.05, 100);
+    const mirror = createReflector({ shape: 'rect', x: 0, y: 0, z: 100, w: 80, h: 80 });
+    scene.add(mirror);
+    const mirrors = new MirrorReflections();
+    mirrors.collect(scene);
+    const settings = { count: 1, scale: 0.35, width: 400, height: 800 };
+    const reflects = (height: number, sameStorey: boolean) => {
+      camera.position.set(0, height, 3);
+      camera.lookAt(0, 1, 0);
+      mirrors.update(camera, { ...settings, sameStorey });
+      return mirrors.active.length === 1;
+    };
+    expect([reflects(1.65, true), reflects(4.4, true), reflects(4.4, false)]).toEqual([true, false, true]);
+  });
+
+  it('sees the floor around a stairwell as few large pieces', () => {
+    // A hall in four parts around a hole, 2 × 1 m
+    const parts = [rect(0, 0, 6, 1), rect(0, 1, 2, 2), rect(4, 1, 6, 2), rect(0, 2, 6, 3)];
+    const found = solidRectangles(parts);
+    expect(found).toContainEqual([0, 0, 6, 1]);
+    expect(found).toContainEqual([0, 0, 2, 3]);
+    expect(found).toContainEqual([4, 0, 6, 3]);
+    // Nothing covers the hole
+    expect(found.every(([x0, y0, x1, y1]) => x1 <= 2 || x0 >= 4 || y1 <= 1 || y0 >= 2)).toBe(true);
   });
 });
 

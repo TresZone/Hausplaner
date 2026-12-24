@@ -1,4 +1,5 @@
 import type { UpdateService } from '../pwa/updates';
+import { APP_VERSION, versionName } from '../pwa/version';
 import { useStore } from '../utils/store';
 import { Icon } from './icons';
 
@@ -21,6 +22,7 @@ export function UpdateBanner({
   inline?: boolean;
 }) {
   const ready = useStore(updates, (s) => s.state === 'ready');
+  const version = useStore(updates, (s) => s.newVersion);
   if (!ready || dismissed) return null;
   return (
     <div className={`update-banner${inline ? ' inline' : ''}`} role="status" aria-live="polite">
@@ -28,7 +30,7 @@ export function UpdateBanner({
         <Icon name="sparkle" />
       </span>
       <div className="update-banner-text">
-        <strong>Neue Version verfügbar</strong>
+        <strong>{version ? `Version ${versionName(version)} verfügbar` : 'Neue Version verfügbar'}</strong>
         <span>Neu laden, um sie zu nutzen. Dein Plan bleibt erhalten.</span>
       </div>
       <div className="update-banner-actions">
@@ -40,5 +42,18 @@ export function UpdateBanner({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Small line at the bottom of the welcome screen: the version that runs, and the new one if there is one. */
+export function VersionLine({ updates, version = APP_VERSION }: { updates: UpdateService; version?: string | null }) {
+  const ready = useStore(updates, (s) => s.state === 'ready');
+  const next = useStore(updates, (s) => s.newVersion);
+  if (!version) return null;
+  return (
+    <p className="welcome-version">
+      Version {versionName(version)}
+      {ready && next && next !== version && <b> · Neu: {versionName(next)}</b>}
+    </p>
   );
 }

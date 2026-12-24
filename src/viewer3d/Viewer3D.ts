@@ -26,6 +26,8 @@ import { boundsOf, type Bounds } from '../utils/geometry';
 import { createMaterials, disposeMaterials, groundSurface, keepShadeBehindGlass, type Materials } from './materials';
 import { SPECIAL_MATERIALS } from '../catalog/materials';
 import { SceneLighting } from './lighting';
+import { lightTurn, programBatches, type LightTurn, type VisitProgress } from './lightTurn';
+import { switchLeds } from './ledMeshes';
 import { CM } from './meshBuilder';
 import { SolidSurfaces } from './solidFirst';
 import { MobileVisibility } from './mobileVisibility';
@@ -250,12 +252,14 @@ export class Viewer3D {
   private readonly roomLight = new RoomLight();
   private loading: {
     percent: number;
+    /** Only the light changes (time of day, lamps): the house stays as it is. */
+    turn?: LightTurn;
     steps?: Generator<number>;
     frame?: { gl: WebGL2RenderingContext; sync: WebGLSync; since: number };
   } | null = null;
   private lightDirty = false;
   private notifyProgress(percent: number, label: string): void {
-    this.onProgress({ percent, label });
+    this.onProgress({ percent, label, turn: this.loading?.turn });
   }
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(50, 1, CLOSE_NEAR, 1000);
@@ -311,7 +315,7 @@ export class Viewer3D {
   /** VR: lamps that just got a light and still have to draw their shadow, one per frame (by lampKey). */
   private pendingLampShadows: string[] = [];
   /** Lamps that may get a light, the floors they are on, and where the viewer was at the last choice. */
-  private lampCandidates: FloorLamp[] = [];
+  private fixtures: FloorLamp[] = [];
   private lampFloors: Floor[] = [];
   private lampFocus: THREE.Vector3 | null = null;
   private qualitySetting: QualitySetting | null = null;
@@ -341,6 +345,8 @@ export class Viewer3D {
   private textureBusySince: number | null = null;
   /** Look, quality, lamps and sun: a change makes three.js rebuild its shader programs (slow). */
   private programKey = '';
+  /** Height of the sun at the last change of the settings: tells whether the day begins or ends. */
+  private sunHeight = 0;
   /** Inputs of the materials and lamps all floors were built with (see applyQuality). */
   private buildKey = '';
   private readonly doorShadows = new DoorShadowWatch();
@@ -432,7 +438,7 @@ export class Viewer3D {
     onWalkStatus: (status: WalkStatus) => void = () => undefined,
     private readonly onVRStatus: (active: boolean) => void = () => undefined,
     private readonly onVRInfo: (info: VRInfo) => void = () => undefined,
-    private readonly onProgress: (progress: {percent:number; label:string} | null) => void = () => undefined,
+    private readonly onProgress: (progress: VisitProgress | null) => void = () => undefined,
     options: ViewerOptions = {},
   ) {
     this.shown = !options.hidden;
@@ -609,7 +615,7 @@ export class Viewer3D {
     if (window.location.hash === '#debug3d') (window as unknown as { viewer3d?: Viewer3D }).viewer3d = this;
     if (this.settingsStale) this.applyStaleSettings();
     if (this.presentation && this.needsRebuild && this.modelStale) this.loading ??= { percent: 5 };
-    if (this.loading) this.notifyProgress(this.loading.percent, 'Haus und Grundstück');
+    if (this.loading) this.notifyProgress(this.loading.percent, this.loading.turn ? 'Licht und Schatten' : 'Haus und Grundstück');
     this.timer.update();
     this.requestRender();
   }
@@ -1417,9 +1423,9 @@ export class Viewer3D {
   }
 
   private settingsKey(): string {
-    const { theme, renderMode, renderQuality, lampMode, viewMode, furnished, ultra } = this.services.editor.get();
+    const { theme, renderMode, renderQuality, lampMode, viewMode, furnished, landscape, ultra } = this.services.editor.get();
     const { bearing, elevation } = this.sunPosition;
-    return `${viewMode}|${furnished}|${ultra}|${theme}|${renderMode}|${renderQuality}|${bearing.toFixed(2)}|${elevation.toFixed(2)}|${lampMode}`;
+    return `${viewMode}|${furnished}|${landscape}|${ultra}|${theme}|${renderMode}|${renderQuality}|${bearing.toFixed(2)}|${elevation.toFixed(2)}|${lampMode}`;
   }
 
   /** The sun over the plan at the chosen date and time, for the place and the north of the plot. */
@@ -1455,6 +1461,10 @@ export class Viewer3D {
   private get lampsOn(): boolean {
     const { lampMode } = this.services.editor.get();
     return lampMode === 'on' || (lampMode === 'auto' && this.lighting.current.dark);
+  }
+
+  private get lampCandidates(): readonly FloorLamp[] {
+    return this.lampsOn ? this.fixtures : [];
   }
 
   /** Applies look, quality, time of day, lamps and theme from the editor state. */
@@ -1497,23 +1507,42 @@ export class Viewer3D {
     this.furniture.setGlow(this.mode === 'realistic' ? (lampsOn ? (this.presentation ? 4.65 : 6) : 0.08) : 0.55);
     this.surfaces.setCeilingGlow(this.mode === 'realistic' ? (this.presentation ? 0.028 : 0.2) + (this.presentation ? 0.18 : 0.8) * this.lighting.current.daylight : 0.55);
     const rebuildAll = this.applyQuality();
-    // Lamps, materials and furniture detail depend on look, quality and whether lamps are lit
-    const sceneKey = `${this.mode}|${this.qualityLevel}|${lampsOn}`;
-    if (initial || rebuildAll || sceneKey !== this.sceneKey) {
+    const { elevation } = this.sunPosition;
+    const turn = lightTurn(this.sunHeight, elevation, lampsOn);
+    this.sunHeight = elevation;
+    // Materials and furniture detail depend on look and quality
+    const sceneKey = `${this.mode}|${this.qualityLevel}`;
+    const rebuild = initial || rebuildAll || sceneKey !== this.sceneKey;
+    if (rebuild) {
       this.sceneKey = sceneKey;
       this.needsRebuild = true;
     }
     // New lamps, materials or a sun that rises or sets: three.js compiles its shaders again, which can take
-    // a few seconds on phones. Show the busy line first.
-    const programKey = `${sceneKey}|${this.lighting.sun.visible}`;
-    if (initial || rebuildAll || programKey !== this.programKey) {
+    // a few seconds on phones. Say so first.
+    const programKey = `${sceneKey}|${lampsOn}|${this.lighting.sun.visible}`;
+    if (rebuild || programKey !== this.programKey) {
       this.programKey = programKey;
-      this.markSlowUpdate();
-      if (this.vr.isActive) this.vrProgramsDirty = true;
+      if (this.content) switchLeds(this.content, lampsOn);
+      if (this.vr.isActive) {
+        this.vrProgramsDirty = true;
+        this.updateVRShading();
+      }
       // The sun's shadow takes a texture slot by day, which a lamp can have at night
       this.updateLamps();
+      this.mobileFrames.reset();
+      if (!rebuild && !this.needsRebuild && this.presentation && !this.vr.isActive && (!this.loading || this.loading.turn)) {
+        this.startTurn(turn);
+      } else this.markSlowUpdate();
     }
     this.requestRender();
+  }
+
+  /** The same house in another light: prepared in small steps behind the turning sky (see turnLight). */
+  private startTurn(turn: LightTurn): void {
+    this.cancelVisitWork();
+    // Turned on or back before it was done: the new light starts over
+    this.loading = { percent: 5, turn, steps: this.turnLight() };
+    this.notifyProgress(5, 'Licht und Schatten');
   }
 
   /**
@@ -1577,10 +1606,10 @@ export class Viewer3D {
   /** Applies resolution, shadows, textures and effects of the current quality level and look. */
   private applyQuality(): boolean {
     this.shadowsDirty = true;
-    // Materials, furniture detail and lamps depend on look, quality, photo and lamps: when one of them
-    // changes, build every floor again. The time of day alone only moves the sun and changes colours.
+    // Materials and furniture detail depend on look, quality and photo: when one of them changes, build every
+    // floor again. The time of day and the lamps only change the light.
     const { viewMode, furnished, ultra } = this.services.editor.get();
-    const buildKey = `${viewMode}|${furnished}|${ultra}|${this.premium}|${this.mode}|${this.qualityLevel}|${this.photo}|${this.lampsOn}|${this.services.editor.get().theme}`;
+    const buildKey = `${viewMode}|${furnished}|${ultra}|${this.premium}|${this.mode}|${this.qualityLevel}|${this.photo}|${this.services.editor.get().theme}`;
     const rebuildAll = buildKey !== this.buildKey;
     if (rebuildAll) {
       this.mobileFrames.reset();
@@ -1734,7 +1763,8 @@ export class Viewer3D {
   }
 
   private updateHorizon(): void {
-    this.horizon.update(this.scene, this.planBounds(true), this.presentation, this.lighting.current.daylight, () => this.requestRender());
+    const { landscape } = this.services.editor.get();
+    this.horizon.update(this.scene, this.planBounds(true), this.presentation && landscape, this.lighting.current.daylight, this.lighting.hazeColor);
   }
 
   /** Area of the house in the plan: walls of all floors (the garden is only included for the sun's shadows). */
@@ -1831,7 +1861,7 @@ export class Viewer3D {
     this.lampFloors = floors;
     this.roomLight.prepareLines(this.mode === 'realistic' ? floors : [], this.presentation);
     const fixtures = this.mode === 'realistic' ? floorLamps(showAll ? floors : [active], !this.presentation) : [];
-    this.lampCandidates = this.lampsOn ? fixtures : [];
+    this.fixtures = fixtures;
     const shadows = this.presentation ? fixedShadows(fixtures, this.lampBudget()) : undefined;
     if (shadows) {
       // Keep the same bake across the lamp switch. An actual shadow map owns
@@ -2315,29 +2345,80 @@ export class Viewer3D {
     }
     yield 87;
     this.lighting.updateEnvironment();
-    // Hand the house shaders to the driver in parallel where supported. Both
-    // post-processing paths use a linear offscreen target, not the sRGB canvas.
-    if (upload || this.renderer.extensions.has('KHR_parallel_shader_compile')) {
-      if (this.lightDirty && this.content) this.roomLight.attach(this.content);
-      const previous = this.renderer.getRenderTarget();
-      const linear = new THREE.WebGLRenderTarget(1, 1);
-      let programs: Set<THREE.Material>;
-      try {
+    if (upload || this.compilesInParallel) yield* this.compilePrograms(88, 94);
+    yield 95;
+  }
+
+  private get compilesInParallel(): boolean {
+    return this.renderer.extensions.has('KHR_parallel_shader_compile');
+  }
+
+  /**
+   * Hands the shaders of the house to the driver in parallel where supported. Both
+   * post-processing paths use a linear offscreen target, not the sRGB canvas.
+   */
+  private *compilePrograms(from: number, to: number): Generator<number> {
+    if (this.lightDirty && this.content) this.roomLight.attach(this.content);
+    const linear = new THREE.WebGLRenderTarget(1, 1);
+    const programs = new Set<THREE.Material>();
+    try {
+      // Writing the source of a hundred shaders takes a while, too: a few objects at a time
+      let start = performance.now();
+      for (const batch of programBatches(this.scene)) {
+        const previous = this.renderer.getRenderTarget();
         this.renderer.setRenderTarget(linear);
-        programs = this.renderer.compile(this.scene, this.camera);
-      } finally {
-        this.renderer.setRenderTarget(previous);
-        linear.dispose();
+        try {
+          for (const material of this.renderer.compile(batch, this.camera, this.scene)) programs.add(material);
+        } finally {
+          this.renderer.setRenderTarget(previous);
+        }
+        if (performance.now() - start < 6) continue;
+        yield from;
+        start = performance.now();
       }
-      const since = performance.now();
-      const count = programs.size;
-      while (programs.size && performance.now() - since < 10_000) {
-        const left = pendingPrograms(programs, (material) =>
-          (this.renderer.properties.get(material) as { currentProgram?: { isReady(): boolean } }).currentProgram);
-        if (!left) break;
-        yield 88 + Math.floor(6 * (count - left) / count);
-      }
+    } finally {
+      linear.dispose();
     }
+    const since = performance.now();
+    const programOf = (material: THREE.Material) =>
+      (this.renderer.properties.get(material) as { currentProgram?: { isReady(): boolean; getUniforms(): unknown } }).currentProgram;
+    const count = programs.size;
+    const waiting = new Set(programs);
+    while (performance.now() - since < 10_000) {
+      const left = pendingPrograms(waiting, programOf);
+      if (!left) break;
+      yield from + Math.floor((to - from) * 0.6 * (count - left) / count);
+    }
+    // The first use of a program waits for it, above all without the parallel extension. One after the other
+    // the page stays alive; all of them in the first picture would hold it for seconds
+    let done = 0, start = performance.now();
+    for (const material of programs) {
+      programOf(material)?.getUniforms();
+      done++;
+      if (performance.now() - start < 6) continue;
+      yield from + Math.floor((to - from) * (0.6 + 0.4 * done / count));
+      start = performance.now();
+    }
+  }
+
+  /** Day and night, lamps on and off: shaders first, then the shadows of one lamp per picture. */
+  private *turnLight(): Generator<number> {
+    yield 6;
+    yield* this.compilePrograms(10, 65);
+    const lights: (THREE.PointLight | THREE.SpotLight)[] = [];
+    this.lampGroup?.traverse((object) => {
+      if ((object instanceof THREE.PointLight || object instanceof THREE.SpotLight) && object.castShadow && object.shadow.needsUpdate) lights.push(object);
+    });
+    for (const light of lights) light.shadow.needsUpdate = false;
+    this.lampShadowsDirty = false;
+    for (const [i, light] of lights.entries()) {
+      light.shadow.needsUpdate = true;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.drawShadowMaps();
+      yield 65 + Math.floor(28 * (i + 1) / lights.length);
+    }
+    this.shadowsDirty = true;
+    this.lastShadowUpdate = Number.NEGATIVE_INFINITY;
     yield 95;
   }
 
@@ -2361,7 +2442,7 @@ export class Viewer3D {
           const percent = step.value;
           if (percent > visit.percent) {
             visit.percent = percent;
-            const label = percent < 30 ? 'Raumlicht' : percent < 63 ? 'Haus und Einrichtung'
+            const label = visit.turn ? 'Licht und Schatten' : percent < 30 ? 'Raumlicht' : percent < 63 ? 'Haus und Einrichtung'
               : percent < 87 ? 'Materialien' : 'Schatten und Spiegelungen';
             this.notifyProgress(percent, label);
           }
@@ -2560,7 +2641,7 @@ export class Viewer3D {
     const elapsed = Math.min((now - this.lastReflections) / 1000, 0.05);
     this.lastReflections = now;
     this.mirrors.update(this.camera, {
-      count, appliances: this.presentation && !this.lowMemoryDevice && !compact,
+      count, sameStorey: this.mobileVisit, appliances: this.presentation && !this.lowMemoryDevice && !compact,
       glazing: this.presentation && !this.lowMemoryDevice ? profile.glazing : 0,
       glazingScale: profile.glazingScale,
       elapsed: this.photo ? undefined : elapsed,

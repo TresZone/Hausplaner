@@ -1,4 +1,5 @@
 import { Store } from '../utils/store';
+import { installedVersion } from './version';
 
 /**
  * Looking for a new version of the installed app.
@@ -25,6 +26,8 @@ export interface UpdateStatus {
   readonly state: UpdateState;
   /** Time of the last successful check (ms since 1970), null before the first one. */
   readonly lastChecked: number | null;
+  /** Number of the version that is ready, null while unknown. */
+  readonly newVersion: string | null;
 }
 
 /** The parts of a ServiceWorkerRegistration that are used here (smaller, so tests can fake it). */
@@ -52,6 +55,8 @@ export interface UpdateEnvironment {
   readonly reload: () => void;
   readonly isOnline: () => boolean;
   readonly now: () => number;
+  /** Number of the version whose files are installed. */
+  readonly installedVersion?: () => Promise<string | null>;
 }
 
 /** A new worker counts as "arrived" once it is activated (or gave up). Give up waiting after this. */
@@ -63,12 +68,15 @@ export class UpdateService extends Store<UpdateStatus> {
   private hadController: boolean;
 
   constructor(private readonly env: UpdateEnvironment) {
-    super({ state: env.container ? 'idle' : 'unavailable', lastChecked: null });
+    super({ state: env.container ? 'idle' : 'unavailable', lastChecked: null, newVersion: null });
     const container = env.container;
     this.hadController = Boolean(container?.controller);
     container?.addEventListener('controllerchange', () => {
       // The very first install also "changes" the controller (from none): that is not an update.
-      if (this.hadController) this.set({ state: 'ready' });
+      if (this.hadController) {
+        this.set({ state: 'ready' });
+        this.readVersion();
+      }
       this.hadController = true;
     });
   }
@@ -90,12 +98,20 @@ export class UpdateService extends Store<UpdateStatus> {
       if (found) this.hadController = true;
       const state: UpdateState = found || this.get().state === 'ready' ? 'ready' : 'latest';
       this.set({ state, lastChecked: this.env.now() });
+      if (state === 'ready') this.readVersion();
       return state;
     } catch {
       const state: UpdateState = this.env.isOnline() ? 'error' : 'offline';
       this.set({ state });
       return state;
     }
+  }
+
+  /** Which version arrived? The worker that brought it answers with its own files. */
+  private readVersion(): void {
+    void this.env.installedVersion?.().then((newVersion) => {
+      if (newVersion) this.set({ newVersion });
+    });
   }
 
   /** Reloads the page so the new version runs (the plan is saved automatically when the page is left). */
@@ -153,5 +169,6 @@ export function createUpdateService(): UpdateService {
     reload: () => window.location.reload(),
     isOnline: () => navigator.onLine,
     now: () => Date.now(),
+    installedVersion,
   });
 }

@@ -58,6 +58,18 @@ describe('Hausbesichtigung', () => {
     mirrors.release(scene);
     oven.geometry.dispose();
   });
+  it('draws the reflection in an oven with the pixels of the picture, so a light strip has no steps', () => {
+    const oven = applianceReflection(findCatalogItem('stove'))!, fridge = applianceReflection(findCatalogItem('fridge'))!;
+    const sizes = [oven, fridge].map((surface) => {
+      const mirrors = new MirrorReflections(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+      scene.add(surface);
+      mirrors.collect(scene);
+      camera.position.set(0, surface.position.y, 2);
+      mirrors.update(camera, { count: 1, scale: 0.6, width: 1600, height: 900, appliances: true });
+      return surface.getRenderTarget().width;
+    });
+    expect(sizes).toEqual([1600, 576]);
+  });
   it('keeps the glow of a bulb without occluding its own light in the photo', () => {
     const source = new THREE.Scene();
     const material = new THREE.MeshStandardMaterial({ emissiveIntensity: 6 });

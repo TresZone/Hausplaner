@@ -124,24 +124,40 @@ export function applianceReflection(item: CatalogItem): Reflector | undefined {
   surface.position.set(first.x * CM, z * CM, (first.y + first.d / 2 + (metal ? 0.06 : 0.23)) * CM);
   surface.userData[MIRROR_REFLECTOR] = true;
   surface.userData.appliance = true;
-  // Leave the full bilinear footprint of the coarsest sampled mip level.
+  surface.userData.satin = metal;
+  // Room for the soft edge around every sample (and the footprint of the mip level in steel).
   surface.userData.reflectionPadding = metal ? 64 : 5;
   surface.visible = false;
   // Sample the lower mip levels for satin steel. The captured room follows
   // the camera even when the light sources themselves are off screen.
-  const texture = surface.getRenderTarget().texture;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  if (metal) {
+    const texture = surface.getRenderTarget().texture;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+  }
   const material = surface.material as THREE.ShaderMaterial;
   material.transparent = true;
   material.depthWrite = false;
   material.blending = THREE.AdditiveBlending;
+  // A lit strip is far brighter than the room around it: one bare sample per pixel shows its edge as a
+  // staircase. Every sample is limited first, then a round, soft neighbourhood is averaged.
+  const spread = metal ? '9.' : '1.15';
   material.fragmentShader = `
     uniform sampler2D tDiffuse;
     varying vec4 vUv;
+    vec3 room(vec2 at) {
+      vec3 light = textureLod(tDiffuse, at, ${metal ? '3.2' : '0.'}).rgb;
+      return light * min(1., 2. / max(max(light.r, light.g), max(light.b, .001))); // dimmer, but the same colour
+    }
     void main() {
-      vec3 room=textureLod(tDiffuse, vUv.xy/vUv.w, ${metal ? '4.2' : '0.85'}).rgb;
-      gl_FragColor=vec4(min(room,vec3(2.)),${metal ? '0.29' : '0.135'});
+      vec2 at = vUv.xy / vUv.w, texel = ${spread} / vec2(textureSize(tDiffuse, 0));
+      vec3 sum = room(at) * .16;
+      for (int i = 0; i < 6; i++) {
+        float turn = float(i) * 1.0472;
+        vec2 near = vec2(cos(turn), sin(turn)), far = vec2(cos(turn + .5236), sin(turn + .5236));
+        sum += room(at + near * texel) * .09 + room(at + far * texel * 2.1) * .05;
+      }
+      gl_FragColor = vec4(sum, ${metal ? '0.29' : '0.135'});
     }`;
   return surface;
 }
@@ -159,6 +175,11 @@ export interface MirrorSettings {
   readonly count: number;
   /** Resolution of the reflection relative to the picture. */
   readonly scale: number;
+  /**
+   * Phones: only mirrors on the storey of the eye reflect. Through a stairwell one sees the mirror in the hall
+   * below as a few pixels, but its reflection costs a whole second picture.
+   */
+  readonly sameStorey?: boolean;
   /** Size of the picture in pixels. */
   readonly width: number;
   readonly height: number;
@@ -227,6 +248,8 @@ const projectionWorld = new THREE.Matrix4();
 
 /** Mirrors farther away than this (m) are not worth a reflection. */
 const MAX_DISTANCE = 25;
+/** A mirror whose middle is this much (m) above or below the eye hangs on another storey. */
+const STOREY_APART = 1.8;
 
 /** Reflections in window glass become faint between these distances (m). */
 const GLASS_FADE_START = 15;
@@ -237,6 +260,8 @@ const GLASS_FADE_SECONDS = 0.35;
 const MAX_GLASS_PIXELS = 2560;
 /** Glass that already reflects counts as this much nearer, so two walls never take turns. */
 const KEEP_BONUS = 0.75;
+/** Longest side of the reflection in the glass of an oven (px). Only the part behind the glass is drawn. */
+const MAX_OVEN_PIXELS = 1920;
 /** Smallest size of an appliance front that reflects, relative to the height of the picture. */
 const MIN_APPLIANCE_SHARE = 0.06;
 /** Glass of which less than this is in the picture (px) is not worth a reflection. */
@@ -401,6 +426,7 @@ export class MirrorReflections {
       this.normal.set(0, 0, 1).transformDirection(reflector.matrixWorld);
       this.toCamera.subVectors(this.cameraPosition, this.position);
       if (this.toCamera.dot(this.normal) <= 0) continue;
+      if (settings.sameStorey && Math.abs(this.toCamera.y) > STOREY_APART) continue;
       if (isGlass) {
         const distance = this.nearestGlass(reflector);
         if (distance < GLASS_FADE_END) glass.push({ reflector, distance, rank: distance * (wasActive ? KEEP_BONUS : 1) });
@@ -420,7 +446,8 @@ export class MirrorReflections {
       if (remaining <= 0) break;
       if (!this.inSight(reflector)) continue;
       remaining--;
-      this.activate(reflector, width, height, reflector.userData.appliance ? Math.min(0.6, 1024 / Math.max(width, height)) : 1);
+      if (reflector.userData.appliance) this.activate(reflector, settings.width, settings.height, applianceScale(reflector, settings));
+      else this.activate(reflector, width, height, 1);
     }
     this.updateGlass(glass, settings);
     // A house can have dozens of windows. Reclaim inactive targets after a
@@ -521,6 +548,15 @@ export class MirrorReflections {
       }
     };
   }
+}
+
+/**
+ * Dark glass shows clear edges and needs the pixels of the picture itself. Satin steel blurs the room
+ * anyway: a fraction of them is enough.
+ */
+function applianceScale(reflector: Reflector, { width, height, scale }: MirrorSettings): number {
+  const longest = Math.max(width, height);
+  return reflector.userData.satin ? Math.min(0.6 * scale, 1024 / longest) : Math.min(1, MAX_OVEN_PIXELS / longest);
 }
 
 /** Whether the object and all its parents are visible. */

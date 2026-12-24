@@ -126,6 +126,8 @@ export interface EditorState {
   /** 3D view shows the whole house with roof instead of cutting it above the active floor. */
   readonly wholeHouse: boolean;
   readonly furnished: boolean;
+  /** Hills on the horizon of the visit. */
+  readonly landscape: boolean;
   readonly ultra: boolean;
   /** Kind of garden area drawn with the garden tool, or 'hedge': a line along which hedges grow. */
   readonly siteKind: SiteToolKind;
@@ -182,6 +184,7 @@ export interface EditorStoreOptions {
   readonly layout?: UiLayout;
   readonly lookSensitivity?: number;
   readonly furnished?: boolean;
+  readonly landscape?: boolean;
   readonly theme?: Theme;
   readonly viewMode?: ViewMode;
   readonly renderMode?: RenderMode;
@@ -233,6 +236,7 @@ export class EditorStore extends Store<EditorState> {
       lampMode: options.lampMode ?? 'auto',
       wholeHouse: false,
       furnished: options.furnished ?? false,
+      landscape: options.landscape ?? true,
       ultra: false,
       siteKind: 'lawn',
       siteDraftPoints: 0,

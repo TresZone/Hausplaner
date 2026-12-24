@@ -8,6 +8,8 @@ import { LightSettingsCard, PhotoDialog, type PhotoFormat, photoSize, RenderMode
 import type { QualityLevel } from './renderSettings';
 import { Joystick } from './Joystick';
 import { Viewer3D } from './Viewer3D';
+import { ClockLoading } from './ClockLoading';
+import type { VisitProgress } from './lightTurn';
 import { VisitLoading } from './VisitLoading';
 import { type ViewRole, viewServices } from './viewServices';
 import type { WalkStatus } from './walk/WalkMode';
@@ -27,7 +29,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<Viewer3D | null>(null);
   const services = useServices();
-  const [loading, setLoading] = useState<{ percent: number; label: string } | null>(null);
+  const [loading, setLoading] = useState<VisitProgress | null>(null);
   const closeLoading = useCallback(() => setLoading((current) => current?.percent === 100 ? null : current), []);
   const [walk, setWalk] = useState<WalkStatus>(IDLE);
   const leaf = walk.windowSide === 'left' ? 'Fenster links' : walk.windowSide === 'right' ? 'Fenster rechts' : walk.windowSide ? 'Fenster' : 'Tür';
@@ -171,9 +173,13 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
 
   const overlays = active && (
     <>
-      {loading && viewMode === '3d' && !vrActive && (
+      {loading?.turn && viewMode === '3d' && !vrActive && (
+        <ClockLoading key={loading.turn} turn={loading.turn} percent={loading.percent} onClosed={closeLoading} />
+      )}
+      {loading && !loading.turn && viewMode === '3d' && !vrActive && (
         <VisitLoading
-          {...loading}
+          percent={loading.percent}
+          label={loading.label}
           origin={services.editor.visitOrigin}
           onBack={() => services.editor.showView(services.editor.visitOrigin)}
           onClosed={closeLoading}

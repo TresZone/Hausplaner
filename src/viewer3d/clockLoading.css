@@ -1,0 +1,71 @@
+/* The sky turns while the light of the house changes. Only transforms and opacity move. */
+.view-3d .views:has(.clock-turn) > .busy-bar { display: none; }
+.clock-turn {
+  position: absolute; inset: 0; z-index: 1; display: grid; place-items: end center; overflow: hidden;
+  color: #f7f9fc; pointer-events: none; animation: clock-in .2s ease-out .12s both;
+  /* Height of the ground with the words, and how far sun and moon stand from the middle of their wheel */
+  --ground: calc(168px + env(safe-area-inset-bottom)); --reach: clamp(150px, 40%, 330px);
+  --turn: 1.25s cubic-bezier(.45, .05, .3, 1) .12s both;
+}
+.clock-turn.is-leaving { opacity: 0; transition: opacity .3s ease-in; animation: none; }
+.clock-scene, .clock-sky, .clock-stars { position: absolute; inset: 0; }
+.clock-day { background: linear-gradient(#4f94d4, #9cc8ea 55%, #f3dcb8 88%); }
+.clock-night { background: linear-gradient(#0a1226, #17264a 60%, #33406a 90%); }
+.clock-stars {
+  background-image:
+    radial-gradient(1.5px 1.5px at 22px 34px, #fff, transparent), radial-gradient(1px 1px at 88px 112px, #dfe9ff, transparent),
+    radial-gradient(1.5px 1.5px at 141px 58px, #cfdcff, transparent), radial-gradient(1px 1px at 63px 167px, #fff, transparent),
+    radial-gradient(1px 1px at 173px 149px, #fff, transparent);
+  background-size: 190px 190px; mask-image: linear-gradient(#000 40%, transparent 78%);
+}
+/* A wheel below the horizon: the sun on one side, the moon on the other */
+.clock-wheel { position: absolute; left: 50%; bottom: calc(var(--ground) + 24px - var(--reach)); width: 0; height: calc(2 * var(--reach)); }
+.clock-sun, .clock-moon { position: absolute; left: -42px; width: 84px; height: 84px; border-radius: 50%; }
+.clock-sun { top: 0; background: #ffe9a8; box-shadow: 0 0 28px 8px #ffdf8f99, 0 0 90px 36px #ffd37a55; }
+.clock-moon {
+  bottom: 0; background: radial-gradient(circle at 34% 36%, #cbd5ea 0 9%, transparent 10%), radial-gradient(circle at 62% 60%, #cbd5ea 0 13%, transparent 14%), #edf2fc;
+  box-shadow: 0 0 46px 8px #b9cbff55;
+}
+.clock-ground { position: absolute; inset: auto 0 0; height: calc(var(--ground) + 1px); background: #142030; }
+.clock-house { position: absolute; left: 0; bottom: var(--ground); width: 100%; height: clamp(120px, 27%, 240px); overflow: visible; }
+
+.clock-copy {
+  position: relative; display: grid; justify-items: center; gap: 4px; width: 100%; text-align: center;
+  padding: 0 20px calc(26px + env(safe-area-inset-bottom));
+}
+.clock-copy strong { font-size: clamp(18px, 5vw, 25px); font-weight: 600; letter-spacing: -.02em; }
+.clock-copy > span:not(.clock-face) { color: #bccadb; font-size: 14px; }
+.clock-face { position: relative; width: 46px; height: 46px; margin-bottom: 6px; border: 3px solid #f7f9fc; border-radius: 50%; }
+.clock-face i { position: absolute; left: 50%; bottom: 50%; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #f7f9fc; transform-origin: 50% 100%; }
+.clock-minutes { height: 15px; animation: clock-spin 1s linear infinite; }
+.clock-hours { height: 10px; animation: clock-spin 6s linear infinite; }
+.clock-face .clock-hours { background: #ffc879; }
+.to-lampsOn .clock-face, .to-lampsOff .clock-face { display: none; }
+.clock-bar { width: min(220px, 60%); height: 4px; margin-top: 12px; overflow: hidden; border-radius: 2px; background: #ffffff2b; }
+.clock-bar i { display: block; height: 100%; border-radius: 2px; background: #ffc879; transform-origin: 0 50%; transition: transform .2s ease-out; }
+
+.to-night .clock-night { animation: clock-in var(--turn); }
+.to-day .clock-night { animation: clock-out var(--turn); }
+.to-night .clock-wheel { animation: clock-dusk var(--turn); }
+.to-day .clock-wheel { animation: clock-dawn var(--turn); }
+.to-night .clock-windows, .to-lampsOn .clock-windows { animation: clock-in .5s ease-out .75s both; }
+.to-day .clock-windows, .to-lampsOff .clock-windows { animation: clock-out .5s ease-out .45s both; }
+.to-lampsOn .clock-wheel, .to-lampsOff .clock-wheel { transform: rotate(180deg); }
+
+@keyframes clock-in { from { opacity: 0; } }
+@keyframes clock-out { to { opacity: 0; } }
+@keyframes clock-dusk { from { transform: rotate(0); } to { transform: rotate(180deg); } }
+@keyframes clock-dawn { from { transform: rotate(180deg); } to { transform: rotate(360deg); } }
+@keyframes clock-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .clock-turn, .clock-turn * { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+}
+/* Low views: a phone held sideways, a small window */
+@media (max-height: 520px) {
+  .clock-turn { --ground: 104px; }
+  .clock-copy { padding-bottom: 14px; }
+  .clock-face { display: none; }
+}
+/* The words stand where these are; the settings card stays */
+.clock-turn:not(.is-leaving) ~ :is(.floor-bar, .viewer3d-overlay) { visibility: hidden; }

@@ -18,12 +18,12 @@ export function ledMeshes(floor: Floor, on: boolean) {
       color: 0xb1b5b6,
       roughness: 0.48,
       emissive: first.color,
-      emissiveIntensity: on ? first.intensity * 1.35 : 0,
     });
     material.userData.ownedLed = true;
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, batch.length);
     mesh.name = 'linear-diffusers';
-    if (on) mesh.userData.ledLines = batch;
+    mesh.userData.ledBatch = batch;
+    switchLed(mesh, on);
     const matrix = new THREE.Matrix4();
     batch.forEach((s, i) => {
       const x = s.b.clone().sub(s.a).normalize();
@@ -36,6 +36,19 @@ export function ledMeshes(floor: Floor, on: boolean) {
     meshes.push(mesh);
   }
   return meshes;
+}
+
+function switchLed(mesh: THREE.Mesh, on: boolean): void {
+  const batch = mesh.userData.ledBatch as LightLine[];
+  (mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = on ? batch[0]!.intensity * 1.35 : 0;
+  mesh.userData.ledLines = on ? batch : undefined;
+}
+
+/** Turns the light strips of a finished house on or off, without building it again. */
+export function switchLeds(root: THREE.Object3D, on: boolean): void {
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh && object.userData.ledBatch) switchLed(object, on);
+  });
 }
 
 // The photo renderer sees physical area lights instead of the raster shader.
