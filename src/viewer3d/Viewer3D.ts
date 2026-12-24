@@ -33,6 +33,7 @@ import { SolidSurfaces } from './solidFirst';
 import { MobileVisibility } from './mobileVisibility';
 import { MobileFrames, mobileRatio } from './mobileView';
 import { MobilePost } from './mobilePost';
+import { OrbitGlide } from './orbitGlide';
 import { PostProcessing } from './postProcessing';
 import {
   LOW_MEMORY_MAX_LAMPS,
@@ -264,6 +265,7 @@ export class Viewer3D {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(50, 1, CLOSE_NEAR, 1000);
   private readonly controls: OrbitControls;
+  private readonly glide: OrbitGlide;
   private readonly materials: Materials;
   private readonly lighting: SceneLighting;
   private readonly horizon = new Horizon();
@@ -476,8 +478,7 @@ export class Viewer3D {
 
     // Orbit camera: left drag rotates, right/middle drag pans, wheel zooms
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.12;
+    this.glide = new OrbitGlide(this.controls, this.camera);
     this.controls.screenSpacePanning = true;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the ground
     this.controls.minDistance = 0.5;
@@ -2474,8 +2475,8 @@ export class Viewer3D {
       this.walk.update(dt);
       this.requestRender(false);
     } else {
-      // With damping the camera keeps gliding for a few frames; update() emits 'change' while it moves
-      this.controls.update();
+      // The camera keeps gliding for a few frames; the controls emit 'change' while it moves
+      this.glide.update(dt * 1000, this.height);
     }
     this.followLamps();
     if (this.mirrors.fading) this.requestRender();
@@ -2495,6 +2496,7 @@ export class Viewer3D {
       const redraw = this.mobileFrames.update(this.camera, performance.now(),
         this.viewDirty || this.lightDirty || this.shadowsDirty || !!this.loading, this.foldStates.slowlyMoving);
       this.post.phase = this.mobileFrames.phase;
+      if (!this.walk.isActive) this.mobileFrames.forgive();
       if (this.post.phase !== 'still' && !this.walk.isActive) this.requestRender(false);
       const parts = [...(this.foldStates.slowlyMoving ? this.ladders() : []), ...resting];
       // The held picture must not already show a part that begins to move now

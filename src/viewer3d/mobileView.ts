@@ -79,6 +79,16 @@ export class MobileFrames {
     this.fast = 0;
   }
 
+  /**
+   * From outside every swipe starts with the usual picture again: a phone that was slow for a moment, or on the walk
+   * before, would otherwise show a coarse house for good. On a walk the view rests at every stop, so it remembers.
+   */
+  forgive() {
+    if (this.phase !== 'still') return;
+    this.limited = this.strained = false;
+    this.slow = this.fast = 0;
+  }
+
   /** `folding`: something is moving slowly in front of the eye (an attic ladder). */
   update(camera: Camera, now: number, dirty: boolean, folding = false): boolean {
     const moved =
