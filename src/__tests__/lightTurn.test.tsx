@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ClockLoading, clockRest } from '../viewer3d/ClockLoading';
 import { ledMeshes, switchLeds } from '../viewer3d/ledMeshes';
-import { lightTurn, programBatches } from '../viewer3d/lightTurn';
+import { lightTurn, programBatches, type VisitProgress } from '../viewer3d/lightTurn';
 import { createSampleProject } from '../model/sampleProject';
+import { Viewer3D } from '../viewer3d/Viewer3D';
 import viewerSource from '../viewer3d/Viewer3D.ts?raw';
 
 describe('changing the time of day', () => {
@@ -53,5 +54,17 @@ describe('changing the time of day', () => {
     expect(html).toContain('aria-valuenow="40"');
     expect(renderToStaticMarkup(<ClockLoading turn="lampsOn" percent={5} onClosed={() => {}} />)).toContain('Die Lampen gehen an');
     expect([clockRest(60, false), clockRest(500, false), clockRest(5000, false), clockRest(500, true)]).toEqual([0, 850, 0, 0]);
+  });
+
+  it.each(['night', undefined] as const)('keeps its own loading screen up to the last report (%s)', (turn) => {
+    const reports: (VisitProgress | null)[] = [];
+    const viewer = Object.assign(Object.create(Viewer3D.prototype) as object, {
+      loading: { percent: 95, turn }, shown: true, cover: { showAll: () => {} },
+      onProgress: (progress: VisitProgress | null) => reports.push(progress),
+    }) as unknown as { finishVisit(): void; loading: unknown };
+    viewer.finishVisit();
+    expect(viewer.loading).toBeNull();
+    // Without the turn the view would switch to the sketch of the house, which then draws itself from the start
+    expect(reports).toEqual([expect.objectContaining({ percent: 100, turn })]);
   });
 });

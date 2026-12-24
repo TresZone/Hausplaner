@@ -2309,12 +2309,13 @@ export class Viewer3D {
 
   private finishVisit(): void {
     this.cancelVisitWork();
-    this.loading = null;
     this.cover.showAll(false);
     this.preparedOnce = true;
+    // Report first: the last report names what was loading, too, so the same loading screen lifts again.
     // Finished out of sight: no loading screen to lift later
     if (this.shown) this.notifyProgress(100, '3D-Ansicht');
     else this.onProgress(null);
+    this.loading = null;
   }
 
   /** Prepare the first realistic view and upgrades to Ultra. Keep the planner and VR synchronous. */
