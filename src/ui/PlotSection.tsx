@@ -173,13 +173,16 @@ export function SurroundingsSection({ services }: { services: EditorServices }) 
   const showAerial = useStore(services.editor, (s) => s.showAerial);
   const aerialStatus = useStore(services.editor, (s) => s.aerialStatus);
   const hasSurroundings = site.areas.some((area) => area.cadastre);
+  // Loaded before the app knew the real roofs (format 21), or while their server did not answer
+  const onlyBlocks = hasSurroundings && !site.areas.some((area) => area.heightFrom === 'measured');
   return (
     <div className="plot-section">
       <h4>Nachbarhäuser und Straßen</h4>
       <p className="note">
         {online && site.geo
-          ? 'Nachbarhäuser als Klötze und Straßen mit Gehweg aus dem Kataster Hessen. '
-          : 'Im Online-Modus lädt die App Nachbarhäuser und Straßen aus dem Kataster Hessen. '}
+          ? 'Nachbarhäuser mit echter Dachform und Höhe (wo das Land Hessen sie kennt, sonst als Klotz) und Straßen mit Gehweg. '
+          : 'Im Online-Modus lädt die App Nachbarhäuser und Straßen vom Land Hessen. '}
+        {onlyBlocks && canLoadSurroundings(services) && '„Neu laden“ holt die echten Dachformen für deine Umgebung. '}
         Selbst zeichnen geht im Garten-Werkzeug (Straße, Gehweg, Nachbarhaus).
       </p>
       {(canLoadSurroundings(services) || hasSurroundings) && (
