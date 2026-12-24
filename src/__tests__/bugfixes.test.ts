@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { findCatalogItem } from '../catalog/catalog';
+import { describe, expect, it, vi } from 'vitest';
+import { CATALOG, findCatalogItem } from '../catalog/catalog';
 import { solidFootprint } from '../catalog/collisionShape';
+import { supportsDetail } from '../catalog/design';
 import { createPlacedObject } from '../catalog/placement';
 import { createEmptyProject, createSampleFloor } from '../model/factory';
+import { createSampleProject } from '../model/sampleProject';
 import type { Floor, Project } from '../model/types';
 import { type EditorServices, nudgeSelection } from '../editor2d/actions';
 import { EditorStore, toolChoice } from '../editor2d/editorState';
@@ -119,5 +121,35 @@ describe('fine moving and turning', () => {
     expect(moved.start).toEqual({ x: wall.start.x + 1, y: wall.start.y + 10 });
     services.project.undo();
     expect(services.project.project.floors[0]!.objects[0]!.position).toEqual({ x: 100, y: 100 });
+  });
+});
+
+describe('merged furniture', () => {
+  it.each([
+    ['planning', false, undefined],
+    ['realistic', false, undefined],
+    ['realistic', true, undefined],
+    ['realistic', true, 512],
+  ] as const)('keeps every part of every piece (%s, detailed %s, finish %s)', (mode, detailed, finishSize) => {
+    // Three.js reports parts it cannot merge and drops the whole group: legs or cushions would be missing
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const furniture = new FurnitureLibrary();
+    furniture.configure({ mode, textureSize: 64, detailed, ...(finishSize ? { finishSize } : {}) });
+    const pieces = [
+      ...CATALOG.map((item) => createPlacedObject(item, { x: 0, y: 0 })),
+      // A padded seat is shaded, the frame it shares its fabric with is not
+      ...CATALOG.filter((item) => supportsDetail(item, 'padding')).flatMap((item) =>
+        (['box', 'cloud', 'tuft'] as const).map((padding) => ({ ...createPlacedObject(item, { x: 0, y: 0 }), design: { padding } }))),
+      ...createSampleProject().floors.flatMap((floor) => floor.objects),
+    ];
+    const broken = new Set<string>();
+    for (const piece of pieces) {
+      errors.mockClear();
+      furniture.build([piece], new Set());
+      if (errors.mock.calls.length > 0) broken.add(`${piece.catalogId} ${JSON.stringify(piece.design ?? {})}`);
+    }
+    furniture.dispose();
+    errors.mockRestore();
+    expect([...broken]).toEqual([]);
   });
 });

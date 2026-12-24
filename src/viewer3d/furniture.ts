@@ -555,10 +555,7 @@ export class FurnitureLibrary {
         if (finish === 'fabric' || finish === 'leather' || finish === 'plant') {
           // A darkened piping groove and slight nap variation, baked once into
           // the mesh. Use the same attributes for every piece in a draw call.
-          if (!geometry.hasAttribute('color')) {
-            const white = new Uint8Array(geometry.getAttribute('position').count * 3).fill(255);
-            geometry.setAttribute('color', new THREE.Uint8BufferAttribute(white, 3, true));
-          }
+          if (!geometry.hasAttribute('color')) paintWhite(geometry);
         }
         if (scale && (scale.x !== 1 || scale.y !== 1 || scale.z !== 1)) correctFinishScale(geometry, part, scale);
       }
@@ -577,6 +574,11 @@ export class FurnitureLibrary {
           for (let i = 0; i < count; i++) index[i] = i;
           g.setIndex(new THREE.BufferAttribute(index,1));
         }
+      }
+      // Shaded pieces (cushions, leaves) share a material with plain ones: without the same attributes the
+      // whole group would be missing
+      if (geometries.some((g) => g.hasAttribute('color'))) {
+        for (const g of geometries) if (!g.hasAttribute('color')) paintWhite(g);
       }
       const merged = mergeGeometries(geometries);
       for (const geometry of geometries) geometry.dispose();
@@ -1152,4 +1154,10 @@ export function applyBoxUVs(geometry: THREE.BufferGeometry): void {
     }
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
+/** Vertex colours that change nothing, for pieces that are drawn together with shaded ones. */
+function paintWhite(geometry: THREE.BufferGeometry): void {
+  const white = new Uint8Array(geometry.getAttribute('position').count * 3).fill(255);
+  geometry.setAttribute('color', new THREE.Uint8BufferAttribute(white, 3, true));
 }
