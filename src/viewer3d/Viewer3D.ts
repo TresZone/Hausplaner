@@ -542,7 +542,12 @@ export class Viewer3D {
         // Another house was opened: building it takes a moment
         if (services.project.project.id !== this.shownProjectId) {
           this.shownProjectId = services.project.project.id;
-          this.markSlowUpdate();
+          if (this.presentation && this.shown && !this.vr.isActive) {
+            if (this.walk.isActive) this.stopWalk(); // it stood in the house before
+            this.cancelVisitWork();
+            this.loading = { percent: 5 };
+            this.notifyProgress(5, 'Haus und Grundstück');
+          } else this.markSlowUpdate();
         }
         this.invalidate();
       }),
@@ -1661,7 +1666,7 @@ export class Viewer3D {
     if (realistic) {
       if (this.mobileVisit !== (this.post instanceof MobilePost)) {
         this.post?.dispose();
-        this.post = this.mobileVisit ? new MobilePost(this.renderer, this.scene, this.camera) : null;
+        this.post = this.mobileVisit ? new MobilePost(this.renderer, this.scene, this.camera, this.roomLight.finer) : null;
       }
       this.post ??= new PostProcessing(this.renderer, this.scene, this.camera);
       this.post.setGrading(Math.max(this.presentation ? 0.55 : 0, this.lighting.current.daylight));

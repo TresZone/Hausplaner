@@ -85,7 +85,7 @@ export function TopBar({
       if (key === 's') {
         event.preventDefault();
         save();
-      } else if (key === 'o' && editor.get().viewMode !== '3d') {
+      } else if (key === 'o') {
         event.preventDefault();
         open();
       }
@@ -93,6 +93,15 @@ export function TopBar({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [save, open, editor]);
+
+  // What is drawn or undone next needs the plan; opening another house stays in 3D
+  const toPlan = () => {
+    if (viewMode === '3d') editor.showView(editor.visitOrigin);
+  };
+  const openPlot = () => {
+    toPlan();
+    openPlotDialog(services);
+  };
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -104,9 +113,10 @@ export function TopBar({
     <header className="topbar">
       {import.meta.env.MODE === 'beta' && <span className="beta-marker" title="Testversion mit eigenem Speicherstand">Beta</span>}
       {/* The house opens the app menu (file, sample, settings …); next to it saving is one tap */}
-      {viewMode === '3d' ? <button className="icon-button" aria-label="Ansicht exportieren" title="Exportieren" onClick={() => setExportOpen(true)}><Icon name="photo" /></button> : <AppMenu
+      <AppMenu
         onNew={() => {
           if (isEmpty(services) || window.confirm('Neues, leeres Projekt beginnen? Das aktuelle Projekt wird ersetzt.')) {
+            toPlan();
             newProject(services);
             editor.notify('Neues Projekt');
           }
@@ -114,12 +124,15 @@ export function TopBar({
         onOpen={open}
         onSave={save}
         onExport={() => setExportOpen(true)}
-        onPlot={() => openPlotDialog(services)}
+        onPlot={openPlot}
         online={online}
         // Switching off is always safe; switching on is explained first (in the plot dialog)
-        onToggleMode={() => (online ? setMode(services, 'offline') : openPlotDialog(services))}
+        onToggleMode={() => (online ? setMode(services, 'offline') : openPlot())}
         onClaude={() => setClaudeMode('edit')}
-        onPaste={() => setClaudeMode('paste')}
+        onPaste={() => {
+          toPlan();
+          setClaudeMode('paste');
+        }}
         onSettings={() => setSettingsOpen(true)}
         settingsLabel={updateReady ? 'Einstellungen · Update bereit' : 'Einstellungen'}
         updateReady={updateReady}
@@ -138,7 +151,7 @@ export function TopBar({
             editor.notify('Beispielhaus geladen');
           }
         }}
-      />}
+      />
 
       <button className="save-button" data-tour="save" onClick={save} title="Projekt speichern (Strg+S)" aria-label="Speichern">
         <Icon name="save" />

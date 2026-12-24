@@ -57,7 +57,7 @@ Danach startet der Hausplaner im Vollbild und läuft auch ohne Internet. Neue Ve
 
 ## Bedienung in Kürze
 
-Am PC mit Maus, am Handy mit den Fingern: zwei Finger zoomen und verschieben, langes Drücken ersetzt den Rechtsklick, beim Begehen ein Joystick. Am Handy stecken Wand, Tür, Fenster und Treppe unter **Bauen**. Das **Haus-Symbol** oben links öffnet das Menü.
+Am PC mit Maus, am Handy mit den Fingern: zwei Finger zoomen und verschieben, langes Drücken ersetzt den Rechtsklick, beim Begehen ein Joystick. Am Handy stecken Wand, Tür, Fenster und Treppe unter **Bauen**. Das **Haus-Symbol** oben links öffnet in jeder Ansicht das Menü.
 
 | Taste | Wirkung |
 | --- | --- |
@@ -127,7 +127,7 @@ Auf PCs (ab 8 GB Arbeitsspeicher, soweit der Browser das verrät) bereitet der P
 
 Der Ladebalken zeigt die Aufbauschritte und die noch ausstehenden Materialgruppen an. Die Besichtigung berechnet pro Geschoss ein vereinfachtes Lichtfeld aus Grundriss, Fenstern, Möbeln und Lampen. Unveränderte Geschosse können ihr Lichtfeld im laufenden Viewer wiederverwenden. Die Darstellung der aktuellen Perspektive, Türen und Spiegel bleibt in Echtzeit. Am PC auf „Hoch“ und „Ultra“ spiegeln sich die Räume in den Fensterscheiben: Die Spiegelung blendet mit der Entfernung weich ein und dreht sich mit einem geöffneten Fensterflügel mit. Schatten von Sonne und Lampen folgen Türen, Garagentoren, Fenstern und Klapptischen, während sie sich bewegen; schafft der PC das nicht flüssig, werden die Lampenschatten seltener erneuert. Das Verfahren ist keine bauphysikalische Tageslichtberechnung.
 
-Auf dem Handy regelt sich die Schärfe in der Bewegung selbst: Solange das Bild flüssig bleibt, werden Kanten geglättet und Bildpunkte dazugenommen, bis es so scharf ist wie im Stand. Wird es zu langsam, geht es stufenweise zurück, zuletzt ohne Spiegelbilder. Das Haus selbst baut sie beim Detailgrad „Auto“ erst nach dem Rundgang einfacher auf, nie mitten im Laufen.
+Auf dem Handy bleibt das Bild auch beim Laufen und Umsehen scharf: In der Bewegung zeichnet die App kleinere, jedes Mal um einen Bruchteil eines Bildpunkts versetzte Bilder und rechnet sie mit den vorherigen zu einem großen, glatten Bild zusammen (`src/viewer3d/temporal.ts`). Bleibt Zeit, nimmt sie Bildpunkte dazu, wird es zu langsam, geht sie stufenweise zurück, zuletzt ohne Spiegelbilder. Das Haus selbst baut sie beim Detailgrad „Auto“ erst nach dem Rundgang einfacher auf, nie mitten im Laufen.
 
 **Foto → Path Tracing · Beta** berechnet ein einzelnes Bild am PC mit bis zu 1920 Pixeln Kantenlänge und 48 Lichtproben pro Pixel. Es nutzt einen separaten WebGL-Kontext und kann entsprechend Zeit und Grafikspeicher benötigen. Das Licht an Fenstern wird angenähert. Glanz, Vegetation und Glas können abweichen und dunkle Flächen können rauschen. Das normale Schnellfoto bleibt verfügbar.
 

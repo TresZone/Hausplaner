@@ -1,4 +1,4 @@
-import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { DEFAULT_HOUSE_NAME } from '../editor2d/actions';
 import { hasContent } from '../io/autosave';
 import { roomAreaSquareMeters } from '../model/rooms';
@@ -9,6 +9,7 @@ import { Icon, type IconName } from './icons';
 import { SketchBackdrop } from './SketchBackdrop';
 import { SketchWordmark } from './SketchWordmark';
 import { MODE_TEXTS } from './OnlineInfo';
+import { usePageTurn } from './pageTurn';
 import { autoFocusText } from './textFocus';
 
 /** Short description of a plan for the welcome screen, e.g. "2 Geschosse · 5 Räume · 71,09 m²". */
@@ -42,7 +43,7 @@ export function WelcomeDialog({
 }: {
   /** The plan that is open behind the welcome screen (the last one, restored). */
   project: Project;
-  /** Fading out after a choice: taps and keys are ignored, the content stays as it was. */
+  /** Turning like a page after a choice: taps and keys are ignored, the content stays as it was. */
   leaving?: boolean;
   onContinue: () => void;
   onTutorial: () => void;
@@ -55,7 +56,7 @@ export function WelcomeDialog({
   /** Notice of a new version, shown at the bottom of the card (nothing when there is none). */
   update?: ReactNode;
 }) {
-  // The screen keeps showing the plan it opened with, also while it fades out after "Neue Zeichnung"
+  // The screen keeps showing the plan it opened with, also while it turns away after "Neue Zeichnung"
   const [project] = useState(currentProject);
   const resume = hasContent(project);
   const [naming, setNaming] = useState(false);
@@ -76,6 +77,10 @@ export function WelcomeDialog({
     return () => window.removeEventListener('keydown', onKey);
   }, [naming, resume, leaving, onContinue, onDismiss]);
 
+  const stage = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  usePageTurn(stage, page, leaving);
+
   const open = async () => {
     setOpening(true);
     try {
@@ -91,8 +96,9 @@ export function WelcomeDialog({
   };
 
   return (
-    <div className={`dialog-backdrop welcome-backdrop${leaving ? ' leaving' : ''}`} inert={leaving}>
+    <div className={`dialog-backdrop welcome-backdrop${leaving ? ' leaving' : ''}`} inert={leaving} ref={stage}>
       <div
+        ref={page}
         className={`welcome${resume ? ' resume' : ''}`}
         role="dialog"
         aria-modal="true"

@@ -489,6 +489,14 @@ for(int layer=0; layer<${LIMIT}; layer++) {
 }`;
 
 type Mat = THREE.MeshStandardMaterial;
+/** Lets `finer` choose the mipmap level of every texture of the material. */
+export function finerTextures(fragmentShader: string): string {
+  return (
+    'uniform float finer;\n#undef texture2D\n#define texture2D(map, uv) texture(map, uv, finer)\n' +
+    fragmentShader.replace('atDx = dFdx(atUv);', 'atDx = dFdx(atUv) * exp2(finer);').replace('atDy = dFdy(atUv);', 'atDy = dFdy(atUv) * exp2(finer);')
+  );
+}
+
 export class RoomLight {
   private floors: Floor[] = [];
   private readonly accents = new AccentField();
@@ -517,6 +525,11 @@ export class RoomLight {
     hpArea: { value: Array.from({ length: LIMIT }, () => new THREE.Vector4()) },
     hpSettings: { value: new THREE.Vector3() },
   };
+  /**
+   * Phones in motion draw fewer pixels and put them together to more (temporal.ts). The textures then have to be as
+   * fine as in the large picture: this many mipmap levels finer than the small one asks for (0 or less).
+   */
+  readonly finer = { value: 0 };
   private hooks = new Map<
     Mat,
     { original: Mat['onBeforeCompile']; patched: Mat['onBeforeCompile']; key: Mat['customProgramCacheKey'] }
@@ -619,6 +632,10 @@ export class RoomLight {
           // Keep the same bindings across probe, split-view and strip variants.
           // Inactive uniforms do not consume WebGL texture slots.
           Object.assign(shader.uniforms, this.uniforms, this.accents.uniforms, this.highlights.uniforms);
+          if (!this.soft) {
+            shader.uniforms['finer'] = this.finer;
+            shader.fragmentShader = finerTextures(shader.fragmentShader);
+          }
           if (baked && this.soft) shader.fragmentShader = softSpotShadows(shader.fragmentShader);
           const room = baked ? (polished ? shade.replace('// HP_WINDOW_HIGHLIGHT', windowHighlight) : shade) : '';
           shader.fragmentShader =

@@ -105,6 +105,14 @@ describe('top bar: house opens the menu, next to it saving', () => {
     expect(html).not.toContain('aria-label="Datei"');
   });
 
+  it('keeps the house menu in the 3D view, too, and no second camera', () => {
+    const app = services();
+    app.editor.set({ viewMode: '3d' });
+    const html = renderToStaticMarkup(createElement(AppContext.Provider, { value: app }, createElement(TopBar, { onHelp: () => undefined, onStartTour: () => undefined, updates })));
+    expect(html).toContain('aria-label="Menü"');
+    expect(html).not.toContain('Ansicht exportieren');
+  });
+
   it('lists all items in the menu, including settings and the Claude exchange', () => {
     const noop = () => undefined;
     const html = renderToStaticMarkup(

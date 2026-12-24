@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { createGradedOutputPass, type PostProcessingOptions } from './postProcessing';
 import { mobileRatio, type MobilePhase } from './mobileView';
 import type { QualityLevel } from './renderSettings';
+import { TemporalPicture } from './temporal';
 
 // The primary HDR draw already has the depth of every opaque surface. Reuse
 // it for local contact shading rather than rendering all geometry a second
@@ -53,6 +54,7 @@ uniform sampler2D accents;
 uniform vec2 sourcePixel;
 uniform float detail;
 uniform bool withAccents;
+uniform bool together;
 float valueOf(vec3 c){
   float l=dot(c,vec3(.25,.65,.1));
   return l/(.12+l);
@@ -68,7 +70,13 @@ vec3 reconstruct(vec3 c,vec2 uv){
   vec3 average=.25*(left+right+top+bottom);
   vec3 limit=max(vec3(.002),c*.16);
   vec3 sharp=c+clamp((c-average)*detail,-limit,limit);
-  if(range>.04){
+  if(together){
+    // Put together from many pictures: the edges are smooth already. Bring back the drawing of the surfaces,
+    // without a halo beyond the colours around.
+    vec3 lower=min(c,min(min(left,right),min(top,bottom)));
+    vec3 upper=max(c,max(max(left,right),max(top,bottom)));
+    sharp=clamp(c+(c-average)*detail,lower-.12*(upper-lower),upper+.12*(upper-lower));
+  }else if(range>.04){
     // Use the two existing extra taps along the edge. Frames, cables and
     // counter tops have long, shallow steps that the nearest texel misses.
     // Pull the taps back to subpixel distance at curves and corners.
@@ -147,6 +155,8 @@ const restore = () => new THREE.ShaderMaterial({
 export class MobilePost {
   private readonly output = createGradedOutputPass();
   private readonly moving = sceneTarget();
+  /** Puts the small pictures in motion together to one as sharp as at rest. */
+  private readonly temporal = new TemporalPicture();
   private readonly still = sceneTarget();
   private supported?: number[];
   private checkStill = false;
@@ -180,6 +190,7 @@ export class MobilePost {
   private occlusion = false;
   private readonly detail = { value: 0.22 };
   private readonly withAccents = { value: false };
+  private readonly together = { value: false };
   private width = 1;
   private height = 1;
   private displayRatio = 1;
@@ -189,6 +200,8 @@ export class MobilePost {
     private renderer: THREE.WebGLRenderer,
     private scene: THREE.Scene,
     private camera: THREE.PerspectiveCamera,
+    /** Mipmap levels that the materials choose finer (see RoomLight). */
+    private readonly finer = { value: 0 },
   ) {
     const out = this.output;
     out.renderToScreen = true;
@@ -197,6 +210,7 @@ export class MobilePost {
       detail: this.detail,
       accents: { value: this.effects.texture },
       withAccents: this.withAccents,
+      together: this.together,
     });
     out.material.fragmentShader = out.material.fragmentShader
       .replace('void main() {', resolve + '\nvoid main() {')
@@ -210,6 +224,7 @@ export class MobilePost {
     const available = (this.supported ??= supportedSamples(this.renderer));
     const samples = wanted < 2 ? 0 : (available.find((n) => n >= wanted) ?? available.at(-1) ?? 0);
     if (this.still.samples !== samples) {
+      this.temporal.forget();
       this.still.dispose();
       this.still.samples = samples;
       this.checkStill = samples > 0;
@@ -231,41 +246,34 @@ export class MobilePost {
       h = Math.max(1, Math.floor(height * ratio));
     if (this.still.width !== w || this.still.height !== h) this.checkStill = this.still.samples > 0;
     this.still.setSize(w, h);
+    this.temporal.setSize(w, h);
     this.effects.setSize(Math.max(1, Math.floor((width * ratio) / 4)), Math.max(1, Math.floor((height * ratio) / 4)));
     // Release the old orientation's buffer without allocating it until needed.
     this.fitMoving();
   }
-  /** Size and edge smoothing of the picture in motion for the current phase. */
+  /** Size of the pictures in motion for the current phase. */
   private fitMoving() {
-    const ratio = this.ratio();
-    const samples = this.phase === 'smooth' || this.phase === 'fine' ? this.still.samples : 0;
-    if (this.moving.samples !== samples) {
-      this.moving.dispose();
-      this.moving.samples = samples;
-    }
+    const ratio = mobileRatio(this.level, this.phase === 'still' ? 'moving' : this.phase, this.displayRatio, this.width, this.height);
     this.moving.setSize(Math.max(1, Math.floor(this.width * ratio)), Math.max(1, Math.floor(this.height * ratio)));
   }
-  private ratio() {
-    return mobileRatio(
-      this.level,
-      this.phase === 'still' || this.phase === 'sharp' ? 'moving' : this.phase,
-      this.displayRatio,
-      this.width,
-      this.height,
-    );
-  }
   get sourceSize() {
-    return this.phase === 'still' || this.phase === 'sharp' ? this.still : this.moving;
+    return this.phase === 'still' ? this.still : this.moving;
   }
   render() {
-    const sceneTarget = this.sourceSize;
-    if (sceneTarget === this.moving) this.fitMoving();
-    else if (this.phase === 'sharp') this.moving.dispose(); // its memory comes back when it is needed again
     const prev = this.renderer.getRenderTarget();
     try {
-      this.drawScene(sceneTarget, prev);
-      this.finish(sceneTarget);
+      if (this.phase === 'still') {
+        this.drawScene(this.still, prev);
+        this.finish(this.still);
+        this.temporal.begin(this.still.texture, this.camera);
+        return;
+      }
+      this.fitMoving();
+      this.finer.value = Math.log2(this.moving.width / this.still.width) - 0.5;
+      const picture = this.temporal.render(this.renderer, this.camera, this.moving, () => this.drawScene(this.moving, prev));
+      this.finish(this.moving, picture);
     } finally {
+      this.finer.value = 0;
       this.renderer.setRenderTarget(prev);
     }
   }
@@ -276,6 +284,7 @@ export class MobilePost {
     keepDepth(this.still, true);
     try {
       this.drawScene(this.still, prev);
+      this.temporal.begin(this.still.texture, this.camera);
     } finally {
       keepDepth(this.still, this.occlusion);
       this.renderer.setRenderTarget(prev);
@@ -339,12 +348,13 @@ export class MobilePost {
     r.render(this.scene, this.camera);
   }
 
-  /** Contact shade, glow and tone mapping, from the picture to the screen. */
-  private finish(sceneTarget: THREE.WebGLRenderTarget) {
+  /** Contact shade, glow and tone mapping, from the picture to the screen. `sharp`: the same one put together. */
+  private finish(sceneTarget: THREE.WebGLRenderTarget, sharp = sceneTarget) {
     const r = this.renderer;
     const uniforms = this.data;
     uniforms.pixel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height);
-    this.detail.value = this.phase === 'still' || this.phase === 'sharp' ? 0.18 : 0.32;
+    this.together.value = sharp !== sceneTarget;
+    this.detail.value = this.together.value ? 1 : 0.18;
     if (this.withAccents.value) {
       uniforms.hdr.value = sceneTarget.texture;
       uniforms.depthMap.value = sceneTarget.depthTexture;
@@ -353,11 +363,13 @@ export class MobilePost {
       r.setRenderTarget(this.effects);
       this.quad.render(r);
     }
-    this.output.render(r, sceneTarget, sceneTarget, 0, false);
+    uniforms.pixel.value.set(1 / sharp.width, 1 / sharp.height);
+    this.output.render(r, sharp, sharp, 0, false);
   }
   dispose() {
     this.still.dispose();
     this.moving.dispose();
+    this.temporal.dispose();
     this.release();
     this.effects.dispose();
     this.screenEffect.dispose();

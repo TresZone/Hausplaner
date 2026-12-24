@@ -134,26 +134,24 @@ describe('Mobile frame budget', () => {
     };
     run(2, 17);
     expect(frames.phase).toBe('moving');
-    expect(seconds('smooth', 17)).toBeLessThan(0.7);
-    expect(seconds('sharp', 17)).toBeLessThan(1.5);
+    expect(seconds('fine', 17)).toBeLessThan(0.7);
     // Kept while standing: the next step starts with it
     frames.update(camera, (time += 1000), false);
     expect(frames.phase).toBe('still');
-    expect(run(2, 17)).toBe('sharp');
+    expect(run(2, 17)).toBe('fine');
     // Single lost pictures are no reason to change anything, several in a row are
     for (let i = 0; i < 10; i++) run(1, 33), run(20, 17);
-    expect(frames.phase).toBe('sharp');
-    expect(run(5, 33)).toBe('fine');
+    expect(frames.phase).toBe('fine');
+    expect(run(5, 33)).toBe('moving');
     // Too much once more: the next try takes longer each time
-    const first = seconds('sharp', 17);
+    const first = seconds('fine', 17);
     run(5, 33);
-    expect(seconds('sharp', 17)).toBeGreaterThan(1.5 * first);
+    expect(seconds('fine', 17)).toBeGreaterThan(1.5 * first);
     // A phone that cannot do more than 30 pictures a second never leaves the base
     frames.reset();
     run(600, 33);
     expect(frames.phase).toBe('moving');
-    expect(mobileRatio('medium', 'fine', 3, 390, 780)).toBeGreaterThan(mobileRatio('medium', 'smooth', 3, 390, 780));
-    expect(mobileRatio('medium', 'sharp', 3, 390, 780)).toBe(mobileRatio('medium', 'still', 3, 390, 780));
+    expect(mobileRatio('medium', 'fine', 3, 390, 780)).toBeGreaterThan(mobileRatio('medium', 'moving', 3, 390, 780));
   });
   it('never builds the house anew during a walk: the simpler one waits until the view rests afterwards', () => {
     const { trackFrameTime, applyPendingQuality } = Viewer3D.prototype as unknown as Record<string, (this: unknown) => void>;
@@ -193,10 +191,10 @@ describe('Mobile frame budget', () => {
     expect(still.width).toBe(817);
     post.phase = 'moving';
     const moving = post.sourceSize;
-    expect(moving.width).toBe(580);
+    expect(moving.width).toBe(537);
     post.setSize(818, 430, 1.9);
     expect(post.sourceSize).toBe(moving);
-    expect(moving.height).toBe(580);
+    expect(moving.height).toBe(537);
     post.phase = 'still';
     expect(post.sourceSize).toBe(still);
     expect(still.height).toBe(817);
@@ -246,7 +244,7 @@ describe('Antialiasing on mobile', () => {
     );
   }
 
-  it.each(['low', 'medium', 'high'] as const)('uses the %s coverage setting after settling and in motion only while there is time', (level) => {
+  it.each(['low', 'medium', 'high'] as const)('uses the %s coverage setting at rest and fewer pixels in motion', (level) => {
     const post = makePost([4, 2], [4, 2]);
     const profile = QUALITY_PROFILES[level];
     post.configure(profile, level);
@@ -254,23 +252,17 @@ describe('Antialiasing on mobile', () => {
     const still = post.sourceSize;
     expect(still.samples).toBe(profile.antialiasSamples);
     expect(still.resolveDepthBuffer).toBe(profile.ambientOcclusion);
-    post.phase = 'moving';
-    expect(post.sourceSize.samples).toBe(0);
-    post.phase = 'limited';
-    expect(post.sourceSize.samples).toBe(0);
-    // A phone that keeps up gets smooth edges in motion too, and finally the very picture it shows at rest
-    const { width } = post.sourceSize;
-    for (const phase of ['smooth', 'fine'] as const) {
+    // In motion the pictures are smaller, without coverage samples: put together they get smooth edges anyway
+    let width = 0;
+    for (const phase of ['strained', 'limited', 'moving', 'fine'] as const) {
       post.phase = phase;
       post.setSize(430, 818, mobileRatio(level, 'still', 3, 430, 818));
       expect(post.sourceSize).not.toBe(still);
-      expect(post.sourceSize.samples).toBe(profile.antialiasSamples);
-      expect(post.sourceSize.resolveDepthBuffer).toBe(profile.ambientOcclusion);
-      expect(post.sourceSize.width).toBeGreaterThanOrEqual(width);
+      expect(post.sourceSize.samples).toBe(0);
+      expect(post.sourceSize.width).toBeGreaterThan(width);
       expect(post.sourceSize.width).toBeLessThan(still.width);
+      width = post.sourceSize.width;
     }
-    post.phase = 'sharp';
-    expect(post.sourceSize).toBe(still);
     post.phase = 'still';
     expect(post.sourceSize).toBe(still);
     post.dispose();

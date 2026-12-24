@@ -4,27 +4,26 @@ import type { QualityLevel } from './renderSettings';
 
 /**
  * How the picture is drawn, from the fewest pixels to the most: `moving` is where every motion begins. A phone
- * that keeps up gets smooth edges (`smooth`), more pixels (`fine`) and finally the same picture as at rest
- * (`sharp`); one that does not goes down to `limited` and `strained`. `still`: the view rests.
+ * that keeps up gets more pixels (`fine`), one that does not goes down to `limited` and `strained`. In motion the
+ * pictures are put together to the full size (temporal.ts), so all of these look alike. `still`: the view rests.
  */
-export type MobilePhase = 'strained' | 'limited' | 'moving' | 'smooth' | 'fine' | 'sharp' | 'still';
+export type MobilePhase = 'strained' | 'limited' | 'moving' | 'fine' | 'still';
 
 // CSS pixels and internal shading resolution are separate on a Retina display.
 // Limit landscape/tablet buffers as well as the ratio on portrait phones.
-const scale: Record<QualityLevel, Record<'strained' | 'limited' | 'moving' | 'fine' | 'still', number>> = {
-  low: { strained: 0.95, limited: 1.1, moving: 1.25, fine: 1.5, still: 1.75 },
-  medium: { strained: 1, limited: 1.15, moving: 1.35, fine: 1.6, still: 1.9 },
-  high: { strained: 1.05, limited: 1.2, moving: 1.5, fine: 1.75, still: 2 },
+const scale: Record<QualityLevel, Record<MobilePhase, number>> = {
+  low: { strained: 0.95, limited: 1.05, moving: 1.15, fine: 1.35, still: 1.75 },
+  medium: { strained: 1, limited: 1.1, moving: 1.25, fine: 1.45, still: 1.9 },
+  high: { strained: 1, limited: 1.15, moving: 1.35, fine: 1.6, still: 2 },
 };
-const mostPixels = { strained: 430_000, limited: 590_000, moving: 880_000, fine: 1_200_000, still: 1_550_000 };
+const mostPixels = { strained: 400_000, limited: 540_000, moving: 720_000, fine: 1_000_000, still: 1_550_000 };
 export function mobileRatio(level: QualityLevel, phase: MobilePhase, dpr: number, width: number, height: number) {
   const area = Math.max(1, width * height);
-  const size = phase === 'smooth' ? 'moving' : phase === 'sharp' ? 'still' : phase;
-  return Math.min(dpr || 1, scale[level][size], Math.sqrt(mostPixels[size] / area));
+  return Math.min(dpr || 1, scale[level][phase], Math.sqrt(mostPixels[phase] / area));
 }
 
-/** Steps up while the pictures keep coming. */
-const GAINS = ['moving', 'smooth', 'fine', 'sharp'] as const;
+/** Steps up while the pictures keep coming. More than this would only cost battery and warm the phone. */
+const GAINS = ['moving', 'fine'] as const;
 /** Time between two pictures (ms) that is quick enough to try a better one, and too long to keep it (60 Hz: 17). */
 const QUICK_MS = 21;
 const LATE_MS = 25;

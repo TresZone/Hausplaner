@@ -9,6 +9,7 @@ import { GLYPHS, WORDMARK_MS, WORDMARK_TIMING, wordmarkLayout } from '../ui/sket
 import { SketchWordmark } from '../ui/SketchWordmark';
 import { WelcomeDialog } from '../ui/WelcomeDialog';
 import { WELCOME_EXIT_MS } from '../ui/motion';
+import { alongTurn, mirrorAtFold, sideOfFold, turnLength } from '../ui/pageTurn';
 
 const numbers = (d: string) => (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
 
@@ -194,17 +195,36 @@ describe('leaving the welcome screen like a sheet torn off a notepad', () => {
     }
   });
 
-  it('stays on screen exactly as long as the tear-off animation runs', () => {
-    const away = /sheet-away ([\d.]+)s/.exec(styles);
-    expect(away).not.toBeNull();
-    expect(Math.round(Number(away![1]) * 1000)).toBe(WELCOME_EXIT_MS);
-    // The torn edge: flat and jagged top edge need the same number of points to blend into each other
-    const tear = /@keyframes sheet-tear \{\s*from \{ clip-path: polygon\(([^)]*)\); \}\s*to \{ clip-path: polygon\(([^)]*)\); \}/.exec(styles);
-    expect(tear).not.toBeNull();
-    expect(tear![1]!.split(',').length).toBe(tear![2]!.split(',').length);
+  it('turns like a page: first it lies there, in the end it has left the screen', () => {
+    // A card in the middle of a PC window, and a phone
+    for (const page of [{ width: 520, height: 680, right: 380, above: 60 }, { width: 430, height: 932, right: 0, above: 0 }]) {
+      const end = turnLength(page);
+      const corners = [[0, 0], [page.width, 0], [page.width, page.height], [0, page.height]] as const;
+      const inside = (path: string, x: number, y: number) => {
+        const points = [...path.matchAll(/(-?[\d.]+)px (-?[\d.]+)px/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+        const sides = points.map(([ax, ay], i) => {
+          const [bx, by] = points[(i + 1) % points.length]!;
+          return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+        });
+        return sides.every((side) => side >= -1) || sides.every((side) => side <= 1);
+      };
+      expect(corners.every(([x, y]) => inside(sideOfFold(page, 0, true), x, y))).toBe(true);
+      expect(corners.some(([x, y]) => inside(sideOfFold(page, end + 1, true), x, y))).toBe(false);
+      // The lower left corner goes first, the upper right one last
+      const half = sideOfFold(page, alongTurn(page, page.width / 2, page.height / 2), true);
+      expect([inside(half, 0, page.height), inside(half, page.width, 0)]).toEqual([false, true]);
+      // The back of the page mirrors every corner to the other side of the fold: at the end beyond the window
+      const values = mirrorAtFold(end).match(/-?[\d.]+/g)!.map(Number);
+      const [tx, ty, a, b, c, d] = values as [number, number, number, number, number, number];
+      for (const [x, y] of corners) {
+        const [dx, dy] = [x, y - page.height];
+        const at = [tx + a * dx + c * dy, page.height + ty + b * dx + d * dy] as const;
+        expect(at[0] >= page.width + page.right - 1 || at[1] <= -page.above + 1).toBe(true);
+      }
+    }
     // Long enough to see, short enough not to hold anybody up
     expect(WELCOME_EXIT_MS).toBeGreaterThanOrEqual(500);
-    expect(WELCOME_EXIT_MS).toBeLessThanOrEqual(900);
+    expect(WELCOME_EXIT_MS).toBeLessThanOrEqual(1100);
   });
 
   it('marks the screen as leaving, so taps already reach the app underneath', () => {

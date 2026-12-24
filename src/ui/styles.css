@@ -1308,25 +1308,29 @@ body { background-color: var(--status-bar); }
 @media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
   .welcome-art-sketch { display: none; }
 }
-/* After a choice the screen fades away instead of vanishing */
-/* After a choice the screen is torn off like a sheet from a notepad: it lifts at the top, gets a torn
-   edge and flies away to the side (WELCOME_EXIT_MS in motion.ts). The app underneath can be used at once. */
-.welcome-backdrop.leaving { animation: backdrop-clear 0.5s var(--ease) 0.1s both; pointer-events: none; perspective: 1600px; }
-.welcome-backdrop.leaving .welcome {
-  transform-origin: 0 0; overflow: hidden;
-  animation: sheet-tear 0.18s ease-out both, sheet-away 0.72s linear both;
+/* After a choice the screen turns like the page of a book, from the lower left to the upper right (pageTurn.ts,
+   WELCOME_EXIT_MS in motion.ts). The app underneath can be used at once. */
+.welcome-backdrop.leaving { animation: backdrop-clear 0.6s var(--ease) both; pointer-events: none; }
+.welcome-backdrop.leaving .welcome { animation: none; overflow: hidden; }
+/* The turned part lies over the page like its back: paper with the lines of the drawing showing through */
+.page-turn { position: absolute; z-index: 2; pointer-events: none; }
+.page-turn > * { position: absolute; inset: 0; will-change: transform, clip-path; }
+.page-back { --paper: color-mix(in srgb, var(--surface) 90%, #8a7f6a); --shine: rgba(255, 255, 255, 0.5); overflow: hidden; border-radius: inherit; background: var(--paper); }
+:root[data-theme='dark'] .page-back { --paper: #2c2e35; --shine: rgba(255, 255, 255, 0.16); }
+.page-back::before {
+  content: ''; position: absolute; inset: 0; opacity: 0.09;
+  background:
+    repeating-linear-gradient(90deg, var(--accent) 0 1px, transparent 1px 34px),
+    repeating-linear-gradient(180deg, var(--accent) 0 1px, transparent 1px 34px);
 }
-@keyframes sheet-tear {
-  from { clip-path: polygon(0.0% 0px, 3.571% 0px, 7.143% 0px, 10.714% 0px, 14.286% 0px, 17.857% 0px, 21.429% 0px, 25.0% 0px, 28.571% 0px, 32.143% 0px, 35.714% 0px, 39.286% 0px, 42.857% 0px, 46.429% 0px, 50.0% 0px, 53.571% 0px, 57.143% 0px, 60.714% 0px, 64.286% 0px, 67.857% 0px, 71.429% 0px, 75.0% 0px, 78.571% 0px, 82.143% 0px, 85.714% 0px, 89.286% 0px, 92.857% 0px, 96.429% 0px, 100.0% 0px, 100% 100%, 0% 100%); }
-  to { clip-path: polygon(0.0% 0px, 3.571% 7px, 7.143% 0px, 10.714% 7px, 14.286% 0px, 17.857% 7px, 21.429% 0px, 25.0% 7px, 28.571% 0px, 32.143% 7px, 35.714% 0px, 39.286% 7px, 42.857% 0px, 46.429% 7px, 50.0% 0px, 53.571% 7px, 57.143% 0px, 60.714% 7px, 64.286% 0px, 67.857% 7px, 71.429% 0px, 75.0% 7px, 78.571% 0px, 82.143% 7px, 85.714% 0px, 89.286% 7px, 92.857% 0px, 96.429% 7px, 100.0% 0px, 100% 100%, 0% 100%); }
+.page-shade { border-radius: inherit; background: rgba(12, 16, 26, 0.045); }
+.page-under { overflow: hidden; border-radius: inherit; }
+/* Light on the bend: long strips along the fold, moved together with it */
+.page-bend, .page-gap { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.page-bend {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--shine) 10%, transparent) 22%, var(--shine) 52%, rgba(120, 112, 98, 0.12) 74%, rgba(30, 28, 34, 0.42));
 }
-@keyframes sheet-away {
-  /* First the sheet peels off the pad (slow), then it flies away to the side (faster and faster) */
-  0% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.5, 1); }
-  22% { transform: translateY(-10px) rotateX(10deg) rotateZ(-3deg); opacity: 1; animation-timing-function: cubic-bezier(0.4, 0, 0.75, 0.75); }
-  88% { opacity: 1; }
-  100% { transform: translate(140%, 34%) rotateY(-30deg) rotateZ(30deg); opacity: 0; }
-}
+.page-gap { background: linear-gradient(90deg, transparent, rgba(12, 16, 26, 0.3)); }
 @keyframes backdrop-clear { to { background-color: transparent; } }
 
 
