@@ -1313,20 +1313,22 @@ body { background-color: var(--status-bar); }
 .welcome-backdrop.leaving { animation: backdrop-clear 0.6s var(--ease) both; pointer-events: none; }
 .welcome-backdrop.leaving .welcome { animation: none; overflow: hidden; }
 /* The turned part lies over the page like its back: paper with the lines of the drawing showing through */
-.page-turn { position: absolute; z-index: 2; pointer-events: none; }
-.page-turn > * { position: absolute; inset: 0; will-change: transform, clip-path; }
-.page-back { --paper: color-mix(in srgb, var(--surface) 90%, #8a7f6a); --shine: rgba(255, 255, 255, 0.5); overflow: hidden; border-radius: inherit; background: var(--paper); }
+.page-ahead, .page-still { display: contents; }
+.leaving > .page-ahead { position: absolute; left: 0; top: 0; overflow: hidden; }
+.leaving .page-still, .page-back { position: absolute; left: 0; top: 0; }
+.leaving > .page-ahead, .leaving .page-still, .page-back, .page-strip { transform-origin: 0 0; will-change: transform; }
+.page-back { --paper: color-mix(in srgb, var(--surface) 90%, #8a7f6a); --shine: rgba(255, 255, 255, 0.5); z-index: 1; background: var(--paper); box-shadow: 0 0 34px rgba(12, 16, 26, 0.4); }
 :root[data-theme='dark'] .page-back { --paper: #2c2e35; --shine: rgba(255, 255, 255, 0.16); }
-.page-back::before {
+.page-paper { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.page-paper::before {
   content: ''; position: absolute; inset: 0; opacity: 0.09;
   background:
     repeating-linear-gradient(90deg, var(--accent) 0 1px, transparent 1px 34px),
     repeating-linear-gradient(180deg, var(--accent) 0 1px, transparent 1px 34px);
 }
-.page-shade { border-radius: inherit; background: rgba(12, 16, 26, 0.045); }
-.page-under { overflow: hidden; border-radius: inherit; }
-/* Light on the bend: long strips along the fold, moved together with it */
-.page-bend, .page-gap { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.page-under { position: absolute; overflow: hidden; }
+/* Light on the bend and shadow behind it: long strips along the fold, moved together with it */
+.page-strip { position: absolute; left: 0; top: 0; }
 .page-bend {
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--shine) 10%, transparent) 22%, var(--shine) 52%, rgba(120, 112, 98, 0.12) 74%, rgba(30, 28, 34, 0.42));
 }

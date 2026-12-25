@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createEmptyProject } from '../model/factory';
 import { createSampleProject } from '../model/sampleProject';
 import { BACKDROP_MS, GUIDE_LINES, HOUSE_SKETCH, PLAN_SKETCH, shapeLength, shapePath } from '../ui/sketchBackdrop';
@@ -9,7 +9,7 @@ import { GLYPHS, WORDMARK_MS, WORDMARK_TIMING, wordmarkLayout } from '../ui/sket
 import { SketchWordmark } from '../ui/SketchWordmark';
 import { WelcomeDialog } from '../ui/WelcomeDialog';
 import { WELCOME_EXIT_MS } from '../ui/motion';
-import { alongTurn, mirrorAtFold, sideOfFold, turnLength } from '../ui/pageTurn';
+import { alongTurn, frameAtFold, frameReach, inFrame, turnLength, turnPage } from '../ui/pageTurn';
 
 const numbers = (d: string) => (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
 
@@ -195,36 +195,69 @@ describe('leaving the welcome screen like a sheet torn off a notepad', () => {
     }
   });
 
-  it('turns like a page: first it lies there, in the end it has left the screen', () => {
-    // A card in the middle of a PC window, and a phone
-    for (const page of [{ width: 520, height: 680, right: 380, above: 60 }, { width: 430, height: 932, right: 0, above: 0 }]) {
-      const end = turnLength(page);
+  type Matrix = [number, number, number, number, number, number];
+  const times = (m: Matrix, n: Matrix): Matrix => [
+    m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+  ];
+  /** What a list of CSS transform functions does to a point. */
+  const matrix = (css: string): Matrix =>
+    [...css.matchAll(/(\w+)\(([^)]*)\)/g)].reduce<Matrix>((all, [, name, values]) => {
+      const [a, b] = numbers(values!) as [number, number];
+      if (name === 'translate') return times(all, [1, 0, 0, 1, a, b]);
+      if (name === 'scale') return times(all, [a, 0, 0, b, 0, 0]);
+      expect(name).toBe('rotate');
+      return times(all, [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0]);
+    }, [1, 0, 0, 1, 0, 0]);
+  const at = (m: Matrix, x: number, y: number) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]] as const;
+  // A card in the middle of a PC window, and a phone
+  const pages = [{ left: 380, top: 60, width: 520, height: 680 }, { left: 0, top: 0, width: 430, height: 932 }];
+
+  it('turns like a page: what still lies stays in place, the fold goes from the lower left to the upper right', () => {
+    for (const page of pages) {
+      const end = turnLength(page), reach = frameReach(page);
       const corners = [[0, 0], [page.width, 0], [page.width, page.height], [0, page.height]] as const;
-      const inside = (path: string, x: number, y: number) => {
-        const points = [...path.matchAll(/(-?[\d.]+)px (-?[\d.]+)px/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
-        const sides = points.map(([ax, ay], i) => {
-          const [bx, by] = points[(i + 1) % points.length]!;
-          return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-        });
-        return sides.every((side) => side >= -1) || sides.every((side) => side <= 1);
-      };
-      expect(corners.every(([x, y]) => inside(sideOfFold(page, 0, true), x, y))).toBe(true);
-      expect(corners.some(([x, y]) => inside(sideOfFold(page, end + 1, true), x, y))).toBe(false);
-      // The lower left corner goes first, the upper right one last
-      const half = sideOfFold(page, alongTurn(page, page.width / 2, page.height / 2), true);
-      expect([inside(half, 0, page.height), inside(half, page.width, 0)]).toEqual([false, true]);
-      // The back of the page mirrors every corner to the other side of the fold: at the end beyond the window
-      const values = mirrorAtFold(end).match(/-?[\d.]+/g)!.map(Number);
-      const [tx, ty, a, b, c, d] = values as [number, number, number, number, number, number];
-      for (const [x, y] of corners) {
-        const [dx, dy] = [x, y - page.height];
-        const at = [tx + a * dx + c * dy, page.height + ty + b * dx + d * dy] as const;
-        expect(at[0] >= page.width + page.right - 1 || at[1] <= -page.above + 1).toBe(true);
+      const visible = (way: number, x: number, y: number) => at(matrix(inFrame(page, way, false)), x, y)[0] >= -0.05;
+      for (const way of [0, end / 3, end / 2, end]) {
+        const frame = matrix(frameAtFold(page, way));
+        for (const [x, y] of corners) {
+          const [sx, sy] = at(times(frame, matrix(inFrame(page, way, false))), x, y);
+          expect(Math.hypot(sx - page.left - x, sy - page.top - y)).toBeLessThan(0.05);
+          // The back mirrors every point to the other side of the fold, and the frame is large enough for both
+          const lying = at(matrix(inFrame(page, way, false)), x, y), back = at(matrix(inFrame(page, way, true)), x, y);
+          expect(back[0]).toBeCloseTo(-lying[0], 1);
+          expect(back[1]).toBeCloseTo(lying[1], 1);
+          expect(Math.abs(lying[0])).toBeLessThan(reach);
+          expect(lying[1] > 0 && lying[1] < 2 * reach).toBe(true);
+        }
       }
+      expect(corners.every(([x, y]) => visible(0, x, y))).toBe(true);
+      expect(corners.some(([x, y]) => visible(end + 1, x, y))).toBe(false);
+      const half = alongTurn(page, page.width / 2, page.height / 2);
+      expect([visible(half, 0, page.height), visible(half, page.width, 0)]).toEqual([false, true]);
     }
     // Long enough to see, short enough not to hold anybody up
     expect(WELCOME_EXIT_MS).toBeGreaterThanOrEqual(500);
     expect(WELCOME_EXIT_MS).toBeLessThanOrEqual(1100);
+  });
+
+  it('moves nothing but transform and opacity: a moving clip-path made the page vanish for some frames', () => {
+    const moved: Keyframe[] = [];
+    const element = (parent: object | null, width: number): Record<string, unknown> => ({
+      parentElement: parent, style: { cssText: '' }, offsetLeft: 380, offsetTop: 60, offsetWidth: width, offsetHeight: 680,
+      clientWidth: width, clientHeight: 800, prepend: () => undefined, remove: () => undefined,
+      animate: (frames: Keyframe[]) => { moved.push(...frames); return { cancel: () => undefined }; },
+    });
+    vi.stubGlobal('document', { createElement: () => element(null, 0) });
+    vi.stubGlobal('getComputedStyle', () => ({ borderRadius: '20px' }));
+    try {
+      const page = element(element(element(element(null, 1280), 0), 0), 520);
+      turnPage(page as unknown as HTMLElement)();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(moved.length).toBeGreaterThan(8);
+    for (const frame of moved) expect(Object.keys(frame).filter((key) => !['transform', 'opacity', 'offset'].includes(key))).toEqual([]);
   });
 
   it('marks the screen as leaving, so taps already reach the app underneath', () => {

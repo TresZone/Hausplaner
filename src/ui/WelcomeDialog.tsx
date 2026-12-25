@@ -77,9 +77,8 @@ export function WelcomeDialog({
     return () => window.removeEventListener('keydown', onKey);
   }, [naming, resume, leaving, onContinue, onDismiss]);
 
-  const stage = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  usePageTurn(stage, page, leaving);
+  usePageTurn(page, leaving);
 
   const open = async () => {
     setOpening(true);
@@ -96,129 +95,134 @@ export function WelcomeDialog({
   };
 
   return (
-    <div className={`dialog-backdrop welcome-backdrop${leaving ? ' leaving' : ''}`} inert={leaving} ref={stage}>
-      <div
-        ref={page}
-        className={`welcome${resume ? ' resume' : ''}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="welcome-title"
-        aria-describedby="welcome-text"
-      >
-        <SketchBackdrop />
-        <div className="welcome-hero">
-          <span className="welcome-logo" aria-hidden="true">
-            <Icon name="sample" size={resume ? 40 : 52} />
-          </span>
-          <SketchWordmark />
-          <h1 id="welcome-title">{resume ? 'Willkommen zurück' : 'Willkommen!'}</h1>
-          <p id="welcome-text">
-            {resume
-              ? 'Mach mit deinem Haus weiter, fang ein neues an oder öffne eine Datei.'
-              : 'Zeichne deinen Grundriss, richte die Räume ein und lauf in 3D durch dein Haus – am PC, Tablet und Handy.'}
-          </p>
-          {!resume && (
-            <ul className="welcome-features" aria-label="Das kannst du hier tun">
-              <Feature icon="wall" label="Grundriss zeichnen" />
-              <Feature icon="sofa" label="Einrichten" />
-              <Feature icon="walk" label="In 3D begehen" />
-            </ul>
-          )}
-        </div>
-
-        {naming ? (
-          <form className="welcome-name" onSubmit={submitName}>
-            <label htmlFor="welcome-house-name">Wie soll dein Haus heißen?</label>
-            <input
-              id="welcome-house-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder={`z. B. ${DEFAULT_HOUSE_NAME}`}
-              maxLength={60}
-              autoFocus={focusName}
-              enterKeyHint="go"
-            />
-            <p>Den Namen kannst du später im Panel ändern, wenn nichts ausgewählt ist.</p>
-            <fieldset className="welcome-mode">
-              <legend>Wie möchtest du planen?</legend>
-              {(['offline', 'online'] as const).map((option) => (
-                <label key={option} className={`welcome-mode-option${mode === option ? ' active' : ''}`}>
-                  <input type="radio" name="welcome-mode" value={option} checked={mode === option} onChange={() => setMode(option)} />
-                  <span className="welcome-mode-icon" aria-hidden="true">
-                    <Icon name={option === 'online' ? 'globe' : 'shield'} size={22} />
-                  </span>
-                  <span className="welcome-mode-text">
-                    <strong>{MODE_TEXTS[option].title}</strong>
-                    <span>{MODE_TEXTS[option].text}</span>
-                  </span>
-                </label>
-              ))}
-              {mode === 'online' && (
-                <p className="welcome-mode-note">
-                  Gesendet wird nur, wonach du suchst: die Adresse an die Adresssuche von OpenStreetMap, Flurstücksangaben an das Land
-                  Hessen. Danach führt dich die App Schritt für Schritt: Grundstück, Geländehöhen, Luftbild. Umstellen kannst du das später
-                  im Menü.
-                </p>
+    <div className={`dialog-backdrop welcome-backdrop${leaving ? ' leaving' : ''}`} inert={leaving}>
+      {/* The two frames of the page turn (pageTurn.ts); no boxes of their own before */}
+      <div className="page-ahead">
+        <div className="page-still">
+          <div
+            ref={page}
+            className={`welcome${resume ? ' resume' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="welcome-title"
+            aria-describedby="welcome-text"
+          >
+            <SketchBackdrop />
+            <div className="welcome-hero">
+              <span className="welcome-logo" aria-hidden="true">
+                <Icon name="sample" size={resume ? 40 : 52} />
+              </span>
+              <SketchWordmark />
+              <h1 id="welcome-title">{resume ? 'Willkommen zurück' : 'Willkommen!'}</h1>
+              <p id="welcome-text">
+                {resume
+                  ? 'Mach mit deinem Haus weiter, fang ein neues an oder öffne eine Datei.'
+                  : 'Zeichne deinen Grundriss, richte die Räume ein und lauf in 3D durch dein Haus – am PC, Tablet und Handy.'}
+              </p>
+              {!resume && (
+                <ul className="welcome-features" aria-label="Das kannst du hier tun">
+                  <Feature icon="wall" label="Grundriss zeichnen" />
+                  <Feature icon="sofa" label="Einrichten" />
+                  <Feature icon="walk" label="In 3D begehen" />
+                </ul>
               )}
-            </fieldset>
-            <div className="welcome-name-actions">
-              <button type="button" onClick={() => setNaming(false)}>
-                <Icon name="chevronLeft" size={18} />
-                Zurück
-              </button>
-              <button type="submit" className="primary">
-                Los geht's
-                <Icon name="chevronRight" size={18} />
-              </button>
             </div>
-          </form>
-        ) : (
-          <div className="welcome-choices">
-            {resume ? (
-              <Choice
-                primary
-                preview={<PlanPreview project={project} />}
-                title={`Weitermachen mit „${project.name}“`}
-                text={planSummary(project)}
-                onClick={onContinue}
-                autoFocus
-              />
-            ) : (
-              <Choice
-                primary
-                icon="sparkle"
-                title="Tutorial starten"
-                text="Eine kurze Tour zeigt dir Schritt für Schritt alles Wichtige (ca. 5 Minuten)."
-                onClick={onTutorial}
-                autoFocus
-              />
-            )}
-            <Choice
-              icon="pencil"
-              title="Neue Zeichnung"
-              text={
-                resume
-                  ? 'Ein neues Haus mit leerem Plan – offline oder online mit Grundstückssuche. Der bisherige bleibt wiederherstellbar.'
-                  : 'Leerer Plan – offline wie gewohnt oder online mit deinem echten Grundstück (Hessen).'
-              }
-              onClick={() => setNaming(true)}
-            />
-            <Choice
-              icon="open"
-              title={opening ? 'Datei wird geöffnet …' : 'Datei laden'}
-              text="Einen gespeicherten Plan (.hausplan.json) öffnen."
-              onClick={() => void open()}
-            />
-          </div>
-        )}
 
-        {resume && !naming && (
-          <button className="welcome-tutorial-link" onClick={onTutorial}>
-            <Icon name="sparkle" size={18} />
-            Tutorial starten
-          </button>
-        )}
-        {update}
+            {naming ? (
+              <form className="welcome-name" onSubmit={submitName}>
+                <label htmlFor="welcome-house-name">Wie soll dein Haus heißen?</label>
+                <input
+                  id="welcome-house-name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder={`z. B. ${DEFAULT_HOUSE_NAME}`}
+                  maxLength={60}
+                  autoFocus={focusName}
+                  enterKeyHint="go"
+                />
+                <p>Den Namen kannst du später im Panel ändern, wenn nichts ausgewählt ist.</p>
+                <fieldset className="welcome-mode">
+                  <legend>Wie möchtest du planen?</legend>
+                  {(['offline', 'online'] as const).map((option) => (
+                    <label key={option} className={`welcome-mode-option${mode === option ? ' active' : ''}`}>
+                      <input type="radio" name="welcome-mode" value={option} checked={mode === option} onChange={() => setMode(option)} />
+                      <span className="welcome-mode-icon" aria-hidden="true">
+                        <Icon name={option === 'online' ? 'globe' : 'shield'} size={22} />
+                      </span>
+                      <span className="welcome-mode-text">
+                        <strong>{MODE_TEXTS[option].title}</strong>
+                        <span>{MODE_TEXTS[option].text}</span>
+                      </span>
+                    </label>
+                  ))}
+                  {mode === 'online' && (
+                    <p className="welcome-mode-note">
+                      Gesendet wird nur, wonach du suchst: die Adresse an die Adresssuche von OpenStreetMap, Flurstücksangaben an das Land
+                      Hessen. Danach führt dich die App Schritt für Schritt: Grundstück, Geländehöhen, Luftbild. Umstellen kannst du das später
+                      im Menü.
+                    </p>
+                  )}
+                </fieldset>
+                <div className="welcome-name-actions">
+                  <button type="button" onClick={() => setNaming(false)}>
+                    <Icon name="chevronLeft" size={18} />
+                    Zurück
+                  </button>
+                  <button type="submit" className="primary">
+                    Los geht's
+                    <Icon name="chevronRight" size={18} />
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="welcome-choices">
+                {resume ? (
+                  <Choice
+                    primary
+                    preview={<PlanPreview project={project} />}
+                    title={`Weitermachen mit „${project.name}“`}
+                    text={planSummary(project)}
+                    onClick={onContinue}
+                    autoFocus
+                  />
+                ) : (
+                  <Choice
+                    primary
+                    icon="sparkle"
+                    title="Tutorial starten"
+                    text="Eine kurze Tour zeigt dir Schritt für Schritt alles Wichtige (ca. 5 Minuten)."
+                    onClick={onTutorial}
+                    autoFocus
+                  />
+                )}
+                <Choice
+                  icon="pencil"
+                  title="Neue Zeichnung"
+                  text={
+                    resume
+                      ? 'Ein neues Haus mit leerem Plan – offline oder online mit Grundstückssuche. Der bisherige bleibt wiederherstellbar.'
+                      : 'Leerer Plan – offline wie gewohnt oder online mit deinem echten Grundstück (Hessen).'
+                  }
+                  onClick={() => setNaming(true)}
+                />
+                <Choice
+                  icon="open"
+                  title={opening ? 'Datei wird geöffnet …' : 'Datei laden'}
+                  text="Einen gespeicherten Plan (.hausplan.json) öffnen."
+                  onClick={() => void open()}
+                />
+              </div>
+            )}
+
+            {resume && !naming && (
+              <button className="welcome-tutorial-link" onClick={onTutorial}>
+                <Icon name="sparkle" size={18} />
+                Tutorial starten
+              </button>
+            )}
+            {update}
+          </div>
+        </div>
       </div>
     </div>
   );
