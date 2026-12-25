@@ -15,12 +15,12 @@ const makeCamera = () => {
 /** Stands in for the graphics chip: notes what was drawn where and with which values. */
 function makeRenderer() {
   let target: THREE.WebGLRenderTarget | null = null;
-  const passes: { into: THREE.WebGLRenderTarget | null; before: THREE.Texture; known: number; toBefore: THREE.Matrix4 }[] = [];
+  const passes: { into: THREE.WebGLRenderTarget | null; before: THREE.Texture; known: number; rested: boolean; toBefore: THREE.Matrix4 }[] = [];
   const renderer = {
     setRenderTarget: (next: THREE.WebGLRenderTarget | null) => void (target = next),
     render: (mesh: THREE.Mesh) => {
       const { uniforms } = mesh.material as THREE.ShaderMaterial;
-      passes.push({ into: target, before: uniforms['before']!.value, known: uniforms['known']!.value, toBefore: uniforms['toBefore']!.value.clone() });
+      passes.push({ into: target, before: uniforms['before']!.value, known: uniforms['known']!.value, rested: uniforms['rested']!.value, toBefore: uniforms['toBefore']!.value.clone() });
     },
   };
   return { renderer: renderer as unknown as THREE.WebGLRenderer, passes };
@@ -55,7 +55,7 @@ describe('sharp pictures in motion', () => {
 
   it('goes on from the sharp picture at rest and finds every point of the house again', () => {
     const { renderer, passes } = makeRenderer(), camera = makeCamera();
-    const temporal = new TemporalPicture(), small = new THREE.WebGLRenderTarget(60, 120), rest = new THREE.Texture();
+    const temporal = new TemporalPicture(), small = new THREE.WebGLRenderTarget(60, 120), rest = new THREE.WebGLRenderTarget(100, 200, { depthTexture: new THREE.DepthTexture(100, 200) });
     temporal.setSize(100, 200);
     const point = new THREE.Vector3(0.2, 0.9, 0.3), atRest = point.clone().project(camera);
     temporal.begin(rest, camera);
@@ -63,12 +63,14 @@ describe('sharp pictures in motion', () => {
     camera.rotateY(0.02);
     camera.updateMatrixWorld(true);
     const first = temporal.render(renderer, camera, small, () => undefined);
-    expect([passes[0]!.before === rest, passes[0]!.known, first.width]).toEqual([true, 1, 100]);
+    expect([passes[0]!.before === rest.texture, passes[0]!.known, first.width]).toEqual([true, 1, 100]);
     const found = point.clone().project(camera).applyMatrix4(passes[0]!.toBefore);
     expect([found.x, found.y]).toEqual([expect.closeTo(atRest.x, 5), expect.closeTo(atRest.y, 5)]);
     // Then each picture goes on from the one before, never reading what it writes
     const second = temporal.render(renderer, camera, small, () => undefined);
     expect([passes[1]!.before === first.texture, second === first]).toEqual([true, false]);
+    // Distances: from the depth of the picture at rest, then from the ones put together
+    expect(passes.map((pass) => pass.rested)).toEqual([true, false]);
     // Turning the phone starts anew
     temporal.setSize(200, 100);
     temporal.render(renderer, camera, small, () => undefined);

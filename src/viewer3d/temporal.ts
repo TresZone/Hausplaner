@@ -4,8 +4,9 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 /**
  * Sharp pictures in motion for few pixels: every picture is drawn small and shifted by a fraction of a pixel, and
  * put together with the ones before in the full size. The house stands still, so the depth tells where each point
- * was in the last picture. What did not exist there (behind an edge, a moving door, a reflection) is recognised by
- * colours that do not occur around it now, and taken from the new picture alone.
+ * was in the last picture. What did not exist there (behind an edge, a moving door) is recognised by its distance,
+ * and by colours that do not occur around it now, and taken from the new picture alone. The same surface may keep
+ * colours that the new picture has missed: thin strokes, like the digits on an oven, fall between its few pixels.
  */
 
 /** Halton sequence: evenly spread positions within a pixel. */
@@ -43,7 +44,9 @@ export function withShift(camera: THREE.PerspectiveCamera, x: number, y: number,
 
 const together = /* glsl */ `
 uniform sampler2D now, before;
-uniform highp sampler2D depthMap;
+uniform highp sampler2D depthMap, depthBefore;
+uniform vec2 clipRange;
+uniform bool rested;
 uniform mat4 toBefore;
 uniform vec2 small, large, shift;
 uniform float known;
@@ -56,12 +59,21 @@ vec3 colour(ivec2 p) {
   vec3 c = texelFetch(now, clamp(p, ivec2(0), ivec2(small) - 1), 0).rgb;
   return all(lessThanEqual(abs(c), vec3(65504.))) ? even(max(c, vec3(0.))) : vec3(0.);
 }
+float distanceOf(float depth) { return clipRange.x * clipRange.y / (clipRange.y - depth * (clipRange.y - clipRange.x)); }
 float depthAt(ivec2 p) { return texelFetch(depthMap, clamp(p, ivec2(0), ivec2(small) - 1), 0).r; }
 vec3 toYCoCg(vec3 c) { return vec3(dot(c, vec3(.25, .5, .25)), dot(c, vec3(.5, 0., -.5)), dot(c, vec3(-.25, .5, -.25))); }
 vec3 toRgb(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
 
-// Catmull-Rom in five taps: a soft filter would blur a little more with every picture
-vec3 past(vec2 uv) {
+// Colour and distance of one pixel of the last picture
+vec4 pastAt(ivec2 p) {
+  p = clamp(p, ivec2(0), ivec2(large) - 1);
+  vec4 c = texelFetch(before, p, 0);
+  return vec4(even(c.rgb), rested ? distanceOf(texelFetch(depthBefore, p, 0).r) : c.a);
+}
+
+// Catmull-Rom in five taps: a soft filter would blur a little more with every picture. "was": nearest and farthest
+// distance there
+vec3 past(vec2 uv, out vec2 was) {
   vec2 at = uv * large, centre = floor(at - .5) + .5, f = at - centre;
   vec2 w0 = f * (-.5 + f * (1. - .5 * f));
   vec2 w1 = 1. + f * f * (-2.5 + 1.5 * f);
@@ -74,7 +86,12 @@ vec3 past(vec2 uv) {
   sum += vec4(even(texture2D(before, vec2(p0.x, p12.y)).rgb), 1.) * w0.x * w12.y;
   sum += vec4(even(texture2D(before, vec2(p3.x, p12.y)).rgb), 1.) * w3.x * w12.y;
   sum += vec4(even(texture2D(before, vec2(p12.x, p3.y)).rgb), 1.) * w12.x * w3.y;
-  return max(sum.rgb / sum.a, vec3(0.));
+  // Within the four colours around the point, or what it sharpens would grow from picture to picture
+  ivec2 corner = ivec2(centre - .5);
+  vec4 a = pastAt(corner), b = pastAt(corner + ivec2(1, 0)), c = pastAt(corner + ivec2(0, 1)), d = pastAt(corner + 1);
+  vec4 low = min(min(a, b), min(c, d)), high = max(max(a, b), max(c, d));
+  was = vec2(low.a, high.a);
+  return clamp(sum.rgb / sum.a, low.rgb, high.rgb);
 }
 
 void main() {
@@ -83,7 +100,7 @@ void main() {
   vec2 scale = large / small;
   // The nine pixels around: the new colour here, and which colours occur at all
   vec3 sum = vec3(0.), mean = vec3(0.), square = vec3(0.), low = vec3(1e9), high = vec3(-1e9);
-  float weights = 0., nearest = 0.;
+  float weights = 0., nearest = 0., farthest = 0.;
   vec2 front = vec2(1.);
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     ivec2 p = base + ivec2(x, y);
@@ -96,6 +113,7 @@ void main() {
     mean += c; square += c * c;
     low = min(low, c); high = max(high, c);
     float z = depthAt(p);
+    farthest = max(farthest, z);
     front = z < front.x ? vec2(z, front.x) : vec2(front.x, min(front.y, z));
   }
   vec3 fresh = sum / weights;
@@ -109,7 +127,8 @@ void main() {
   vec2 uv = there.xy / there.w * .5 + .5;
   float seen = known * step(0., there.w) * step(0., min(uv.x, uv.y)) * step(max(uv.x, uv.y), 1.);
 
-  vec3 old = toYCoCg(past(uv));
+  vec2 was;
+  vec3 old = toYCoCg(past(uv, was));
   vec3 reach = SPREAD * spread + .004;
   vec3 floorOf = max(low - .002, mean - reach), top = min(high + .002, mean + reach);
   // Towards the middle of the colours around, not just cut off: keeps the hue
@@ -117,15 +136,23 @@ void main() {
   vec3 off = (old - middle) / half_;
   float out_ = max(abs(off.x), max(abs(off.y), abs(off.z)));
   vec3 kept = out_ > 1. ? middle + (old - middle) / out_ : old;
+  // The same surface as before, by its distance to the eye. Beside an edge the colours are mixed with those in front
+  // and would smear, so these points are marked with distance 0: neither they nor the next picture rely on them
+  float own = distanceOf(depth), expected = there.w * own;
+  float flat_ = 1. - smoothstep(.012, .03, distanceOf(farthest) / own - 1.);
+  float same = 1. - smoothstep(.012, .03, max(was.y - expected, expected - was.x) / expected);
+  kept = mix(kept, old, TRUST * flat_ * same);
 
   float share = mix(LEAST, MOST, nearest);
-  gl_FragColor = vec4(uneven(clamp(toRgb(mix(fresh, kept, seen * (1. - share))), 0., .9999)), 1.);
+  gl_FragColor = vec4(uneven(clamp(toRgb(mix(fresh, kept, seen * (1. - share))), 0., .9999)), flat_ > .5 ? own : 0.);
 }`;
 
 /** A finished picture in full size and where the camera was. */
 interface Picture {
   readonly texture: THREE.Texture;
   readonly view: THREE.Matrix4;
+  /** Depth of a picture drawn directly; one put together has the distances in its alpha channel. */
+  readonly depth?: THREE.Texture | null;
 }
 
 export class TemporalPicture {
@@ -141,6 +168,9 @@ export class TemporalPicture {
     now: { value: null as THREE.Texture | null },
     before: { value: null as THREE.Texture | null },
     depthMap: { value: null as THREE.Texture | null },
+    depthBefore: { value: null as THREE.Texture | null },
+    clipRange: { value: new THREE.Vector2() },
+    rested: { value: false },
     toBefore: { value: new THREE.Matrix4() },
     small: { value: new THREE.Vector2() },
     large: { value: new THREE.Vector2() },
@@ -152,7 +182,7 @@ export class TemporalPicture {
       uniforms: this.uniforms,
       // How sharp the new colours are read, how far old ones may be off, and the share of the new picture where no
       // pixel of it lies close (least) or right at the point (most)
-      defines: { SHARP: '4.', SPREAD: '2.', LEAST: '.04', MOST: '.2' },
+      defines: { SHARP: '4.', SPREAD: '2.', LEAST: '.04', MOST: '.2', TRUST: '.9' },
       depthTest: false,
       depthWrite: false,
       blending: THREE.NoBlending,
@@ -173,8 +203,8 @@ export class TemporalPicture {
   }
 
   /** Another finished picture of the same size, seen from `camera` as it stands: the next one continues it. */
-  begin(texture: THREE.Texture, camera: THREE.PerspectiveCamera): void {
-    this.last = { texture, view: new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse) };
+  begin(picture: THREE.WebGLRenderTarget, camera: THREE.PerspectiveCamera): void {
+    this.last = { texture: picture.texture, depth: picture.depthTexture, view: new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse) };
   }
 
   /** Draws the scene small into `small` with `draw` and returns the full-size picture. */
@@ -188,6 +218,9 @@ export class TemporalPicture {
     uniforms.depthMap.value = small.depthTexture;
     uniforms.before.value = this.last?.texture ?? small.texture;
     uniforms.known.value = this.last ? 1 : 0;
+    uniforms.rested.value = !!this.last?.depth;
+    uniforms.depthBefore.value = this.last?.depth ?? small.depthTexture;
+    uniforms.clipRange.value.set(camera.near, camera.far);
     if (this.last) uniforms.toBefore.value.copy(this.view).invert().premultiply(this.last.view);
     uniforms.small.value.set(small.width, small.height);
     uniforms.large.value.set(into.width, into.height);

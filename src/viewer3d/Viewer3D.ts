@@ -2521,7 +2521,9 @@ export class Viewer3D {
       }
     }
     this.viewDirty = false;
-    this.draw();
+    const { post } = this;
+    if (this.loading && this.mobileVisit && post instanceof MobilePost) this.draw(() => (post.prepare(), post.render()));
+    else this.draw();
     this.updateBusy();
     if (this.loading) {
       const gl = this.renderer.getContext();

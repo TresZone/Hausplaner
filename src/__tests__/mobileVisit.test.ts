@@ -117,7 +117,7 @@ describe('Mobile frame budget', () => {
     expect(run(54, 16)).toBe('limited');
     expect(run(54, 16)).toBe('moving');
   });
-  it('sharpens the picture in motion step by step while the phone keeps up, and remembers what was too much', () => {
+  it('keeps to the picture that runs smoothly instead of trying a larger one again and again', () => {
     const frames = new MobileFrames(), camera = new THREE.PerspectiveCamera();
     let time = 0;
     const run = (count: number, ms: number) => {
@@ -127,31 +127,22 @@ describe('Mobile frame budget', () => {
       }
       return frames.phase;
     };
-    const seconds = (phase: string, ms: number) => {
-      let count = 0;
-      while (frames.phase !== phase && count < 10000) run(++count && 1, ms);
-      return (count * ms) / 1000;
-    };
+    // However long it runs well, nothing changes, and single lost pictures are no reason either
+    const phases = new Set<string>();
     run(2, 17);
-    expect(frames.phase).toBe('moving');
-    expect(seconds('fine', 17)).toBeLessThan(0.7);
-    // Kept while standing: the next step starts with it
-    frames.update(camera, (time += 1000), false);
-    expect(frames.phase).toBe('still');
-    expect(run(2, 17)).toBe('fine');
-    // Single lost pictures are no reason to change anything, several in a row are
-    for (let i = 0; i < 10; i++) run(1, 33), run(20, 17);
-    expect(frames.phase).toBe('fine');
-    expect(run(5, 33)).toBe('moving');
-    // Too much once more: the next try takes longer each time
-    const first = seconds('fine', 17);
-    run(5, 33);
-    expect(seconds('fine', 17)).toBeGreaterThan(1.5 * first);
-    // A phone that cannot do more than 30 pictures a second never leaves the base
-    frames.reset();
-    run(600, 33);
-    expect(frames.phase).toBe('moving');
-    expect(mobileRatio('medium', 'fine', 3, 390, 780)).toBeGreaterThan(mobileRatio('medium', 'moving', 3, 390, 780));
+    for (let i = 0; i < 100; i++) phases.add(run(1, 33)), phases.add(run(20, 17));
+    expect([...phases]).toEqual(['moving']);
+    // Every other picture lost for a while is what one feels as stutter
+    expect(run(9, 33)).toBe('limited');
+    const pictures = () => {
+      let count = 0;
+      while (frames.phase !== 'moving' && count < 10000) run(++count && 1, 17);
+      return count;
+    };
+    const first = pictures();
+    // Too much once more: the next try takes twice as long
+    run(12, 33);
+    expect(pictures()).toBe(2 * first);
   });
   it('never builds the house anew during a walk: the simpler one waits until the view rests afterwards', () => {
     const { trackFrameTime, applyPendingQuality } = Viewer3D.prototype as unknown as Record<string, (this: unknown) => void>;
@@ -251,10 +242,11 @@ describe('Antialiasing on mobile', () => {
     post.setSize(430, 818, mobileRatio(level, 'still', 3, 430, 818));
     const still = post.sourceSize;
     expect(still.samples).toBe(profile.antialiasSamples);
-    expect(still.resolveDepthBuffer).toBe(profile.ambientOcclusion);
+    // The first picture in motion needs the distances of the one at rest
+    expect(still.resolveDepthBuffer).toBe(true);
     // In motion the pictures are smaller, without coverage samples: put together they get smooth edges anyway
     let width = 0;
-    for (const phase of ['strained', 'limited', 'moving', 'fine'] as const) {
+    for (const phase of ['strained', 'limited', 'moving'] as const) {
       post.phase = phase;
       post.setSize(430, 818, mobileRatio(level, 'still', 3, 430, 818));
       expect(post.sourceSize).not.toBe(still);
@@ -266,6 +258,10 @@ describe('Antialiasing on mobile', () => {
     post.phase = 'still';
     expect(post.sourceSize).toBe(still);
     post.dispose();
+  });
+  it('never lets the distances kept in a picture put together reach the screen as transparency', () => {
+    const { output } = makePost([4, 2], [4, 2]) as unknown as { output: { material: THREE.ShaderMaterial } };
+    expect(output.material.fragmentShader).toContain('gl_FragColor = vec4(reconstruct(gl_FragColor.rgb,vUv),1.);');
   });
   it('only picks a sample count supported by both color and depth', () => {
     const post = makePost([4, 2], [2]);

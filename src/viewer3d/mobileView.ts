@@ -4,29 +4,31 @@ import type { QualityLevel } from './renderSettings';
 
 /**
  * How the picture is drawn, from the fewest pixels to the most: `moving` is where every motion begins. A phone
- * that keeps up gets more pixels (`fine`), one that does not goes down to `limited` and `strained`. In motion the
- * pictures are put together to the full size (temporal.ts), so all of these look alike. `still`: the view rests.
+ * that does not keep up goes down to `limited` and `strained`. In motion the pictures are put together to the full
+ * size (temporal.ts), so all of these look alike, and trying out more pixels would only lose pictures now and then.
+ * `still`: the view rests.
  */
-export type MobilePhase = 'strained' | 'limited' | 'moving' | 'fine' | 'still';
+export type MobilePhase = 'strained' | 'limited' | 'moving' | 'still';
 
 // CSS pixels and internal shading resolution are separate on a Retina display.
 // Limit landscape/tablet buffers as well as the ratio on portrait phones.
 const scale: Record<QualityLevel, Record<MobilePhase, number>> = {
-  low: { strained: 0.95, limited: 1.05, moving: 1.15, fine: 1.35, still: 1.75 },
-  medium: { strained: 1, limited: 1.1, moving: 1.25, fine: 1.45, still: 1.9 },
-  high: { strained: 1, limited: 1.15, moving: 1.35, fine: 1.6, still: 2 },
+  low: { strained: 0.95, limited: 1.05, moving: 1.15, still: 1.75 },
+  medium: { strained: 1, limited: 1.1, moving: 1.25, still: 1.9 },
+  high: { strained: 1, limited: 1.15, moving: 1.35, still: 2 },
 };
-const mostPixels = { strained: 400_000, limited: 540_000, moving: 720_000, fine: 1_000_000, still: 1_550_000 };
+const mostPixels = { strained: 400_000, limited: 540_000, moving: 720_000, still: 1_550_000 };
 export function mobileRatio(level: QualityLevel, phase: MobilePhase, dpr: number, width: number, height: number) {
   const area = Math.max(1, width * height);
   return Math.min(dpr || 1, scale[level][phase], Math.sqrt(mostPixels[phase] / area));
 }
 
-/** Steps up while the pictures keep coming. More than this would only cost battery and warm the phone. */
-const GAINS = ['moving', 'fine'] as const;
-/** Time between two pictures (ms) that is quick enough to try a better one, and too long to keep it (60 Hz: 17). */
-const QUICK_MS = 21;
-const LATE_MS = 25;
+/** Time between two pictures (ms) that is too long to feel smooth, and short enough to go up again (60 Hz: 17). */
+const LATE_MS = 27;
+const QUICK_MS = 24;
+/** Quick pictures before the next step up; doubles whenever that step turned out to be too much. */
+const PATIENCE = 54;
+const LONGEST_PATIENCE = 1728;
 /** Without motion for this long (ms) the view rests and gets its sharp picture. */
 const SETTLE_MS = 185;
 /**
@@ -34,10 +36,6 @@ const SETTLE_MS = 185;
  * would hesitate for it.
  */
 const SETTLE_FOLDING_MS = 700;
-/** Quick pictures before the next step up; doubles whenever that step turned out to be too much. */
-const PATIENCE = 30;
-const LONGEST_PATIENCE = 1920;
-
 // Use actual camera changes, including touch rotation, stairs, jumping and
 // orbit damping. Joystick state alone would miss most of these movements.
 export class MobileFrames {
@@ -49,12 +47,9 @@ export class MobileFrames {
   private fast = 0;
   private limited = false;
   private strained = false;
-  /** Index in GAINS; kept while standing, so the next step starts with the picture that worked. */
-  private gain = 0;
-  private quick = 0;
-  private late = 0;
   private patience = PATIENCE;
-  private sinceGain = Infinity;
+  /** Went up again before: a second time down means that was too much. */
+  private recovered = false;
   phase: MobilePhase = 'still';
 
   reset() {
@@ -62,10 +57,8 @@ export class MobileFrames {
     this.lastMotion = -Infinity;
     this.phase = 'still';
     this.slow = this.fast = 0;
-    this.limited = this.strained = false;
-    this.gain = this.quick = this.late = 0;
+    this.limited = this.strained = this.recovered = false;
     this.patience = PATIENCE;
-    this.sinceGain = Infinity;
   }
 
   /**
@@ -101,12 +94,9 @@ export class MobileFrames {
     this.started = true;
     if (moved) {
       const dt = now - this.lastMotion;
-      if (dt > 0 && dt < 220 && this.phase !== 'still') {
-        if (!this.limited) this.judgeGain(dt);
-        if (!this.gain) this.judgePressure(dt);
-      }
+      if (dt > 0 && dt < 220 && this.phase !== 'still') this.judgePressure(dt);
       this.lastMotion = now;
-      this.phase = this.strained ? 'strained' : this.limited ? 'limited' : GAINS[this.gain]!;
+      this.phase = this.strained ? 'strained' : this.limited ? 'limited' : 'moving';
       return true;
     }
     // Render a single sharp frame on settling. Continue input/physics updates
@@ -118,33 +108,22 @@ export class MobileFrames {
     return first || dirty;
   }
 
-  /** The browser never says how much the graphics chip has left: try the next step and take it back if pictures get lost. */
-  private judgeGain(dt: number) {
-    this.sinceGain++;
-    this.quick = dt < QUICK_MS ? this.quick + 1 : Math.max(0, this.quick - 10);
-    this.late = dt > LATE_MS ? this.late + (dt > 2 * LATE_MS ? 2 : 1) : Math.max(0, this.late - 0.2);
-    if (this.gain && this.late >= 5) {
-      if (this.sinceGain < this.patience) this.patience = Math.min(2 * this.patience, LONGEST_PATIENCE);
-      this.gain--;
-      this.quick = this.late = this.slow = 0;
-    } else if (this.gain < GAINS.length - 1 && this.quick >= this.patience) {
-      this.gain++;
-      this.quick = this.late = this.slow = this.sinceGain = 0;
-    }
-  }
-
   private judgePressure(dt: number) {
     // Hysteresis keeps the render target stable during brief stalls.
-    this.slow = dt > 36 ? this.slow + 1 : Math.max(0, this.slow - 1);
-    this.fast = dt < 24 ? this.fast + 1 : 0;
+    this.slow = dt > LATE_MS ? this.slow + 1 : Math.max(0, this.slow - 1);
+    this.fast = dt < QUICK_MS ? this.fast + 1 : 0;
     if (!this.limited && this.slow >= 9) {
       this.limited = true;
-      this.fast = this.quick = 0;
+      this.fast = 0;
+      if (this.recovered) this.patience = Math.min(2 * this.patience, LONGEST_PATIENCE);
     }
-    if (this.limited && this.fast >= 54) {
+    if (this.limited && this.fast >= this.patience) {
       // Back up one step at a time
       if (this.strained) this.strained = false;
-      else this.limited = false;
+      else {
+        this.limited = false;
+        this.recovered = true;
+      }
       this.slow = this.fast = 0;
     }
   }

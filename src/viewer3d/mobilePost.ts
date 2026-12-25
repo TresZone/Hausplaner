@@ -127,10 +127,6 @@ function sceneTarget() {
   });
 }
 
-const keepDepth = (target: THREE.WebGLRenderTarget, keep: boolean) => {
-  target.resolveDepthBuffer = target.storeMultisampledDepthBuffer = keep;
-};
-
 /** Layer of whatever moves in front of the held picture, and of the lights that shine on it. */
 const PARTS_LAYER = 3;
 
@@ -187,7 +183,6 @@ export class MobilePost {
   private held?: FullScreenQuad;
   /** The held picture with the moving parts. Its own one, so a first step does not have to resize `moving`. */
   private front?: THREE.WebGLRenderTarget;
-  private occlusion = false;
   private readonly detail = { value: 0.22 };
   private readonly withAccents = { value: false };
   private readonly together = { value: false };
@@ -214,7 +209,7 @@ export class MobilePost {
     });
     out.material.fragmentShader = out.material.fragmentShader
       .replace('void main() {', resolve + '\nvoid main() {')
-      .replace('// tone mapping', 'gl_FragColor.rgb = reconstruct(gl_FragColor.rgb,vUv);\n// tone mapping');
+      .replace('// tone mapping', '// The alpha of a picture put together is a distance (temporal.ts)\ngl_FragColor = vec4(reconstruct(gl_FragColor.rgb,vUv),1.);\n// tone mapping');
   }
   configure(options: PostProcessingOptions, level: QualityLevel) {
     this.level = level;
@@ -229,8 +224,6 @@ export class MobilePost {
       this.still.samples = samples;
       this.checkStill = samples > 0;
     }
-    this.occlusion = options.ambientOcclusion;
-    for (const target of [this.still, this.moving]) keepDepth(target, this.occlusion);
     this.data.occlusion.value = options.ambientOcclusion;
     this.data.glow.value = options.bloom;
     this.withAccents.value = options.ambientOcclusion || options.bloom;
@@ -265,7 +258,7 @@ export class MobilePost {
       if (this.phase === 'still') {
         this.drawScene(this.still, prev);
         this.finish(this.still);
-        this.temporal.begin(this.still.texture, this.camera);
+        this.temporal.begin(this.still, this.camera);
         return;
       }
       this.fitMoving();
@@ -278,15 +271,25 @@ export class MobilePost {
     }
   }
 
+  /** Draws one picture in motion that nobody sees: shader and buffers are ready before the first step. */
+  prepare() {
+    const { phase } = this;
+    this.phase = 'moving';
+    try {
+      this.render();
+    } finally {
+      this.phase = phase;
+      this.temporal.forget();
+    }
+  }
+
   /** Draws the scene as it is now (without the parts about to move) and keeps it for `renderParts`. */
   hold() {
     const prev = this.renderer.getRenderTarget();
-    keepDepth(this.still, true);
     try {
       this.drawScene(this.still, prev);
-      this.temporal.begin(this.still.texture, this.camera);
+      this.temporal.begin(this.still, this.camera);
     } finally {
-      keepDepth(this.still, this.occlusion);
       this.renderer.setRenderTarget(prev);
     }
   }
