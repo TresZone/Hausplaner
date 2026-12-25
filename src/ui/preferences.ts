@@ -132,21 +132,6 @@ export function loadViewPreferences(): Partial<ViewPreferences> {
 export const saveViewPreferences = ({ visitUltra, ...rest }: Partial<ViewPreferences>): void =>
   write(VIEW_KEY, JSON.stringify({ ...rest, ...(visitUltra && { keepUltra: true }) }));
 
-const ULTRA_LOADING_KEY = 'hausplaner.ultraLoading';
-/** Noted while the visit is prepared in Ultra. Still there at the next start: the browser gave up on it. */
-export const markUltraLoading = (loading: boolean): void => {
-  if (loading || read(ULTRA_LOADING_KEY)) write(ULTRA_LOADING_KEY, loading ? '1' : '');
-};
-
-/** A PC that Ultra was too much for must not fail with it at every start: goes back to "high" and returns true. */
-export function dropFailedUltra(): boolean {
-  if (read(ULTRA_LOADING_KEY) !== '1') return false;
-  markUltraLoading(false);
-  const { visitUltra, ...rest } = loadViewPreferences();
-  if (visitUltra) saveViewPreferences(rest);
-  return visitUltra === true;
-}
-
 // ------------------------------------------------------------------ settings page ("Einstellungen")
 
 /**

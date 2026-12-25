@@ -84,7 +84,8 @@ import { FoldStates } from './walk/folding';
 import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyMovingDoor } from './doors';
 import { DOOR_OPEN_ANGLE } from '../catalog/doors';
 import { VRMode } from './xr/VRMode';
-import { markUltraLoading } from '../ui/preferences';
+import { UltraWatch } from './ultraWatch';
+import { programLimit, textureBytes, untilDone, UPLOAD_PORTION } from './gentleLoad';
 import {
   type VRInfo,
   VRLoadingScreen,
@@ -251,7 +252,7 @@ export class Viewer3D {
    * until it gives them back ('webglcontextrestored').
    */
   private contextLost = false;
-  private ultraLoading = false;
+  private readonly ultraWatch = new UltraWatch();
   private readonly roomLight = new RoomLight();
   private loading: {
     percent: number;
@@ -307,6 +308,8 @@ export class Viewer3D {
   private shadowsDirty = true;
   /** The house changed: lamp shadows must be drawn again, too (otherwise only the sun's shadow is). */
   private lampShadowsDirty = true;
+  /** Lamps whose shadows still wait to be drawn again (PCs, one per picture). */
+  private staleLamps: (THREE.PointLight | THREE.SpotLight)[] = [];
   /** Light sources of the lamps nearest to the viewer (see lampChoice.ts), kept apart from the cached floors. */
   private lampGroup: THREE.Group | null = null;
   /** Phones and tablets: little graphics memory for lamp shadows (see LOW_MEMORY_MAX_LAMPS). */
@@ -617,6 +620,7 @@ export class Viewer3D {
     this.stopPreparing();
     this.resolution.reset();
     if (!shown) {
+      this.ultraWatch.end();
       this.requestRender();
       return;
     }
@@ -662,6 +666,7 @@ export class Viewer3D {
 
   dispose(): void {
     this.stopPreparing();
+    this.ultraWatch.end();
     this.quiet?.dispose();
     this.cancelVisitWork();
     this.busyEnd?.();
@@ -1498,6 +1503,7 @@ export class Viewer3D {
     // The quality slider can enable Ultra after the initial visit, even during a walk.
     const upgrade = !this.appliedUltra && this.premium;
     this.appliedUltra = this.premium;
+    if (!this.premium) this.ultraWatch.end();
     if (!this.presentation) {
       this.cancelVisitWork();
       this.loading = null;
@@ -2285,6 +2291,7 @@ export class Viewer3D {
     this.lampKey = '';
     this.lampSlotsKey = '';
     this.pendingLampShadows = [];
+    this.staleLamps = [];
     if (!this.lampGroup) return;
     this.scene.remove(this.lampGroup);
     this.lampGroup = null;
@@ -2306,17 +2313,22 @@ export class Viewer3D {
     this.groupCache.clear();
   }
 
-  /** Ultra may be too much for a PC: noted while it loads, so the next start knows (see dropFailedUltra). */
-  private noteUltra(loading: boolean): void {
-    if (loading === this.ultraLoading) return;
-    this.ultraLoading = loading;
-    markUltraLoading(loading);
+  /** Ultra was too much for this PC: goes on with "Hoch" until it is chosen again. */
+  private giveUpUltra(reason: string): void {
+    this.ultraWatch.end();
+    this.services.editor.set({ ultra: false });
+    this.services.editor.notify(`${reason} Deshalb läuft die Besichtigung jetzt mit „Hoch“.`);
+  }
+
+  /** PCs: waits until the graphics card has finished its portion (see gentleLoad.ts). */
+  private *portionDone(percent: number): Generator<number> {
+    const gl = this.renderer.getContext();
+    if (this.desktopVisit && 'fenceSync' in gl) yield* untilDone(gl as WebGL2RenderingContext, percent);
   }
 
   private cancelVisitWork(): void {
     const visit = this.loading;
     if (!visit) return;
-    this.noteUltra(false);
     visit.steps?.return(undefined); // closes the light worker via its finally block
     visit.steps = undefined;
     if (visit.frame && !this.contextLost) visit.frame.gl.deleteSync(visit.frame.sync);
@@ -2332,16 +2344,30 @@ export class Viewer3D {
     if (this.shown) this.notifyProgress(100, '3D-Ansicht');
     else this.onProgress(null);
     this.loading = null;
+    if (!this.shown) this.ultraWatch.end();
   }
 
   /** Prepare the first realistic view and upgrades to Ultra. Keep the planner and VR synchronous. */
   private *prepareVisit(): Generator<number> {
-    if (this.premium) this.noteUltra(true);
+    this.needsRebuild = false; // or the next picture would start all over while this one waits
+    if (this.premium) {
+      let ready = false, waiting = true;
+      void this.ultraWatch.begin().then((fine) => {
+        ready = fine;
+        // Switches to "Hoch", which starts this preparation over
+        if (!fine && waiting) this.giveUpUltra('Mit „Ultra“ ist der PC oder der Browser beim letzten Mal hängen geblieben.');
+      });
+      try {
+        while (!ready) yield 5;
+      } finally {
+        waiting = false;
+      }
+    }
     yield* this.buildScene(true);
     this.cover.showAll(true);
     yield 63;
     // Out of sight there is time to hand over every texture bit by bit, so the first picture does not block
-    const upload = this.premium || !this.shown;
+    const upload = this.desktopVisit || !this.shown;
     let total = this.textures.pending;
     while (this.textures.pending) {
       total = Math.max(total, this.textures.pending);
@@ -2351,19 +2377,26 @@ export class Viewer3D {
     if (upload) {
       this.cover.update(this.camera.position);
       const maps = visitTextures(this.scene);
-      let done = 0, start = performance.now();
+      let done = 0, bytes = 0, start = performance.now();
       for (const map of maps) {
         this.renderer.initTexture(map);
         done++;
-        if (performance.now() - start > 6) {
-          yield 78 + Math.floor(8 * done / maps.size);
+        bytes += textureBytes(map.image);
+        const percent = 78 + Math.floor(8 * done / maps.size);
+        if (bytes >= UPLOAD_PORTION) {
+          yield* this.portionDone(percent);
+          bytes = 0;
+          start = performance.now();
+        } else if (performance.now() - start > 6) {
+          yield percent;
           start = performance.now();
         }
       }
     }
     yield 87;
     this.lighting.updateEnvironment();
-    if (upload || this.compilesInParallel) yield* this.compilePrograms(88, 94);
+    if (upload || this.compilesInParallel) yield* this.compilePrograms(88, 92);
+    if (this.desktopVisit) yield* this.drawLampShadows(92, 95);
     yield 95;
   }
 
@@ -2379,27 +2412,37 @@ export class Viewer3D {
     if (this.lightDirty && this.content) this.roomLight.attach(this.content);
     const linear = new THREE.WebGLRenderTarget(1, 1);
     const programs = new Set<THREE.Material>();
+    const programOf = (material: THREE.Material) =>
+      (this.renderer.properties.get(material) as { currentProgram?: { isReady(): boolean; getUniforms(): unknown } }).currentProgram;
+    // PCs: only a few at the same time, so the driver and the processor are never flooded (see gentleLoad.ts)
+    const limit = this.desktopVisit ? programLimit(navigator.hardwareConcurrency) : Infinity;
+    const translating = new Set<THREE.Material>();
     try {
       // Writing the source of a hundred shaders takes a while, too: a few objects at a time
       let start = performance.now();
-      for (const batch of programBatches(this.scene)) {
+      const batches = programBatches(this.scene, limit === Infinity ? 10 : 2);
+      for (const [i, batch] of batches.entries()) {
         const previous = this.renderer.getRenderTarget();
         this.renderer.setRenderTarget(linear);
         try {
-          for (const material of this.renderer.compile(batch, this.camera, this.scene)) programs.add(material);
+          for (const material of this.renderer.compile(batch, this.camera, this.scene)) {
+            programs.add(material);
+            translating.add(material);
+          }
         } finally {
           this.renderer.setRenderTarget(previous);
         }
+        const percent = from + Math.floor((to - from) * 0.6 * i / batches.length);
+        const since = performance.now();
+        while (pendingPrograms(translating, programOf) >= limit && performance.now() - since < 10_000) yield percent;
         if (performance.now() - start < 6) continue;
-        yield from;
+        yield percent;
         start = performance.now();
       }
     } finally {
       linear.dispose();
     }
     const since = performance.now();
-    const programOf = (material: THREE.Material) =>
-      (this.renderer.properties.get(material) as { currentProgram?: { isReady(): boolean; getUniforms(): unknown } }).currentProgram;
     const count = programs.size;
     const waiting = new Set(programs);
     while (performance.now() - since < 10_000) {
@@ -2423,21 +2466,30 @@ export class Viewer3D {
   private *turnLight(): Generator<number> {
     yield 6;
     yield* this.compilePrograms(10, 65);
+    yield* this.drawLampShadows(65, 93);
+    this.shadowsDirty = true;
+    this.lastShadowUpdate = Number.NEGATIVE_INFINITY;
+    yield 95;
+  }
+
+  /** Each lamp draws the whole house up to six times: one lamp per picture. */
+  private *drawLampShadows(from: number, to: number): Generator<number> {
     const lights: (THREE.PointLight | THREE.SpotLight)[] = [];
     this.lampGroup?.traverse((object) => {
-      if ((object instanceof THREE.PointLight || object instanceof THREE.SpotLight) && object.castShadow && object.shadow.needsUpdate) lights.push(object);
+      if ((object instanceof THREE.PointLight || object instanceof THREE.SpotLight) && object.castShadow
+        && (object.shadow.needsUpdate || this.lampShadowsDirty)) lights.push(object);
     });
     for (const light of lights) light.shadow.needsUpdate = false;
     this.lampShadowsDirty = false;
+    this.staleLamps = [];
     for (const [i, light] of lights.entries()) {
       light.shadow.needsUpdate = true;
       this.renderer.shadowMap.needsUpdate = true;
       this.drawShadowMaps();
-      yield 65 + Math.floor(28 * (i + 1) / lights.length);
+      const percent = from + Math.floor((to - from) * (i + 1) / lights.length);
+      yield percent;
+      yield* this.portionDone(percent);
     }
-    this.shadowsDirty = true;
-    this.lastShadowUpdate = Number.NEGATIVE_INFINITY;
-    yield 95;
   }
 
   private renderFrame(): void {
@@ -2603,9 +2655,11 @@ export class Viewer3D {
           // Each lamp draws the whole house six times (once per side of a cube) – only after real changes
           this.lampShadowsDirty = false;
           this.scene.traverse((object) => {
-            if ((object instanceof THREE.PointLight || object instanceof THREE.SpotLight) && object.castShadow) {
-              object.shadow.needsUpdate = true;
-            }
+            if (!(object instanceof THREE.PointLight || object instanceof THREE.SpotLight) || !object.castShadow) return;
+            // PCs: one after the other, too. Until its turn a lamp keeps the shadows it has
+            if (this.desktopVisit && !this.photo && object.shadow.map) {
+              if (!this.staleLamps.includes(object)) this.staleLamps.push(object);
+            } else object.shadow.needsUpdate = true;
           });
         }
       } else if (this.shadowTimer === null) {
@@ -2615,6 +2669,12 @@ export class Viewer3D {
           this.requestRender();
         }, wait);
       }
+    }
+    const stale = this.staleLamps.shift();
+    if (stale) {
+      stale.shadow.needsUpdate = true;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.requestRender();
     }
     keepShadeBehindGlass(this.materials, this.post instanceof PostProcessing && !this.renderer.xr.isPresenting);
     if (this.renderer.xr.isPresenting) {
@@ -2760,11 +2820,11 @@ export class Viewer3D {
     const lost = (event: Event) => {
       event.preventDefault(); // allows the browser to restore the context
       this.contextLost = true;
-      const overloaded = this.ultraLoading;
       this.cancelVisitWork();
-      if (overloaded) this.noteUltra(true); // unless it comes through after all, the next start does without Ultra
       if (document.visibilityState !== 'visible') return;
-      this.services.editor.notify('Die 3D-Ansicht braucht gerade zu viel Grafikspeicher und wird neu aufgebaut …');
+      // Never load Ultra again right after it knocked out the graphics card: that can take the whole PC with it
+      if (this.premium && this.shown) this.giveUpUltra('„Ultra“ war gerade zu viel für die Grafikkarte.');
+      else this.services.editor.notify('Die 3D-Ansicht braucht gerade zu viel Grafikspeicher und wird neu aufgebaut …');
       if (restoreTimer !== null) clearTimeout(restoreTimer);
       restoreTimer = setTimeout(() => {
         restoreTimer = null;
@@ -2785,12 +2845,15 @@ export class Viewer3D {
       this.requestRender();
     };
     const resume = () => {
-      if (document.visibilityState === 'visible' && (this.mobileVisit || this.desktopVisit)) this.requestRender();
+      if (document.visibilityState !== 'visible') {
+        this.ultraWatch.end();
+        return;
+      }
+      if (this.mobileVisit || this.desktopVisit) this.requestRender();
+      if (this.premium && this.shown) void this.ultraWatch.begin();
     };
-    // Closing the page while it loads is no failure
-    const leave = () => {
-      if (!this.contextLost) this.noteUltra(false);
-    };
+    // Closing the page is a proper end
+    const leave = () => this.ultraWatch.end();
     window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', resume);
     canvas.addEventListener('webglcontextlost', lost);

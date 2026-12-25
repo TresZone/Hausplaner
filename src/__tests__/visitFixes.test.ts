@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorStore } from '../editor2d/editorState';
 import { createEmptyProject, createOpening, createWall } from '../model/factory';
-import { dropFailedUltra, loadViewPreferences, markUltraLoading, saveViewPreferences } from '../ui/preferences';
+import { loadViewPreferences, saveViewPreferences } from '../ui/preferences';
 import { isHandheldDevice } from '../utils/device';
 import { waitForGPU } from '../viewer3d/gpuFence';
 import { FurnitureLibrary } from '../viewer3d/furniture';
@@ -156,27 +156,6 @@ describe('settings of the visit', () => {
     vi.stubGlobal('localStorage', { getItem: (k: string) => (k.endsWith('view3d') ? saved : null), setItem: () => undefined });
     expect(loadViewPreferences()).toMatchObject({ visitQuality: 'high' });
     expect(loadViewPreferences().visitUltra).toBeUndefined();
-    vi.unstubAllGlobals();
-  });
-
-  it('starts with "Hoch" once Ultra did not finish loading, so a PC it overloads does not fail every time', () => {
-    const memory = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v) });
-    const editor = new EditorStore('eg', { viewMode: 'split', renderQuality: 'auto' });
-    editor.showView('3d');
-    editor.set({ renderQuality: 'high', ultra: true });
-    saveViewPreferences(editor.viewPreferences);
-    // Loaded to the end: nothing changes
-    markUltraLoading(true);
-    markUltraLoading(false);
-    expect(dropFailedUltra()).toBe(false);
-    expect(loadViewPreferences().visitUltra).toBe(true);
-    // The browser gave up in between
-    markUltraLoading(true);
-    expect(dropFailedUltra()).toBe(true);
-    expect(loadViewPreferences()).toMatchObject({ renderQuality: 'auto', visitQuality: 'high' });
-    expect(loadViewPreferences().visitUltra).toBeUndefined();
-    expect(dropFailedUltra()).toBe(false);
     vi.unstubAllGlobals();
   });
 });

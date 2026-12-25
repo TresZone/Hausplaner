@@ -143,6 +143,9 @@ export class AccentField {
 // Integrate a finite strip. The two endpoint factors keep the pool continuous
 // across a run of cabinets, including the ends. A soft second lobe represents
 // diffuse spill. Ranges, direction and back planes stay local to each fixture.
+/** No cell of a real house holds nearly as many light strips. */
+const MOST_STRIPS = 512;
+
 export const ledCode = `
 uniform bool ledOn;
 uniform highp sampler2D ledCells;
@@ -158,7 +161,9 @@ vec3 ledFill(vec3 pos,vec3 norm){
   vec2 addr=ledRead(int((cell.z*ledDims.y+cell.y)*ledDims.x+cell.x)).xy;
   vec3 lightSum=vec3(0.);
   vec4 batch=vec4(0.);
-  for(int j=0;j<int(addr.y);j++){
+  // The upper limit only matters if the graphics card reads a broken value: an endless loop would hang it
+  int count=min(int(addr.y),${MOST_STRIPS});
+  for(int j=0;j<count;j++){
     if(j%4==0)batch=ledRead(int(addr.x)+j/4);
     int src=int(batch[j%4]+.5);
     vec4 a=ledRead(src);
