@@ -117,7 +117,8 @@ export function loadViewPreferences(): Partial<ViewPreferences> {
     if (data.renderMode === 'planning' || data.renderMode === 'realistic') result.renderMode = data.renderMode;
     if (isQualitySetting(data.renderQuality)) result.renderQuality = data.renderQuality;
     if (isQualitySetting(data.visitQuality)) result.visitQuality = data.visitQuality;
-    if (data.visitUltra === true && result.visitQuality === 'high') result.visitUltra = true;
+    // Not the `visitUltra` that version 0.2.118 saved: a PC froze with it, so Ultra has to be chosen again
+    if (data.keepUltra === true && result.visitQuality === 'high') result.visitUltra = true;
     if (typeof data.timeOfDay === 'number' && data.timeOfDay >= 0 && data.timeOfDay <= 24) result.timeOfDay = data.timeOfDay;
     if (data.sunDay === null || isDayOfYear(data.sunDay)) result.sunDay = data.sunDay;
     if (data.lampMode === 'auto' || data.lampMode === 'on' || data.lampMode === 'off') result.lampMode = data.lampMode;
@@ -128,7 +129,8 @@ export function loadViewPreferences(): Partial<ViewPreferences> {
   }
 }
 
-export const saveViewPreferences = (preferences: Partial<ViewPreferences>): void => write(VIEW_KEY, JSON.stringify(preferences));
+export const saveViewPreferences = ({ visitUltra, ...rest }: Partial<ViewPreferences>): void =>
+  write(VIEW_KEY, JSON.stringify({ ...rest, ...(visitUltra && { keepUltra: true }) }));
 
 const ULTRA_LOADING_KEY = 'hausplaner.ultraLoading';
 /** Noted while the visit is prepared in Ultra. Still there at the next start: the browser gave up on it. */

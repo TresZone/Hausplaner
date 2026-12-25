@@ -302,10 +302,12 @@ function Views3D() {
       setVisitWanted(true);
       return;
     }
+    // Ultra is heavy work for the graphics card: never on its own, only once "3D" is opened
+    if (editor.visitState.ultra) return;
     // The start of the app comes first
     const timer = setTimeout(() => setVisitWanted(true), VISIT_START_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [prepared, visitWanted, viewMode]);
+  }, [prepared, visitWanted, viewMode, editor]);
   if (!prepared) return viewMode === '2d' ? null : <Viewer3DView />;
   return (
     <>

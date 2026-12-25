@@ -151,6 +151,14 @@ describe('settings of the visit', () => {
     expect(next.viewPreferences).not.toHaveProperty('visitUltra');
   });
 
+  it('does not start with the Ultra that version 0.2.118 saved, because a PC froze with it', () => {
+    const saved = JSON.stringify({ visitQuality: 'high', visitUltra: true });
+    vi.stubGlobal('localStorage', { getItem: (k: string) => (k.endsWith('view3d') ? saved : null), setItem: () => undefined });
+    expect(loadViewPreferences()).toMatchObject({ visitQuality: 'high' });
+    expect(loadViewPreferences().visitUltra).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
   it('starts with "Hoch" once Ultra did not finish loading, so a PC it overloads does not fail every time', () => {
     const memory = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v) });
