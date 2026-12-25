@@ -95,6 +95,8 @@ export interface ViewPreferences {
   readonly renderQuality: QualitySetting;
   /** Quality chosen in the visit ("3D"); missing: the visit follows the planner's. */
   readonly visitQuality?: QualitySetting;
+  /** "Ultra" chosen in the visit (PCs only), on top of the quality "high". */
+  readonly visitUltra?: boolean;
   readonly timeOfDay: number;
   /** Day of the year for the sun; null follows today. */
   readonly sunDay: number | null;
@@ -115,6 +117,7 @@ export function loadViewPreferences(): Partial<ViewPreferences> {
     if (data.renderMode === 'planning' || data.renderMode === 'realistic') result.renderMode = data.renderMode;
     if (isQualitySetting(data.renderQuality)) result.renderQuality = data.renderQuality;
     if (isQualitySetting(data.visitQuality)) result.visitQuality = data.visitQuality;
+    if (data.visitUltra === true && result.visitQuality === 'high') result.visitUltra = true;
     if (typeof data.timeOfDay === 'number' && data.timeOfDay >= 0 && data.timeOfDay <= 24) result.timeOfDay = data.timeOfDay;
     if (data.sunDay === null || isDayOfYear(data.sunDay)) result.sunDay = data.sunDay;
     if (data.lampMode === 'auto' || data.lampMode === 'on' || data.lampMode === 'off') result.lampMode = data.lampMode;
@@ -125,7 +128,22 @@ export function loadViewPreferences(): Partial<ViewPreferences> {
   }
 }
 
-export const saveViewPreferences = (preferences: ViewPreferences): void => write(VIEW_KEY, JSON.stringify(preferences));
+export const saveViewPreferences = (preferences: Partial<ViewPreferences>): void => write(VIEW_KEY, JSON.stringify(preferences));
+
+const ULTRA_LOADING_KEY = 'hausplaner.ultraLoading';
+/** Noted while the visit is prepared in Ultra. Still there at the next start: the browser gave up on it. */
+export const markUltraLoading = (loading: boolean): void => {
+  if (loading || read(ULTRA_LOADING_KEY)) write(ULTRA_LOADING_KEY, loading ? '1' : '');
+};
+
+/** A PC that Ultra was too much for must not fail with it at every start: goes back to "high" and returns true. */
+export function dropFailedUltra(): boolean {
+  if (read(ULTRA_LOADING_KEY) !== '1') return false;
+  markUltraLoading(false);
+  const { visitUltra, ...rest } = loadViewPreferences();
+  if (visitUltra) saveViewPreferences(rest);
+  return visitUltra === true;
+}
 
 // ------------------------------------------------------------------ settings page ("Einstellungen")
 

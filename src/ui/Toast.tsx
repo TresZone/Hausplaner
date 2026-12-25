@@ -3,6 +3,8 @@ import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 
 const DURATION_MS = 2600;
+/** Longer messages stay until they can be read. */
+const MS_PER_CHARACTER = 60;
 
 /** Short confirmation at the bottom ("Gespeichert", errors …) that disappears by itself. */
 export function Toast() {
@@ -12,7 +14,7 @@ export function Toast() {
     if (!toast) return;
     const timer = setTimeout(() => {
       if (editor.get().toast?.id === toast.id) editor.set({ toast: null });
-    }, DURATION_MS);
+    }, Math.max(DURATION_MS, toast.text.length * MS_PER_CHARACTER));
     return () => clearTimeout(timer);
   }, [toast, editor]);
   if (!toast) return null;

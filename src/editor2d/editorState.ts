@@ -190,6 +190,7 @@ export interface EditorStoreOptions {
   readonly renderMode?: RenderMode;
   readonly renderQuality?: QualitySetting;
   readonly visitQuality?: QualitySetting;
+  readonly visitUltra?: boolean;
   readonly timeOfDay?: number;
   readonly sunDay?: number | null;
   readonly lampMode?: LampMode;
@@ -251,7 +252,10 @@ export class EditorStore extends Store<EditorState> {
       aerial: null,
       aerialStatus: 'idle',
     });
-    if (options.visitQuality) this.visitLook = { renderQuality: options.visitQuality, ultra: false };
+    const { visitQuality, visitUltra = false } = options;
+    if (visitQuality) this.visitLook = { renderQuality: visitQuality, ultra: visitUltra };
+    // The app opens with the visit right away
+    if (visitUltra && options.viewMode === '3d') this.set({ ...this.visitLook });
   }
 
   /** Quality chosen in the visit, used again for the next one; missing until something was chosen there. */
@@ -292,7 +296,9 @@ export class EditorStore extends Store<EditorState> {
   private chosenVisitLook() {
     const { viewMode, renderQuality, ultra } = this.get();
     const planner = this.priorView?.settings;
-    if (viewMode !== '3d' || !planner) return this.visitLook;
+    if (viewMode !== '3d') return this.visitLook;
+    // Opened with the start of the app: its quality counts as the planner's, only Ultra is kept on its own
+    if (!planner) return ultra || this.visitLook?.ultra ? { renderQuality, ultra } : this.visitLook;
     return this.visitLook || ultra || renderQuality !== planner.renderQuality ? { renderQuality, ultra } : undefined;
   }
 
@@ -300,8 +306,11 @@ export class EditorStore extends Store<EditorState> {
   get viewPreferences() {
     const { timeOfDay, sunDay, lampMode, showAerial, ...state } = this.get();
     const { renderMode, renderQuality } = this.priorView?.settings ?? state;
-    const visitQuality = this.chosenVisitLook()?.renderQuality;
-    return { renderMode, renderQuality, timeOfDay, sunDay, lampMode, showAerial, ...(visitQuality && { visitQuality }) };
+    const visit = this.chosenVisitLook();
+    return {
+      renderMode, renderQuality, timeOfDay, sunDay, lampMode, showAerial,
+      ...(visit && { visitQuality: visit.renderQuality, ...(visit.ultra && { visitUltra: true }) }),
+    };
   }
 
   /** Sends a request to whoever handles it (the 2D editor controller). */

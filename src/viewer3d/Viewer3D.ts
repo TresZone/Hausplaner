@@ -84,6 +84,7 @@ import { FoldStates } from './walk/folding';
 import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyMovingDoor } from './doors';
 import { DOOR_OPEN_ANGLE } from '../catalog/doors';
 import { VRMode } from './xr/VRMode';
+import { markUltraLoading } from '../ui/preferences';
 import {
   type VRInfo,
   VRLoadingScreen,
@@ -250,6 +251,7 @@ export class Viewer3D {
    * until it gives them back ('webglcontextrestored').
    */
   private contextLost = false;
+  private ultraLoading = false;
   private readonly roomLight = new RoomLight();
   private loading: {
     percent: number;
@@ -2304,9 +2306,17 @@ export class Viewer3D {
     this.groupCache.clear();
   }
 
+  /** Ultra may be too much for a PC: noted while it loads, so the next start knows (see dropFailedUltra). */
+  private noteUltra(loading: boolean): void {
+    if (loading === this.ultraLoading) return;
+    this.ultraLoading = loading;
+    markUltraLoading(loading);
+  }
+
   private cancelVisitWork(): void {
     const visit = this.loading;
     if (!visit) return;
+    this.noteUltra(false);
     visit.steps?.return(undefined); // closes the light worker via its finally block
     visit.steps = undefined;
     if (visit.frame && !this.contextLost) visit.frame.gl.deleteSync(visit.frame.sync);
@@ -2326,6 +2336,7 @@ export class Viewer3D {
 
   /** Prepare the first realistic view and upgrades to Ultra. Keep the planner and VR synchronous. */
   private *prepareVisit(): Generator<number> {
+    if (this.premium) this.noteUltra(true);
     yield* this.buildScene(true);
     this.cover.showAll(true);
     yield 63;
@@ -2749,7 +2760,9 @@ export class Viewer3D {
     const lost = (event: Event) => {
       event.preventDefault(); // allows the browser to restore the context
       this.contextLost = true;
+      const overloaded = this.ultraLoading;
       this.cancelVisitWork();
+      if (overloaded) this.noteUltra(true); // unless it comes through after all, the next start does without Ultra
       if (document.visibilityState !== 'visible') return;
       this.services.editor.notify('Die 3D-Ansicht braucht gerade zu viel Grafikspeicher und wird neu aufgebaut …');
       if (restoreTimer !== null) clearTimeout(restoreTimer);
@@ -2774,11 +2787,17 @@ export class Viewer3D {
     const resume = () => {
       if (document.visibilityState === 'visible' && (this.mobileVisit || this.desktopVisit)) this.requestRender();
     };
+    // Closing the page while it loads is no failure
+    const leave = () => {
+      if (!this.contextLost) this.noteUltra(false);
+    };
+    window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', resume);
     canvas.addEventListener('webglcontextlost', lost);
     canvas.addEventListener('webglcontextrestored', restored);
     this.cleanups.push(() => {
       if (restoreTimer !== null) clearTimeout(restoreTimer);
+      window.removeEventListener('pagehide', leave);
       document.removeEventListener('visibilitychange', resume);
       canvas.removeEventListener('webglcontextlost', lost);
       canvas.removeEventListener('webglcontextrestored', restored);

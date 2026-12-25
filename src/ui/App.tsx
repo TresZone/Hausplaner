@@ -1,5 +1,5 @@
 import { applyTheme } from '../pwa/themeColor';
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Editor2D } from '../editor2d/Editor2D';
 import { type EditorServices, newNamedProject } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
@@ -22,6 +22,7 @@ import {
   markLayoutChosen,
   loadTheme,
   loadThemeSetting,
+  dropFailedUltra,
   loadViewPreferences,
   markHintSeen,
   markWelcomeSeen,
@@ -56,10 +57,13 @@ interface Startup {
   readonly services: EditorServices;
   /** Greet with the welcome screen (continue / tutorial, new drawing, open a file). */
   readonly showWelcome: boolean;
+  /** Ultra did not finish loading last time (see dropFailedUltra). */
+  readonly ultraFailed: boolean;
 }
 
 function createStartup(): Startup {
   const settings = loadSettings();
+  const ultraFailed = dropFailedUltra();
   const saved = loadAutosave();
   // "Leerer Plan": keep a copy of the last plan before it is overwritten (restorable in the settings)
   const startEmpty = settings.startup === 'new' && saved !== null && hasContent(saved);
@@ -70,22 +74,20 @@ function createStartup(): Startup {
   const showWelcome = shouldShowWelcome(settings.startup, welcomeSeen(), hasSavedPlan);
   // Someone who already has a plan is no newcomer
   if (hasSavedPlan) markWelcomeSeen();
-  return {
-    services: {
-      project: new ProjectStore(project),
-      editor: new EditorStore(project.floors[0]?.id ?? '', {
-        theme: loadTheme(),
-        viewMode: resolveStartView(settings.startView, compact),
-        startTool: settings.startTool,
-        layout: settings.layout,
-        lookSensitivity: settings.lookSensitivity,
-        furnished: settings.furnished,
-        landscape: settings.landscape,
-        ...loadViewPreferences(),
-      }),
-    },
-    showWelcome,
+  const services: EditorServices = {
+    project: new ProjectStore(project),
+    editor: new EditorStore(project.floors[0]?.id ?? '', {
+      theme: loadTheme(),
+      viewMode: resolveStartView(settings.startView, compact),
+      startTool: settings.startTool,
+      layout: settings.layout,
+      lookSensitivity: settings.lookSensitivity,
+      furnished: settings.furnished,
+      landscape: settings.landscape,
+      ...loadViewPreferences(),
+    }),
   };
+  return { services, showWelcome, ultraFailed };
 }
 
 export function App({ updates }: { updates: UpdateService }) {
@@ -109,6 +111,13 @@ export function App({ updates }: { updates: UpdateService }) {
   const closePlotDialog = useCallback(() => services.editor.set({ plotDialogOpen: false }), [services]);
   const entering = useEntrance();
   const welcome = useExitTransition(welcomeOpen, WELCOME_EXIT_MS);
+  // Told once the welcome screen no longer covers it
+  const ultraNotice = useRef(startup.ultraFailed);
+  useEffect(() => {
+    if (welcomeOpen || !ultraNotice.current) return;
+    ultraNotice.current = false;
+    services.editor.notify('„Ultra“ wurde beim letzten Mal nicht fertig geladen. Die Besichtigung startet deshalb mit „Hoch“.');
+  }, [welcomeOpen, services]);
 
   useEffect(() => startAutosave(services.project), [services]);
   // Aerial photo of the real plot (online projects): loaded in the background whenever plot or switch change

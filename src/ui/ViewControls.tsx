@@ -43,7 +43,7 @@ export function RenderModeSwitch() {
           role="radio"
           aria-checked={renderMode === option.mode}
           className={renderMode === option.mode ? 'active' : undefined}
-          onClick={() => editor.set({ renderMode: option.mode, ...(option.mode === 'planning' ? { ultra: false } : {}) })}
+          onClick={() => editor.set({ renderMode: option.mode })}
           title={option.title}
         >
           {option.label}

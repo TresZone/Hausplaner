@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorStore } from '../editor2d/editorState';
 import { createEmptyProject, createOpening, createWall } from '../model/factory';
-import { loadViewPreferences, saveViewPreferences } from '../ui/preferences';
+import { dropFailedUltra, loadViewPreferences, markUltraLoading, saveViewPreferences } from '../ui/preferences';
 import { isHandheldDevice } from '../utils/device';
 import { waitForGPU } from '../viewer3d/gpuFence';
 import { FurnitureLibrary } from '../viewer3d/furniture';
@@ -120,6 +120,7 @@ describe('settings of the visit', () => {
       renderMode: 'planning',
       renderQuality: 'medium',
       visitQuality: 'high',
+      visitUltra: true,
       timeOfDay: 21,
       sunDay: null,
       lampMode: 'on',
@@ -128,8 +129,46 @@ describe('settings of the visit', () => {
     const next = new EditorStore('eg', { viewMode: 'split', ...loadViewPreferences() });
     expect(next.get()).toMatchObject({ renderQuality: 'medium', renderMode: 'planning', timeOfDay: 21, lampMode: 'on' });
     next.showView('3d');
-    // Ultra is only remembered while the app is open: a device it overloads must not start with it again.
-    expect(next.get()).toMatchObject({ renderQuality: 'high', ultra: false });
+    expect(next.get()).toMatchObject({ renderQuality: 'high', ultra: true });
+    // The plan beside it never gets it, and choosing less in the visit is remembered as well
+    next.showView('split');
+    expect(next.get()).toMatchObject({ renderQuality: 'medium', ultra: false });
+    next.showView('3d');
+    next.set({ renderQuality: 'auto', ultra: false });
+    saveViewPreferences(next.viewPreferences);
+    expect(loadViewPreferences()).toMatchObject({ visitQuality: 'auto' });
+    expect(loadViewPreferences()).not.toHaveProperty('visitUltra');
+    vi.unstubAllGlobals();
+  });
+
+  it('remembers Ultra when the app opens with the visit right away', () => {
+    const editor = new EditorStore('eg', { viewMode: '3d', renderMode: 'realistic', renderQuality: 'auto' });
+    expect(editor.viewPreferences).not.toHaveProperty('visitQuality');
+    editor.set({ renderQuality: 'high', ultra: true });
+    const next = new EditorStore('eg', { viewMode: '3d', ...editor.viewPreferences });
+    expect(next.get()).toMatchObject({ renderQuality: 'high', ultra: true });
+    next.set({ ultra: false });
+    expect(next.viewPreferences).not.toHaveProperty('visitUltra');
+  });
+
+  it('starts with "Hoch" once Ultra did not finish loading, so a PC it overloads does not fail every time', () => {
+    const memory = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v) });
+    const editor = new EditorStore('eg', { viewMode: 'split', renderQuality: 'auto' });
+    editor.showView('3d');
+    editor.set({ renderQuality: 'high', ultra: true });
+    saveViewPreferences(editor.viewPreferences);
+    // Loaded to the end: nothing changes
+    markUltraLoading(true);
+    markUltraLoading(false);
+    expect(dropFailedUltra()).toBe(false);
+    expect(loadViewPreferences().visitUltra).toBe(true);
+    // The browser gave up in between
+    markUltraLoading(true);
+    expect(dropFailedUltra()).toBe(true);
+    expect(loadViewPreferences()).toMatchObject({ renderQuality: 'auto', visitQuality: 'high' });
+    expect(loadViewPreferences().visitUltra).toBeUndefined();
+    expect(dropFailedUltra()).toBe(false);
     vi.unstubAllGlobals();
   });
 });
