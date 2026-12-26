@@ -1,8 +1,8 @@
 import type { ParcelData } from '../../model/parcels';
 import { isInHessen, latLonToUtm32 } from '../../utils/utm';
 import { type AddressResult, searchAddress, wantedHouseNumber } from './addressSearch';
-import { findParcelsByAddress, TOWN_RADIUS } from './alkis';
-import { errorReason, type Fetcher, isTemporary, OnlineError, wait } from './onlineFetch';
+import { BackupFailedError, findParcelsByAddress, TOWN_RADIUS } from './alkis';
+import { errorReason, type Fetcher, isTemporary, OnlineError, withRetry } from './onlineFetch';
 
 /**
  * The address search of the plot dialog in one step: OpenStreetMap turns the address into a place. Where it only
@@ -27,21 +27,6 @@ export interface PlotAddressSearch {
 
 /** At most this many streets of the same name are looked up in the land registry (e.g. in several villages). */
 const MAX_STREETS = 3;
-
-/** A request refused for the moment (too many requests, server busy) is tried once more after this pause (ms). */
-export const RETRY_DELAY_MS = 2000;
-
-/** Runs a request; if it fails for a reason that often passes by itself, waits a moment and tries once more. */
-async function withRetry<T>(job: () => Promise<T>, signal?: AbortSignal, delay = RETRY_DELAY_MS): Promise<T> {
-  try {
-    return await job();
-  } catch (error) {
-    if (!isTemporary(error) || signal?.aborted) throw error;
-    await wait(delay);
-    if (signal?.aborted) throw new OnlineError('Abgebrochen.', 'aborted');
-    return job();
-  }
-}
 
 /** An address split into street, house number and town: "Musterweg 7, 35390 Gießen". */
 export interface AddressParts {
@@ -96,7 +81,7 @@ export async function searchPlotByAddress(
   const missing = first ? { street: first.street!, number: first.missingNumber! } : { street: parts!.street, number: parts!.number };
   const parcels: ParcelData[] = [];
   let registryError: string | undefined;
-  // A server still busy after the second try: the next searches would only fail the same way
+  // A server still busy after the second try, or both ways failed: the next searches would only fail the same way
   let serverDown = false;
   const searchRegistry = async (job: () => Promise<readonly ParcelData[]>) => {
     if (serverDown) return;
@@ -105,7 +90,7 @@ export async function searchPlotByAddress(
     } catch (error) {
       if (!(error instanceof OnlineError && error.kind === 'server')) throw error;
       registryError = errorReason(error);
-      serverDown = isTemporary(error);
+      serverDown = isTemporary(error) || error instanceof BackupFailedError;
     }
   };
   for (const hit of streetsOnly) {

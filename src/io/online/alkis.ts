@@ -3,7 +3,7 @@ import type { Utm } from '../../utils/utm';
 import { loadAddressPoints } from './addressPoints';
 import { loadGeoportalParcels } from './geoportal';
 import { parseParcelsGml, ParcelFormatError } from './gml';
-import { type Fetcher, OnlineError, onlineFetchText } from './onlineFetch';
+import { type Fetcher, isTemporary, OnlineError, onlineFetchText, withRetry } from './onlineFetch';
 import { escapeXml } from './xml';
 
 /**
@@ -167,7 +167,7 @@ export async function findParcelsByAddress(
   center: Utm,
   street: string,
   number: string,
-  options: { signal?: AbortSignal; fetcher?: Fetcher; radius?: number } = {},
+  options: BackupOptions & { radius?: number } = {},
 ): Promise<ParcelData[]> {
   const radius = options.radius ?? STREET_RADIUS;
   // A wide search (a whole municipality) also filters by the house number on the server
@@ -180,7 +180,7 @@ export async function findParcelsByAddress(
       try {
         return await findParcelsByAddressPoints(mode, center, street, number, radius, options);
       } catch (second) {
-        if (second instanceof OnlineError && second.kind === 'aborted') throw second;
+        throw backupFailed(error, second);
       }
     }
     // E.g. a server that does not offer the address text: say what still works
@@ -210,28 +210,44 @@ export function canUseFallback(error: unknown): boolean {
   return error.kind === 'network' || (error.kind === 'server' && error.status === 403);
 }
 
+interface BackupOptions {
+  readonly signal?: AbortSignal;
+  readonly fetcher?: Fetcher;
+  /** Pause before a request to the second source is tried once more (ms). */
+  readonly retryDelayMs?: number;
+}
+
+/** The land registry refused and the second source failed too (already tried twice): asking again is no use now. */
+export class BackupFailedError extends OnlineError {}
+
+/** One error for both failures; an abort by the user stays an abort. */
+function backupFailed(first: unknown, second: unknown): OnlineError {
+  if (second instanceof OnlineError && second.kind === 'aborted') return second;
+  return new BackupFailedError(`${errorText(first)}. Auch der Ersatz hat nicht geklappt: ${errorText(second)}.`, 'server');
+}
+
+/**
+ * Asks the second source, and once more if it is busy or the connection drops (common on a phone): there is no
+ * third source to turn to.
+ */
+const askBackup = <T>(job: () => Promise<T>, options: BackupOptions): Promise<T> =>
+  withRetry(job, options.signal, options.retryDelayMs, (error) => isTemporary(error) || (error instanceof OnlineError && error.kind === 'network'));
+
 /** Parcels around a point: from the ALKIS service, or from the Geoportal when the ALKIS service refuses. */
 export async function parcelsAround(
   mode: 'offline' | 'online',
   center: Utm,
   radius: number,
-  options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
+  options: BackupOptions = {},
 ): Promise<ParcelData[]> {
   try {
     return await fetchParcels(mode, parcelsInBoxUrl(center, radius), options.signal, options.fetcher);
   } catch (error) {
     if (!canUseFallback(error)) throw error;
     try {
-      return await loadGeoportalParcels(mode, center, radius, options);
+      return await askBackup(() => loadGeoportalParcels(mode, center, radius, options), options);
     } catch (second) {
-      if (second instanceof OnlineError && second.kind === 'aborted') throw second;
-      // Both refused: the first reason is the one to tell, the second one goes along
-      const reason = errorText(second);
-      throw new OnlineError(
-        `${errorText(error)}. Auch der Ersatz (Geoportal Hessen) hat nicht geantwortet: ${reason}.`,
-        error instanceof OnlineError ? error.kind : 'server',
-        error instanceof OnlineError ? error.status : undefined,
-      );
+      throw backupFailed(error, second);
     }
   }
 }
@@ -253,17 +269,17 @@ async function findParcelsByAddressPoints(
   street: string,
   number: string,
   radius: number,
-  options: { signal?: AbortSignal; fetcher?: Fetcher },
+  options: BackupOptions,
 ): Promise<ParcelData[]> {
   const wantedStreet = streetKey(street);
   const wanted = houseNumberKey(number);
-  const hits = (await loadAddressPoints(mode, center, radius, options))
+  const hits = (await askBackup(() => loadAddressPoints(mode, center, radius, options), options))
     .filter((entry) => streetKey(entry.street) === wantedStreet && entry.number === wanted)
     .sort((a, b) => distanceSquared(a.point, center) - distanceSquared(b.point, center))
     .slice(0, MAX_ADDRESS_HITS);
   const found: ParcelData[] = [];
   for (const hit of hits) {
-    const plot = plotAt(await loadGeoportalParcels(mode, hit.point, ADDRESS_PARCEL_RADIUS, options), hit.point);
+    const plot = plotAt(await askBackup(() => loadGeoportalParcels(mode, hit.point, ADDRESS_PARCEL_RADIUS, options), options), hit.point);
     if (plot) found.push({ ...plot.main, address: `${hit.street} ${number}` });
   }
   return found;
@@ -300,7 +316,7 @@ export function plotAt(parcels: readonly ParcelData[], point: Utm): PlotResult |
 export async function loadPlotAt(
   mode: 'offline' | 'online',
   point: Utm,
-  options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
+  options: BackupOptions = {},
 ): Promise<PlotResult> {
   const parcels = await parcelsAround(mode, point, NEIGHBOUR_RADIUS, options);
   const plot = plotAt(parcels, point);
@@ -336,7 +352,7 @@ export async function findParcels(
 export async function loadPlotFor(
   mode: 'offline' | 'online',
   main: ParcelData,
-  options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
+  options: BackupOptions = {},
 ): Promise<PlotResult> {
   const center = ringCentroid(main.ring);
   const parcels = await parcelsAround(mode, center, NEIGHBOUR_RADIUS, options);

@@ -104,8 +104,8 @@ describe('second source for the parcels (Geoportal Hessen)', () => {
     const fetcher = vi.fn(async (input: string, _init: RequestInit) =>
       input.startsWith('https://www.gds.hessen.de/') ? refused() : new Response('down', { status: 503 }),
     );
-    await expect(loadPlotAt('online', { easting: E0, northing: N0 }, { fetcher })).rejects.toThrow(
-      /Kataster Hessen lehnt .* \(403\)\. Auch der Ersatz \(Geoportal Hessen\) hat nicht geantwortet: Das Geoportal Hessen ist gerade gestört \(503\)/,
+    await expect(loadPlotAt('online', { easting: E0, northing: N0 }, { fetcher, retryDelayMs: 0 })).rejects.toThrow(
+      /Kataster Hessen lehnt .* \(403\)\. Auch der Ersatz hat nicht geklappt: Das Geoportal Hessen ist gerade gestört \(503\)/,
     );
   });
 
@@ -158,5 +158,63 @@ describe('official addresses when the land registry refuses the browser', () => 
     expect(result.registryFailed).toBeUndefined();
     expect(result.parcels).toHaveLength(1);
     expect(result.parcels[0]).toMatchObject({ number: '27/4', address: 'Musterweg 7' });
+  });
+
+  // Reported from an iPhone: the second way was refused or interrupted too, but the message only named the 403 of
+  // the land registry, and the second way was never tried again
+  describe('when the second way fails as well', () => {
+    const osm = JSON.stringify([{ lat: '50.5938', lon: '8.6870', display_name: 'Musterweg, Gießen', address: { road: 'Musterweg' } }]);
+    /** Servers of the search; `addresses` and `parcels` answer the n-th request (from 1) to the second sources. */
+    const servers = (addresses: (n: number) => Response, parcels: (n: number) => Response) => {
+      let addressCalls = 0;
+      let parcelCalls = 0;
+      return vi.fn(async (input: string, _init: RequestInit) => {
+        if (input.startsWith('https://nominatim.openstreetmap.org/')) return new Response(osm);
+        if (input.startsWith('https://www.gds.hessen.de/')) return refused();
+        if (input.startsWith('https://www.gds-srv.hessen.de/')) return addresses(++addressCalls);
+        if (input.startsWith(GEOPORTAL_PARCELS)) return parcels(++parcelCalls);
+        throw new Error(`unexpected ${input}`);
+      });
+    };
+    const house = () => new Response(hakoAnswer({ street: 'Musterweg', number: '7', e: E0 + 10, n: N0 + 15 }));
+    const parcel = () => new Response(geoAnswer(geoFeature(E0, N0, '060123004000270004__', '27/4')));
+    const dropped = (): never => {
+      throw new TypeError('Load failed');
+    };
+    const calls = (fetcher: ReturnType<typeof servers>, origin: string) => fetcher.mock.calls.filter(([url]) => url.startsWith(origin)).length;
+
+    it('tries both sources once more after a dropped connection or a busy server', async () => {
+      const fetcher = servers(
+        (n) => (n === 1 ? dropped() : house()),
+        (n) => (n === 1 ? new Response('busy', { status: 503 }) : parcel()),
+      );
+      const result = await searchPlotByAddress('online', 'Musterweg 7, Gießen', { fetcher, retryDelayMs: 0 });
+      expect(result.registryFailed).toBeUndefined();
+      expect(result.parcels.map((entry) => entry.number)).toEqual(['27/4']);
+      // Found at the street itself, without a wider search
+      expect(calls(fetcher, 'https://www.gds.hessen.de/')).toBe(1);
+    });
+
+    it('names the source that failed, not only the 403, and does not keep asking', async () => {
+      const fetcher = servers(dropped, parcel);
+      const result = await searchPlotByAddress('online', 'Musterweg 7, Gießen', { fetcher, retryDelayMs: 0 });
+      expect(result.registryFailed).toBe(true);
+      expect(result.registryError).toMatch(/Kataster Hessen lehnt .* \(403\)\. Auch der Ersatz hat nicht geklappt: Der Kartenserver Hessen ist nicht erreichbar/);
+      expect(calls(fetcher, 'https://www.gds-srv.hessen.de/')).toBe(2);
+    });
+
+    it('names the Geoportal when only the parcel could not be loaded', async () => {
+      const result = await searchPlotByAddress('online', 'Musterweg 7, Gießen', {
+        fetcher: servers(house, () => new Response('down', { status: 503 })),
+        retryDelayMs: 0,
+      });
+      expect(result.registryError).toMatch(/Auch der Ersatz hat nicht geklappt: Das Geoportal Hessen ist gerade gestört \(503\)$/);
+    });
+
+    it('also tries again when the plot is loaded at a point', async () => {
+      const fetcher = servers(house, (n) => (n === 1 ? dropped() : parcel()));
+      const plot = await loadPlotAt('online', { easting: E0 + 10, northing: N0 + 15 }, { fetcher, retryDelayMs: 0 });
+      expect(plot.main.number).toBe('27/4');
+    });
   });
 });

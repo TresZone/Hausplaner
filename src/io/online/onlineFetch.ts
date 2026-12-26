@@ -121,9 +121,12 @@ export function onlineFetchImage(request: OnlineRequest, fetcher: Fetcher = brow
   });
 }
 
+/** Name of a server as the subject of an error text, e.g. "Das Kataster Hessen". */
+const serverName = (origin?: string): string => ONLINE_SERVERS.find((entry) => entry.origin === origin)?.name ?? 'Der Server';
+
 /** Error text for a refused request, naming the server and explaining the common cases in plain words. */
 export function statusMessage(status: number, origin?: string): string {
-  const server = ONLINE_SERVERS.find((entry) => entry.origin === origin)?.name ?? 'Der Server';
+  const server = serverName(origin);
   if (status === 429) return `${server} meldet zu viele Anfragen (429), bitte eine Minute warten.`;
   // Seen at the land registry: its front server refuses requests of some browsers ("Falsche oder unbekannte
   // url"), whatever the network, while the same request from other programs works
@@ -142,6 +145,26 @@ export function errorReason(error: unknown): string {
 /** True for errors that often go away on their own: too many requests, server busy or broken for a moment. */
 export function isTemporary(error: unknown): boolean {
   return error instanceof OnlineError && error.kind === 'server' && error.status !== undefined && (error.status === 429 || error.status >= 500);
+}
+
+/** A request that failed for a passing reason is tried once more after this pause (ms). */
+export const RETRY_DELAY_MS = 2000;
+
+/** Runs a request; if it fails for a reason that often passes by itself, waits a moment and tries once more. */
+export async function withRetry<T>(
+  job: () => Promise<T>,
+  signal?: AbortSignal,
+  delay = RETRY_DELAY_MS,
+  worthRetrying: (error: unknown) => boolean = isTemporary,
+): Promise<T> {
+  try {
+    return await job();
+  } catch (error) {
+    if (!worthRetrying(error) || signal?.aborted) throw error;
+    await wait(delay);
+    if (signal?.aborted) throw new OnlineError('Abgebrochen.', 'aborted');
+    return job();
+  }
 }
 
 /** Image types the app accepts from map servers. */
@@ -174,10 +197,11 @@ async function onlineFetch<T>(
     clearTimeout(timeout);
     request.signal?.removeEventListener('abort', onAbort);
     if (request.signal?.aborted) throw new OnlineError('Abgebrochen.', 'aborted');
+    const server = serverName(url.origin);
     throw new OnlineError(
       controller.signal.aborted
-        ? 'Der Server antwortet nicht (Zeitlimit überschritten).'
-        : 'Keine Verbindung zum Server. Bist du online? (Manche Server erlauben den Zugriff aus dem Browser nicht.)',
+        ? `${server} antwortet nicht (Zeitlimit überschritten).`
+        : `${server} ist nicht erreichbar (keine Internetverbindung oder Zugriff abgelehnt).`,
       'network',
     );
   }
