@@ -43,10 +43,10 @@ export const ONLINE_SERVERS = [
   },
   {
     origin: 'https://inspire-hessen.de',
-    name: 'Der 3D-Gebäudedienst Hessen',
+    name: 'Der INSPIRE-Dienst Hessen',
     owner: 'Land Hessen (HVBG)',
-    purpose: 'Dachformen und Höhen der Nachbarhäuser',
-    sends: 'nur einen Kartenausschnitt (Koordinaten)',
+    purpose: 'Dachformen und Höhen der Nachbarhäuser; Hausadressen und Flurstücke, wenn das Kataster die Anfrage ablehnt',
+    sends: 'einen Kartenausschnitt (Koordinaten), bei der Adresssuche dazu die Hausnummer und die amtlichen Nummern der Straßen dort',
   },
 ] as const;
 
@@ -155,12 +155,11 @@ export async function withRetry<T>(
   job: () => Promise<T>,
   signal?: AbortSignal,
   delay = RETRY_DELAY_MS,
-  worthRetrying: (error: unknown) => boolean = isTemporary,
 ): Promise<T> {
   try {
     return await job();
   } catch (error) {
-    if (!worthRetrying(error) || signal?.aborted) throw error;
+    if (!isTemporary(error) || signal?.aborted) throw error;
     await wait(delay);
     if (signal?.aborted) throw new OnlineError('Abgebrochen.', 'aborted');
     return job();

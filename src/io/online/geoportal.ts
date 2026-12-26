@@ -97,20 +97,23 @@ export function parseGeoportalParcels(text: string): ParcelData[] {
     const ring = outerRing((feature as { geometry?: unknown })?.geometry);
     if (!ring) return [];
     const properties = ((feature as { properties?: unknown })?.properties ?? {}) as Record<string, unknown>;
-    const reference = typeof properties.nationalCadastralReference === 'string' ? splitCadastralReference(properties.nationalCadastralReference) : null;
-    const label = typeof properties.label === 'string' ? properties.label.trim().slice(0, 30) : '';
-    const number = reference?.number ?? label;
-    const area = Number(properties.areaValue);
-    return [
-      {
-        label: number ? `Flurstück ${number}` : 'Flurstück',
-        ...(reference ? { flur: reference.flur } : {}),
-        ...(number ? { number } : {}),
-        ...(Number.isFinite(area) && area > 0 ? { officialArea: area } : {}),
-        ring,
-      },
-    ];
+    return [inspireParcel(ring, properties.nationalCadastralReference, properties.label, properties.areaValue)];
   });
+}
+
+/** A parcel from the fields of the INSPIRE data (the same as GeoJSON from the Geoportal and as GML). */
+export function inspireParcel(ring: readonly Utm[], nationalReference: unknown, labelText: unknown, areaValue: unknown): ParcelData {
+  const reference = typeof nationalReference === 'string' ? splitCadastralReference(nationalReference) : null;
+  const label = typeof labelText === 'string' ? labelText.trim().slice(0, 30) : '';
+  const number = reference?.number ?? label;
+  const area = Number(areaValue);
+  return {
+    label: number ? `Flurstück ${number}` : 'Flurstück',
+    ...(reference ? { flur: reference.flur } : {}),
+    ...(number ? { number } : {}),
+    ...(Number.isFinite(area) && area > 0 ? { officialArea: area } : {}),
+    ring,
+  };
 }
 
 /** Loads the parcels around a point from the Geoportal. */

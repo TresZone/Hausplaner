@@ -3,7 +3,8 @@ import type { Utm } from '../../utils/utm';
 import { loadAddressPoints } from './addressPoints';
 import { loadGeoportalParcels } from './geoportal';
 import { parseParcelsGml, ParcelFormatError } from './gml';
-import { type Fetcher, isTemporary, OnlineError, onlineFetchText, withRetry } from './onlineFetch';
+import { loadInspireAddresses, loadInspireParcels } from './inspire';
+import { type Fetcher, isTemporary, OnlineError, onlineFetchText, RETRY_DELAY_MS, wait } from './onlineFetch';
 import { escapeXml } from './xml';
 
 /**
@@ -12,8 +13,9 @@ import { escapeXml } from './xml';
  * Sent: a map rectangle in UTM coordinates, or Gemarkung, Flur and Flurstück number.
  *
  * When this service refuses the browser (its front server answers 403 to some browsers, whatever the network),
- * the parcels come from the INSPIRE service of the Geoportal Hessen instead (same data, see geoportal.ts) and
- * the addresses from the official house coordinates (addressPoints.ts).
+ * the same official data comes from other services of the state: the parcels from the Geoportal Hessen
+ * (geoportal.ts) or inspire-hessen.de (inspire.ts), the addresses from inspire-hessen.de or the map server
+ * (addressPoints.ts). The map server can refuse a device just like the land registry.
  */
 
 export const ALKIS_WFS = 'https://www.gds.hessen.de/wfs2/aaa-suite/cgi-bin/alkis/vereinf/wfs';
@@ -213,11 +215,11 @@ export function canUseFallback(error: unknown): boolean {
 interface BackupOptions {
   readonly signal?: AbortSignal;
   readonly fetcher?: Fetcher;
-  /** Pause before a request to the second source is tried once more (ms). */
+  /** Pause before the other sources are tried once more (ms). */
   readonly retryDelayMs?: number;
 }
 
-/** The land registry refused and the second source failed too (already tried twice): asking again is no use now. */
+/** The land registry refused and all other sources failed too (tried again already): asking again is no use now. */
 export class BackupFailedError extends OnlineError {}
 
 /** One error for both failures; an abort by the user stays an abort. */
@@ -227,13 +229,33 @@ function backupFailed(first: unknown, second: unknown): OnlineError {
 }
 
 /**
- * Asks the second source, and once more if it is busy or the connection drops (common on a phone): there is no
- * third source to turn to.
+ * Asks the other sources one after the other until one answers. If none does, but one was only busy or the
+ * connection dropped (common on a phone), all are asked once more after a pause. The error names every reason.
  */
-const askBackup = <T>(job: () => Promise<T>, options: BackupOptions): Promise<T> =>
-  withRetry(job, options.signal, options.retryDelayMs, (error) => isTemporary(error) || (error instanceof OnlineError && error.kind === 'network'));
+async function askBackups<T>(sources: readonly (() => Promise<T>)[], options: BackupOptions): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    const reasons: string[] = [];
+    let passing = false;
+    for (const source of sources) {
+      try {
+        return await source();
+      } catch (error) {
+        if (!(error instanceof OnlineError) || error.kind === 'aborted') throw error;
+        reasons.push(errorText(error));
+        passing ||= isTemporary(error) || error.kind === 'network';
+      }
+    }
+    if (!passing || attempt === 2) throw new OnlineError(reasons.join('. '), 'server');
+    await wait(options.retryDelayMs ?? RETRY_DELAY_MS);
+    if (options.signal?.aborted) throw new OnlineError('Abgebrochen.', 'aborted');
+  }
+}
 
-/** Parcels around a point: from the ALKIS service, or from the Geoportal when the ALKIS service refuses. */
+/** The parcels around a point from the two services with the INSPIRE data. */
+const backupParcels = (mode: 'offline' | 'online', center: Utm, radius: number, options: BackupOptions): Promise<ParcelData[]> =>
+  askBackups([() => loadGeoportalParcels(mode, center, radius, options), () => loadInspireParcels(mode, center, radius, options)], options);
+
+/** Parcels around a point: from the ALKIS service, or from the INSPIRE data when the ALKIS service refuses. */
 export async function parcelsAround(
   mode: 'offline' | 'online',
   center: Utm,
@@ -245,7 +267,7 @@ export async function parcelsAround(
   } catch (error) {
     if (!canUseFallback(error)) throw error;
     try {
-      return await askBackup(() => loadGeoportalParcels(mode, center, radius, options), options);
+      return await backupParcels(mode, center, radius, options);
     } catch (second) {
       throw backupFailed(error, second);
     }
@@ -261,7 +283,7 @@ const MAX_ADDRESS_HITS = 3;
 
 /**
  * The second way to `findParcelsByAddress`: the official house coordinates around `center` give the point of the
- * address, the Geoportal the parcel under it.
+ * address, the INSPIRE data the parcel under it.
  */
 async function findParcelsByAddressPoints(
   mode: 'offline' | 'online',
@@ -273,13 +295,18 @@ async function findParcelsByAddressPoints(
 ): Promise<ParcelData[]> {
   const wantedStreet = streetKey(street);
   const wanted = houseNumberKey(number);
-  const hits = (await askBackup(() => loadAddressPoints(mode, center, radius, options), options))
+  // The INSPIRE service first: its answer is smaller, and in a city the map server stops at its limit
+  const points = await askBackups(
+    [() => loadInspireAddresses(mode, center, radius, number, options), () => loadAddressPoints(mode, center, radius, options)],
+    options,
+  );
+  const hits = points
     .filter((entry) => streetKey(entry.street) === wantedStreet && entry.number === wanted)
     .sort((a, b) => distanceSquared(a.point, center) - distanceSquared(b.point, center))
     .slice(0, MAX_ADDRESS_HITS);
   const found: ParcelData[] = [];
   for (const hit of hits) {
-    const plot = plotAt(await askBackup(() => loadGeoportalParcels(mode, hit.point, ADDRESS_PARCEL_RADIUS, options), options), hit.point);
+    const plot = plotAt(await backupParcels(mode, hit.point, ADDRESS_PARCEL_RADIUS, options), hit.point);
     if (plot) found.push({ ...plot.main, address: `${hit.street} ${number}` });
   }
   return found;
