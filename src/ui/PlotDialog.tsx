@@ -175,7 +175,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
 
   const submitParcel = async (event: FormEvent) => {
     event.preventDefault();
-    const results = await run('Flurstück wird gesucht …', (signal) => findParcels(mode, { district, flur, number }, { signal }));
+    const results = await run('Flurstück wird gesucht … (kann eine halbe Minute dauern)', (signal) => findParcels(mode, { district, flur, number }, { signal }));
     if (!results) return;
     if (results.length === 1) void chooseParcel(results[0]!);
     else setParcelResults(results);

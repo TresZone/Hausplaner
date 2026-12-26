@@ -23,6 +23,7 @@ export const INSPIRE_PARCEL_WFS = 'https://inspire-hessen.de/ows/services/org.2.
 const SRS = 'urn:ogc:def:crs:EPSG::25832';
 const AD_NAMESPACE = 'http://inspire.ec.europa.eu/schemas/ad/4.0';
 const CP_NAMESPACE = 'http://inspire.ec.europa.eu/schemas/cp/4.0';
+const GN_NAMESPACE = 'http://inspire.ec.europa.eu/schemas/gn/4.0';
 /** Houses with the same number: about 160 around a village, 900 in the middle of a city. */
 const MAX_ADDRESSES = 2000;
 const MAX_PARCELS = 300;
@@ -32,12 +33,13 @@ const STREETS_PER_REQUEST = 120;
 const MAX_BYTES = 12 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
 
-interface InspireOptions {
+export interface InspireOptions {
   readonly signal?: AbortSignal;
   readonly fetcher?: Fetcher;
 }
 
-function featureParams(type: string, namespace: string, count: number): URLSearchParams {
+/** Parameters of a request for features of one type. */
+export function featureParams(type: string, namespace: string, count: number): URLSearchParams {
   return new URLSearchParams({
     SERVICE: 'WFS',
     VERSION: '2.0.0',
@@ -48,6 +50,13 @@ function featureParams(type: string, namespace: string, count: number): URLSearc
     COUNT: String(count),
   });
 }
+
+/** Loads the text of an answer from the INSPIRE services. */
+export const loadInspireText = (mode: 'offline' | 'online', url: string, options: InspireOptions, timeoutMs = TIMEOUT_MS): Promise<string> =>
+  onlineFetchText(
+    { mode, url, accept: 'application/gml+xml, text/xml, */*', signal: options.signal, maxBytes: MAX_BYTES, timeoutMs },
+    options.fetcher,
+  );
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
@@ -82,7 +91,7 @@ export interface InspireAddress {
 }
 
 /** Runs a GML reader; a broken document or an error report of the server becomes an OnlineError. */
-function readGml<T>(read: () => T): T {
+export function readGml<T>(read: () => T): T {
   try {
     return read();
   } catch (error) {
@@ -133,11 +142,7 @@ export async function loadInspireAddresses(
   number: string,
   options: InspireOptions = {},
 ): Promise<AddressPoint[]> {
-  const load = (url: string) =>
-    onlineFetchText(
-      { mode, url, accept: 'application/gml+xml, text/xml, */*', signal: options.signal, maxBytes: MAX_BYTES, timeoutMs: TIMEOUT_MS },
-      options.fetcher,
-    );
+  const load = (url: string) => loadInspireText(mode, url, options);
   const digits = /^\d+/.exec(number.trim())?.[0];
   if (!digits) return [];
   const wanted = number.replace(/\s+/g, '').toLowerCase();
@@ -176,9 +181,66 @@ export async function loadInspireParcels(
   radius: number,
   options: InspireOptions = {},
 ): Promise<ParcelData[]> {
-  const text = await onlineFetchText(
-    { mode, url: inspireParcelsUrl(center, radius), accept: 'application/gml+xml, text/xml, */*', signal: options.signal },
-    options.fetcher,
+  return parseInspireParcels(await loadInspireText(mode, inspireParcelsUrl(center, radius), options));
+}
+
+// ------------------------------------------------------------------ parcels by Gemarkung and number
+
+/** Finding a Gemarkung by its name takes the server about 20 s: it reads its whole list. */
+const DISTRICT_TIMEOUT_MS = 60_000;
+const MAX_DISTRICTS = 20;
+/** Without a Flur the parcel is looked up in all Fluren up to this number. */
+const MAX_FLUR = 120;
+
+/** The Gemarkungen with this name (upper and lower case do not matter). */
+export function inspireDistrictsUrl(name: string): string {
+  const literal = name.trim().slice(0, 80).replace(/[\\*?]/g, (char) => `\\${char}`);
+  const params = featureParams('cp:CadastralZoning', CP_NAMESPACE, MAX_DISTRICTS);
+  params.set('NAMESPACES', `xmlns(cp,${CP_NAMESPACE}),xmlns(gn,${GN_NAMESPACE})`);
+  params.set(
+    'FILTER',
+    `<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:cp="${CP_NAMESPACE}" xmlns:gn="${GN_NAMESPACE}">` +
+      `<fes:PropertyIsLike wildCard="*" singleChar="?" escapeChar="\\" matchCase="false">` +
+      `<fes:ValueReference>cp:name/gn:GeographicalName/gn:spelling/gn:SpellingOfName/gn:text</fes:ValueReference>` +
+      `<fes:Literal>${escapeXml(literal)}</fes:Literal></fes:PropertyIsLike></fes:Filter>`,
   );
-  return parseInspireParcels(text);
+  return `${INSPIRE_PARCEL_WFS}?${params.toString()}`;
+}
+
+/** The official keys (land and Gemarkung, six digits) and names of the Gemarkungen in an answer. */
+export function parseInspireDistricts(text: string): { key: string; name: string }[] {
+  const root = readGml(() => parseGmlRoot(text));
+  return findAll(root, 'CadastralZoning').flatMap((zoning) => {
+    // Fluren are in the same list, with longer keys
+    const key = /^CadastralZoning_(\d{6})$/.exec(zoning.attributes['gml:id'] ?? '')?.[1];
+    const spelling = findFirst(zoning, 'SpellingOfName');
+    const name = spelling && childText(spelling, 'text');
+    return key && name ? [{ key, name: name.slice(0, 80) }] : [];
+  });
+}
+
+/** Id of a parcel: key of the Gemarkung, Flur (3 digits), number (5) and denominator (4, "_" without one), "__". */
+export function inspireParcelId(districtKey: string, flur: number, counter: string, denominator?: string): string {
+  const below = denominator ? denominator.padStart(4, '0') : '____';
+  return `CadastralParcel_${districtKey}${String(flur).padStart(3, '0')}${counter.padStart(5, '0')}${below}__`;
+}
+
+/** The parcels with this Gemarkung, number and (if given) Flur. */
+export async function findInspireParcels(
+  mode: 'offline' | 'online',
+  query: { readonly district: string; readonly flur?: string; readonly counter: string; readonly denominator?: string },
+  options: InspireOptions = {},
+): Promise<ParcelData[]> {
+  const districts = parseInspireDistricts(await loadInspireText(mode, inspireDistrictsUrl(query.district), options, DISTRICT_TIMEOUT_MS));
+  const flur = query.flur?.trim() ? Number(query.flur.trim()) : null;
+  const fluren = flur === null ? Array.from({ length: MAX_FLUR }, (_, i) => i) : [flur];
+  const found = await Promise.all(
+    districts.map(async ({ key, name }) => {
+      const params = featureParams('cp:CadastralParcel', CP_NAMESPACE, fluren.length);
+      params.set('RESOURCEID', fluren.map((entry) => inspireParcelId(key, entry, query.counter, query.denominator)).join(','));
+      const parcels = parseInspireParcels(await loadInspireText(mode, `${INSPIRE_PARCEL_WFS}?${params.toString()}`, options));
+      return parcels.map((parcel) => ({ ...parcel, district: name }));
+    }),
+  );
+  return found.flat();
 }

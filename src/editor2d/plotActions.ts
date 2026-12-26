@@ -121,17 +121,26 @@ export async function loadTheSurroundings(services: EditorServices, signal?: Abo
     if (project.id !== before.id || !project.site.geo) return;
     const areas = surroundingAreas(project, data, center, SURROUNDING_RADIUS);
     if (areas.length === 0) {
-      services.editor.notify('Rund um das Grundstück stehen im Kataster keine Häuser oder Straßen.');
+      const missing = data.buildingsMissing ? 'Nachbarhäuser' : data.landUseMissing ? 'Straßen' : null;
+      services.editor.notify(
+        missing
+          ? `Die ${missing} waren gerade nicht erreichbar. „Umgebung laden“ versucht es erneut.`
+          : 'Rund um das Grundstück stehen im Kataster keine Häuser oder Straßen.',
+      );
       return;
     }
-    services.project.execute(setSurroundings(project, areas));
+    services.project.execute(setSurroundings(project, areas, data));
     const houses = areas.filter((area) => area.kind === 'neighbour').length;
     const streets = areas.filter((area) => area.kind === 'road').length;
     const roofs = areas.filter((area) => area.roof).length;
     const houseText = `${houses} Gebäude${roofs > 0 ? ` (${roofs} mit echter Dachform)` : ''}`;
+    const streetText = `${streets} ${streets === 1 ? 'Straßenstück' : 'Straßenstücke'}`;
+    const loaded = [data.buildingsMissing ? null : houseText, data.landUseMissing ? null : streetText].filter(Boolean).join(' und ');
+    const missing = data.buildingsMissing ? 'Nachbarhäuser' : data.landUseMissing ? 'Straßen' : null;
     services.editor.notify(
-      `Umgebung geladen: ${houseText} und ${streets} ${streets === 1 ? 'Straßenstück' : 'Straßenstücke'}.` +
-        (data.roofsMissing ? ' Die Dachformen waren gerade nicht erreichbar, die Häuser sind deshalb schlichte Klötze. „Neu laden“ versucht es erneut.' : ''),
+      `Umgebung geladen: ${loaded}.` +
+        (missing ? ` Die ${missing} waren gerade nicht erreichbar. „Neu laden“ versucht es erneut.` : '') +
+        (data.roofsMissing && !data.buildingsMissing ? ' Die Dachformen waren gerade nicht erreichbar, die Häuser sind deshalb schlichte Klötze. „Neu laden“ versucht es erneut.' : ''),
     );
   } catch (error) {
     if (error instanceof OnlineError && error.kind === 'aborted') return;

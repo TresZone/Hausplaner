@@ -6,8 +6,10 @@ import {
   INSPIRE_ADDRESS_WFS,
   INSPIRE_PARCEL_WFS,
   inspireAddressesUrl,
+  inspireParcelId,
   loadInspireAddresses,
   parseInspireAddresses,
+  parseInspireDistricts,
   parseInspireParcels,
 } from '../io/online/inspire';
 import { ALLOWED_ORIGINS, OnlineError } from '../io/online/onlineFetch';
@@ -97,6 +99,18 @@ const inspireParcelAnswer = (e: number, n: number) =>
       `<cp:nationalCadastralReference>060123004000270004__</cp:nationalCadastralReference></cp:CadastralParcel>`,
   ]);
 
+/** A made-up Gemarkung and one of its Fluren; the real service has both in one list. */
+const inspireDistrictAnswer = inspireAnswer(
+  [
+    ['060123', 'Musterhausen'],
+    ['060123004', 'Flur 4'],
+  ].map(
+    ([key, name]) =>
+      `<cp:CadastralZoning gml:id="CadastralZoning_${key}"><cp:name><gn:GeographicalName><gn:spelling><gn:SpellingOfName>` +
+      `<gn:text>${name}</gn:text></gn:SpellingOfName></gn:spelling></gn:GeographicalName></cp:name></cp:CadastralZoning>`,
+  ),
+);
+
 const refused = () => new Response('<html>Falsche oder unbekannte url</html>', { status: 403 });
 
 describe('second source for the parcels (Geoportal Hessen)', () => {
@@ -159,10 +173,34 @@ describe('second source for the parcels (Geoportal Hessen)', () => {
     );
   });
 
-  it('says which ways still work when the search by parcel number is refused', async () => {
+  it('finds a parcel by Gemarkung and number in the INSPIRE service when the land registry refuses', async () => {
+    const asked: string[][] = [];
+    const fetcher = vi.fn(async (input: string, _init: RequestInit) => {
+      if (input.startsWith('https://www.gds.hessen.de/')) return refused();
+      if (!input.startsWith(INSPIRE_PARCEL_WFS)) throw new Error(`unexpected ${input}`);
+      const ids = new URL(input).searchParams.get('RESOURCEID')?.split(',');
+      if (!ids) return new Response(inspireDistrictAnswer);
+      asked.push(ids);
+      return new Response(ids.includes('CadastralParcel_060123004000270004__') ? inspireParcelAnswer(E0, N0) : inspireAnswer([]));
+    });
+    const query = { district: 'Musterhausen', number: '27/4' };
+    const [parcel] = await findParcels('online', { ...query, flur: '4' }, { fetcher, retryDelayMs: 0 });
+    expect(parcel).toMatchObject({ district: 'Musterhausen', flur: '4', number: '27/4' });
+    expect(asked).toEqual([['CadastralParcel_060123004000270004__']]);
+    // Without a Flur all of them are looked up
+    expect(await findParcels('online', query, { fetcher, retryDelayMs: 0 })).toHaveLength(1);
+    expect(asked[1]!.length).toBeGreaterThan(100);
+  });
+
+  it('builds the official parcel ids and reads only Gemarkungen, not their Fluren', () => {
+    expect(inspireParcelId('060123', 4, '27')).toBe('CadastralParcel_06012300400027______');
+    expect(parseInspireDistricts(inspireDistrictAnswer)).toEqual([{ key: '060123', name: 'Musterhausen' }]);
+  });
+
+  it('tells both reasons when nobody answers the search by parcel number', async () => {
     const fetcher = vi.fn(async () => refused());
-    await expect(findParcels('online', { district: 'Musterhausen', number: '27/4' }, { fetcher })).rejects.toThrow(
-      /Such über die Adresse oder tippe das Grundstück auf der Karte an/,
+    await expect(findParcels('online', { district: 'Musterhausen', number: '27/4' }, { fetcher, retryDelayMs: 0 })).rejects.toThrow(
+      /Kataster Hessen lehnt .* \(403\)\. Auch der Ersatz hat nicht geklappt: Der INSPIRE-Dienst Hessen lehnt/,
     );
   });
 });

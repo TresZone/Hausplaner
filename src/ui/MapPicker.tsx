@@ -1,5 +1,6 @@
 import { type PointerEvent, type WheelEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { boxKey, loadMapImage, MAX_IMAGE_SIZE, mapLayers, type MapStyle, wmsMapUrl } from '../io/online/aerial';
+import { coversView, loadMapOutlines, type MapOutlines, MAX_OUTLINE_RADIUS } from '../io/online/mapOutlines';
 import { OnlineError } from '../io/online/onlineFetch';
 import {
   type MapView,
@@ -12,6 +13,7 @@ import {
   viewBox,
   zoomAt,
 } from '../utils/mapView';
+import { ringCentroid } from '../model/parcels';
 import type { Utm, UtmBox } from '../utils/utm';
 import { Icon } from './icons';
 
@@ -24,9 +26,13 @@ interface ShownImage {
 
 /** Wait after the last move before the next map image is requested (ms). */
 const LOAD_DELAY_MS = 250;
+/** Parcel numbers of the drawn outlines are shown from this zoom on (meters per pixel). */
+const NUMBER_METERS_PER_PIXEL = 0.4;
 /** A press that moves less than this (px) and is shorter than TAP_MS is a tap. */
 const TAP_SLOP = 8;
 const TAP_MS = 600;
+
+const REFUSED_TEXT = 'Der Kartenserver gibt deinem Gerät gerade keine Bilder. Such oben Ort oder Straße, dann zeichnet die App die Grundstücke dort.';
 
 export interface MapPickerProps {
   readonly mode: 'offline' | 'online';
@@ -46,6 +52,7 @@ export interface MapPickerProps {
  * official map servers. Drag or one finger moves it, the wheel or two fingers zoom, a tap chooses the plot.
  * The map is one image per view, loaded again a moment after the map stops moving; while it moves, the last
  * image moves along.
+ * If the map server refuses the device (403), the app draws the outlines of parcels and houses itself, close up.
  */
 export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbours }: MapPickerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -54,6 +61,9 @@ export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbo
   const [shown, setShown] = useState<ShownImage | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // The map server refuses this device: no more images until the map is opened again
+  const [refused, setRefused] = useState(false);
+  const [outlines, setOutlines] = useState<MapOutlines | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -71,7 +81,7 @@ export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbo
 
   // Load the map image for the current view a moment after it stops changing
   useEffect(() => {
-    if (size.width === 0 || size.height === 0) return;
+    if (refused || size.width === 0 || size.height === 0) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const shrink = Math.min(1, MAX_IMAGE_SIZE / (Math.max(size.width, size.height) * ratio));
     const width = Math.round(size.width * ratio * shrink);
@@ -93,8 +103,9 @@ export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbo
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted || (error instanceof OnlineError && error.kind === 'aborted')) return;
-          setFailed(error instanceof Error ? error.message : 'Die Karte konnte nicht geladen werden.');
           setLoading(false);
+          if (error instanceof OnlineError && error.status === 403) setRefused(true);
+          else setFailed(error instanceof Error ? error.message : 'Die Karte konnte nicht geladen werden.');
         });
     }, LOAD_DELAY_MS);
     return () => {
@@ -102,7 +113,40 @@ export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbo
       controller.abort();
     };
     // `shown` is only compared: a new image must not start another request
-  }, [view, size, style, mode]);
+  }, [view, size, style, mode, refused]);
+
+  // Without map images: outlines around the middle of the map, once it is close enough to choose a plot
+  useEffect(() => {
+    if (!refused || size.width === 0) return;
+    const visible = Math.min(MAX_OUTLINE_RADIUS, (Math.max(size.width, size.height) / 2) * view.metersPerPixel);
+    if (view.metersPerPixel > PICK_METERS_PER_PIXEL || (outlines && coversView(outlines, view.center, visible))) {
+      // A request that moving the map has stopped is not waited for anymore
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLoading(true);
+      // A little more than visible, so small moves need no new request
+      loadMapOutlines(mode, view.center, Math.min(MAX_OUTLINE_RADIUS, Math.max(60, visible * 1.4)), { signal: controller.signal })
+        .then((loaded) => {
+          if (controller.signal.aborted) return;
+          setOutlines(loaded);
+          setFailed(null);
+          setLoading(false);
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted || (error instanceof OnlineError && error.kind === 'aborted')) return;
+          setFailed(error instanceof Error ? error.message : 'Die Grundstücke konnten nicht geladen werden.');
+          setLoading(false);
+        });
+    }, LOAD_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // `outlines` is only compared: loaded outlines must not start another request
+  }, [view, size, mode, refused]);
 
   // Draw: the last image where its rectangle lies now, the chosen plot on top
   useEffect(() => {
@@ -130,9 +174,39 @@ export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbo
       });
       ctx.closePath();
     };
+    if (refused && outlines && view.metersPerPixel <= PICK_METERS_PER_PIXEL * 2) {
+      ctx.fillStyle = '#f7f6f1';
+      for (const parcel of outlines.parcels) {
+        trace(parcel.ring);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#c9b8a4';
+      ctx.strokeStyle = '#8a7763';
+      ctx.lineWidth = 1;
+      for (const house of outlines.houses) {
+        trace(house);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#6b6f76';
+      for (const parcel of outlines.parcels) {
+        trace(parcel.ring);
+        ctx.stroke();
+      }
+      if (view.metersPerPixel <= NUMBER_METERS_PER_PIXEL) {
+        ctx.fillStyle = '#4a4e55';
+        ctx.font = '11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const parcel of outlines.parcels) {
+          const p = utmToScreen(view, size, ringCentroid(parcel.ring));
+          if (parcel.number) ctx.fillText(parcel.number, p.x, p.y);
+        }
+      }
+    }
     for (const ring of neighbours ?? []) {
       trace(ring);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.strokeStyle = refused ? '#6b6f76' : 'rgba(255, 255, 255, 0.85)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
@@ -147,7 +221,7 @@ export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbo
       ctx.lineWidth = 3;
       ctx.stroke();
     }
-  }, [view, size, shown, selection, neighbours]);
+  }, [view, size, shown, selection, neighbours, refused, outlines]);
 
   const pointOf = (event: PointerEvent | WheelEvent): ScreenPoint => {
     const rect = canvasRef.current!.getBoundingClientRect();
@@ -249,16 +323,18 @@ export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbo
           <Icon name="minus" />
         </button>
       </div>
-      <div className="segmented map-style" role="group" aria-label="Kartenart">
-        <button className={style === 'photo' ? 'active' : undefined} aria-pressed={style === 'photo'} onClick={() => setStyle('photo')}>
-          Luftbild
-        </button>
-        <button className={style === 'map' ? 'active' : undefined} aria-pressed={style === 'map'} onClick={() => setStyle('map')}>
-          Karte
-        </button>
-      </div>
+      {!refused && (
+        <div className="segmented map-style" role="group" aria-label="Kartenart">
+          <button className={style === 'photo' ? 'active' : undefined} aria-pressed={style === 'photo'} onClick={() => setStyle('photo')}>
+            Luftbild
+          </button>
+          <button className={style === 'map' ? 'active' : undefined} aria-pressed={style === 'map'} onClick={() => setStyle('map')}>
+            Karte
+          </button>
+        </div>
+      )}
       <p className="map-status" role="status">
-        {failed ?? hint ?? (loading ? 'Karte wird geladen …' : close ? 'Tippe auf dein Grundstück.' : 'Zoome zu deinem Grundstück (oder suche oben den Ort).')}
+        {failed ?? hint ?? (loading ? 'Karte wird geladen …' : close ? 'Tippe auf dein Grundstück.' : refused ? REFUSED_TEXT : 'Zoome zu deinem Grundstück (oder suche oben den Ort).')}
       </p>
       <span className="map-credit">© HVBG, dl-de/zero-2-0</span>
     </div>

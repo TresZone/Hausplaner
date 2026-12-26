@@ -13,6 +13,7 @@ import {
   turnPlanToNorth,
 } from '../editor2d/plotActions';
 import { setShowAerial } from '../editor2d/aerialLoader';
+import { AerialFile } from './AerialFile';
 import { mainParcel, parcelArea } from '../model/parcels';
 import { formatMeters, formatSquareMeters } from '../utils/format';
 import { polygonPerimeter } from '../utils/geometry';
@@ -222,6 +223,7 @@ export function SurroundingsSection({ services }: { services: EditorServices }) 
           </button>
         </div>
       )}
+      {online && site.geo && <AerialFile services={services} />}
       {site.geo && <PlotSources />}
     </div>
   );

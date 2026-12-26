@@ -92,6 +92,30 @@ export function aerialUrl(box: UtmBox): string {
   return wmsMapUrl(AERIAL_WMS, 'he_dop20_rgb', box, width, height, 'image/jpeg');
 }
 
+/** The same photos on the INSPIRE server (WCS), as a download (see aerialDownloadUrl). */
+export const AERIAL_WCS = 'https://inspire-hessen.de/raster/dop20/ows';
+
+/**
+ * Address of the plain aerial photo as a JPEG file, for devices the map server refuses. This service refuses
+ * requests from other websites (as the terrain model does, see heights.ts), so it is a link for the user: the
+ * browser downloads the picture and the user opens it in the app. One picture point per 20 cm, as in the source.
+ */
+export function aerialCutoutUrl(box: UtmBox): string {
+  const params = new URLSearchParams({
+    SERVICE: 'WCS',
+    VERSION: '2.0.1',
+    REQUEST: 'GetCoverage',
+    COVERAGEID: 'he_dop20',
+    FORMAT: 'image/jpeg',
+    // The source has infrared as a fourth channel, which would spoil the colors
+    RANGESUBSET: 'Red,Green,Blue',
+  });
+  // SUBSET is given twice, once per axis
+  params.append('SUBSET', `E(${box.west},${box.east})`);
+  params.append('SUBSET', `N(${box.south},${box.north})`);
+  return `${AERIAL_WCS}?${params.toString()}`;
+}
+
 /** A loaded map or aerial image with the rectangle it shows. */
 export interface MapImage<T = ImageBitmap> {
   /** Changes whenever another image is loaded. */

@@ -9,6 +9,7 @@ import { formatSquareMeters } from '../utils/format';
 import { useStore } from '../utils/store';
 import { isAppleMobile } from './deliverFile';
 import { Icon } from './icons';
+import { AerialFile } from './AerialFile';
 import { DGM_DOWNLOAD_URL } from './TerrainSection';
 
 /**
@@ -262,6 +263,7 @@ export function AerialStep({ services, onDone }: { services: EditorServices; onD
           </span>
         </button>
       </div>
+      <AerialFile services={services} />
       <p className="settings-note">Umschalten kannst du jederzeit im Panel › Grundstück › Luftbild.</p>
     </section>
   );

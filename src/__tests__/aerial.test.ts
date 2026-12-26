@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { contentSecurityPolicy } from '../../securityPolicyPlugin';
-import { aerialPlanImage, startAerialLoader, wantedAerialBox } from '../editor2d/aerialLoader';
+import { aerialDownloadUrl, aerialPlanImage, openAerialFile, startAerialLoader, wantedAerialBox } from '../editor2d/aerialLoader';
 import type { EditorServices } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { applyPlot } from '../editor2d/plotActions';
@@ -11,8 +11,10 @@ import {
   AERIAL_RADIUS,
   AERIAL_WMS,
   aerialBox,
+  aerialCutoutUrl,
   aerialImageSize,
   aerialUrl,
+  boxKey,
   MAPS_WMS,
   mapLayers,
   scaleDenominator,
@@ -261,6 +263,55 @@ describe('loading the aerial photo in the background', () => {
     services.editor.set({ showAerial: false });
     expect(services.editor.get().aerial).toBeNull();
     stop();
+  });
+});
+
+describe('aerial photo as a downloaded file', () => {
+  const decodeAs = (width: number, height: number) => async () =>
+    ({ width, height }) as unknown as CanvasImageSource & { width: number; height: number };
+  const file = new Blob(['photo'], { type: 'image/jpeg' });
+
+  it('links to the same rectangle and size as the photo from the map server', () => {
+    const url = new URL(aerialCutoutUrl(aerialBox({ easting: E0, northing: N0 })));
+    expect(url.origin).toBe('https://inspire-hessen.de');
+    expect(url.searchParams.getAll('SUBSET')).toEqual([`E(${E0 - 90},${E0 + 90})`, `N(${N0 - 90},${N0 + 90})`]);
+    // Without this the picture has infrared as a fourth channel and wrong colors
+    expect(url.searchParams.get('RANGESUBSET')).toBe('Red,Green,Blue');
+    expect(aerialDownloadUrl(servicesFor(createEmptyProject('Leer', 'online')))).toBeNull();
+  });
+
+  it('shows the opened photo although the map server refuses, and keeps it on the device', async () => {
+    const services = plotServices();
+    const kept = new Map<string, Blob>();
+    const fetcher = vi.fn<Fetcher>(async () => new Response('no', { status: 403 }));
+    const options = { fetcher, decode: decodeAs(900, 900), stored: async (key: string) => kept.get(key) ?? null };
+    const stop = startAerialLoader(services, options);
+    await vi.waitFor(() => expect(services.editor.get().aerialStatus).toBe('failed'));
+    expect(services.editor.get().toast?.text).toContain('bekommst du es als Datei');
+    const store = async (key: string, photo: Blob) => void kept.set(key, photo);
+    expect(await openAerialFile(services, file, { decode: decodeAs(900, 900), store })).toBe(true);
+    await flush();
+    const box = wantedAerialBox(services.project.project, true)!;
+    expect(services.editor.get()).toMatchObject({ aerialStatus: 'ready', aerial: { key: boxKey(box), box } });
+    stop();
+
+    // After a restart: from the device, without asking the server again
+    const later = servicesFor(services.project.project);
+    const calls = fetcher.mock.calls.length;
+    const stopLater = startAerialLoader(later, options);
+    await vi.waitFor(() => expect(later.editor.get().aerialStatus).toBe('ready'));
+    expect(fetcher).toHaveBeenCalledTimes(calls);
+    stopLater();
+  });
+
+  it('refuses other pictures', async () => {
+    const services = plotServices();
+    const store = vi.fn(async () => undefined);
+    expect(await openAerialFile(services, file, { decode: decodeAs(4032, 3024), store })).toBe(false);
+    expect(await openAerialFile(services, file, { decode: () => Promise.reject(new Error('no picture')), store })).toBe(false);
+    expect(services.editor.get().aerial).toBeNull();
+    expect(services.editor.get().toast?.kind).toBe('error');
+    expect(store).not.toHaveBeenCalled();
   });
 });
 

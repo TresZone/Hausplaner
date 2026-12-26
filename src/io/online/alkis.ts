@@ -3,7 +3,7 @@ import type { Utm } from '../../utils/utm';
 import { loadAddressPoints } from './addressPoints';
 import { loadGeoportalParcels } from './geoportal';
 import { parseParcelsGml, ParcelFormatError } from './gml';
-import { loadInspireAddresses, loadInspireParcels } from './inspire';
+import { findInspireParcels, loadInspireAddresses, loadInspireParcels } from './inspire';
 import { type Fetcher, isTemporary, OnlineError, onlineFetchText, RETRY_DELAY_MS, wait } from './onlineFetch';
 import { escapeXml } from './xml';
 
@@ -212,7 +212,7 @@ export function canUseFallback(error: unknown): boolean {
   return error.kind === 'network' || (error.kind === 'server' && error.status === 403);
 }
 
-interface BackupOptions {
+export interface BackupOptions {
   readonly signal?: AbortSignal;
   readonly fetcher?: Fetcher;
   /** Pause before the other sources are tried once more (ms). */
@@ -251,8 +251,22 @@ async function askBackups<T>(sources: readonly (() => Promise<T>)[], options: Ba
   }
 }
 
+/** Asks the land registry; if it refuses the browser, the other sources. */
+export async function withBackups<T>(registry: () => Promise<T>, sources: readonly (() => Promise<T>)[], options: BackupOptions): Promise<T> {
+  try {
+    return await registry();
+  } catch (error) {
+    if (!canUseFallback(error)) throw error;
+    try {
+      return await askBackups(sources, options);
+    } catch (second) {
+      throw backupFailed(error, second);
+    }
+  }
+}
+
 /** The parcels around a point from the two services with the INSPIRE data. */
-const backupParcels = (mode: 'offline' | 'online', center: Utm, radius: number, options: BackupOptions): Promise<ParcelData[]> =>
+export const backupParcels = (mode: 'offline' | 'online', center: Utm, radius: number, options: BackupOptions): Promise<ParcelData[]> =>
   askBackups([() => loadGeoportalParcels(mode, center, radius, options), () => loadInspireParcels(mode, center, radius, options)], options);
 
 /** Parcels around a point: from the ALKIS service, or from the INSPIRE data when the ALKIS service refuses. */
@@ -262,16 +276,11 @@ export async function parcelsAround(
   radius: number,
   options: BackupOptions = {},
 ): Promise<ParcelData[]> {
-  try {
-    return await fetchParcels(mode, parcelsInBoxUrl(center, radius), options.signal, options.fetcher);
-  } catch (error) {
-    if (!canUseFallback(error)) throw error;
-    try {
-      return await backupParcels(mode, center, radius, options);
-    } catch (second) {
-      throw backupFailed(error, second);
-    }
-  }
+  return withBackups(
+    () => fetchParcels(mode, parcelsInBoxUrl(center, radius), options.signal, options.fetcher),
+    [() => loadGeoportalParcels(mode, center, radius, options), () => loadInspireParcels(mode, center, radius, options)],
+    options,
+  );
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message.replace(/\.$/, '') : 'unbekannter Fehler');
@@ -355,22 +364,16 @@ export async function loadPlotAt(
 export async function findParcels(
   mode: 'offline' | 'online',
   query: ParcelQuery,
-  options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
+  options: BackupOptions = {},
 ): Promise<ParcelData[]> {
   if (query.district.trim().length < 2) throw new OnlineError('Bitte die Gemarkung eingeben.', 'blocked');
-  let parcels: ParcelData[];
-  try {
-    parcels = await fetchParcels(mode, parcelsByNumberUrl(query), options.signal, options.fetcher);
-  } catch (error) {
-    // The second source has no Gemarkung names: say which ways still work
-    if (!canUseFallback(error)) throw error;
-    throw new OnlineError(
-      `${errorText(error)}. Die Suche nach Gemarkung und Flurstück geht nur über diesen Dienst. Such über die Adresse oder tippe das Grundstück auf der Karte an.`,
-      'server',
-      error instanceof OnlineError ? error.status : undefined,
-      error,
-    );
-  }
+  const url = parcelsByNumberUrl(query);
+  const split = splitParcelNumber(query.number)!;
+  const parcels = await withBackups(
+    () => fetchParcels(mode, url, options.signal, options.fetcher),
+    [() => findInspireParcels(mode, { district: query.district, flur: query.flur, ...split }, options)],
+    options,
+  );
   const flur = query.flur?.trim() ? String(Number(query.flur.trim())) : null;
   return flur ? parcels.filter((parcel) => !parcel.flur || parcel.flur === flur) : parcels;
 }

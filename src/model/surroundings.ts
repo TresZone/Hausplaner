@@ -58,6 +58,10 @@ export interface SurroundingsData {
   readonly landUse: readonly LandUseData[];
   /** The 3D building model did not answer: all houses are plain blocks. */
   readonly roofsMissing?: boolean;
+  /** The buildings could not be loaded, only the streets. */
+  readonly buildingsMissing?: boolean;
+  /** The streets and paths could not be loaded, only the buildings. */
+  readonly landUseMissing?: boolean;
 }
 
 /** Height of one storey of a neighbouring house, plus a bit for the base and the roof edge (cm). */
@@ -414,10 +418,19 @@ const orientation = (a: Vec2, b: Vec2, c: Vec2) => {
 // ------------------------------------------------------------------ commands
 
 /** Replaces the surroundings loaded before (areas drawn by hand stay); new ones lie below the garden. */
-export function setSurroundings(project: Project, areas: readonly SiteArea[]): ProjectEditCommand {
-  const kept = project.site.areas.filter((area) => !area.cadastre);
+export function setSurroundings(
+  project: Project,
+  areas: readonly SiteArea[],
+  missing: Pick<SurroundingsData, 'buildingsMissing' | 'landUseMissing'> = {},
+): ProjectEditCommand {
+  // What could not be loaded this time stays as it was loaded before
+  const stays = (area: SiteArea) => (area.kind === 'neighbour' ? missing.buildingsMissing : missing.landUseMissing) === true;
+  const before = project.site.areas.filter((area) => area.cadastre && stays(area));
+  const byHand = project.site.areas.filter((area) => !area.cadastre);
+  // Streets lie below the houses, so they come first
+  const loaded = missing.landUseMissing ? [...before, ...areas] : [...areas, ...before];
   const label = project.site.areas.some((area) => area.cadastre) ? 'Umgebung neu laden' : 'Umgebung laden';
-  const site = { ...project.site, areas: [...areas, ...kept] };
+  const site = { ...project.site, areas: [...loaded, ...byHand] };
   return new ProjectEditCommand(label, { floors: project.floors, site: project.site }, { floors: project.floors, site });
 }
 

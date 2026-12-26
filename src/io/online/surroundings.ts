@@ -1,9 +1,11 @@
 import type { BuildingData, LandUseData, SurroundingsData } from '../../model/surroundings';
 import type { Utm } from '../../utils/utm';
-import { ALKIS_WFS, AVE_NAMESPACE } from './alkis';
+import { ALKIS_WFS, AVE_NAMESPACE, type BackupOptions, withBackups } from './alkis';
 import { loadBuildings3d } from './buildings3d';
-import { ParcelFormatError, parseGmlFeatures } from './gml';
-import { type Fetcher, OnlineError, onlineFetchText } from './onlineFetch';
+import { parseGmlFeatures } from './gml';
+import { readGml } from './inspire';
+import { loadInspireBuildings, loadInspireLandUse } from './inspireSurroundings';
+import { OnlineError, onlineFetchText } from './onlineFetch';
 import { childText } from './xml';
 
 /**
@@ -71,33 +73,36 @@ export function parseLandUse(text: string): LandUseData[] {
 }
 
 /**
- * Loads buildings with their roofs and the land use around a point (the middle of the own plot). The roofs come
- * from another server; without its answer the houses are plain blocks.
+ * Loads buildings with their roofs and the land use around a point (the middle of the own plot), from the land
+ * registry or, if it refuses the browser, from the INSPIRE services. Houses and streets do not depend on each
+ * other: if only one of them fails, the other is still used. The roofs come from another server; without its
+ * answer the houses are plain blocks.
  */
-export async function loadSurroundings(
-  mode: 'offline' | 'online',
-  center: Utm,
-  options: { signal?: AbortSignal; fetcher?: Fetcher } = {},
-): Promise<SurroundingsData> {
-  const fetchText = (url: string) =>
-    onlineFetchText({ mode, url, accept: 'application/gml+xml, text/xml, */*', signal: options.signal, maxBytes: MAX_BYTES }, options.fetcher);
-  const loadingRoofs = loadBuildings3d(mode, center, SURROUNDING_RADIUS, options).catch(() => null);
-  try {
-    const buildings = parseBuildings(await fetchText(surroundingsUrl(BUILDING_TYPE, center)));
-    const landUse = parseLandUse(await fetchText(surroundingsUrl(LAND_USE_TYPE, center)));
-    const roofs = await loadingRoofs;
-    if (options.signal?.aborted) throw new OnlineError('Abgebrochen.', 'aborted');
-    if (!roofs) return { buildings, landUse, roofsMissing: true };
-    const byId = new Map(roofs.map(({ id, roof }) => [id, roof]));
-    return {
-      buildings: buildings.map((building) => {
-        const roof = building.id ? byId.get(building.id) : undefined;
-        return roof ? { ...building, roof } : building;
-      }),
-      landUse,
-    };
-  } catch (error) {
-    if (error instanceof ParcelFormatError) throw new OnlineError(error.message, 'server');
-    throw error;
-  }
+export async function loadSurroundings(mode: 'offline' | 'online', center: Utm, options: BackupOptions = {}): Promise<SurroundingsData> {
+  const fromRegistry = async <T>(type: typeof BUILDING_TYPE | typeof LAND_USE_TYPE, parse: (text: string) => T): Promise<T> => {
+    const text = await onlineFetchText(
+      { mode, url: surroundingsUrl(type, center), accept: 'application/gml+xml, text/xml, */*', signal: options.signal, maxBytes: MAX_BYTES },
+      options.fetcher,
+    );
+    return readGml(() => parse(text));
+  };
+  const radius = SURROUNDING_RADIUS;
+  const [buildings, landUse, roofs] = await Promise.allSettled([
+    withBackups(() => fromRegistry(BUILDING_TYPE, parseBuildings), [() => loadInspireBuildings(mode, center, radius, options)], options),
+    withBackups(() => fromRegistry(LAND_USE_TYPE, parseLandUse), [() => loadInspireLandUse(mode, center, radius, options)], options),
+    loadBuildings3d(mode, center, radius, options),
+  ]);
+  if (options.signal?.aborted) throw new OnlineError('Abgebrochen.', 'aborted');
+  if (buildings.status === 'rejected' && landUse.status === 'rejected') throw buildings.reason;
+  const byId = new Map(roofs.status === 'fulfilled' ? roofs.value.map(({ id, roof }) => [id, roof]) : []);
+  return {
+    buildings: (buildings.status === 'fulfilled' ? buildings.value : []).map((building) => {
+      const roof = building.id ? byId.get(building.id) : undefined;
+      return roof ? { ...building, roof } : building;
+    }),
+    landUse: landUse.status === 'fulfilled' ? landUse.value : [],
+    ...(buildings.status === 'rejected' ? { buildingsMissing: true } : {}),
+    ...(landUse.status === 'rejected' ? { landUseMissing: true } : {}),
+    ...(roofs.status === 'rejected' ? { roofsMissing: true } : {}),
+  };
 }

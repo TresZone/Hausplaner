@@ -45,8 +45,10 @@ export const ONLINE_SERVERS = [
     origin: 'https://inspire-hessen.de',
     name: 'Der INSPIRE-Dienst Hessen',
     owner: 'Land Hessen (HVBG)',
-    purpose: 'Dachformen und Höhen der Nachbarhäuser; Hausadressen und Flurstücke, wenn das Kataster die Anfrage ablehnt',
-    sends: 'einen Kartenausschnitt (Koordinaten), bei der Adresssuche dazu die Hausnummer und die amtlichen Nummern der Straßen dort',
+    purpose:
+      'Dachformen und Höhen der Nachbarhäuser; Hausadressen, Flurstücke, Nachbarhäuser und Straßen, wenn das Kataster oder der Kartenserver die Anfrage ablehnt',
+    sends:
+      'einen Kartenausschnitt (Koordinaten), bei der Adresssuche dazu die Hausnummer und die amtlichen Nummern der Straßen dort; bei der Suche nach dem Flurstück Gemarkung, Flur und Flurstücksnummer',
   },
 ] as const;
 
