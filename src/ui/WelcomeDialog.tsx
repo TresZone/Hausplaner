@@ -8,7 +8,7 @@ import { formatSquareMeters } from '../utils/format';
 import { Icon, type IconName } from './icons';
 import { SketchBackdrop } from './SketchBackdrop';
 import { SketchWordmark } from './SketchWordmark';
-import { MODE_TEXTS } from './OnlineInfo';
+import { MODE_TEXTS, ONLINE_PROMISE, OnlineInfo } from './OnlineInfo';
 import { usePageTurn } from './pageTurn';
 import { autoFocusText } from './textFocus';
 
@@ -113,19 +113,8 @@ export function WelcomeDialog({
                 <Icon name="sample" size={resume ? 40 : 52} />
               </span>
               <SketchWordmark />
-              <h1 id="welcome-title">{resume ? 'Willkommen zurück' : 'Willkommen!'}</h1>
-              <p id="welcome-text">
-                {resume
-                  ? 'Mach mit deinem Haus weiter, fang ein neues an oder öffne eine Datei.'
-                  : 'Zeichne deinen Grundriss, richte die Räume ein und lauf in 3D durch dein Haus – am PC, Tablet und Handy.'}
-              </p>
-              {!resume && (
-                <ul className="welcome-features" aria-label="Das kannst du hier tun">
-                  <Feature icon="wall" label="Grundriss zeichnen" />
-                  <Feature icon="sofa" label="Einrichten" />
-                  <Feature icon="walk" label="In 3D begehen" />
-                </ul>
-              )}
+              <h1 id="welcome-title">{naming ? 'Neues Haus' : resume ? 'Willkommen zurück' : 'Willkommen!'}</h1>
+              <p id="welcome-text">{naming ? 'Name und Grundstück kannst du später ändern.' : 'Grundriss zeichnen, einrichten, in 3D durchlaufen.'}</p>
             </div>
 
             {naming ? (
@@ -140,7 +129,6 @@ export function WelcomeDialog({
                   autoFocus={focusName}
                   enterKeyHint="go"
                 />
-                <p>Den Namen kannst du später im Panel ändern, wenn nichts ausgewählt ist.</p>
                 <fieldset className="welcome-mode">
                   <legend>Wie möchtest du planen?</legend>
                   {(['offline', 'online'] as const).map((option) => (
@@ -156,11 +144,10 @@ export function WelcomeDialog({
                     </label>
                   ))}
                   {mode === 'online' && (
-                    <p className="welcome-mode-note">
-                      Gesendet wird nur, wonach du suchst: die Adresse an die Adresssuche von OpenStreetMap, Flurstücksangaben an das Land
-                      Hessen. Danach führt dich die App Schritt für Schritt: Grundstück, Geländehöhen, Luftbild. Umstellen kannst du das später
-                      im Menü.
-                    </p>
+                    <div className="welcome-mode-note">
+                      <p>{ONLINE_PROMISE}</p>
+                      <OnlineInfo />
+                    </div>
                   )}
                 </fieldset>
                 <div className="welcome-name-actions">
@@ -190,7 +177,7 @@ export function WelcomeDialog({
                     primary
                     icon="sparkle"
                     title="Tutorial starten"
-                    text="Eine kurze Tour zeigt dir Schritt für Schritt alles Wichtige (ca. 5 Minuten)."
+                    text="In 5 Minuten alles Wichtige sehen."
                     onClick={onTutorial}
                     autoFocus
                   />
@@ -198,17 +185,13 @@ export function WelcomeDialog({
                 <Choice
                   icon="pencil"
                   title="Neue Zeichnung"
-                  text={
-                    resume
-                      ? 'Ein neues Haus mit leerem Plan – offline oder online mit Grundstückssuche. Der bisherige bleibt wiederherstellbar.'
-                      : 'Leerer Plan – offline wie gewohnt oder online mit deinem echten Grundstück (Hessen).'
-                  }
+                  text="Mit leerem Plan anfangen."
                   onClick={() => setNaming(true)}
                 />
                 <Choice
                   icon="open"
                   title={opening ? 'Datei wird geöffnet …' : 'Datei laden'}
-                  text="Einen gespeicherten Plan (.hausplan.json) öffnen."
+                  text="Gespeicherten Plan öffnen."
                   onClick={() => void open()}
                 />
               </div>
@@ -225,15 +208,6 @@ export function WelcomeDialog({
         </div>
       </div>
     </div>
-  );
-}
-
-function Feature({ icon, label }: { icon: IconName; label: string }) {
-  return (
-    <li>
-      <Icon name={icon} size={18} />
-      {label}
-    </li>
   );
 }
 

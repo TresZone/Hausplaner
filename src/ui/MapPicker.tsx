@@ -32,7 +32,7 @@ const NUMBER_METERS_PER_PIXEL = 0.4;
 const TAP_SLOP = 8;
 const TAP_MS = 600;
 
-const REFUSED_TEXT = 'Der Kartenserver gibt deinem Gerät gerade keine Bilder. Such oben Ort oder Straße, dann zeichnet die App die Grundstücke dort.';
+const REFUSED_TEXT = 'Gerade keine Kartenbilder. Such oben Ort oder Straße, dann erscheinen die Grundstücke dort.';
 
 export interface MapPickerProps {
   readonly mode: 'offline' | 'online';
@@ -280,7 +280,7 @@ export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbo
     if (viewRef.current.metersPerPixel > PICK_METERS_PER_PIXEL) {
       const factor = Math.min(8, viewRef.current.metersPerPixel / (PICK_METERS_PER_PIXEL * 0.6));
       onViewChange(zoomAt(viewRef.current, size, factor, point));
-      setHint('Näher herangezoomt – tippe jetzt auf dein Grundstück.');
+      setHint('Jetzt auf dein Grundstück tippen.');
       return;
     }
     setHint(null);
@@ -334,7 +334,7 @@ export function MapPicker({ mode, view, onViewChange, onPick, selection, neighbo
         </div>
       )}
       <p className="map-status" role="status">
-        {failed ?? hint ?? (loading ? 'Karte wird geladen …' : close ? 'Tippe auf dein Grundstück.' : refused ? REFUSED_TEXT : 'Zoome zu deinem Grundstück (oder suche oben den Ort).')}
+        {failed ?? hint ?? (loading ? 'Karte wird geladen …' : close ? 'Tippe auf dein Grundstück.' : refused ? REFUSED_TEXT : 'Zoome zu deinem Grundstück.')}
       </p>
       <span className="map-credit">© HVBG, dl-de/zero-2-0</span>
     </div>

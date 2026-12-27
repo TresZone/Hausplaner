@@ -16,7 +16,8 @@ import { latLonToUtm32, type Utm } from '../utils/utm';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
-import { MODE_TEXTS, OnlineInfo, PlotSources } from './OnlineInfo';
+import { Info } from './Info';
+import { ONLINE_PROMISE, OnlineInfo, PlotSources } from './OnlineInfo';
 import {
   AerialStep,
   HeightsStep,
@@ -58,8 +59,8 @@ function startView(project: Project): MapView {
 
 /**
  * "Grundstück laden": find the real plot by address or by Gemarkung/Flur/Flurstück (online projects only), or
- * open a plot file (works offline too). Offline projects first explain the online mode and ask before
- * switching it on. After the plot is loaded the dialog guides on: the real ground heights, then (online) whether
+ * open a plot file (works offline too). Offline projects start with one button that switches the online mode on,
+ * with its promise next to it and the details behind "Was wird gesendet?". After the plot is loaded the dialog guides on: the real ground heights, then (online) whether
  * the aerial photo is shown.
  */
 export function PlotDialog({ onClose }: { onClose: () => void }) {
@@ -68,7 +69,6 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const [selectedTab, setTab] = useState<Tab>('address');
   // Offline projects can only open a file; searching needs the online mode
   const tab: Tab = mode === 'online' ? selectedTab : 'file';
-  const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [address, setAddress] = useState('');
@@ -135,7 +135,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
   const finish = (main: ParcelData, neighbours: readonly ParcelData[]) => {
     applyPlot(services, main, neighbours);
     setLoaded({ main, searched: searchedText() });
-    services.editor.notify(`${main.label} geladen (${formatSquareMeters(areaOf(main))}) – Rückgängig entfernt es wieder.`);
+    services.editor.notify(`${main.label} geladen (${formatSquareMeters(areaOf(main))})`);
     // Neighbouring houses and streets follow in the background (a separate undo step)
     void loadTheSurroundings(services);
     setError(null);
@@ -215,7 +215,6 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
 
   const switchOn = () => {
     setMode(services, 'online');
-    setConsent(false);
     setTab('address');
   };
 
@@ -230,7 +229,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="export-body" ref={body}>
-          <StepIndicator step={step} online={mode === 'online'} />
+          {(mode === 'online' || step !== 'find') && <StepIndicator step={step} online={mode === 'online'} />}
           {step !== 'find' && loaded && <PlotSummary plot={loaded} />}
           {step === 'heights' && <HeightsStep services={services} onNext={next} />}
           {step === 'aerial' && <AerialStep services={services} onDone={next} />}
@@ -263,33 +262,17 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
           )}
 
           {step === 'find' && mode === 'offline' && (
-            <section className="export-section plot-offline">
-              <h3>
-                <Icon name="shield" size={18} /> Dieses Projekt ist offline
-              </h3>
-              <p className="settings-note">
-                Im Offline-Modus baut der Hausplaner keine Verbindung auf. Eine Grundstücksdatei kannst du trotzdem öffnen (unten).
-                Für die Suche nach Adresse oder Flurstück schalte den Online-Modus ein – er funktioniert zurzeit nur in Hessen.
-              </p>
-              {consent ? (
-                <>
-                  <OnlineInfo />
-                  <div className="settings-actions end">
-                    <button onClick={() => setConsent(false)}>Abbrechen</button>
-                    <button className="primary" onClick={switchOn}>
-                      <Icon name="globe" />
-                      Online-Modus einschalten
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <div className="settings-actions">
-                  <button onClick={() => setConsent(true)}>
-                    <Icon name="globe" />
-                    {MODE_TEXTS.online.title} …
-                  </button>
-                </div>
-              )}
+            <section className="online-intro">
+              <span className="online-intro-icon" aria-hidden="true">
+                <Icon name="globe" size={28} />
+              </span>
+              <h3>Dein echtes Grundstück laden</h3>
+              <p>Adresse eingeben, fertig. Zurzeit nur in Hessen.</p>
+              <button className="primary" onClick={switchOn}>
+                Online-Modus einschalten
+              </button>
+              <p className="settings-note">{ONLINE_PROMISE}</p>
+              <OnlineInfo />
             </section>
           )}
 
@@ -313,7 +296,6 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
                   Suchen
                 </button>
               </form>
-              <p className="settings-note">Die Adresse geht an die Adresssuche von OpenStreetMap, danach lädt die App das Flurstück an dieser Stelle vom Land Hessen. Findet OpenStreetMap die Hausnummer nicht, sucht die App sie gleich im Kataster Hessen, notfalls rund um den Ort.</p>
               {addressSearch && <AddressResults search={addressSearch} onPlace={chooseAddress} onParcel={chooseParcel} />}
             </section>
           )}
@@ -356,10 +338,6 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
                   </button>
                 </div>
               )}
-              <p className="settings-note">
-                Luftbild und Karte kommen vom Land Hessen. Gesendet wird nur der gezeigte Kartenausschnitt, die Ortssuche geht an
-                OpenStreetMap.
-              </p>
             </section>
           )}
 
@@ -383,7 +361,7 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
                   Suchen
                 </button>
               </form>
-              <p className="settings-note">Die Angaben stehen im Grundbuch, im Kaufvertrag oder auf dem Grundsteuerbescheid.</p>
+              <p className="settings-note">Steht im Grundbuch, Kaufvertrag oder Grundsteuerbescheid.</p>
               {parcelResults && (
                 <ResultList
                   empty="Kein passendes Flurstück gefunden. Stimmen Gemarkung und Nummer?"
@@ -400,20 +378,19 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
 
           {step === 'find' && tab === 'file' && (
             <section className="export-section">
-              <h3>Grundstücksdatei öffnen</h3>
-              <p className="settings-note">
-                Funktioniert ohne Internet: Flurstücke als GeoJSON- oder GML-Datei, z. B. aus dem Geoportal Hessen oder einem GIS-Programm
-                (Koordinaten in UTM 32 oder WGS84).
-              </p>
-              <div className="settings-actions">
+              {mode === 'offline' && <p className="or-line">oder ohne Internet</p>}
+              <div className="settings-actions with-info">
                 <button onClick={() => void openFile()} disabled={busy !== null}>
                   <Icon name="open" />
-                  Datei wählen …
+                  Grundstücksdatei öffnen …
                 </button>
+                <Info label="Grundstücksdatei">
+                  Flurstücke als GeoJSON- oder GML-Datei, z. B. aus dem Geoportal Hessen oder einem GIS-Programm (Koordinaten in UTM 32 oder WGS84).
+                </Info>
               </div>
               {fileParcels && (
                 <>
-                  <p className="settings-note">Die Datei enthält mehrere Flurstücke. Welches ist dein Grundstück? Die anderen werden als Nachbarn gezeigt.</p>
+                  <p className="settings-note">Welches ist dein Grundstück?</p>
                   <ResultList
                     empty=""
                     items={fileParcels.map((parcel, index) => ({
@@ -439,13 +416,8 @@ export function PlotDialog({ onClose }: { onClose: () => void }) {
             </p>
           )}
 
-          {step === 'find' && mode === 'online' && (
-            <details className="help plot-help">
-              <summary>Was wird gesendet?</summary>
-              <OnlineInfo />
-            </details>
-          )}
-          {step === 'find' && <PlotSources />}
+          {step === 'find' && mode === 'online' && <OnlineInfo />}
+          {step === 'find' && mode === 'online' && <PlotSources />}
         </div>
       </div>
     </div>
@@ -481,7 +453,7 @@ function AddressResults({
   }
   return (
     <>
-      {parcels.length > 1 && <p className="settings-note">Mehrere Flurstücke passen (z. B. Haus und Garten). Welches ist dein Grundstück?</p>}
+      {parcels.length > 1 && <p className="settings-note">Welches ist dein Grundstück?</p>}
       <ResultList empty={empty} items={items} />
     </>
   );

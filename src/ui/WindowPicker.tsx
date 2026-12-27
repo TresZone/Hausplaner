@@ -1,3 +1,4 @@
+import { Heading } from './Info';
 import { SINGLE_SASH_WIDTH, windowMode, windowPanes } from '../catalog/windows';
 import { type EditorServices, setOpeningProperties } from '../editor2d/actions';
 import type { Opening, WindowMode } from '../model/types';
@@ -34,7 +35,7 @@ export function WindowPicker({ services, openings }: { services: EditorServices;
   const ids = openings.map(o => o.id);
   return (
     <>
-      <h3>Fensterart</h3>
+      <Heading title="Fensterart" info={wide ? 'Ansicht von innen. Bei einem beweglichen Flügel ist die andere Seite fest verglast.' : undefined} />
       <div className="door-styles window-styles" role="group" aria-label="Fensterart">
         {modes.map(([mode, label]) => {
           const active = openings.every(o => windowMode(o) === mode);
@@ -47,7 +48,6 @@ export function WindowPicker({ services, openings }: { services: EditorServices;
           );
         })}
       </div>
-      {wide && <p className="note">Ansicht von innen. Bei einem beweglichen Flügel ist die andere Seite fest verglast.</p>}
     </>
   );
 }

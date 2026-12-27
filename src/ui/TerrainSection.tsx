@@ -13,7 +13,7 @@ import { formatMeters } from '../utils/format';
 import { useStore } from '../utils/store';
 import { Icon } from './icons';
 import { NumberField } from './NumberField';
-import { InfoNote } from './PanelGroup';
+import { Heading, More } from './Info';
 import { COMPACT_QUERY } from './preferences';
 import { useMediaQuery } from './useMediaQuery';
 import { applyAreaTool } from './workAreas';
@@ -41,41 +41,49 @@ export function TerrainSection({ services }: { services: EditorServices }) {
   const areas = useStore(services.editor, (s) => s.layout === 'areas');
   const heightTool = useStore(services.editor, (s) => s.tool === 'site' && s.siteKind === 'height');
 
-  const summary = terrainSummary(terrain);
-
   const importFiles = async () => {
     const files = await pickTerrainFiles();
     if (files.length > 0) await importTerrainFiles(services, files);
   };
 
+  const download = (
+    <a href={DGM_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+      Geländemodell DGM1 im Downloadcenter
+    </a>
+  );
   return (
     <div className="plot-section">
-      <p className="note">
-        {summary}.
-        {!grid && terrain && terrain.points.length > 0 && ` ${terrain.points.length} ${terrain.points.length === 1 ? 'Höhenpunkt' : 'Höhenpunkte'}.`}
-        {grid && ` Aus dem amtlichen Höhenmodell, ${formatMeters(grid.columns * grid.step - grid.step)} × ${formatMeters(grid.rows * grid.step - grid.step)} rund um das Grundstück.`}
-      </p>
-      {datum !== undefined && <p className="note">±0 (Fußboden Erdgeschoss) liegt auf {formatSeaLevel(datum)}.</p>}
       {above !== null && (
-        <>
-          <NumberField label="Fußboden über Gelände" value={above} unit="cm" min={-5000} onCommit={(value) => setHouseAboveGround(services, value)} />
-          <InfoNote label="Was heißt „Fußboden über Gelände“?">
-            Wie hoch das Erdgeschoss in der Mitte des Hauses über dem Gelände liegt. Ändern setzt das Haus höher oder tiefer.
-          </InfoNote>
-        </>
+        <NumberField
+          label="Fußboden über Gelände"
+          value={above}
+          unit="cm"
+          min={-5000}
+          info={`So hoch liegt das Erdgeschoss in der Mitte des Hauses über dem Gelände.${datum !== undefined ? ` ±0 (Fußboden Erdgeschoss) liegt auf ${formatSeaLevel(datum)}.` : ''}`}
+          onCommit={(value) => setHouseAboveGround(services, value)}
+        />
+      )}
+      <Heading
+        title="Echte Höhen"
+        info={
+          cutout ? (
+            <>
+              „1. Höhen herunterladen“ holt vom Land Hessen eine kleine Datei mit den Höhen rund um dein Grundstück (am iPhone: Teilen › „In Dateien
+              sichern“). Dann „2. Datei öffnen“. Es geht auch das ganze {download}. Die Datei bleibt auf deinem Gerät.
+            </>
+          ) : (
+            <>Kostenlos beim Land Hessen: {download} (ZIP mit GeoTIFF-Dateien, pro Gemeinde).</>
+          )
+        }
+      />
+      {grid ? (
+        <p className="note">
+          Amtliches Höhenmodell, {formatMeters(grid.columns * grid.step - grid.step)} × {formatMeters(grid.rows * grid.step - grid.step)}
+        </p>
+      ) : (
+        !importable && <p className="note">Geht, sobald dein Grundstück geladen ist.</p>
       )}
       <div className="plot-actions">
-        {!grid && (
-          <button
-            className={heightTool ? 'active' : undefined}
-            aria-pressed={heightTool}
-            onClick={() => applyAreaTool(services, 'height', compact)}
-            title="Höhenpunkte im Plan setzen, danach ihre Höhe eintragen"
-          >
-            <Icon name="terrain" />
-            Höhenpunkt setzen
-          </button>
-        )}
         {cutout && (
           <a
             className="button-link"
@@ -92,37 +100,35 @@ export function TerrainSection({ services }: { services: EditorServices }) {
           <Icon name="file" />
           {cutout ? '2. Datei öffnen' : 'Höhen aus Datei'}
         </button>
-        {hasTerrain(terrain) && (
-          <button className="danger" onClick={() => removeTheTerrain(services)} title="Höhenpunkte und Höhenmodell entfernen: der Boden wird wieder eben">
-            <Icon name="trash" />
-            Gelände entfernen
-          </button>
-        )}
       </div>
-      {cutout ? (
-        <InfoNote label="Wie komme ich an die echten Höhen?">
-          Erst „1. Höhen herunterladen“: Das Land Hessen schickt eine kleine Datei mit den Höhen rund um dein Grundstück in deine
-          Downloads (am iPhone zeigt Safari sie oft als Bild, dann über Teilen › „In Dateien sichern“). Dann „2. Datei öffnen“. Statt
-          der kleinen Datei geht auch das ganze{' '}
-          <a href={DGM_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
-            Geländemodell DGM1 im Downloadcenter
-          </a>
-          . Die Datei bleibt auf deinem Gerät.
-        </InfoNote>
-      ) : (
-        <p className="note">
-          Echte Höhen gehen, sobald das Grundstück geladen ist. Kostenlos gibt es sie beim Land Hessen:{' '}
-          <a href={DGM_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
-            Geländemodell DGM1 im Downloadcenter
-          </a>{' '}
-          (ZIP mit GeoTIFF-Dateien, pro Gemeinde).
-        </p>
-      )}
-      {!grid && (
-        <InfoNote label="Höhen von Hand setzen">
-          Mit „Höhenpunkt setzen“{areas ? ' (oder „Höhe“ oben)' : ''}: Punkte in den Plan setzen und ihre Höhe eintragen, zum Beispiel
-          an den Ecken des Grundstücks und an der Straße (Höhen aus dem Lageplan oder vom Vermesser).
-        </InfoNote>
+      {(!grid || hasTerrain(terrain)) && (
+        <More hint={grid ? 'entfernen' : 'Höhen von Hand'}>
+          {!grid && (
+            <p className="note">
+              Punkte in den Plan setzen{areas ? ' (auch mit „Höhe“ oben)' : ''} und ihre Höhe eintragen, z. B. aus dem Lageplan.
+              {terrain && terrain.points.length > 0 && ` Bisher: ${terrain.points.length}.`}
+            </p>
+          )}
+          <div className="plot-actions">
+            {!grid && (
+              <button
+                className={heightTool ? 'active' : undefined}
+                aria-pressed={heightTool}
+                onClick={() => applyAreaTool(services, 'height', compact)}
+                title="Höhenpunkte im Plan setzen, danach ihre Höhe eintragen"
+              >
+                <Icon name="terrain" />
+                Höhenpunkt setzen
+              </button>
+            )}
+            {hasTerrain(terrain) && (
+              <button className="danger" onClick={() => removeTheTerrain(services)} title="Höhenpunkte und Höhenmodell entfernen: der Boden wird wieder eben">
+                <Icon name="trash" />
+                Gelände entfernen
+              </button>
+            )}
+          </div>
+        </More>
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+import { Info } from './Info';
 import { useMemo, useState } from 'react';
 import { CATALOG, CATEGORIES, matchesSearch } from '../catalog/catalog';
 import type { CatalogItem } from '../catalog/types';
@@ -40,7 +41,7 @@ export function CatalogPanel({ kind = 'furniture', onInserted }: { kind?: 'furni
     if (touch || editor.get().viewMode === '3d') {
       // Without a slope for it, a roof window says what is missing instead
       if (!placeFromCatalog(services, item.id)) return;
-      editor.notify(`${item.name} eingefügt – zum Verschieben ziehen`);
+      editor.notify(`${item.name} eingefügt. Zum Verschieben ziehen.`);
       onInserted?.();
     } else {
       // "Arbeitsbereiche": the catalog stays open beside the plan, so choosing an item also takes up the tool
@@ -52,8 +53,15 @@ export function CatalogPanel({ kind = 'furniture', onInserted }: { kind?: 'furni
   return (
     <div className="panel-content catalog">
       <h2>{stairs ? 'Treppen' : 'Möbel'}</h2>
-      {stairs && <p className="note">Jede Treppe reicht genau bis zum Geschoss darüber; die Öffnung in der Decke entsteht von selbst.</p>}
-      {stairs && <p className="note">Die Dachbodentreppe klappt aus der Decke. Unter einem Sattel- oder Pultdach führt sie auf den Dachboden.</p>}
+      {stairs && (
+        <div className="heading-row">
+          <span>Führt ins Geschoss darüber</span>
+          <Info label="Treppen">
+            Jede Treppe reicht genau bis zum Geschoss darüber; die Öffnung in der Decke entsteht von selbst. Die Dachbodentreppe klappt aus der Decke
+            und führt unter einem Sattel- oder Pultdach auf den Dachboden.
+          </Info>
+        </div>
+      )}
       {!stairs && (
         <label className="catalog-search">
           <Icon name="search" size={18} />
@@ -98,9 +106,7 @@ export function CatalogPanel({ kind = 'furniture', onInserted }: { kind?: 'furni
         ))}
       </ul>
       {items.length === 0 && <p className="note">Nichts gefunden.</p>}
-      <p className="note">
-        {placingItemId ? 'Jetzt in den Plan klicken. Esc bricht ab.' : stairs ? 'Antippen fügt die Treppe ein.' : 'Antippen fügt das Möbelstück ein.'}
-      </p>
+      {placingItemId && <p className="note">Jetzt in den Plan klicken. Esc bricht ab.</p>}
     </div>
   );
 }

@@ -62,9 +62,9 @@ describe('stable version and beta', () => {
     expect(saved.has('hausplaner.channel')).toBe(false);
   });
 
-  it('explains in the settings what happens to the house', () => {
+  it('offers both versions in the settings, the explanation behind the (i)', () => {
     const html = renderToStaticMarkup(<ChannelSetting current="stable" available />);
-    expect(html).toContain('Dein Haus hier bleibt unverändert');
+    expect(html).toContain('aria-label="Erklärung: Kanal"');
     expect(html).toMatch(/aria-checked="true"[^>]*>Hauptversion/);
     expect(renderToStaticMarkup(<ChannelSetting current="beta" available />)).toMatch(/aria-checked="true"[^>]*>Beta/);
     expect(renderToStaticMarkup(<ChannelSetting available={false} />)).toBe('');

@@ -256,7 +256,7 @@ describe('height points belong to the plot (Philipp: "Höhenpunkte unter Grundst
     enterArea(app, 'garden');
     const garden = render(app);
     expect(garden).not.toContain('data-group="terrain"');
-    expect(garden).toContain('unter „Grundstück“');
+    expect(garden).toContain('aria-label="Erklärung: Garten"');
     enterArea(app, 'plot');
     expect(render(app)).toContain('data-group="terrain"');
     // "Klassisch" has no plot tool: the button in "Gelände" sets height points there too

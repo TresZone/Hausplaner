@@ -9,6 +9,7 @@ import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { deliverFile } from './deliverFile';
 import { Icon, type IconName } from './icons';
+import { Info, More } from './Info';
 import { COMPACT_QUERY } from './preferences';
 
 type Job = 'png' | 'pdf' | 'glb';
@@ -103,9 +104,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
 
             <ExportCard
               icon="image"
-              title="Als Bild (PNG)"
-              text={`Geschoss „${floor.name}“ im Maßstab 1:50, mit Maßstabsleiste. Gut zum Teilen per Nachricht oder E-Mail.`}
-              action="PNG speichern"
+              title="Bild (PNG)"
+              text={`Zum Verschicken: ${floor.name}`}
+              info="Das aktuelle Geschoss im Maßstab 1:50, mit Maßstabsleiste."
+              action="Speichern"
               busy={busy === 'png'}
               disabled={empty || busy !== null}
               onRun={() =>
@@ -118,9 +120,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
 
             <ExportCard
               icon="pdf"
-              title="Zum Drucken (PDF)"
-              text="Maßstabsgetreu: beim Druck in Originalgröße (100 %) stimmen alle Maße auf dem Papier."
-              action="PDF speichern"
+              title="PDF"
+              text={pdfSummary}
+              info="Maßstabsgetreu: Beim Druck in Originalgröße (100 %) stimmen alle Maße auf dem Papier."
+              action="Speichern"
               busy={busy === 'pdf'}
               disabled={empty || !pdf || busy !== null}
               onRun={() =>
@@ -131,44 +134,46 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                 })
               }
             >
-              <div className="export-options">
-                <div className="segmented small" role="radiogroup" aria-label="Papier">
-                  {(['A4', 'A3'] as const).map((size) => (
-                    <button key={size} role="radio" aria-checked={paper === size} className={paper === size ? 'active' : undefined} onClick={() => setPaper(size)}>
-                      {size}
-                    </button>
-                  ))}
-                </div>
-                <label className="export-select">
-                  <span>Maßstab</span>
-                  <select
-                    value={String(scale)}
-                    onChange={(event) => setScale(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
-                  >
-                    <option value="auto">Automatisch</option>
-                    {SELECTABLE_SCALES.map((value) => (
-                      <option key={value} value={value}>
-                        1:{value}
-                      </option>
+              {pdf && !pdf.layout.fits && (
+                <p className="export-summary warning" role="status">
+                  {`Passt bei 1:${pdf.layout.scale} nicht auf ${paper}. Wähle „Automatisch“ oder einen kleineren Maßstab${paper === 'A4' ? ' oder A3' : ''}.`}
+                </p>
+              )}
+              <More label="Papier und Maßstab">
+                <div className="export-options">
+                  <div className="segmented small" role="radiogroup" aria-label="Papier">
+                    {(['A4', 'A3'] as const).map((size) => (
+                      <button key={size} role="radio" aria-checked={paper === size} className={paper === size ? 'active' : undefined} onClick={() => setPaper(size)}>
+                        {size}
+                      </button>
                     ))}
-                  </select>
-                </label>
-                {multiFloor && (
-                  <div className="segmented small" role="radiogroup" aria-label="Geschosse">
-                    <button role="radio" aria-checked={allFloors} className={allFloors ? 'active' : undefined} onClick={() => setAllFloors(true)}>
-                      Alle Geschosse
-                    </button>
-                    <button role="radio" aria-checked={!allFloors} className={!allFloors ? 'active' : undefined} onClick={() => setAllFloors(false)}>
-                      Nur {floor.name}
-                    </button>
                   </div>
-                )}
-              </div>
-              <p className={`export-summary${pdf && !pdf.layout.fits ? ' warning' : ''}`} role="status">
-                {pdf && !pdf.layout.fits
-                  ? `Passt bei 1:${pdf.layout.scale} nicht auf ${paper}. Wähle „Automatisch“ oder einen kleineren Maßstab${paper === 'A4' ? ' oder A3' : ''}.`
-                  : pdfSummary}
-              </p>
+                  <label className="export-select">
+                    <span>Maßstab</span>
+                    <select
+                      value={String(scale)}
+                      onChange={(event) => setScale(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
+                    >
+                      <option value="auto">Automatisch</option>
+                      {SELECTABLE_SCALES.map((value) => (
+                        <option key={value} value={value}>
+                          1:{value}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {multiFloor && (
+                    <div className="segmented small" role="radiogroup" aria-label="Geschosse">
+                      <button role="radio" aria-checked={allFloors} className={allFloors ? 'active' : undefined} onClick={() => setAllFloors(true)}>
+                        Alle Geschosse
+                      </button>
+                      <button role="radio" aria-checked={!allFloors} className={!allFloors ? 'active' : undefined} onClick={() => setAllFloors(false)}>
+                        Nur {floor.name}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </More>
             </ExportCard>
           </section>
 
@@ -176,9 +181,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             <h3>3D</h3>
             <ExportCard
               icon="cube"
-              title="3D-Modell (glTF)"
-              text="Das ganze Haus als .glb-Datei, z. B. für Blender, den 3D-Viewer von Windows oder Online-Viewer."
-              action="3D-Modell speichern"
+              title="3D-Modell"
+              text="Das ganze Haus"
+              info="Eine .glb-Datei, z. B. für Blender, den 3D-Viewer von Windows oder Online-Viewer."
+              action="Speichern"
               busy={busy === 'glb'}
               disabled={empty || busy !== null}
               onRun={() =>
@@ -189,33 +195,36 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                 })
               }
             >
-              <div className="chip-row" role="group" aria-label="Inhalt des 3D-Modells">
-                <Check label="Texturen" checked={textures} onChange={() => setTextures(!textures)} />
-                <Check label="Dach" checked={roof} onChange={() => setRoof(!roof)} />
-                <Check label="Garten" checked={content.garden} onChange={() => toggle('garden')} />
-              </div>
+              <More label="Inhalt wählen">
+                <div className="chip-row" role="group" aria-label="Inhalt des 3D-Modells">
+                  <Check label="Texturen" checked={textures} onChange={() => setTextures(!textures)} />
+                  <Check label="Dach" checked={roof} onChange={() => setRoof(!roof)} />
+                  <Check label="Garten" checked={content.garden} onChange={() => toggle('garden')} />
+                </div>
+              </More>
             </ExportCard>
             <ExportCard
               icon="photo"
               title="Foto der 3D-Ansicht"
-              text="Speichert den aktuellen Blickwinkel als Bild in hoher Qualität, auch beim Begehen."
-              action="Fotomodus öffnen"
+              text="Dein aktueller Blickwinkel"
+              action="Öffnen"
+              actionIcon="photo"
               disabled={empty || busy !== null}
               onRun={openPhoto}
             />
           </section>
 
-          <section className="export-section">
-            <h3>Projektdatei</h3>
+          <More hint="Kopie für die Hauptversion">
             <ExportCard
               icon="file"
               title="Kopie für die Hauptversion"
-              text="Speichert eine separate Datei im Format 17 ohne Möbeldesigns, indirektes Licht, Dachschrägen, Dachfenster und Gauben. Die Beta-Datei bleibt erhalten. Nur in der Beta verfügbare Objekte können in der Hauptversion fehlen."
-              action="Kopie speichern"
+              text="Ohne die Neuheiten der Beta"
+              info="Eine eigene Datei im Format 17 ohne Möbeldesigns, indirektes Licht, Dachschrägen, Dachfenster und Gauben. Deine Beta-Datei bleibt erhalten. Objekte, die es nur in der Beta gibt, können in der Hauptversion fehlen."
+              action="Speichern"
               disabled={busy !== null}
               onRun={() => { if (deliverFile(services, projectFileV17(project))) editor.notify('Kopie im Format 17 gespeichert.'); }}
             />
-          </section>
+          </More>
         </div>
       </div>
     </div>
@@ -237,7 +246,9 @@ function ExportCard({
   icon,
   title,
   text,
+  info,
   action,
+  actionIcon = 'download',
   busy = false,
   disabled,
   onRun,
@@ -246,7 +257,10 @@ function ExportCard({
   icon: IconName;
   title: string;
   text: string;
+  /** Explanation behind the (i). */
+  info?: string;
   action: string;
+  actionIcon?: IconName;
   busy?: boolean;
   disabled: boolean;
   onRun: () => void;
@@ -259,15 +273,18 @@ function ExportCard({
           <Icon name={icon} />
         </span>
         <div>
-          <strong>{title}</strong>
+          <strong>
+            {title}
+            {info && <Info label={title}>{info}</Info>}
+          </strong>
           <p>{text}</p>
         </div>
+        <button className="primary export-run" onClick={onRun} disabled={disabled} aria-busy={busy} aria-label={`${title}: ${action}`}>
+          <Icon name={busy ? 'sparkle' : actionIcon} />
+          {busy ? 'Moment …' : action}
+        </button>
       </div>
       {children}
-      <button className="primary export-run" onClick={onRun} disabled={disabled} aria-busy={busy}>
-        <Icon name={busy ? 'sparkle' : 'download'} />
-        {busy ? 'Wird erstellt …' : action}
-      </button>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { fitRoofElement, overlappingRoofElements, roofElementSize, type RoofElem
 import type { PlacedObject } from '../model/types';
 import { formatMeters } from '../utils/format';
 import { Icon } from './icons';
+import { Info } from './Info';
 import { NumberField } from './NumberField';
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
@@ -19,10 +20,12 @@ export function RoofElementProperties({ services, objects }: { services: EditorS
     return (
       <>
         <h2>{title}</h2>
-        <p className="note">
-          Dachfenster und Gauben brauchen ein Sattel- oder Pultdach. Stell es ohne Auswahl unter „Dach“ ein; solange bleibt dieses Teil
-          im Plan stehen, wird aber nicht gebaut.
-        </p>
+        <div className="heading-row">
+          <span>Braucht ein Sattel- oder Pultdach</span>
+          <Info label={title}>
+            Stell das Dach ohne Auswahl unter „Dach“ ein. Solange bleibt dieses Teil im Plan stehen, wird aber nicht gebaut.
+          </Info>
+        </div>
       </>
     );
   }
@@ -38,6 +41,14 @@ export function RoofElementProperties({ services, objects }: { services: EditorS
   return (
     <>
       <h2>{title}</h2>
+      <div className="heading-row">
+        <span>Im Plan ziehen zum Verschieben</span>
+        <Info label={title}>
+          {windows
+            ? 'Im Plan ziehen verschiebt das Fenster auf der Schräge, auch auf die andere Dachseite.'
+            : 'Im Plan ziehen verschiebt die Gaube auf dem Dach. Tiefer heißt: weiter in den Raum und vorn höher.'}
+        </Info>
+      </div>
       <NumberField label="Breite" value={same((size) => size.width)} unit="cm" min={1} onCommit={(width) => setRoofElementSize(services, ids, { width })} />
       {(windows || dormers) && (
         <NumberField
@@ -92,11 +103,6 @@ export function RoofElementProperties({ services, objects }: { services: EditorS
           Originalgröße
         </button>
       </div>
-      <p className="note">
-        {windows
-          ? 'Im Plan ziehen verschiebt das Fenster auf der Schräge, auch auf die andere Dachseite.'
-          : 'Im Plan ziehen verschiebt die Gaube auf dem Dach. Tiefer heißt: weiter in den Raum und vorn höher.'}
-      </p>
     </>
   );
 }

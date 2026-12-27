@@ -1,3 +1,4 @@
+import { Heading } from './Info';
 import { FRAME_COLORS } from '../catalog/doors';
 import { type EditorServices, setOpeningProperties } from '../editor2d/actions';
 import type { FrameColor, Opening } from '../model/types';
@@ -5,16 +6,18 @@ import type { FrameColor, Opening } from '../model/types';
 /** One row of color buttons (inside or outside). */
 function FrameColorRow({
   label,
+  info,
   value,
   onChoose,
 }: {
   label: string;
+  info?: string;
   value: FrameColor | undefined;
   onChoose: (color: FrameColor) => void;
 }) {
   return (
     <>
-      <h3>{label}</h3>
+      <Heading title={label} info={info} />
       <div className="site-kinds door-finishes" role="radiogroup" aria-label={label}>
         {FRAME_COLORS.map((option) => (
           <button
@@ -48,8 +51,10 @@ export function FrameColorPicker({ services, openings }: { services: EditorServi
   return (
     <>
       <FrameColorRow label="Rahmen innen" value={inside} onChoose={(frameInside) => setOpeningProperties(services, ids, { frameInside })} />
-      <FrameColorRow label="Rahmen außen" value={outside} onChoose={(frameOutside) => setOpeningProperties(services, ids, { frameOutside })} />
-      <p className="note">Zu sehen in der 3D-Ansicht. Außen ist die Seite ohne Raum; zwischen zwei Räumen gilt innen auf beiden Seiten.</p>
+      <FrameColorRow
+        label="Rahmen außen"
+        info="Außen ist die Seite ohne Raum. Zwischen zwei Räumen gilt die Farbe für innen auf beiden Seiten."
+        value={outside} onChoose={(frameOutside) => setOpeningProperties(services, ids, { frameOutside })} />
     </>
   );
 }

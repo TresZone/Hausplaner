@@ -28,7 +28,7 @@ function ShadeCauses({ result }: { result: SolarYield }) {
   const { losses, openKwh } = result;
   // Below half a percent the shade is not worth a line
   const causes = losses.filter((loss) => loss.kwh / openKwh >= 0.005);
-  if (causes.length === 0) return <p className="note">Kaum Schatten: Bäume, Nachbarhäuser und das eigene Haus nehmen fast nichts weg.</p>;
+  if (causes.length === 0) return <p className="note">Kaum Schatten.</p>;
   const rest = causes.slice(MAX_CAUSES).reduce((sum, loss) => sum + loss.kwh, 0);
   return (
     <>

@@ -23,11 +23,8 @@ export function setMode(services: EditorServices, mode: ProjectMode): void {
   const project = services.project.project;
   if (project.mode === mode) return;
   services.project.execute(setProjectMode(project, mode));
-  services.editor.notify(
-    mode === 'online'
-      ? 'Online-Modus: Du kannst jetzt dein Grundstück suchen.'
-      : 'Offline-Modus: Dieses Projekt baut keine Verbindung mehr auf.',
-  );
+  // Switched on, the plot dialog itself shows what comes next
+  if (mode === 'offline') services.editor.notify('Online-Modus aus. Es wird nichts mehr geladen.');
 }
 
 /** Takes a loaded plot into the plan (around the house) and shows it. */
@@ -140,7 +137,7 @@ export async function loadTheSurroundings(services: EditorServices, signal?: Abo
     services.editor.notify(
       `Umgebung geladen: ${loaded}.` +
         (missing ? ` Die ${missing} waren gerade nicht erreichbar. „Neu laden“ versucht es erneut.` : '') +
-        (data.roofsMissing && !data.buildingsMissing ? ' Die Dachformen waren gerade nicht erreichbar, die Häuser sind deshalb schlichte Klötze. „Neu laden“ versucht es erneut.' : ''),
+        (data.roofsMissing && !data.buildingsMissing ? ' Ohne Dachformen, die waren gerade nicht erreichbar. „Neu laden“ versucht es erneut.' : ''),
     );
   } catch (error) {
     if (error instanceof OnlineError && error.kind === 'aborted') return;
@@ -218,7 +215,7 @@ export async function importTerrainFiles(services: EditorServices, files: readon
   const geo = before.site.geo;
   const main = mainParcel(before.site);
   if (!geo || !main) {
-    services.editor.notify('Erst das Grundstück laden – nur damit weiß die App, wo die Höhen hingehören.', 'error');
+    services.editor.notify('Lade zuerst das Grundstück.', 'error');
     return null;
   }
   const end = services.editor.busy.begin();
@@ -238,7 +235,7 @@ export async function importTerrainFiles(services: EditorServices, files: readon
     const sea = (height: number) => formatSeaLevel(height + datum);
     let message = `Gelände übernommen (${used.length === 1 ? used[0] : `${used.length} Dateien`}): ${sea(surface.minHeight)} bis ${sea(surface.maxHeight)}.`;
     if (coverage < 0.98) {
-      message += ` Die Datei deckt nur ${Math.round(coverage * 100)} % der Umgebung ab, der Rest läuft eben weiter – für mehr die Nachbarkachel dazu wählen.`;
+      message += ` Die Datei deckt nur ${Math.round(coverage * 100)} % der Umgebung ab. Für mehr die Nachbarkachel dazu wählen.`;
     }
     services.editor.notify(message);
     return message;

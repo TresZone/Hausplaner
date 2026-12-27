@@ -1,3 +1,4 @@
+import { Heading } from './Info';
 import { type EditorServices, setOpenSides } from '../editor2d/actions';
 import type { OpenSides, PlacedObject } from '../model/types';
 
@@ -40,7 +41,7 @@ export function ShelfSidesPicker({ services, objects }: { services: EditorServic
   const current = values.size === 1 ? [...values][0] : undefined;
   return (
     <>
-      <h3>Seitenwände</h3>
+      <Heading title="Seitenwände" info="Links und rechts von vorne gesehen. So verbinden sich Regale in einer Ecke mit dem Eckregal ohne Wand dazwischen." />
       <div className="door-styles railing-styles shelf-sides" role="radiogroup" aria-label="Seitenwände des Regals">
         {OPTIONS.map((option) => {
           const active = current === option.value;
@@ -59,7 +60,6 @@ export function ShelfSidesPicker({ services, objects }: { services: EditorServic
           );
         })}
       </div>
-      <p className="note">Links und rechts von vorne gesehen. So verbinden sich Regale in einer Ecke mit dem Eckregal ohne Wand dazwischen.</p>
     </>
   );
 }

@@ -9,7 +9,8 @@ import { ProjectStore } from '../model/projectStore';
 import { createSampleProject } from '../model/sampleProject';
 import type { Project } from '../model/types';
 import { AppContext } from '../ui/AppContext';
-import { InfoNote, PanelGroup } from '../ui/PanelGroup';
+import { Info } from '../ui/Info';
+import { PanelGroup } from '../ui/PanelGroup';
 import { plotSummary, surroundingsSummary } from '../ui/PlotSection';
 import { panelGroupOpen, savePanelGroupOpen } from '../ui/preferences';
 import { floorSummaryLine, PropertiesPanel, roofSummary } from '../ui/PropertiesPanel';
@@ -63,7 +64,7 @@ describe('panel in groups (UI variant A)', () => {
   });
 
   it('keeps explanations behind an (i) until asked', () => {
-    const html = renderToStaticMarkup(createElement(InfoNote, { label: 'Was heißt das?', children: 'Lange Erklärung' }));
+    const html = renderToStaticMarkup(createElement(Info, { label: 'Was heißt das?', children: 'Lange Erklärung' }));
     expect(html).toContain('Was heißt das?');
     expect(html).not.toContain('Lange Erklärung');
   });

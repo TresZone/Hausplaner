@@ -4,7 +4,7 @@ Diese Seite beschreibt das Dateiformat des Hausplaners so, dass **Claude oder ei
 
 > **Kurzanleitung für Menschen:** Sag deinem Claude zum Beispiel:
 > *„Lies https://github.com/TresZone/Hausplaner/blob/main/docs/PLAN-FORMAT.md und erstelle aus meinem Grundriss (Bild im Anhang) eine Hausplaner-Datei. Antworte mit der vollständigen JSON-Datei in einem Codeblock.“*
-> Die Antwort speicherst du als Datei mit der Endung `.hausplan.json` und öffnest sie im Hausplaner über **Haus-Menü → Öffnen**. Oder einfacher: Antwort kopieren und **Haus-Menü → Aus Zwischenablage laden** wählen.
+> Die Antwort speicherst du als Datei mit der Endung `.hausplan.json` und öffnest sie im Hausplaner über **Haus-Menü → Öffnen**. Oder einfacher: Antwort kopieren und **Haus-Menü → Mit Claude bearbeiten → 2. Antwort** wählen.
 >
 > Noch bequemer geht es aus der App heraus: **Haus-Menü → Mit Claude bearbeiten** kopiert einen fertigen Auftrag samt aktuellem Plan, den du in deinen Claude-Chat einfügst. Die App selbst schickt dabei nichts ins Internet.
 

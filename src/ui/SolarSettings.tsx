@@ -6,8 +6,8 @@ import { MODULE_TYPES, RACK_TILT, autoSolar, compassName, roofFaces, solarLayout
 import type { Floor, Roof, RoofFaceId, RoofSolar, SolarMount } from '../model/types';
 import { useStore } from '../utils/store';
 import { Icon } from './icons';
+import { Heading, More } from './Info';
 import { NumberField } from './NumberField';
-import { InfoNote } from './PanelGroup';
 import { SolarYieldDetails, percent, roundKwh } from './SolarYieldDetails';
 import { useRoofYield } from './useRoofYield';
 
@@ -68,11 +68,10 @@ export function SolarSettings({
   if (!solar) {
     return (
       <>
-        <h3>Solar</h3>
-        <p className="note">
-          Belegt das Dach so, dass es am meisten bringt: Dachflächen nach Süden, Osten und Westen, hochkant oder quer, auf dem Flachdach
-          aufgeständert. Danach kannst du alles ändern.
-        </p>
+        <Heading
+          title="Solar"
+          info="Belegt das Dach so, dass es am meisten bringt: Dachflächen nach Süden, Osten und Westen, hochkant oder quer, auf dem Flachdach aufgeständert. Danach kannst du alles ändern."
+        />
         <button className="solar-auto" onClick={auto}>
           <Icon name="sparkle" />
           Automatisch belegen
@@ -97,7 +96,10 @@ export function SolarSettings({
   };
   return (
     <>
-      <h3>Solar</h3>
+      <Heading
+        title="Solar"
+        info={`Die Sonne läuft für jeden Monat über dein Grundstück, mit dem typischen Wetter in Hessen. Schatten kommt von Nachbarhäusern, Bäumen und Hecken im Garten und vom eigenen Haus, so wie sie im Plan stehen; Laubbäume sind im Winter halb durchlässig. Berge und Wald rundherum kennt der Plan nicht. In echten Jahren schwankt der Ertrag um etwa 10 %, und Schatten auf einem Teil eines Moduls kann mehr kosten als hier gerechnet.${north === null ? ' Ohne geladenes Grundstück gilt: oben im Plan ist Norden.' : ''}`}
+      />
       <div className="solar-faces" role="group" aria-label="Dachflächen mit Modulen">
         {faces.map((face) => {
           const on = solar.faces.includes(face.id);
@@ -130,40 +132,6 @@ export function SolarSettings({
           ))}
         </div>
       )}
-      <label className="field stacked">
-        <span>Modul</span>
-        <select
-          value={typeId}
-          onChange={(event) => {
-            const type = MODULE_TYPES.find((item) => item.id === event.target.value);
-            setCustomOpen(!type);
-            if (type) update({ module: type.module });
-          }}
-        >
-          {MODULE_TYPES.map((type) => (
-            <option key={type.id} value={type.id}>
-              {type.name}
-            </option>
-          ))}
-          <option value="custom">Eigenes Modul …</option>
-        </select>
-      </label>
-      {typeId === 'custom' && (
-        <div className="solar-custom">
-          <NumberField label="Länge" value={solar.module.length} unit="cm" min={50} onCommit={(length) => update({ module: { ...solar.module, length: Math.min(length, 300) } })} />
-          <NumberField label="Breite" value={solar.module.width} unit="cm" min={50} onCommit={(width) => update({ module: { ...solar.module, width: Math.min(width, 200) } })} />
-          <NumberField label="Leistung" value={solar.module.watts} unit="Wp" min={10} onCommit={(watts) => update({ module: { ...solar.module, watts: Math.min(watts, 1000) } })} />
-        </div>
-      )}
-      <div className="button-pair">
-        <button className={solar.portrait ? 'active' : undefined} aria-pressed={solar.portrait} onClick={() => update({ portrait: true })}>
-          Hochkant
-        </button>
-        <button className={!solar.portrait ? 'active' : undefined} aria-pressed={!solar.portrait} onClick={() => update({ portrait: false })}>
-          Quer
-        </button>
-      </div>
-      <NumberField label="Abstand zum Rand" value={solar.margin} unit="cm" onCommit={(margin) => update({ margin: Math.min(margin, 200) })} />
       <dl className="facts">
         <dt>Module</dt>
         <dd>{layout.count}</dd>
@@ -178,23 +146,54 @@ export function SolarSettings({
           </>
         )}
       </dl>
-      {result && layout.count > 0 && (
-        <div className={current ? undefined : 'solar-stale'}>
-          <SolarYieldDetails result={result} north={north ?? 0} />
+      <More label="Modul und Aufbau" hint={`${solar.module.watts} Wp`}>
+        <label className="field stacked">
+          <span>Modul</span>
+          <select
+            value={typeId}
+            onChange={(event) => {
+              const type = MODULE_TYPES.find((item) => item.id === event.target.value);
+              setCustomOpen(!type);
+              if (type) update({ module: type.module });
+            }}
+          >
+            {MODULE_TYPES.map((type) => (
+              <option key={type.id} value={type.id}>
+                {type.name}
+              </option>
+            ))}
+            <option value="custom">Eigenes Modul …</option>
+          </select>
+        </label>
+        {typeId === 'custom' && (
+          <div className="solar-custom">
+            <NumberField label="Länge" value={solar.module.length} unit="cm" min={50} onCommit={(length) => update({ module: { ...solar.module, length: Math.min(length, 300) } })} />
+            <NumberField label="Breite" value={solar.module.width} unit="cm" min={50} onCommit={(width) => update({ module: { ...solar.module, width: Math.min(width, 200) } })} />
+            <NumberField label="Leistung" value={solar.module.watts} unit="Wp" min={10} onCommit={(watts) => update({ module: { ...solar.module, watts: Math.min(watts, 1000) } })} />
+          </div>
+        )}
+        <div className="button-pair">
+          <button className={solar.portrait ? 'active' : undefined} aria-pressed={solar.portrait} onClick={() => update({ portrait: true })}>
+            Hochkant
+          </button>
+          <button className={!solar.portrait ? 'active' : undefined} aria-pressed={!solar.portrait} onClick={() => update({ portrait: false })}>
+            Quer
+          </button>
         </div>
+        <NumberField label="Abstand zum Rand" value={solar.margin} unit="cm" onCommit={(margin) => update({ margin: Math.min(margin, 200) })} />
+          {flat && mount !== 'flat' && (
+            <p className="note">
+              Aufgeständert mit {RACK_TILT[mount]}°{mount === 'south' ? ', Reihen mit Abstand gegen Schatten' : ', paarweise Rücken an Rücken'}
+            </p>
+          )}
+      </More>
+      {result && layout.count > 0 && (
+        <More label="Ertrag im Detail" hint="Schatten, Monate, Module">
+          <div className={current ? undefined : 'solar-stale'}>
+            <SolarYieldDetails result={result} north={north ?? 0} />
+          </div>
+        </More>
       )}
-      {north === null && <p className="note">Ohne geladenes Grundstück gilt: oben im Plan ist Norden.</p>}
-      {flat && mount !== 'flat' && (
-        <p className="note">
-          Aufgeständert mit {RACK_TILT[mount]}°{mount === 'south' ? ', Reihenabstand 3 × Aufbauhöhe gegen Schatten' : ', paarweise Rücken an Rücken'}.
-        </p>
-      )}
-      <InfoNote label="So wird gerechnet">
-        Die Sonne läuft für jeden Monat über dein Grundstück, mit dem typischen Wetter in Hessen. Schatten kommt von Nachbarhäusern, Bäumen
-        und Hecken im Garten und vom eigenen Haus, so wie sie im Plan stehen; Laubbäume sind im Winter halb durchlässig. Berge und Wald
-        rundherum kennt der Plan nicht. In echten Jahren schwankt der Ertrag um etwa 10 %, und Schatten auf einem Teil eines Moduls kann mehr kosten als
-        hier gerechnet.
-      </InfoNote>
       <button
         className="danger"
         onClick={() => {

@@ -3,6 +3,7 @@ import { downloadBlob } from '../io/download';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
+import { Info } from './Info';
 
 const sizeFormat = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 const fileSize = (bytes: number) =>
@@ -63,11 +64,16 @@ export function FileReadySheet() {
         <div className="export-body">
           <p className="file-ready-name">
             <strong>{file.name}</strong> · {fileSize(file.blob.size)}
+            <Info label="Datei sichern">
+              {canShare
+                ? 'Im Teilen-Menü findest du „In Dateien sichern“, „Bild sichern“, Mail, AirDrop usw.'
+                : 'Falls nichts passiert: In der Vorschau mancher Apps sind Downloads gesperrt. Öffne den Hausplaner dann in Safari oder Chrome.'}
+            </Info>
           </p>
           {image && (
             <>
               <img className="file-ready-image" src={url} alt={file.name} />
-              <p className="file-ready-hint">Tipp: Bild lange drücken und „Zu Fotos hinzufügen“ oder „Sichern“ wählen.</p>
+              <p className="file-ready-hint">Oder das Bild lange drücken und sichern.</p>
             </>
           )}
           <div className="file-ready-actions">
@@ -82,11 +88,6 @@ export function FileReadySheet() {
               Herunterladen
             </button>
           </div>
-          <p className="file-ready-hint">
-            {canShare
-              ? 'Im Teilen-Menü findest du „In Dateien sichern“, „Bild sichern“, Mail, AirDrop usw.'
-              : 'Falls nichts passiert: In der Vorschau mancher Apps sind Downloads gesperrt. Öffne den Hausplaner dann in Safari oder Chrome.'}
-          </p>
           {note && (
             <p className="file-ready-hint warning" role="alert">
               {note}

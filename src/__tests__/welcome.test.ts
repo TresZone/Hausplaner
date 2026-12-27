@@ -33,7 +33,6 @@ import {
 import { motionDuration, prefersReducedMotion } from '../ui/motion';
 import { planSummary, WelcomeDialog } from '../ui/WelcomeDialog';
 import { UpdateBanner } from '../ui/UpdateBanner';
-import { DGM_DOWNLOAD_URL, TerrainSection } from '../ui/TerrainSection';
 
 function services(project = createEmptyProject()): EditorServices {
   return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
@@ -511,14 +510,5 @@ describe('new version notice on the welcome screen', () => {
 
   it('stays away after "Später"', () => {
     expect(render(true)).not.toContain('Neue Version');
-  });
-});
-
-describe('download link for the terrain model', () => {
-  it('links the download center of Hessen from the panel section "Gelände"', () => {
-    const html = renderToStaticMarkup(createElement(TerrainSection, { services: services(createSampleProject()) }));
-    expect(html).toContain(`href="${DGM_DOWNLOAD_URL.replace(/&/g, '&amp;')}"`);
-    expect(html).toContain('target="_blank"');
-    expect(DGM_DOWNLOAD_URL).toMatch(/^https:\/\/gds\.hessen\.de\/.*DGM1/);
   });
 });

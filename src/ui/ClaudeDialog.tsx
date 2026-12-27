@@ -3,16 +3,18 @@ import { replaceProjectUndoable } from '../editor2d/actions';
 import { buildClaudePrompt, parsePastedProject } from '../io/claudeExchange';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
+import { Info } from './Info';
 
 /**
  * "Mit Claude bearbeiten": copy a prompt (format rules + current plan) for the user's own Claude chat,
  * then paste the answer back. The app sends nothing anywhere: only the clipboard is used.
- * mode "paste" shows only the second step ("Aus Zwischenablage laden").
+ * One step is on screen at a time; the tabs switch between them.
  */
-export function ClaudeDialog({ mode, onClose }: { mode: 'edit' | 'paste'; onClose: () => void }) {
+export function ClaudeDialog({ onClose, start = 'ask' }: { onClose: () => void; start?: 'ask' | 'paste' }) {
   const services = useServices();
   const { editor, project } = services;
   const hasPlan = project.project.floors.some((floor) => floor.walls.length > 0 || floor.objects.length > 0);
+  const [step, setStep] = useState<'ask' | 'paste'>(start);
   const [request, setRequest] = useState('');
   const [includePlan, setIncludePlan] = useState(hasPlan);
   const [copied, setCopied] = useState(false);
@@ -57,7 +59,7 @@ export function ClaudeDialog({ mode, onClose }: { mode: 'edit' | 'paste'; onClos
       const { project: next, warnings } = parsePastedProject(answer);
       replaceProjectUndoable(services, next);
       const note = warnings.length > 0 ? ` Hinweis: ${warnings.join(' ')}` : '';
-      editor.notify(`Plan „${next.name}“ übernommen – Rückgängig holt den alten Plan zurück.${note}`);
+      editor.notify(`Plan „${next.name}“ übernommen.${note}`);
       onClose();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Der Plan konnte nicht gelesen werden.');
@@ -69,7 +71,7 @@ export function ClaudeDialog({ mode, onClose }: { mode: 'edit' | 'paste'; onClos
       <div className="export-dialog claude-dialog" role="dialog" aria-modal="true" aria-labelledby="claude-title">
         <div className="export-header">
           <h2 id="claude-title">
-            <Icon name={mode === 'edit' ? 'chat' : 'paste'} size={20} /> {mode === 'edit' ? 'Mit Claude bearbeiten' : 'Aus Zwischenablage laden'}
+            <Icon name="chat" size={20} /> Mit Claude bearbeiten
           </h2>
           <button className="icon-button" onClick={onClose} aria-label="Schließen" title="Schließen (Esc)">
             <Icon name="close" />
@@ -77,13 +79,23 @@ export function ClaudeDialog({ mode, onClose }: { mode: 'edit' | 'paste'; onClos
         </div>
 
         <div className="export-body">
-          {mode === 'edit' && (
+          <div className="segmented plot-tabs" role="tablist" aria-label="Schritt">
+            <button role="tab" aria-selected={step === 'ask'} className={step === 'ask' ? 'active' : undefined} onClick={() => setStep('ask')}>
+              1. Auftrag
+            </button>
+            <button role="tab" aria-selected={step === 'paste'} className={step === 'paste' ? 'active' : undefined} onClick={() => setStep('paste')}>
+              2. Antwort
+            </button>
+          </div>
+          {step === 'ask' && (
             <section className="export-section">
-              <h3>1. Auftrag für Claude kopieren</h3>
-              <p className="settings-note">
-                Die App schickt nichts ins Internet. Du kopierst einen fertigen Auftrag und fügst ihn in deinen eigenen Chat mit Claude ein
-                (App oder claude.ai). Ein Grundriss-Bild kannst du dort gleich mit anhängen.
-              </p>
+              <div className="heading-row">
+                <p className="settings-note">Auftrag kopieren und in deinen Chat mit Claude einfügen.</p>
+                <Info label="So funktioniert es">
+                  Die App schickt nichts ins Internet. Du fügst den fertigen Auftrag selbst in deinen Chat ein (App oder claude.ai) und kannst dort
+                  auch ein Grundriss-Bild anhängen. Ohne den aktuellen Plan erstellt Claude einen neuen.
+                </Info>
+              </div>
               <label className="claude-field">
                 <span>Was soll Claude tun? (optional)</span>
                 <textarea
@@ -95,29 +107,32 @@ export function ClaudeDialog({ mode, onClose }: { mode: 'edit' | 'paste'; onClos
               </label>
               <label className="claude-check">
                 <input type="checkbox" checked={includePlan} onChange={(event) => setIncludePlan(event.target.checked)} />
-                <span>Aktuellen Plan mitschicken (sonst erstellt Claude einen neuen)</span>
+                <span>Aktuellen Plan mitgeben</span>
               </label>
               <div className="settings-actions">
                 <button className="primary" onClick={() => void copyPrompt()}>
                   <Icon name={copied ? 'check' : 'duplicate'} />
-                  {copied ? 'Kopiert – jetzt bei Claude einfügen' : 'Auftrag kopieren'}
+                  {copied ? 'Kopiert' : 'Auftrag kopieren'}
                 </button>
+                {copied && (
+                  <button onClick={() => setStep('paste')}>
+                    Weiter zur Antwort
+                    <Icon name="chevronRight" size={18} />
+                  </button>
+                )}
               </div>
               {manualPrompt !== null && (
                 <label className="claude-field">
-                  <span>Kopieren war nicht möglich – bitte den Text markieren und selbst kopieren:</span>
+                  <span>Bitte den Text selbst markieren und kopieren:</span>
                   <textarea rows={5} readOnly value={manualPrompt} onFocus={(event) => event.currentTarget.select()} />
                 </label>
               )}
             </section>
           )}
 
+          {step === 'paste' && (
           <section className="export-section">
-            <h3>{mode === 'edit' ? '2. Antwort von Claude einfügen' : 'Plan einfügen'}</h3>
-            <p className="settings-note">
-              Kopiere Claudes ganze Antwort (oder nur den JSON-Codeblock) und füge sie hier ein. Der bisherige Plan lässt sich danach mit
-              „Rückgängig“ zurückholen.
-            </p>
+            <p className="settings-note">Claudes ganze Antwort kopieren und hier einfügen.</p>
             <div className="settings-actions">
               <button onClick={() => void pasteFromClipboard()}>
                 <Icon name="paste" />
@@ -151,6 +166,7 @@ export function ClaudeDialog({ mode, onClose }: { mode: 'edit' | 'paste'; onClos
               </button>
             </div>
           </section>
+          )}
         </div>
       </div>
     </div>

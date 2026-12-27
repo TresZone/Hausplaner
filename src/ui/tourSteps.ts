@@ -58,7 +58,7 @@ const ROOF_STEP: TourStep = {
   tool: 'select',
   view: 'plan',
   showRoof: true,
-  text: 'Das Dach gehört zum obersten Geschoss: Satteldach, Pultdach oder Flachdach, Neigung und Ziegel. Darunter belegst du die Dachflächen mit Solarmodulen und siehst den Ertrag.',
+  text: 'Form, Neigung und Ziegel stellst du im obersten Geschoss ein. Darunter belegst du das Dach mit Solarmodulen.',
 };
 
 /** Short texts on purpose: on small phones the card has to fit beside the part it explains. */
@@ -67,7 +67,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: 'intro',
     icon: 'sample',
     title: 'Willkommen zur Tour',
-    text: 'In ein paar Minuten lernst du alles Wichtige kennen. Die Tour bleibt offen, während du etwas ausprobierst. Aufhören kannst du jederzeit mit dem ×.',
+    text: 'Probier ruhig mit, die Tour bleibt offen. Mit × hörst du auf. Übrigens: Ein kleines ⓘ erklärt dir überall mehr.',
   },
   {
     id: 'menu',
@@ -75,7 +75,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: 'Das Menü',
     targets: ['menu'],
     text: (c) =>
-      `${click(c)} aufs Haus für das Menü: neu, öffnen, speichern, exportieren, Beispielhaus und Einstellungen. Die Diskette daneben speichert sofort.`,
+      `${click(c)} aufs Haus: Hier öffnest, speicherst und exportierst du und findest die Einstellungen. Die Diskette daneben speichert sofort.`,
   },
   {
     id: 'views',
@@ -113,7 +113,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     targets: ['tool-options', 'snap'],
     tool: 'wall',
     view: 'plan',
-    text: 'Hier stellst du Dicke und Höhe neuer Wände ein. Der Magnet bei den Zoom-Knöpfen lässt Punkte am Raster und an anderen Wänden einrasten; ein Tipp darauf öffnet Raster, Winkel und die Maße im Plan.',
+    text: 'Hier stellst du Dicke und Höhe neuer Wände ein. Der Magnet bei den Zoom-Knöpfen lässt Punkte einrasten.',
   },
   {
     id: 'openings',
@@ -123,7 +123,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'door',
     view: 'plan',
     text: (c) =>
-      `${inBuild(c, 'Tür')}${click(c)} auf eine Wand. Die Tür öffnet zur Seite, auf der du ${tap(c)}. Bei Fenstern wählst du oben die Größe und nach dem Einsetzen unter „Fensterart“ die beweglichen Flügel.`,
+      `${inBuild(c, 'Tür')}${click(c)} auf eine Wand. Die Tür öffnet zur Seite, auf der du ${tap(c)}.`,
   },
   {
     id: 'rooms',
@@ -194,7 +194,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     tool: 'site',
     view: 'plan',
     text: (c) =>
-      `Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben bei „Fläche“ wählen und die Ecken nacheinander ${c.touch ? 'antippen' : 'anklicken'}. Hecken ziehst du mit „Hecke“, Bäume und Gartenmöbel findest du über „Pflanzen & Möbel“, ein Hang entsteht aus Höhenpunkten.`,
+      `Oben wählen, zum Beispiel Rasen oder Terrasse, dann die Ecken ${c.touch ? 'antippen' : 'anklicken'}. Dazu gibt es Hecken, Pflanzen und Gartenmöbel.`,
   },
   {
     id: 'plot',
@@ -205,8 +205,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     view: 'plan',
     showPlot: true,
     text:
-      'Im Online-Modus lädst du dein Grundstück per Adresse oder Flurstück vom Land Hessen; die Grenze erscheint wie die orange Linie hier. ' +
-      'Danach führt dich die App durch Geländehöhen und Luftbild. Dieses Beispiel ist erfunden und kommt nicht aus dem Internet. Den Modus wählst du bei „Neue Zeichnung“.',
+      'Im Online-Modus lädst du dein Grundstück per Adresse oder Flurstück vom Land Hessen. Danach führt dich die App durch Geländehöhen und Luftbild. ' +
+      'Dieses Beispiel ist erfunden.',
   },
   {
     id: 'view3d',
@@ -234,8 +234,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     view: '3d',
     text: (c) =>
       c.touch
-        ? 'Im Haus läufst du mit dem Joystick und schaust dich durch Wischen um. Die Taste rechts öffnet Türen, Garagentore und in „Realistisch“ auch Fenster. Mit × beendest du die Begehung.'
-        : 'Im Haus läufst du mit W A S D und schaust dich mit der Maus um. F öffnet Türen, Garagentore und in „Realistisch“ auch Fenster. Esc beendet die Begehung.',
+        ? 'Im Haus läufst du mit dem Joystick und schaust dich durch Wischen um. Die Taste rechts öffnet Türen und Fenster, × beendet.'
+        : 'Im Haus läufst du mit W A S D und schaust dich mit der Maus um. F öffnet Türen und Fenster, Esc beendet.',
   },
   {
     id: 'photo',
@@ -250,13 +250,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
     icon: 'save',
     title: 'Speichern und Exportieren',
     targets: ['save', 'menu'],
-    text: 'Dein Plan wird automatisch im Browser gesichert. „Speichern“ erstellt zusätzlich eine Datei. Im Menü unter „Exportieren“ gibt es Bild, PDF oder 3D-Modell.',
+    text: 'Dein Plan wird automatisch im Browser gesichert. „Speichern“ erstellt zusätzlich eine Datei, im Menü gibt es Bild, PDF und 3D-Modell.',
   },
   {
     id: 'done',
     icon: 'check',
     title: 'Geschafft!',
-    text: 'Jetzt kennst du das Wichtigste. Tour und Ansicht (Klassisch oder Arbeitsbereiche) findest du jederzeit unter Menü › Einstellungen. Viel Spaß beim Planen!',
+    text: 'Die Tour findest du jederzeit unter Menü › Einstellungen. Viel Spaß beim Planen!',
   },
 ];
 
@@ -305,7 +305,7 @@ export const AREA_TOUR_STEPS: readonly TourStep[] = [
     tool: 'door',
     view: 'plan',
     area: 'build',
-    text: (c) => `${click(c)} auf eine Wand. Die Tür öffnet zur Seite, auf der du ${tap(c)}. Bei Fenstern wählst du oben die Größe und nach dem Einsetzen unter „Fensterart“ die beweglichen Flügel.`,
+    text: (c) => `${click(c)} auf eine Wand. Die Tür öffnet zur Seite, auf der du ${tap(c)}.`,
   },
   {
     id: 'stairs',
@@ -317,7 +317,7 @@ export const AREA_TOUR_STEPS: readonly TourStep[] = [
     area: 'build',
     text: 'Gerade, L-Form oder Wendeltreppe wählen und in den Plan setzen. Die Deckenöffnung entsteht von selbst, das Geländer wählst du im Panel.',
   },
-  { ...ROOF_STEP, targets: ['roof', 'tool-roof', 'panel'], area: 'build', text: '„Dach“ zeigt das oberste Geschoss mit den Einstellungen fürs Dach: Form, Neigung und Ziegel. Darunter belegst du die Dachflächen mit Solarmodulen und siehst den Ertrag.' },
+  { ...ROOF_STEP, targets: ['roof', 'tool-roof', 'panel'], area: 'build', text: '„Dach“ öffnet Form, Neigung und Ziegel. Darunter belegst du das Dach mit Solarmodulen.' },
   { ...shared('floors'), area: 'build' },
   {
     id: 'furniture',
@@ -354,14 +354,14 @@ export const AREA_TOUR_STEPS: readonly TourStep[] = [
     view: 'plan',
     area: 'garden',
     text: (c) =>
-      `„Fläche“ zeichnet Rasen, Terrasse, Weg, Kies, Beet oder Teich: Art oben wählen und die Ecken ${c.touch ? 'antippen' : 'anklicken'}. Dazu gibt es Hecken, Pflanzen und Gartenmöbel. Höhenpunkte für einen Hang setzt du unter „Grundstück“.`,
+      `Oben wählen, zum Beispiel Rasen oder Terrasse, dann die Ecken ${c.touch ? 'antippen' : 'anklicken'}. Dazu gibt es Hecken, Pflanzen und Gartenmöbel.`,
   },
   {
     ...shared('plot'),
     area: 'plot',
     text:
-      'Unter „Grundstück“ lädst du im Online-Modus dein Grundstück per Adresse oder Flurstück vom Land Hessen, platzierst das Haus darauf und holst Umgebung und Luftbild. Mit „Höhe“ setzt du Höhenpunkte für ein Gelände mit Hang. ' +
-      'Dieses Beispiel ist erfunden und kommt nicht aus dem Internet.',
+      'Im Online-Modus lädst du hier dein Grundstück per Adresse oder Flurstück vom Land Hessen und platzierst das Haus darauf. ' +
+      'Dieses Beispiel ist erfunden.',
   },
   shared('view3d'),
   shared('realistic'),

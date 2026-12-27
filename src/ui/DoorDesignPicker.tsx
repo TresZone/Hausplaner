@@ -1,3 +1,4 @@
+import { Heading } from './Info';
 import { DOOR_FINISHES, DOOR_STYLES, GARAGE_DOOR_SIZE, LIFT_SLIDE_DOOR_SIZE, TERRACE_DOOR_SIZE, doorLayout, hasFrameColors } from '../catalog/doors';
 import { FrameColorPicker } from './FrameColorPicker';
 import { type EditorServices, activeFloor, setOpeningProperties } from '../editor2d/actions';
@@ -90,7 +91,18 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
 
   return (
     <>
-      <h3>Design</h3>
+      <Heading
+        title="Design"
+        info={
+          <>
+            Zu sehen in der 3D-Ansicht. Beim Begehen öffnest und schließt du Türen mit F, einem Klick oder der Tür-Taste; in der 3D-Ansicht mit einem
+            Doppelklick.
+            {style === 'garage' && ' Das Garagentor fährt dabei nach oben unter die Decke, in den Raum hinein.'}
+            {style === 'sliding' && ' Die Schiebetür läuft vor der Wand zur Seite; daneben braucht sie so viel freie Wand, wie sie breit ist.'}
+            {style === 'lift-slide' && ' Der innere Flügel schiebt sich vor den festen Flügel.'}
+          </>
+        }
+      />
       <div className="door-styles" role="radiogroup" aria-label="Design der Tür">
         {DOOR_STYLES.map((option) => {
           const active = style === option.id;
@@ -114,12 +126,6 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
       ) : (
         <DoorFinishes finish={finish} onChoose={chooseFinish} />
       )}
-      <p className="note">
-        Zu sehen in der 3D-Ansicht. Beim Begehen öffnest und schließt du Türen mit F, einem Klick oder der Tür-Taste; in der 3D-Ansicht mit einem Doppelklick.
-        {style === 'garage' && ' Das Garagentor fährt dabei nach oben unter die Decke, in den Raum hinein.'}
-        {style === 'sliding' && ' Die Schiebetür läuft vor der Wand zur Seite; daneben braucht sie so viel freie Wand, wie sie breit ist.'}
-        {style === 'lift-slide' && ' Der innere Flügel schiebt sich vor den festen Flügel.'}
-      </p>
     </>
   );
 }

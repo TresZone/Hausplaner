@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { loadProject } from '../editor2d/actions';
 import type { ToolId } from '../editor2d/editorState';
 import { loadBackup } from '../io/autosave';
@@ -24,20 +24,20 @@ import {
   systemTheme,
 } from './preferences';
 import { ChannelSetting } from './ChannelSetting';
+import { Heading, More, Row, SelectRow, SwitchRow } from './Info';
+import { KeyList } from './KeyList';
 import { TOOLS } from './ToolRail';
 import { LayoutSketch } from './LayoutChoice';
 import { LAYOUTS } from './workAreas';
 import { useMediaQuery } from './useMediaQuery';
 
-const STARTUP_OPTIONS: ReadonlyArray<{ value: StartupBehavior; label: string; text: string }> = [
-  {
-    value: 'welcome',
-    label: 'Startbildschirm',
-    text: 'Beim Start wählst du: mit dem letzten Haus weitermachen, eine neue Zeichnung beginnen oder eine Datei laden.',
-  },
-  { value: 'restore', label: 'Direkt weitermachen', text: 'Der zuletzt bearbeitete Grundriss ist sofort wieder da, ohne Startbildschirm.' },
-  { value: 'new', label: 'Leerer Plan', text: 'Jedes Mal ein leerer Plan. Der letzte Stand bleibt hier unten wiederherstellbar.' },
+const STARTUP_OPTIONS: ReadonlyArray<{ value: StartupBehavior; label: string }> = [
+  { value: 'welcome', label: 'Startbildschirm' },
+  { value: 'restore', label: 'Direkt weitermachen' },
+  { value: 'new', label: 'Leerer Plan' },
 ];
+
+const TOOL_OPTIONS: ReadonlyArray<{ value: ToolId; label: string }> = TOOLS.map((tool) => ({ value: tool.id, label: tool.label }));
 
 const VIEW_OPTIONS: ReadonlyArray<{ value: StartView; label: string }> = [
   { value: 'auto', label: 'Automatisch' },
@@ -53,12 +53,12 @@ const THEME_OPTIONS: ReadonlyArray<{ value: ThemeSetting; label: string; icon: I
 ];
 
 const UPDATE_TEXT: Record<UpdateState, string> = {
-  unavailable: 'In dieser Version (Entwicklung oder Einzeldatei) gibt es keine automatischen Updates.',
-  idle: 'Die App sucht beim Start selbst nach Updates. Hier kannst du sofort nachsehen.',
+  unavailable: 'Diese Version aktualisiert sich nicht selbst.',
+  idle: '',
   checking: 'Suche nach einer neuen Version …',
   latest: 'Du hast die neueste Version.',
-  ready: 'Eine neue Version ist geladen. Neu laden, um sie zu benutzen – dein Plan bleibt erhalten.',
-  offline: 'Keine Internetverbindung. Versuch es später noch einmal.',
+  ready: 'Neue Version bereit. Dein Plan bleibt erhalten.',
+  offline: 'Keine Internetverbindung.',
   error: 'Die Suche hat nicht geklappt. Versuch es später noch einmal.',
 };
 
@@ -81,7 +81,6 @@ export function SettingsDialog({
   const [theme, setTheme] = useState<ThemeSetting>(loadThemeSetting);
   const [hintsReset, setHintsReset] = useState(false);
   const phone = useMediaQuery(COMPACT_QUERY);
-  const layoutInfo = LAYOUTS.find((entry) => entry.id === settings.layout);
   const [backupAvailable] = useState(() => loadBackup() !== null);
   const update = useStore(updates, (s) => s.state);
   const newVersion = useStore(updates, (s) => s.newVersion);
@@ -138,118 +137,86 @@ export function SettingsDialog({
 
         <div className="export-body">
           <section className="export-section">
-            <h3>Beim Start</h3>
-            <Setting title="Wenn die App startet" text={STARTUP_OPTIONS.find((o) => o.value === settings.startup)?.text}>
-              <Choice
-                label="Wenn die App startet"
-                options={STARTUP_OPTIONS}
-                value={settings.startup}
-                onChange={(startup) => change({ startup })}
-              />
-            </Setting>
-            <Setting title="Startwerkzeug" text="Ist beim Start aktiv und nach „Neues Projekt“, „Öffnen“ oder dem Beispielhaus.">
-              <div className="settings-tools" role="radiogroup" aria-label="Startwerkzeug">
-                {TOOLS.map((tool) => (
-                  <button
-                    key={tool.id}
-                    role="radio"
-                    aria-checked={settings.startTool === tool.id}
-                    className={settings.startTool === tool.id ? 'active' : undefined}
-                    onClick={() => change({ startTool: tool.id as ToolId })}
-                    title={tool.title}
-                  >
-                    <Icon name={tool.icon} size={22} />
-                    <span>{tool.label}</span>
-                  </button>
-                ))}
-              </div>
-            </Setting>
-            <Setting title="Ansicht beim Start" text="„Automatisch“: am Handy nur der Plan, auf größeren Bildschirmen Plan und 3D nebeneinander.">
-              <Choice label="Ansicht beim Start" options={VIEW_OPTIONS} value={settings.startView} onChange={(startView) => change({ startView })} />
-            </Setting>
-          </section>
-
-          <section className="export-section">
-            <h3>Ansicht</h3>
-            <Setting title="Anordnung der Werkzeuge" text={phone ? layoutInfo?.phoneText : layoutInfo?.text}>
-              <div className="layout-options small" role="radiogroup" aria-label="Anordnung der Werkzeuge">
-                {LAYOUTS.map((layout) => (
-                  <button
-                    key={layout.id}
-                    role="radio"
-                    aria-checked={settings.layout === layout.id}
-                    className={`layout-option${settings.layout === layout.id ? ' active' : ''}`}
-                    onClick={() => change({ layout: layout.id })}
-                  >
-                    <LayoutSketch layout={layout.id} phone={phone} />
-                    <strong>{layout.name}</strong>
-                  </button>
-                ))}
-              </div>
-            </Setting>
-          </section>
-
-          <section className="export-section">
-            <h3>Darstellung</h3>
-            <Setting title="Farbmodus" text={theme === 'system' ? 'Folgt dem Hell-/Dunkelmodus deines Geräts.' : undefined}>
+            <h3>Aussehen</h3>
+            <Row title="Farbmodus">
               <Choice label="Farbmodus" options={THEME_OPTIONS} value={theme} onChange={changeTheme} />
-            </Setting>
-            <Setting title="Deko in 3D" text="Zeigt in der realistischen Besichtigung etwa Geschirr, Bücher und Handtücher auf vorhandenen Möbeln. Der Plan bleibt unverändert.">
-              <Choice
-                label="Deko in 3D"
-                options={[{ value: 'off', label: 'Aus' }, { value: 'on', label: 'An' }]}
-                value={settings.furnished ? 'on' : 'off'}
-                onChange={(value) => change({ furnished: value === 'on' })}
-              />
-            </Setting>
-            <Setting title="Hügel am Horizont" text="Sanfte Hügel im Dunst rund um das Grundstück. Ausgeschaltet siehst du nur Boden und Himmel.">
-              <Choice
-                label="Hügel am Horizont"
-                options={[{ value: 'off', label: 'Aus' }, { value: 'on', label: 'An' }]}
-                value={settings.landscape ? 'on' : 'off'}
-                onChange={(value) => change({ landscape: value === 'on' })}
-              />
-            </Setting>
-          </section>
-
-          <section className="export-section">
-            <h3>Begehen</h3>
-            <Setting
-              title={`Umsehen: ${sensitivityFormat.format(settings.lookSensitivity)}×`}
-              text="Wie schnell sich der Blick mit Maus, Touchpad oder Finger dreht."
-            >
-              <input
-                className="settings-range"
-                type="range"
-                min={LOOK_SENSITIVITY_MIN}
-                max={LOOK_SENSITIVITY_MAX}
-                step={0.1}
-                value={settings.lookSensitivity}
-                onChange={(event) => change({ lookSensitivity: Number(event.target.value) })}
-                aria-label="Geschwindigkeit beim Umsehen"
-              />
-            </Setting>
-            <p className="settings-note">
-              Laptop-Tipp: Windows schaltet das Touchpad beim Tippen kurz ab – dann reagiert der Blick nicht, solange du
-              W A S D drückst. Abhilfe: Windows-Einstellungen › Bluetooth und Geräte › Touchpad › Tippen ›
-              Touchpad-Empfindlichkeit auf „Höchste Empfindlichkeit“. Oder dich mit den Pfeiltasten bzw. Q und E drehen.
-            </p>
-          </section>
-
-          <section className="export-section">
-            <h3>Hilfe und Sicherung</h3>
-            <Setting
-              title="Tutorial"
-              text="Die geführte Tour zeigt dir Schritt für Schritt alle Funktionen. Ist dein Plan leer, öffnet sie dafür das Beispielhaus."
-            >
-              <div className="settings-actions">
-                <button className="primary" onClick={onStartTour}>
-                  <Icon name="sparkle" />
-                  Tutorial starten
+            </Row>
+            <Heading title="Anordnung der Werkzeuge" info={LAYOUTS.map((layout) => `${layout.name}: ${phone ? layout.phoneText : layout.text}`).join(' ')} />
+            <div className="layout-options small" role="radiogroup" aria-label="Anordnung der Werkzeuge">
+              {LAYOUTS.map((layout) => (
+                <button
+                  key={layout.id}
+                  role="radio"
+                  aria-checked={settings.layout === layout.id}
+                  className={`layout-option${settings.layout === layout.id ? ' active' : ''}`}
+                  onClick={() => change({ layout: layout.id })}
+                >
+                  <LayoutSketch layout={layout.id} phone={phone} />
+                  <strong>{layout.name}</strong>
                 </button>
-              </div>
-            </Setting>
+              ))}
+            </div>
+          </section>
+
+          <section className="export-section">
+            <h3>Beim Start</h3>
+            <SelectRow
+              title="App öffnet mit"
+              info="„Direkt weitermachen“ zeigt sofort dein letztes Haus. Bei „Leerer Plan“ bleibt der letzte Stand unter „Hilfe“ wiederherstellbar."
+              options={STARTUP_OPTIONS}
+              value={settings.startup}
+              onChange={(startup) => change({ startup })}
+            />
+            <SelectRow
+              title="Ansicht"
+              info="„Automatisch“: am Handy nur der Plan, auf größeren Bildschirmen Plan und 3D nebeneinander."
+              options={VIEW_OPTIONS}
+              value={settings.startView}
+              onChange={(startView) => change({ startView })}
+            />
+            <SelectRow
+              title="Werkzeug"
+              info="Ist beim Start aktiv, auch nach „Neues Projekt“, „Öffnen“ und dem Beispielhaus."
+              options={TOOL_OPTIONS}
+              value={settings.startTool}
+              onChange={(startTool) => change({ startTool })}
+            />
+          </section>
+
+          <section className="export-section">
+            <h3>3D</h3>
+            <SwitchRow
+              title="Deko"
+              info="Zeigt in „Realistisch“ etwa Geschirr, Bücher und Handtücher auf deinen Möbeln. Der Plan bleibt unverändert."
+              on={settings.furnished}
+              onChange={(furnished) => change({ furnished })}
+            />
+            <SwitchRow title="Hügel am Horizont" on={settings.landscape} onChange={(landscape) => change({ landscape })} />
+            <Row
+              title="Tempo beim Umsehen"
+              info="Wie schnell sich der Blick beim Begehen dreht. Laptop-Tipp: Reagiert das Touchpad nicht, solange du W A S D drückst, stell in den Windows-Einstellungen unter Bluetooth und Geräte › Touchpad › Tippen die Empfindlichkeit auf „Höchste“. Oder dreh dich mit den Pfeiltasten bzw. Q und E."
+            >
+              <span className="settings-value">{sensitivityFormat.format(settings.lookSensitivity)}×</span>
+            </Row>
+            <input
+              className="settings-range"
+              type="range"
+              min={LOOK_SENSITIVITY_MIN}
+              max={LOOK_SENSITIVITY_MAX}
+              step={0.1}
+              value={settings.lookSensitivity}
+              onChange={(event) => change({ lookSensitivity: Number(event.target.value) })}
+              aria-label="Geschwindigkeit beim Umsehen"
+            />
+          </section>
+
+          <section className="export-section">
+            <Heading title="Hilfe" info="Das Tutorial zeigt dir Schritt für Schritt alle Funktionen. Ist dein Plan leer, öffnet es dafür das Beispielhaus." />
             <div className="settings-actions">
+              <button onClick={onStartTour}>
+                <Icon name="sparkle" />
+                Tutorial starten
+              </button>
               <button
                 onClick={() => {
                   resetHints();
@@ -258,7 +225,7 @@ export function SettingsDialog({
                 disabled={hintsReset}
               >
                 <Icon name="help" />
-                {hintsReset ? 'Tipps erscheinen wieder' : 'Tipps zu den Werkzeugen wieder zeigen'}
+                {hintsReset ? 'Tipps erscheinen wieder' : 'Tipps wieder zeigen'}
               </button>
               {backupAvailable && (
                 <button onClick={restoreBackup}>
@@ -267,6 +234,9 @@ export function SettingsDialog({
                 </button>
               )}
             </div>
+            <More label="Tastenkürzel und Gesten">
+              <KeyList />
+            </More>
           </section>
 
           <section className="export-section">
@@ -282,8 +252,8 @@ export function SettingsDialog({
                   <p>{describeBuild(BUILD_INFO)}</p>
                 </div>
               </div>
-              <p className="export-summary" role="status" aria-live="polite">
-                {update === 'ready' && newVersion ? `Version ${versionName(newVersion)} ist geladen. Neu laden, um sie zu benutzen – dein Plan bleibt erhalten.` : UPDATE_TEXT[update]}
+              <p className="export-summary settings-update" role="status" aria-live="polite">
+                {update === 'ready' && newVersion ? `Version ${versionName(newVersion)} ist bereit. Dein Plan bleibt erhalten.` : UPDATE_TEXT[update]}
               </p>
               {update !== 'unavailable' && (
                 <div className="settings-actions end">
@@ -304,16 +274,6 @@ export function SettingsDialog({
           </section>
         </div>
       </div>
-    </div>
-  );
-}
-
-function Setting({ title, text, children }: { title: string; text?: string | undefined; children: ReactNode }) {
-  return (
-    <div className="settings-item">
-      <strong>{title}</strong>
-      {children}
-      {text && <p>{text}</p>}
     </div>
   );
 }

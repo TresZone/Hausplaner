@@ -9,6 +9,7 @@ import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { dataUrlFile, deliverFile } from './deliverFile';
 import { Icon } from './icons';
+import { Info } from './Info';
 
 const MODES: readonly { mode: RenderMode; label: string; title: string }[] = [
   { mode: 'planning', label: 'Planung', title: 'Schlichte Farben, schnell – zum Planen' },
@@ -127,11 +128,15 @@ function SunSettings({ disabled }: { disabled: boolean }) {
         </div>
       </div>
       {!disabled && (
-        <p className="light-card-note">
-          {up ? `Sonne im ${compassName(sun.azimuth)}en, ${Math.max(0, Math.round(sun.elevation))}° hoch.` : 'Die Sonne steht unter dem Horizont.'} Aufgang{' '}
-          {formatTime(sunrise)}, Untergang {formatTime(sunset)} Uhr.{' '}
-          {site.geo ? 'Ort und Norden kommen vom Grundstück.' : 'Ohne geladenes Grundstück gilt: oben im Plan ist Norden.'}
-        </p>
+        <div className="heading-row light-card-note">
+          <span>
+            {up ? `Sonne im ${compassName(sun.azimuth)}en, ${Math.max(0, Math.round(sun.elevation))}° hoch` : 'Die Sonne ist untergegangen'}
+          </span>
+          <Info label="Sonnenstand">
+            Aufgang {formatTime(sunrise)}, Untergang {formatTime(sunset)} Uhr.{' '}
+            {site.geo ? 'Ort und Norden kommen vom Grundstück.' : 'Ohne geladenes Grundstück gilt: oben im Plan ist Norden.'}
+          </Info>
+        </div>
       )}
     </>
   );
@@ -173,7 +178,7 @@ export function LightSettingsCard({
       </div>
       {planning && !withMode && (
         <p className="light-card-note">
-          Datum, Tageszeit und Lampen wirken in der Darstellung <b>Realistisch</b>.{' '}
+          Licht wirkt nur in „Realistisch“.{' '}
           <button className="link-button" onClick={() => editor.set({ renderMode: 'realistic' })}>
             Umschalten
           </button>
@@ -203,6 +208,7 @@ export function LightSettingsCard({
       <div className="light-row">
         <span className="light-label">
           <Icon name="sliders" size={18} /> Detailgrad
+          <Info label="Detailgrad">„Auto“ wählt passend zum Gerät und schaltet herunter, wenn die Bewegung ruckelt.</Info>
           {renderQuality === 'auto' && <output className="light-value">gerade: {QUALITY_NAMES[activeQuality]}</output>}
         </span>
         <div className="segmented small detail-level" role="radiogroup" aria-label="Detailgrad">
@@ -219,9 +225,6 @@ export function LightSettingsCard({
           ))}
         </div>
       </div>
-      <p className="light-card-note">
-        „Auto“ wählt passend zum Gerät und schaltet herunter, wenn die Bewegung ruckelt.
-      </p>
     </div>
   );
 }
@@ -359,7 +362,7 @@ export function PhotoDialog({
           <button onClick={()=>job.current?.abort()}>Abbrechen</button>)}
         <span className="photo-tip">
           {renderMode === 'planning'
-            ? 'Tipp: In der Darstellung „Realistisch“ wirkt das Foto deutlich echter.'
+            ? 'In „Realistisch“ wirkt das Foto echter.'
             : traced ? 'Architekturfoto · 48 Lichtproben je Pixel' : 'Schnellfoto der aktuellen Ansicht'}
         </span>
         <button className="primary" onClick={() => void save()} disabled={!image || busy}>

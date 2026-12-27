@@ -1,47 +1,66 @@
 import { ONLINE_SERVERS } from '../io/online/onlineFetch';
+import { Icon, type IconName } from './icons';
+import { Info } from './Info';
 
-/** Short texts about the two modes (welcome screen, plot dialog, tour). */
+/** One line per mode for the choice at "Neue Zeichnung". */
 export const MODE_TEXTS = {
-  offline: {
-    title: 'Offline',
-    text: 'Wie bisher: Alles bleibt auf deinem Gerät, die App baut keine Verbindung ins Internet auf.',
-  },
-  online: {
-    title: 'Online mit Grundstückssuche',
-    text: 'Lädt auf Knopfdruck dein echtes Grundstück von amtlichen Servern. Zurzeit nur in Hessen.',
-  },
+  offline: { title: 'Ohne Grundstück', text: 'Leerer Plan, ganz ohne Internet.' },
+  online: { title: 'Mit echtem Grundstück', text: 'Per Adresse geladen, zurzeit nur in Hessen.' },
 } as const;
 
-/** What the online mode sends to whom, and the rules that keep it safe. */
+/** The promise of the online mode in one line; it stands wherever the mode is switched on. */
+export const ONLINE_PROMISE = 'Gesendet wird nur, was Suche, Karte und Luftbild brauchen. Dein Plan bleibt auf deinem Gerät.';
+
+const FACTS: ReadonlyArray<{ icon: IconName; text: string }> = [
+  { icon: 'search', text: 'Verbindungen gibt es nur, wenn du suchst, die Karte bewegst, die Umgebung lädst oder das Luftbild an ist.' },
+  { icon: 'shield', text: 'Grundriss, Möbel und Dateien verlassen dein Gerät nie.' },
+  { icon: 'globe', text: 'Erlaubt sind nur amtliche und gemeinnützige Server: verschlüsselt, ohne Anmeldung, Cookies oder Tracking. Alles andere sperrt der Browser.' },
+  { icon: 'info', text: 'Wie bei jeder Webseite sehen diese Server die IP-Adresse deines Geräts.' },
+];
+
+/** "Was wird gesendet?": the rules of the online mode in four lines, each server one level deeper. */
 export function OnlineInfo() {
   return (
-    <div className="online-info">
-      <p>
-        Der Online-Modus fragt nur dann einen Server, wenn du suchst, die Karte bewegst, die Umgebung lädst oder das Luftbild
-        eingeschaltet ist. Erlaubt sind ausschließlich diese
-        amtlichen bzw. gemeinnützigen Server, immer verschlüsselt (HTTPS), ohne Anmeldung, Cookies oder Tracking:
-      </p>
-      <ul>
-        {ONLINE_SERVERS.map((server) => (
-          <li key={server.origin}>
-            <b>{server.owner}</b> ({server.origin.replace('https://', '')}): {server.purpose}. Gesendet wird {server.sends}.
+    <details className="help online-info">
+      <summary>Was wird gesendet?</summary>
+      <ul className="online-facts">
+        {FACTS.map((fact) => (
+          <li key={fact.icon}>
+            <Icon name={fact.icon} size={18} />
+            <span>{fact.text}</span>
           </li>
         ))}
       </ul>
-      <p>
-        Wie bei jeder Webseite sieht der Server dabei die IP-Adresse deines Geräts. Dein Grundriss, deine Möbel und deine Dateien
-        verlassen das Gerät nie. Alle anderen Adressen – auch Geräte in deinem Heimnetz – sperrt der Browser für die App.
-      </p>
-    </div>
+      <details className="help">
+        <summary>Alle {ONLINE_SERVERS.length} Server ansehen</summary>
+        <ul className="online-servers">
+          {ONLINE_SERVERS.map((server) => (
+            <li key={server.origin}>
+              <b>{server.owner}</b> ({server.origin.replace('https://', '')})
+              <br />
+              Wofür: {server.purpose}.
+              <br />
+              Gesendet wird {server.sends}.
+            </li>
+          ))}
+        </ul>
+      </details>
+    </details>
   );
 }
 
-/** Sources and licences of the loaded data (shown under the plot). */
+/** Sources and licences of the loaded data: the credit in one line, the full text behind the (i). */
 export function PlotSources() {
   return (
-    <p className="note plot-sources">
-      Flurstücke (auch über das Geoportal Hessen), Hausadressen, Gebäude (auch das 3D-Gebäudemodell LoD2), Straßen, Luftbilder und Karten: Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Datenlizenz Deutschland – Zero – 2.0.
-      Adresssuche: © OpenStreetMap-Mitwirkende (ODbL).
-    </p>
+    <div className="plot-sources">
+      <span>© OpenStreetMap-Mitwirkende · HVBG</span>
+      <Info label="Quellen und Lizenzen">
+        <p>
+          Flurstücke (auch über das Geoportal Hessen), Hausadressen, Gebäude (auch das 3D-Gebäudemodell LoD2), Straßen, Luftbilder und Karten:
+          Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Datenlizenz Deutschland – Zero – 2.0.
+        </p>
+        <p>Adresssuche: © OpenStreetMap-Mitwirkende (ODbL).</p>
+      </Info>
+    </div>
   );
 }

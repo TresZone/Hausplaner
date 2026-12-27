@@ -201,7 +201,7 @@ export function App({ updates }: { updates: UpdateService }) {
         // Online projects start with the plot search (the dialog is the feedback); drawing walls comes after
         services.editor.set({ plotDialogOpen: true });
       } else {
-        services.editor.notify(`„${services.project.project.name}“ angelegt – zeichne die erste Wand`);
+        services.editor.notify(`„${services.project.project.name}“ angelegt. Zeichne die erste Wand.`);
       }
     },
     [closeWelcome, services],
@@ -219,7 +219,7 @@ export function App({ updates }: { updates: UpdateService }) {
       // Tools the tour already explained: their first-use tips would only repeat it
       for (const step of tour.steps.slice(0, reachedStep + 1)) if (step.tool) markHintSeen(step.tool);
       if (emptyPlan) services.editor.notify('Leerer Plan – viel Spaß beim Zeichnen!');
-      else if (tour.loadedSample) services.editor.notify('Das Beispielhaus bleibt offen. Einen leeren Plan gibt es im Menü unter „Neues Projekt“.');
+      else if (tour.loadedSample) services.editor.notify('Das Beispielhaus bleibt offen.');
       setTour(null);
     },
     [services, tour],

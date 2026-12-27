@@ -10,6 +10,7 @@ import { useStore } from '../utils/store';
 import { isAppleMobile } from './deliverFile';
 import { Icon } from './icons';
 import { AerialFile } from './AerialFile';
+import { Heading } from './Info';
 import { DGM_DOWNLOAD_URL } from './TerrainSection';
 
 /**
@@ -157,11 +158,20 @@ export function HeightsStep({
 
   return (
     <section className="export-section wizard-page">
-      <h3>Echte Geländehöhen laden?</h3>
-      <p className="settings-note">
-        Mit den Höhen des Landes Hessen (Geländemodell DGM1, auf 1 m genau) siehst du Hang, Böschungen und die Höhe der Straße in der
-        3D-Ansicht, für 180 × 180 m rund um dein Grundstück. Das ist kostenlos und eine kleine Datei (etwa 130 KB).
-      </p>
+      <Heading
+        title="Echte Geländehöhen laden?"
+        info={
+          <>
+            Das Land Hessen schickt eine kleine Datei (etwa 130 KB) mit den Höhen von 180 × 180 m rund um dein Grundstück (Geländemodell DGM1,
+            auf 1 m genau). Später geht es auch im Panel unter „Gelände“. Statt der kleinen Datei klappt auch das{' '}
+            <a href={DGM_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+              Gemeinde-Paket aus dem Downloadcenter
+            </a>
+            .
+          </>
+        }
+      />
+      <p className="settings-note">Zeigt Hang und Böschungen in 3D. Kostenlos.</p>
       {cutout ? (
         <ol className="wizard-actions">
           <li>
@@ -191,14 +201,7 @@ export function HeightsStep({
           <Icon name="check" size={18} /> {loaded ?? 'Die Geländehöhen sind geladen.'}
         </p>
       )}
-      {cutout && !done && (apple ? <AppleHint /> : <p className="settings-note">Die Datei heißt „he_dgm1.tiff“ und landet in deinen Downloads.</p>)}
-      <p className="settings-note">
-        Später geht es auch im Panel › Gelände. Statt der kleinen Datei klappt auch das ganze{' '}
-        <a href={DGM_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
-          Gemeinde-Paket aus dem Downloadcenter
-        </a>
-        .
-      </p>
+      {cutout && !done && (apple ? <AppleHint /> : <p className="settings-note">Du findest „he_dgm1.tiff“ in deinen Downloads.</p>)}
       <div className="settings-actions end wizard-footer">
         <button className={done ? 'primary' : undefined} onClick={onNext}>
           {done ? 'Weiter' : 'Ohne Höhen weiter'}
@@ -213,17 +216,16 @@ export function HeightsStep({
 export function AppleHint() {
   return (
     <div className="wizard-hint" role="note">
-      <strong>So geht es am iPhone und iPad</strong>
+      <strong>Am iPhone und iPad</strong>
       <ol>
-        <li>Tippe auf „1. Höhen herunterladen“. Safari öffnet einen neuen Tab.</li>
         <li>
-          Safari zeigt die Datei meist als graues Bild. Tippe dann auf Teilen{' '}
+          In Safari auf Teilen{' '}
           <span className="inline-icon" aria-label="Teilen-Symbol">
             <Icon name="share" size={16} />
           </span>{' '}
-          › „In Dateien sichern“ und sichere sie unter „Downloads“. Fragt Safari stattdessen „Laden?“, tippe auf „Laden“.
+          › „In Dateien sichern“ tippen. Fragt Safari „Laden?“, dann „Laden“.
         </li>
-        <li>Wechsle zurück zum Hausplaner und tippe auf „2. Datei öffnen“ › Durchsuchen › Downloads › „he_dgm1.tiff“.</li>
+        <li>Zurück hier „2. Datei öffnen“ und „he_dgm1.tiff“ wählen.</li>
       </ol>
     </div>
   );
@@ -238,11 +240,7 @@ export function AerialStep({ services, onDone }: { services: EditorServices; onD
   };
   return (
     <section className="export-section wizard-page">
-      <h3>Luftbild anzeigen?</h3>
-      <p className="settings-note">
-        Das echte Luftbild des Landes Hessen liegt dann unter dem Plan und auf dem Boden der 3D-Ansicht. Es hilft beim Ausrichten
-        und zeigt Bäume, Wege und Nachbarn. Es ist meist ein bis zwei Jahre alt.
-      </p>
+      <Heading title="Luftbild anzeigen?" info="Das Bild kommt vom Land Hessen, zeigt 180 × 180 m und ist meist ein bis zwei Jahre alt. Umschalten kannst du jederzeit im Panel unter „Umgebung und Luftbild“." />
       <div className="wizard-choices">
         <button className={`welcome-choice${showAerial ? ' primary' : ''}`} onClick={() => choose(true)}>
           <span className="welcome-choice-icon">
@@ -250,7 +248,7 @@ export function AerialStep({ services, onDone }: { services: EditorServices; onD
           </span>
           <span className="welcome-choice-text">
             <strong>Mit Luftbild</strong>
-            <span>Lädt ein Bild von etwa 180 × 180 m vom Land Hessen.</span>
+            <span>Unter dem Plan und in 3D auf dem Boden.</span>
           </span>
         </button>
         <button className={`welcome-choice${showAerial ? '' : ' primary'}`} onClick={() => choose(false)}>
@@ -259,12 +257,11 @@ export function AerialStep({ services, onDone }: { services: EditorServices; onD
           </span>
           <span className="welcome-choice-text">
             <strong>Ohne Luftbild</strong>
-            <span>Schlichter Plan, schneller auf schwachen Geräten.</span>
+            <span>Schlichter und schneller.</span>
           </span>
         </button>
       </div>
       <AerialFile services={services} />
-      <p className="settings-note">Umschalten kannst du jederzeit im Panel › Grundstück › Luftbild.</p>
     </section>
   );
 }

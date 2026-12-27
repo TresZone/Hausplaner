@@ -45,10 +45,7 @@ export function LayoutChoice({
           </button>
         </div>
         <div className="export-body">
-          <p className="layout-intro">
-            Der Hausplaner kann seine Werkzeuge auf zwei Arten zeigen. Beide können dasselbe, nur die Anordnung ist anders. Wechseln
-            kannst du jederzeit unter Menü › Einstellungen › Ansicht.
-          </p>
+          <p className="layout-intro">Beide können dasselbe. Wechseln geht jederzeit in den Einstellungen.</p>
           <div className="layout-options" role="radiogroup" aria-label="Ansicht">
             {LAYOUTS.map((layout) => (
               <button

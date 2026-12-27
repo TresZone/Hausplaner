@@ -3,6 +3,7 @@ import { objectSize } from '../catalog/placement';
 import { CUSTOM_STAIR_ID, STAIR_LIMITS, normalizeStairConfig } from '../catalog/stairs';
 import type { PlacedObject, StairConfig, StairConstruction, StairShape } from '../model/types';
 import { Icon } from './icons';
+import { Heading } from './Info';
 import { NumberField } from './NumberField';
 
 const SHAPES: ReadonlyArray<{ value: StairShape; label: string; title: string }> = [
@@ -49,7 +50,7 @@ export function StairConfigEditor({ services, stairs }: { services: EditorServic
   const comfortable = rise >= 15 && rise <= 20 && stepLength >= 59 && stepLength <= 65;
   return (
     <>
-      <h3>Form und Maße</h3>
+      <Heading title="Form und Maße" info="Die Höhe folgt der Geschosshöhe. Das Podest zählt als eine Stufe." />
       <div className="segmented-grid stair-shapes" role="radiogroup" aria-label="Form der Treppe">
         {SHAPES.map((option) => (
           <button
@@ -84,7 +85,10 @@ export function StairConfigEditor({ services, stairs }: { services: EditorServic
           </button>
         </div>
       )}
-      <h3>Bauart</h3>
+      <Heading
+        title="Bauart"
+        info="„Offen, Stahl“: darunter ist Platz für Regale, beim Begehen kannst du darunter gehen, wo es hoch genug ist. „Abstellraum“: Die Tür sitzt seitlich am ersten Lauf, „Spiegeln“ setzt sie auf die andere Seite."
+      />
       <div className="segmented-grid stair-shapes" role="radiogroup" aria-label="Bauart der Treppe">
         {CONSTRUCTIONS.map((option) => {
           const active = (config.construction ?? 'solid') === option.value;
@@ -129,17 +133,13 @@ export function StairConfigEditor({ services, stairs }: { services: EditorServic
         </dd>
         <dt>Stufenhöhe</dt>
         <dd>{formatCm(rise)}</dd>
-        <dt>Schrittmaß (2 × Höhe + Auftritt)</dt>
+        <dt>Schrittmaß</dt>
         <dd>{formatCm(stepLength)}</dd>
       </dl>
-      <p className="note">
-        {comfortable
-          ? 'Bequem begehbar: Stufenhöhe 15–20 cm und Schrittmaß 59–65 cm.'
-          : 'Tipp: Bequem sind Stufenhöhen von 15–20 cm und ein Schrittmaß von 59–65 cm. Ändere dafür die Zahl der Stufen oder den Auftritt.'}{' '}
-        Das Podest zählt als eine Stufe. Die Höhe folgt der Geschosshöhe.
-        {config.construction === 'open' && ' Unter der offenen Treppe ist Platz für Regale oder einen Abstellbereich; beim Begehen kannst du darunter gehen, wo es hoch genug ist.'}
-        {config.construction === 'storage' && ' Die Tür zum Abstellraum sitzt seitlich am ersten Lauf, wo die Stufen hoch genug sind. Spiegeln setzt sie auf die andere Seite.'}
-      </p>
+      <Heading
+        title={comfortable ? 'Bequem begehbar' : 'Nicht ganz bequem'}
+        info={`Bequem sind Stufenhöhen von 15 bis 20 cm und ein Schrittmaß (2 × Stufenhöhe + Auftritt) von 59 bis 65 cm.${comfortable ? '' : ' Ändere dafür die Zahl der Stufen oder den Auftritt.'}`}
+      />
     </>
   );
 }

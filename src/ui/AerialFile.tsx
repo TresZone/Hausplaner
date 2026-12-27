@@ -41,7 +41,7 @@ export function AerialFile({
 
   return (
     <div className="aerial-file">
-      <p className="note">Der Kartenserver gibt deinem Gerät das Luftbild gerade nicht. Als Datei bekommst du es trotzdem, wie die Geländehöhen:</p>
+      <p className="note">Automatisch klappt es gerade nicht. So bekommst du es als Datei:</p>
       <ol className="wizard-actions">
         <li>
           <a
@@ -64,8 +64,8 @@ export function AerialFile({
       </ol>
       <p className="note">
         {apple
-          ? 'Safari zeigt das Bild in einem neuen Tab. Tippe dort auf Teilen › „In Dateien sichern“. Zurück im Hausplaner: „2. Bild öffnen“ › Datei auswählen › „he_dop20.jpeg“ (bei mehreren die neueste).'
-          : 'Zeigt der Browser das Bild nur an, speichere es mit Rechtsklick oder langem Drücken. Die Datei heißt „he_dop20.jpeg“ (bei mehreren die neueste).'}
+          ? 'In Safari: Teilen › „In Dateien sichern“. Zurück hier „2. Bild öffnen“ und die neueste „he_dop20.jpeg“ wählen.'
+          : 'Wird das Bild nur angezeigt, speichere es mit Rechtsklick oder langem Drücken. Dann die neueste „he_dop20.jpeg“ öffnen.'}
       </p>
     </div>
   );

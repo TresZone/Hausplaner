@@ -287,7 +287,7 @@ describe('aerial photo as a downloaded file', () => {
     const options = { fetcher, decode: decodeAs(900, 900), stored: async (key: string) => kept.get(key) ?? null };
     const stop = startAerialLoader(services, options);
     await vi.waitFor(() => expect(services.editor.get().aerialStatus).toBe('failed'));
-    expect(services.editor.get().toast?.text).toContain('bekommst du es als Datei');
+    expect(services.editor.get().toast?.text).toBe('Luftbild nicht geladen: Der Kartenserver Hessen lehnt Anfragen von diesem Browser gerade ab. Als Datei geht es unter „Umgebung und Luftbild“.');
     const store = async (key: string, photo: Blob) => void kept.set(key, photo);
     expect(await openAerialFile(services, file, { decode: decodeAs(900, 900), store })).toBe(true);
     await flush();

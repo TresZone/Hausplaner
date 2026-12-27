@@ -12,9 +12,9 @@ import type { AnnexRoof, Floor, Project, Roof, RoofKind } from '../model/types';
 import { boundsOf } from '../utils/geometry';
 import { useStore } from '../utils/store';
 import { Icon } from './icons';
+import { Heading, Info } from './Info';
 import { MaterialPicker } from './MaterialPicker';
 import { NumberField } from './NumberField';
-import { InfoNote } from './PanelGroup';
 import { SolarSettings } from './SolarSettings';
 
 /**
@@ -139,11 +139,6 @@ function RoofEditor({ services, floor, target }: { services: EditorServices; flo
               set(material ? { ...rest, materialId: material } : rest, mergeKey);
             }}
           />
-          <p className="note">
-            {annex
-              ? 'Zur Hauswand hin hat das Dach keinen Überstand. Zu sehen in der 3D-Ansicht mit „Ganzes Haus“ und beim Begehen.'
-              : 'Das Dach sieht man in der 3D-Ansicht mit „Ganzes Haus“ und beim Begehen.'}
-          </p>
           <SolarSettings services={services} floor={floor} roof={roof} roofSite={site} onSet={(next) => set(next)} />
         </>
       )}
@@ -160,7 +155,10 @@ function AtticSettings({ services, roof, update }: { services: EditorServices; r
   const sloped = roof.knee !== undefined;
   return (
     <>
-      <h3>Räume unter dem Dach</h3>
+      <Heading
+        title="Räume unter dem Dach"
+        info="„Volle Wände“: Das Dach sitzt oben auf, die Räume haben überall die volle Höhe. „Dachschräge“: Die Schrägen reichen in die Räume hinein."
+      />
       <div className="button-pair">
         <button className={sloped ? undefined : 'active'} aria-pressed={!sloped} onClick={() => update({ knee: undefined })} title="Das Dach sitzt oben auf den Wänden, die Räume haben überall die volle Höhe">
           Volle Wände
@@ -171,12 +169,13 @@ function AtticSettings({ services, roof, update }: { services: EditorServices; r
       </div>
       {sloped && (
         <>
-          <NumberField label="Kniestock" value={roof.knee ?? null} unit="cm" onCommit={(knee) => update({ knee: Math.min(knee, MAX_KNEE) })} />
-          <InfoNote label="Was ist der Kniestock?">
-            So hoch ist die Außenwand innen, bevor die Schräge beginnt. Mit 0 cm beginnt sie so tief wie möglich: außen an der Wand auf Höhe des Bodens, innen je nach Wanddicke 20 bis 35 cm darüber. Im Plan zeigen
-            gestrichelte Linien, wo der Raum 1 m und 2 m hoch ist. Als Wohnfläche zählt der Teil darunter gar nicht (unter 1 m) oder halb
-            (1 bis 2 m).
-          </InfoNote>
+          <NumberField
+            label="Kniestock"
+            value={roof.knee ?? null}
+            unit="cm"
+            onCommit={(knee) => update({ knee: Math.min(knee, MAX_KNEE) })}
+            info="So hoch ist die Außenwand innen, bevor die Schräge beginnt. Mit 0 cm beginnt sie so tief wie möglich: außen an der Wand auf Höhe des Bodens, innen je nach Wanddicke 20 bis 35 cm darüber. Im Plan zeigen gestrichelte Linien, wo der Raum 1 m und 2 m hoch ist. Als Wohnfläche zählt der Teil darunter gar nicht (unter 1 m) oder halb (1 bis 2 m)."
+          />
         </>
       )}
       <div className="button-pair">
@@ -187,7 +186,7 @@ function AtticSettings({ services, roof, update }: { services: EditorServices; r
           Offen bis zum First
         </button>
       </div>
-      <p className="note">In das Dach einsetzen, danach im Plan zurechtziehen:</p>
+      <Heading title="Einsetzen" info="Das Fenster oder die Gaube landet im Dach. Danach ziehst du es im Plan an die richtige Stelle." />
       <div className="button-pair" role="group" aria-label="Dachfenster und Gauben einsetzen">
         {ROOF_ELEMENTS.map((item) => (
           <button key={item.id} onClick={() => placeFromCatalog(services, item.id)} title={`${item.name} in das Dach einsetzen; danach im Plan an die richtige Stelle ziehen`}>
@@ -280,9 +279,15 @@ export function AnnexRoofSettings({ services, floor }: { services: EditorService
           ))}
         </div>
       )}
-      <p className="note">
-        {entry.name} · {partSize(entry.part)}: hier liegt kein Geschoss darüber, deshalb bekommt dieser Teil ein eigenes Dach.
-      </p>
+      <div className="heading-row">
+        <span>
+          {entry.name} · {partSize(entry.part)}
+        </span>
+        <Info label="Dach des Anbaus">
+          Über diesem Teil liegt kein Geschoss, deshalb bekommt er ein eigenes Dach. Zur Hauswand hin hat es keinen Überstand. „Schlicht“ ist ein
+          Flachdach ohne eigene Einstellungen.
+        </Info>
+      </div>
       <RoofEditor services={services} floor={floor} target={target} />
     </>
   );
@@ -295,7 +300,10 @@ export function AnnexRoofLinks({ services }: { services: EditorServices }) {
   if (parts.length === 0) return null;
   return (
     <>
-      <h3>Anbauten</h3>
+      <Heading
+        title="Anbauten"
+        info="Ein Anbau ist ein Teil eines unteren Geschosses, über dem kein Geschoss liegt, z. B. eine Einliegerwohnung oder Garage neben dem Haus. Er bekommt ein eigenes Dach, das du in seinem Geschoss einstellst."
+      />
       <ul className="annex-links">
         {parts.map((entry) => (
           <li key={`${entry.floor.id}:${entry.part.anchor.x},${entry.part.anchor.y}`}>
@@ -314,10 +322,6 @@ export function AnnexRoofLinks({ services }: { services: EditorServices }) {
           </li>
         ))}
       </ul>
-      <InfoNote label="Was ist ein Anbau?">
-        Ein Teil eines unteren Geschosses, über dem kein Geschoss liegt, z. B. eine Einliegerwohnung oder Garage neben dem Haus. Er bekommt
-        ein eigenes Dach, das du in seinem Geschoss einstellst.
-      </InfoNote>
     </>
   );
 }

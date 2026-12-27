@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Row } from './Info';
 import { type Channel, channelsAvailable, chooseChannel, CURRENT_CHANNEL } from '../pwa/channel';
 
 const CHANNELS: ReadonlyArray<{ value: Channel; label: string }> = [
@@ -8,9 +9,9 @@ const CHANNELS: ReadonlyArray<{ value: Channel; label: string }> = [
 
 const TEXT: Record<Channel, string> = {
   stable:
-    'Die Beta zeigt neue Funktionen zuerst, kann aber noch Fehler haben. Sie hat ihren eigenen Speicher: Dein Haus hier bleibt unverändert. Möchtest du es mitnehmen, speichere es vorher als Datei und öffne sie in der Beta.',
+    'Die Beta zeigt neue Funktionen zuerst, kann aber noch Fehler haben. Sie hat ihren eigenen Speicher: Dein Haus hier bleibt unverändert. Zum Mitnehmen speichere es als Datei und öffne sie in der Beta.',
   beta:
-    'Du benutzt gerade die Beta. Beide Versionen haben ihren eigenen Speicher: Dein Haus aus der Beta bleibt hier und ist beim nächsten Wechsel wieder da. Dateien aus der Beta kann die Hauptversion manchmal noch nicht öffnen.',
+    'Beide Versionen haben ihren eigenen Speicher: Dein Haus aus der Beta bleibt hier und ist beim nächsten Wechsel wieder da. Dateien aus der Beta kann die Hauptversion manchmal noch nicht öffnen.',
 };
 
 /** Settings: switch between the stable version and the beta. */
@@ -31,23 +32,28 @@ export function ChannelSetting({ current = CURRENT_CHANNEL, available = channels
     }
   };
   return (
-    <div className="settings-item">
-      <strong>Kanal</strong>
-      <div className="segmented settings-choice" role="radiogroup" aria-label="Kanal">
-        {CHANNELS.map(({ value, label }) => (
-          <button
-            key={value}
-            role="radio"
-            aria-checked={value === current}
-            className={value === current ? 'active' : undefined}
-            disabled={busy}
-            onClick={() => void change(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <p role="status">{failed ? 'Die andere Version ist gerade nicht erreichbar. Prüfe die Internetverbindung und versuche es noch einmal.' : TEXT[current]}</p>
-    </div>
+    <>
+      <Row title="Kanal" info={TEXT[current]}>
+        <div className="segmented settings-choice" role="radiogroup" aria-label="Kanal">
+          {CHANNELS.map(({ value, label }) => (
+            <button
+              key={value}
+              role="radio"
+              aria-checked={value === current}
+              className={value === current ? 'active' : undefined}
+              disabled={busy}
+              onClick={() => void change(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </Row>
+      {failed && (
+        <p className="settings-note" role="status">
+          Die andere Version ist gerade nicht erreichbar. Prüfe die Internetverbindung.
+        </p>
+      )}
+    </>
   );
 }

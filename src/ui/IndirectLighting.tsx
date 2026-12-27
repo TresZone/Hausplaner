@@ -77,7 +77,7 @@ function LedControls({ value, change }: { value: LedSetting; change: (patch: Par
 function Hint() {
   return (
     <small className="led-hint">
-      In „Realistisch“ mit den Lampen einschalten. Über „Eigene Farbe“ wählst du einen RGB-Farbton.
+      Sichtbar in 3D „Realistisch“ mit eingeschalteten Lampen.
     </small>
   );
 }

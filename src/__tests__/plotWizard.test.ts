@@ -124,14 +124,14 @@ describe('guided plot setup ("Grundstück laden" in steps)', () => {
     expect(html).toContain('2. Datei öffnen');
     expect(html).toContain('Ohne Höhen weiter');
     expect(html).toContain('he_dgm1.tiff');
-    expect(html).not.toContain('So geht es am iPhone');
+    expect(html).not.toContain('Am iPhone');
   });
 
   it('explains the way through "Teilen › In Dateien sichern" on iPhone and iPad', () => {
     const html = renderToStaticMarkup(createElement(HeightsStep, { services: services(withPlot()), onNext: noop, apple: true }));
-    expect(html).toContain('So geht es am iPhone und iPad');
+    expect(html).toContain('Am iPhone und iPad');
     expect(html).toContain('In Dateien sichern');
-    expect(html).toContain('Durchsuchen › Downloads');
+    expect(html).toContain('he_dgm1.tiff');
   });
 
   it('says why there is no download without the plot on the map', () => {
@@ -144,7 +144,7 @@ describe('guided plot setup ("Grundstück laden" in steps)', () => {
     const html = renderToStaticMarkup(createElement(AerialStep, { services: services(withPlot()), onDone: noop }));
     expect(html).toContain('Mit Luftbild');
     expect(html).toContain('Ohne Luftbild');
-    expect(html).toContain('Panel › Grundstück › Luftbild');
+    expect(html).toContain('aria-label="Erklärung: Luftbild anzeigen?"');
   });
 
   it('recognizes iPhones and iPads (also iPads that say they are a Mac)', () => {

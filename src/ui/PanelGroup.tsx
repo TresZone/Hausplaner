@@ -77,17 +77,3 @@ function FocusWatch({ editor, id, onFocus }: { editor: EditorStore; id: string; 
   }, [focused, editor]);
   return null;
 }
-
-/** A short hint behind an (i) button, instead of a paragraph that is always there. */
-export function InfoNote({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={`info-note${open ? ' open' : ''}`}>
-      <button className="info-note-button" aria-expanded={open} onClick={() => setOpen(!open)} title={open ? 'Erklärung ausblenden' : 'Erklärung zeigen'}>
-        <Icon name="info" size={18} />
-        <span>{label}</span>
-      </button>
-      {open && <p className="note">{children}</p>}
-    </div>
-  );
-}

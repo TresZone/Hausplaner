@@ -118,11 +118,13 @@ describe('top bar: house opens the menu, next to it saving', () => {
     const html = renderToStaticMarkup(
       createElement(AppMenu, {
         onNew: noop, onOpen: noop, onSave: noop, onExport: noop, onPlot: noop, online: false, onToggleMode: noop, onSample: noop,
-        onClaude: noop, onPaste: noop, onSettings: noop, settingsLabel: 'Einstellungen', updateReady: false, extra: [], defaultOpen: true,
+        onClaude: noop, onSettings: noop, settingsLabel: 'Einstellungen', updateReady: false, extra: [], defaultOpen: true,
       }),
     );
-    for (const label of ['Neues Projekt', 'Öffnen …', 'Speichern', 'Exportieren …', 'Grundstück laden …', 'Online-Modus einschalten …', 'Beispielhaus laden', 'Mit Claude bearbeiten …', 'Aus Zwischenablage laden …', 'Einstellungen']) {
+    for (const label of ['Neues Projekt', 'Öffnen …', 'Speichern', 'Exportieren …', 'Grundstück laden …', 'Online-Modus', 'Beispielhaus laden', 'Mit Claude bearbeiten …', 'Einstellungen']) {
       expect(html, label).toContain(label);
     }
+    // The online mode is a switch like everything else that is on or off
+    expect(html).toMatch(/role="menuitemcheckbox" aria-checked="false"[^>]*>(?:(?!<\/button>).)*Online-Modus/);
   });
 });

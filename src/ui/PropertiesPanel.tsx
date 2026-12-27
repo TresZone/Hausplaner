@@ -57,7 +57,8 @@ import { StairRailingPicker } from './StairRailingPicker';
 import { ShelfSidesPicker } from './ShelfSidesPicker';
 import { StairConfigEditor } from './StairConfigEditor';
 import { PlanOrientation } from './PlanOrientation';
-import { InfoNote, PanelGroup } from './PanelGroup';
+import { Heading, Info, More } from './Info';
+import { PanelGroup } from './PanelGroup';
 import { NEIGHBOUR_HEIGHT, type Floor, type Opening, type PlacedObject, type Roof, type Room, type SiteArea, type TerrainPoint, TERRAIN_HEIGHT_RANGE, type Wall } from '../model/types';
 import { MAX_FLOOR_HEIGHT, MIN_FLOOR_HEIGHT } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
@@ -101,7 +102,7 @@ function WallMaterials({ services, walls }: { services: EditorServices; walls: r
     sides.every((rooms) => !rooms[side]) ? DEFAULT_MATERIALS.facade : DEFAULT_MATERIALS.wall;
   return (
     <>
-      <h3>Oberflächen</h3>
+      <Heading title="Oberflächen" info="Seite A und B sind die beiden Wandflächen. Die Farben siehst du in der 3D-Ansicht." />
       <MaterialPicker
         label={sideLabel('left', 'A')}
         value={commonMaterial(walls.map((wall) => wall.materialLeftId))}
@@ -116,7 +117,6 @@ function WallMaterials({ services, walls }: { services: EditorServices; walls: r
         groups={WALL_GROUPS}
         onChange={(material, mergeKey) => setWallSideMaterial(services, ids, 'right', material, mergeKey)}
       />
-      <p className="note">Seite A und B sind die beiden Wandflächen. Die Farben sieht man in der 3D-Ansicht.</p>
     </>
   );
 }
@@ -236,7 +236,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
   const rooms =
     floor.rooms.length > 0 ? (
       <>
-        <h3>Räume</h3>
+        <Heading title="Räume" info="Räume entstehen von selbst, sobald Wände einen Bereich ganz umschließen. Zum Ändern von Boden, Wänden und Decke den Raum antippen." />
         <ul className="rooms">
           {floor.rooms.map((room) => (
             <li key={room.id}>
@@ -259,11 +259,11 @@ function FloorSummary({ services }: { services: EditorServices }) {
         </ul>
       </>
     ) : (
-      <p className="note">Räume erscheinen von selbst, sobald Wände einen Bereich ganz umschließen.</p>
+      <p className="note">Noch keine Räume: Sie entstehen aus geschlossenen Wänden.</p>
     );
 
   const plotGroups = (
-    <PanelGroup id="plot" icon="plot" title={plotLoaded ? 'Grundstück und Haus platzieren' : 'Grundstück'} summary={plotSummary(site)} defaultOpen={!plotLoaded} tour="plot">
+    <PanelGroup id="plot" icon="plot" title="Grundstück" summary={plotSummary(site)} defaultOpen={!plotLoaded} tour="plot">
       <PlotSection services={services} />
     </PanelGroup>
   );
@@ -278,7 +278,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
     </PanelGroup>
   );
   const notOnGround = !isGround && (
-    <p className="note">Garten und Grundstück gehören zum Erdgeschoss. Wechsle dafür ins Erdgeschoss.</p>
+    <p className="note">Wechsle dafür ins Erdgeschoss.</p>
   );
 
   return (
@@ -288,39 +288,47 @@ function FloorSummary({ services }: { services: EditorServices }) {
       {show('build') && (
         <PanelGroup id="floor" icon="floors" title="Geschoss" summary={floorSummaryLine(floor)} defaultOpen>
           <FloorSettings services={services} floor={floor} />
-          <dl className="facts">
-            <dt>Wände</dt>
-            <dd>
-              {floor.walls.length} · {formatMeters(totalLength)}
-            </dd>
-            <dt>Türen / Fenster</dt>
-            <dd>
-              {floor.openings.filter((o) => o.kind === 'door').length} /{' '}
-              {floor.openings.filter((o) => o.kind === 'window').length}
-            </dd>
-            <dt>Möbel</dt>
-            <dd>{floor.objects.length}</dd>
-          </dl>
           {area === null && rooms}
           {floor.walls.length > 0 && (
             <>
-              <h3>Außen</h3>
+              <Heading
+                title="Außen"
+                info={
+                  area === null
+                    ? 'Böden, Wände und Decken einzelner Räume änderst du, wenn du den Raum auswählst.'
+                    : 'Böden, Wände und Decken der Räume stellst du unter „Einrichten“ ein: dort den Raum antippen.'
+                }
+              />
               <FacadeMaterial services={services} />
-              <InfoNote label="Und die Räume innen?">
-                {area === null
-                  ? 'Böden, Wände und Decken einzelner Räume änderst du, wenn du den Raum auswählst.'
-                  : 'Böden, Wände und Decken der Räume stellst du unter „Einrichten“ ein: dort den Raum antippen.'}
-              </InfoNote>
             </>
           )}
           {!isTop && (
-            <InfoNote label="Wo ist das Dach?">
-              {annexes.length > 0
-                ? 'Das Hauptdach stellst du im obersten Geschoss ein. Die Teile dieses Geschosses ohne Geschoss darüber haben ihr eigenes Dach: siehe „Dach“ unten.'
-                : 'Das Dach stellst du im obersten Geschoss ein. Teile dieses Geschosses ohne Geschoss darüber (z. B. eine Garage) bekommen in 3D von selbst ein Flachdach.'}
-            </InfoNote>
+            <div className="heading-row">
+              <span>{annexes.length > 0 ? 'Hauptdach: im obersten Geschoss' : 'Dach: im obersten Geschoss'}</span>
+              <Info label="Wo ist das Dach?">
+                {annexes.length > 0
+                  ? 'Das Hauptdach stellst du im obersten Geschoss ein. Die Teile dieses Geschosses ohne Geschoss darüber haben ihr eigenes Dach: siehe „Dach“ unten.'
+                  : 'Das Dach stellst du im obersten Geschoss ein. Teile dieses Geschosses ohne Geschoss darüber (z. B. eine Garage) bekommen in 3D von selbst ein Flachdach.'}
+              </Info>
+            </div>
           )}
-          {hasWalls && !(isGround && plotLoaded) && <PlanOrientation services={services} />}
+          <More hint={project.floors.length > 1 ? 'Verschieben, löschen, Zahlen' : 'Ausrichtung, Zahlen'}>
+            <FloorActions services={services} floor={floor} />
+            {hasWalls && !(isGround && plotLoaded) && <PlanOrientation services={services} />}
+            <dl className="facts">
+              <dt>Wände</dt>
+              <dd>
+                {floor.walls.length} · {formatMeters(totalLength)}
+              </dd>
+              <dt>Türen / Fenster</dt>
+              <dd>
+                {floor.openings.filter((o) => o.kind === 'door').length} /{' '}
+                {floor.openings.filter((o) => o.kind === 'window').length}
+              </dd>
+              <dt>Möbel</dt>
+              <dd>{floor.objects.length}</dd>
+            </dl>
+          </More>
         </PanelGroup>
       )}
       {show('build') && isTop && (
@@ -343,20 +351,18 @@ function FloorSummary({ services }: { services: EditorServices }) {
       {area === 'furnish' && (
         <>
           {rooms}
-          <p className="note">
-            Tippe einen Raum an, um Boden, Wände und Decke zu ändern. Möbel holst du aus dem Katalog, danach verschieben, drehen und in der
-            Größe ändern.
-          </p>
+          <p className="note">Raum antippen, um Boden, Wände und Decke zu ändern.</p>
         </>
       )}
       {area === 'garden' &&
         (isGround ? (
-          <>
-            <p className="note">
-              Wähle oben, was du zeichnen willst: Flächen wie Rasen oder Terrasse, Hecken oder Pflanzen und Gartenmöbel. Ein Gelände mit
-              Hang stellst du unter „Grundstück“ ein.
-            </p>
-          </>
+          <div className="heading-row">
+            <span>Oben wählen, was du zeichnen willst</span>
+            <Info label="Garten">
+              Zeichne Flächen wie Rasen oder Terrasse und Hecken oder stell Pflanzen und Gartenmöbel auf. Ein Gelände mit Hang stellst du unter
+              „Grundstück“ ein.
+            </Info>
+          </div>
         ) : (
           notOnGround
         ))}
@@ -376,21 +382,6 @@ function FloorSummary({ services }: { services: EditorServices }) {
           {terrainGroup}
           {surroundingsGroup}
         </>
-      )}
-      {area !== 'plot' && area !== 'furnish' && (
-        <details className="help">
-          <summary>Tastenkürzel und Gesten</summary>
-          <ul>
-            <li><b>V</b> Auswählen · <b>W</b> Wand · <b>T</b> Tür · <b>N</b> Fenster · <b>S</b> Treppe · <b>M</b> Möbel · <b>G</b> Garten</li>
-            <li><b>R</b> Möbel um 90° drehen · <b>X</b> spiegeln · <b>Strg+D</b> duplizieren</li>
-            <li>Beim Zeichnen Länge in cm tippen + <b>Enter</b></li>
-            <li><b>Shift</b> halten: Magnet kurz aus</li>
-            <li><b>Entf</b> löschen · <b>Strg+Z</b> / <b>Strg+Y</b></li>
-            <li><b>Strg+S</b> speichern · <b>Strg+O</b> öffnen · <b>F</b> ganzen Plan zeigen</li>
-            <li>Mausrad zoomen · rechte Maustaste oder <b>Leertaste</b> + ziehen verschiebt</li>
-            <li>Touch: zwei Finger zoomen und verschieben · lange drücken beendet die Wand</li>
-          </ul>
-        </details>
       )}
     </>
   );
@@ -425,19 +416,21 @@ function WallProperties({ services, walls }: { services: EditorServices; walls: 
         min={1}
         onCommit={(height) => setWallProperties(services, ids, { height })}
       />
-      {single && (
-        <dl className="facts">
-          <dt>Start</dt>
-          <dd>
-            {Math.round(single.start.x)} / {Math.round(single.start.y)} cm
-          </dd>
-          <dt>Ende</dt>
-          <dd>
-            {Math.round(single.end.x)} / {Math.round(single.end.y)} cm
-          </dd>
-        </dl>
-      )}
       <WallMaterials services={services} walls={walls} />
+      {single && (
+        <More hint="Koordinaten">
+          <dl className="facts">
+            <dt>Start</dt>
+            <dd>
+              {Math.round(single.start.x)} / {Math.round(single.start.y)} cm
+            </dd>
+            <dt>Ende</dt>
+            <dd>
+              {Math.round(single.end.x)} / {Math.round(single.end.y)} cm
+            </dd>
+          </dl>
+        </More>
+      )}
     </>
   );
 }
@@ -572,18 +565,20 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
         />
       )}
       {tooHigh !== null && (
-        <p className="error">Zu hoch für die Dachschräge: An dieser Stelle sind nur {formatMeters(tooHigh)} Platz. In 3D ragt es durch das Dach.</p>
+        <p className="error">Zu hoch für die Dachschräge: Hier sind nur {formatMeters(tooHigh)} Platz.</p>
       )}
       {ladders && <AtticLadderNote services={services} ladder={single} />}
       {allStairs && (
         <>
           <StairConfigEditor services={services} stairs={objects} />
           <StairRailingPicker services={services} stairs={objects} />
-          <p className="note">
-            Die Treppe führt ins Geschoss darüber; dort entsteht automatisch eine Deckenöffnung, so groß wie für die
-            Kopfhöhe nötig. Ihre Höhe folgt der Geschosshöhe. Das Geländer erscheint an freien Seiten, an Wänden ein
-            Handlauf.
-          </p>
+          <div className="heading-row">
+            <span>Führt ins Geschoss darüber</span>
+            <Info label="Treppe">
+              Im Geschoss darüber entsteht automatisch eine Deckenöffnung, so groß wie für die Kopfhöhe nötig. Die Höhe der Treppe folgt der
+              Geschosshöhe. Das Geländer erscheint an freien Seiten, an Wänden ein Handlauf.
+            </Info>
+          </div>
         </>
       )}
       {objects.every((object) => objectItem(object).light) && (
@@ -640,31 +635,46 @@ function SlopeOpeningNote({ floor, opening }: { floor: Floor; opening: Opening }
   const room = attic ? openingRoom(floor, attic, opening) : Infinity;
   if (opening.sillHeight + opening.height <= room) return null;
   return (
-    <p className="note">
-      Unter der Dachschräge ist hier nur Platz bis {formatMeters(Math.max(0, room))} Höhe. In 3D wird {opening.kind === 'door' ? 'die Tür' : 'das Fenster'} deshalb
-      niedriger gebaut oder weggelassen. Mehr Licht bringen Dachfenster und Gauben (unter „Dach“).
-    </p>
+    <div className="heading-row">
+      <span>Dachschräge: hier nur {formatMeters(Math.max(0, room))} Platz</span>
+      <Info label="Unter der Dachschräge">
+        In 3D wird {opening.kind === 'door' ? 'die Tür' : 'das Fenster'} deshalb niedriger gebaut oder weggelassen. Mehr Licht bringen Dachfenster
+        und Gauben (unter „Dach“).
+      </Info>
+    </div>
   );
 }
+
+const CLIMB = 'Beim Begehen klappst du sie davor mit F (am Handy mit dem Knopf) aus und läufst dann einfach hinauf.';
 
 /** Where an attic ladder leads, how to climb it, and whether there is room to step off at the top. */
 function AtticLadderNote({ services, ladder }: { services: EditorServices; ladder: PlacedObject | undefined }) {
   const floor = activeFloor(services);
   const target = ladderTarget(services.project.project, floor);
   const room = ladder && target === 'loft' ? landingHeadroom(floor, ladder) : Infinity;
-  const climb = 'Beim Begehen klappst du sie davor mit F (am Handy mit dem Knopf) aus und läufst dann einfach hinauf.';
+  const short = {
+    floor: 'Führt ins Geschoss darüber',
+    loft: `Führt auf den Dachboden (${formatMeters(loftHeight(floor))} hoch)`,
+    low: `Dachboden zu niedrig: nur ${formatMeters(loftHeight(floor))}`,
+    open: 'Kein Dachboden: Räume offen bis zum First',
+    none: 'Darüber ist noch nichts',
+  }[target];
+  const long = {
+    floor: CLIMB,
+    loft: CLIMB,
+    low: 'Unter dem First ist zu wenig Platz zum Hinaufsteigen. Ein steileres Dach schafft Raum.',
+    open: 'Hier reichen die Räume offen bis unter den First, es gibt also keinen Dachboden darüber.',
+    none: 'Der Dachboden entsteht unter einem Sattel- oder Pultdach.',
+  }[target];
   return (
     <>
-      <p className="note">
-        {target === 'floor' && `Führt ins Geschoss darüber. ${climb}`}
-        {target === 'loft' && `Führt auf den Dachboden, unter dem First ${formatMeters(loftHeight(floor))} hoch. ${climb}`}
-        {target === 'low' && `Unter dem First sind nur ${formatMeters(loftHeight(floor))} Platz, das ist zu niedrig zum Hinaufsteigen. Ein steileres Dach schafft Raum.`}
-        {target === 'open' && 'Hier reichen die Räume offen bis unter den First, es gibt also keinen Dachboden darüber.'}
-        {target === 'none' && 'Darüber ist noch nichts: Der Dachboden entsteht unter einem Sattel- oder Pultdach.'}
-      </p>
+      <div className="heading-row">
+        <span>{short}</span>
+        <Info label="Dachbodentreppe">{long}</Info>
+      </div>
       {room < Math.min(150, loftHeight(floor) * 0.7) && (
         <p className="error">
-          Oben am Ausstieg sind nur {formatMeters(Math.max(0, room))} Platz unter der Schräge. Dreh die Treppe längs zum First oder rück sie näher darunter.
+          Oben sind nur {formatMeters(Math.max(0, room))} Platz. Dreh die Treppe längs zum First oder rück sie näher darunter.
         </p>
       )}
     </>
@@ -711,7 +721,6 @@ function PlaceholderFields({ services, objects }: { services: EditorServices; ob
           aria-label="Farbe des Platzhalters"
         />
       </label>
-      <p className="note">Platzhalter stehen für alles, was es im Katalog nicht gibt. Größe, Farbe und Beschriftung stellst du frei ein.</p>
     </>
   );
 }
@@ -741,10 +750,7 @@ function LampBrightness({ services, objects }: { services: EditorServices; objec
         aria-label="Helligkeit der Lampe in Prozent"
       />
       {(!realistic || lampMode === 'off') && (
-        <p className="note">
-          Das Licht der Lampen siehst du in der 3D-Ansicht „Realistisch“
-          {lampMode === 'off' ? ', wenn die Lampen unter „Licht & Ansicht“ nicht auf „Aus“ stehen' : ''}.
-        </p>
+        <p className="note">Sichtbar in 3D „Realistisch“{lampMode === 'off' && ' mit eingeschalteten Lampen'}.</p>
       )}
     </div>
   );
@@ -774,7 +780,13 @@ function RoomProperties({ services, room }: { services: EditorServices; room: Ro
         />
       </label>
       <dl className="facts">
-        <dt>Nettofläche</dt>
+        <dt className="heading-row">
+          Nettofläche
+          <Info label="Raum und Fläche">
+            Räume werden automatisch aus den Wänden erkannt. Die Fläche wird bis zu den Wandinnenseiten gemessen.
+            {living !== undefined && ' Zur Wohnfläche zählt unter der Schräge der Teil unter 1 m Höhe nicht, der zwischen 1 und 2 m halb.'}
+          </Info>
+        </dt>
         <dd>{formatSquareMeters(roomAreaSquareMeters(room))}</dd>
         {living !== undefined && (
           <>
@@ -787,10 +799,6 @@ function RoomProperties({ services, room }: { services: EditorServices; room: Ro
       </dl>
       <RoomLights services={services} room={room} />
       <RoomMaterials services={services} room={room} />
-      <p className="note">
-        Räume werden automatisch aus den Wänden erkannt. Die Fläche wird bis zu den Wandinnenseiten gemessen.
-        {living !== undefined && ' Zur Wohnfläche zählt unter der Schräge der Teil unter 1 m Höhe nicht, der zwischen 1 und 2 m halb.'}
-      </p>
     </>
   );
 }
@@ -891,23 +899,9 @@ function HouseName({ services }: { services: EditorServices }) {
 function FloorSettings({ services, floor }: { services: EditorServices; floor: Floor }) {
   const [name, setName] = useState(floor.name);
   useEffect(() => setName(floor.name), [floor.name]);
-  const project = services.project.project;
-  const floors = floorsBottomUp(project);
   const commitName = () => {
     if (name.trim() && name.trim() !== floor.name) renameFloor(services, floor.id, name);
     else setName(floor.name);
-  };
-  const level = floors.findIndex((candidate) => candidate.id === floor.id);
-  const move = (direction: 'up' | 'down') => {
-    const name = shiftFloor(services, floor.id, direction);
-    if (name) services.editor.notify(`Geschoss getauscht: jetzt ${name}`);
-  };
-  const remove = () => {
-    const filled = floor.walls.length + floor.objects.length > 0;
-    if (!filled || window.confirm(`${floor.name} mit allen Wänden und Möbeln löschen?`)) {
-      removeFloor(services, floor.id);
-      services.editor.notify(`${floor.name} gelöscht`);
-    }
   };
   return (
     <>
@@ -935,38 +929,53 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
         unit="cm"
         min={MIN_FLOOR_HEIGHT}
         onCommit={(height) => setFloorHeight(services, floor.id, height)}
+        info={`Von Fußboden zu Fußboden, inklusive Decke (${formatMeters(floor.elevation)} über dem Erdboden). Treppen passen sich an. Höchstens ${formatMeters(MAX_FLOOR_HEIGHT)}.`}
       />
-      <InfoNote label="Was zählt zur Geschosshöhe?">
-        Von Fußboden zu Fußboden, inklusive Decke ({formatMeters(floor.elevation)} über dem Erdboden). Treppen passen sich an.
-        Höchstens {formatMeters(MAX_FLOOR_HEIGHT)}.
-      </InfoNote>
-      {floors.length > 1 && (
-        <div className="floor-actions">
-          <div className="floor-move">
-            <button
-              onClick={() => move('down')}
-              disabled={level === 0}
-              title="Dieses Geschoss mit allem darauf eine Ebene nach unten schieben (tauscht mit dem Geschoss darunter)"
-            >
-              <Icon name="chevronDown" />
-              Nach unten
-            </button>
-            <button
-              onClick={() => move('up')}
-              disabled={level === floors.length - 1}
-              title="Dieses Geschoss mit allem darauf eine Ebene nach oben schieben (tauscht mit dem Geschoss darüber)"
-            >
-              <Icon name="chevronUp" />
-              Nach oben
-            </button>
-          </div>
-          <button className="danger" onClick={remove} title="Dieses Geschoss löschen">
-            <Icon name="trash" />
-            Geschoss löschen
-          </button>
-        </div>
-      )}
     </>
+  );
+}
+
+/** Moving and deleting the active floor (under "Mehr"). */
+function FloorActions({ services, floor }: { services: EditorServices; floor: Floor }) {
+  const floors = floorsBottomUp(services.project.project);
+  const level = floors.findIndex((candidate) => candidate.id === floor.id);
+  const move = (direction: 'up' | 'down') => {
+    const name = shiftFloor(services, floor.id, direction);
+    if (name) services.editor.notify(`Geschoss getauscht: jetzt ${name}`);
+  };
+  const remove = () => {
+    const filled = floor.walls.length + floor.objects.length > 0;
+    if (!filled || window.confirm(`${floor.name} mit allen Wänden und Möbeln löschen?`)) {
+      removeFloor(services, floor.id);
+      services.editor.notify(`${floor.name} gelöscht`);
+    }
+  };
+  if (floors.length < 2) return null;
+  return (
+    <div className="floor-actions">
+      <div className="floor-move">
+        <button
+          onClick={() => move('down')}
+          disabled={level === 0}
+          title="Dieses Geschoss mit allem darauf eine Ebene nach unten schieben (tauscht mit dem Geschoss darunter)"
+        >
+          <Icon name="chevronDown" />
+          Nach unten
+        </button>
+        <button
+          onClick={() => move('up')}
+          disabled={level === floors.length - 1}
+          title="Dieses Geschoss mit allem darauf eine Ebene nach oben schieben (tauscht mit dem Geschoss darüber)"
+        >
+          <Icon name="chevronUp" />
+          Nach oben
+        </button>
+      </div>
+      <button className="danger" onClick={remove} title="Dieses Geschoss löschen">
+        <Icon name="trash" />
+        Geschoss löschen
+      </button>
+    </div>
   );
 }
 
@@ -1022,11 +1031,11 @@ function SiteAreaProperties({ services, areas }: { services: EditorServices; are
             unit="cm"
             min={100}
             onCommit={(height) => setNeighbourHeight(services, ids, height)}
+            info={neighbourHeightNote(single)}
           />
-          <p className="note">{neighbourHeightNote(single)}</p>
         </>
       )}
-      <h3>Art</h3>
+      <Heading title="Art" info="Verschieben: Fläche ziehen. Form ändern: an den Eckpunkten ziehen." />
       <div className="site-kinds" role="radiogroup" aria-label="Art der Fläche">
         {SITE_KINDS.map((option) => (
           <button
@@ -1041,7 +1050,6 @@ function SiteAreaProperties({ services, areas }: { services: EditorServices; are
           </button>
         ))}
       </div>
-      <p className="note">Fläche verschieben: ziehen. Ecken: an den Punkten ziehen.</p>
     </>
   );
 }
@@ -1059,12 +1067,8 @@ function TerrainPointProperties({ services, points }: { services: EditorServices
         unit="cm"
         min={TERRAIN_HEIGHT_RANGE[0]}
         onCommit={(height) => setTerrainHeight(services, ids, height)}
+        info={`±0 ist der Fußboden im Erdgeschoss. Liegt das Gelände hier tiefer, gib eine negative Zahl ein (z. B. −80 für 80 cm tiefer). Zwischen den Höhenpunkten verläuft das Gelände gerade; ein einzelner Punkt hebt oder senkt das ganze Gelände. Weitere Punkte setzt du ${areas ? 'unter „Grundstück“ mit „Höhe“' : 'im Garten-Werkzeug unter „Höhenpunkt“'}.`}
       />
-      <p className="note">
-        ±0 ist der Fußboden im Erdgeschoss. Liegt das Gelände hier tiefer, gib eine negative Zahl ein (z. B. −80 für 80 cm tiefer).
-        Zwischen den Höhenpunkten verläuft das Gelände gerade; ein einzelner Punkt hebt oder senkt das ganze Gelände.
-      </p>
-      <p className="note">Verschieben: ziehen. Weitere Punkte setzt du {areas ? 'unter „Grundstück“ mit „Höhe“' : 'im Garten-Werkzeug unter „Höhenpunkt“'}.</p>
     </>
   );
 }

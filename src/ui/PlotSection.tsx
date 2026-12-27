@@ -21,7 +21,7 @@ import { useStore } from '../utils/store';
 import { Icon, type IconName } from './icons';
 import { NumberField } from './NumberField';
 import { PlotSources } from './OnlineInfo';
-import { InfoNote } from './PanelGroup';
+import { Heading, Info, More, SwitchRow } from './Info';
 import { PlanOrientation } from './PlanOrientation';
 import type { Site } from '../model/types';
 
@@ -43,7 +43,6 @@ const MOVES: ReadonlyArray<{ icon: IconName; label: string; dx: number; dy: numb
  */
 export function PlotSection({ services }: { services: EditorServices }) {
   const site = useStore(services.project, (s) => s.project.site);
-  const online = useStore(services.project, (s) => s.project.mode === 'online');
   const houseEdit = useStore(services.editor, (s) => s.houseEdit);
   const floors = useStore(services.project, (s) => s.project.floors);
   const main = mainParcel(site);
@@ -51,13 +50,9 @@ export function PlotSection({ services }: { services: EditorServices }) {
   if (!main) {
     return (
       <div className="plot-section">
-        <p className="note">
-          {online
-            ? 'Lade dein echtes Grundstück per Adresse oder Flurstück (zurzeit nur in Hessen).'
-            : 'Im Online-Modus lädst du dein echtes Grundstück per Adresse oder Flurstück (Hessen). Offline geht es mit einer Grundstücksdatei.'}
-        </p>
+        <p className="note">Per Adresse, Karte oder Datei. Zurzeit nur in Hessen.</p>
         <button onClick={() => openPlotDialog(services)}>
-          <Icon name={online ? 'search' : 'open'} />
+          <Icon name="search" />
           Grundstück laden …
         </button>
       </div>
@@ -68,27 +63,13 @@ export function PlotSection({ services }: { services: EditorServices }) {
   const fit = floors.some((floor) => floor.walls.length > 0) ? houseFitText(services) : null;
   return (
     <div className="plot-section">
-      <dl className="facts">
-        <dt>Flurstück</dt>
-        <dd>{main.number ?? main.label}</dd>
-        {main.district && (
-          <>
-            <dt>Gemarkung</dt>
-            <dd>{main.district}</dd>
-          </>
-        )}
-        {main.flur && (
-          <>
-            <dt>Flur</dt>
-            <dd>{main.flur}</dd>
-          </>
-        )}
-        <dt>Fläche</dt>
-        <dd>{formatSquareMeters(parcelArea(main))}</dd>
-        <dt>Umfang</dt>
-        <dd>{formatMeters(polygonPerimeter(main.polygon))}</dd>
-      </dl>
-      {fit && <p className="note">{fit}</p>}
+      <div className="heading-row">
+        <span>{fit ?? 'Haus aufs Grundstück setzen'}</span>
+        <Info label="Haus aufs Grundstück setzen">
+          „Haus platzieren“, dann das Haus ziehen und am runden Griff drehen. „Automatisch“ richtet es zur Grundstücksgrenze aus. Unter „Mehr“
+          geht es in kleinen Schritten. Garten, Bäume und Hecken bleiben liegen.
+        </Info>
+      </div>
       <div className="plot-actions">
         <button className={houseEdit ? 'primary' : undefined} onClick={() => setHouseEdit(services, !houseEdit)} title="Haus mit der Maus oder dem Finger verschieben und am Griff drehen">
           <Icon name="select" />
@@ -99,70 +80,84 @@ export function PlotSection({ services }: { services: EditorServices }) {
           Automatisch
         </button>
       </div>
-      <InfoNote label="Wie setze ich das Haus aufs Grundstück?">
-        Das Grundstück liegt fest. Das Haus setzt du darauf: „Haus platzieren“ und dann mit der Maus oder dem Finger ziehen und am
-        runden Griff drehen, „Automatisch“ ausrichten lassen oder mit den Pfeilen in kleinen Schritten. Garten, Bäume und Hecken
-        bleiben dabei liegen.
-      </InfoNote>
-      <div className="plot-move" role="group" aria-label="Haus verschieben und drehen">
-        <button
-          className="icon-button"
-          onClick={() => moveTheHouse(services, { x: 0, y: 0 }, -TURN_STEP, 'house-step')}
-          title="Haus 1° gegen den Uhrzeigersinn drehen"
-          aria-label="Haus nach links drehen"
-        >
-          <Icon name="rotateLeft" />
-        </button>
-        {MOVES.map((move) => (
+      <More hint="Feinjustieren, drehen, Daten">
+        <div className="plot-move" role="group" aria-label="Haus verschieben und drehen">
           <button
-            key={move.label}
             className="icon-button"
-            onClick={() => moveTheHouse(services, { x: move.dx, y: move.dy }, 0, 'house-step')}
-            title={`${move.label} (${MOVE_STEP} cm)`}
-            aria-label={move.label}
+            onClick={() => moveTheHouse(services, { x: 0, y: 0 }, -TURN_STEP, 'house-step')}
+            title="Haus 1° gegen den Uhrzeigersinn drehen"
+            aria-label="Haus nach links drehen"
           >
-            <Icon name={move.icon} />
+            <Icon name="rotateLeft" />
           </button>
-        ))}
-        <button
-          className="icon-button"
-          onClick={() => moveTheHouse(services, { x: 0, y: 0 }, TURN_STEP, 'house-step')}
-          title="Haus 1° im Uhrzeigersinn drehen"
-          aria-label="Haus nach rechts drehen"
-        >
-          <Icon name="rotateRight" />
-        </button>
-      </div>
-      {north !== null && (
-        <>
-          <NumberField
-            label="Plan gegen Norden"
-            value={north > 180 ? north - 360 : north}
-            unit="°"
-            min={-180}
-            onCommit={(value) => turnPlanToNorth(services, value - north)}
-          />
-          <InfoNote label="Was heißt „Plan gegen Norden“?">
-            Dreht Grundstück und Haus gemeinsam, zum Beispiel damit das Haus im Plan gerade liegt. Das Haus bleibt dabei an seinem
-            Platz auf dem Grundstück.
-          </InfoNote>
-        </>
-      )}
-      <PlanOrientation services={services} />
-      <div className="plot-actions">
-        <button onClick={() => showPlot(services)} title="Den ganzen Plot im Plan zeigen">
-          <Icon name="fit" />
-          Zeigen
-        </button>
-        <button onClick={() => openPlotDialog(services)}>
-          <Icon name="plot" />
-          Anderes …
-        </button>
-        <button className="danger" onClick={() => removeThePlot(services)}>
-          <Icon name="trash" />
-          Entfernen
-        </button>
-      </div>
+          {MOVES.map((move) => (
+            <button
+              key={move.label}
+              className="icon-button"
+              onClick={() => moveTheHouse(services, { x: move.dx, y: move.dy }, 0, 'house-step')}
+              title={`${move.label} (${MOVE_STEP} cm)`}
+              aria-label={move.label}
+            >
+              <Icon name={move.icon} />
+            </button>
+          ))}
+          <button
+            className="icon-button"
+            onClick={() => moveTheHouse(services, { x: 0, y: 0 }, TURN_STEP, 'house-step')}
+            title="Haus 1° im Uhrzeigersinn drehen"
+            aria-label="Haus nach rechts drehen"
+          >
+            <Icon name="rotateRight" />
+          </button>
+        </div>
+        {north !== null && (
+          <>
+            <NumberField
+              label="Plan gegen Norden"
+              value={north > 180 ? north - 360 : north}
+              unit="°"
+              min={-180}
+              info="Dreht Grundstück und Haus gemeinsam, zum Beispiel damit das Haus im Plan gerade liegt. Das Haus bleibt dabei an seinem Platz auf dem Grundstück."
+              onCommit={(value) => turnPlanToNorth(services, value - north)}
+            />
+          </>
+        )}
+        <PlanOrientation services={services} />
+        <dl className="facts">
+          <dt>Flurstück</dt>
+          <dd>{main.number ?? main.label}</dd>
+          {main.district && (
+            <>
+              <dt>Gemarkung</dt>
+              <dd>{main.district}</dd>
+            </>
+          )}
+          {main.flur && (
+            <>
+              <dt>Flur</dt>
+              <dd>{main.flur}</dd>
+            </>
+          )}
+          <dt>Fläche</dt>
+          <dd>{formatSquareMeters(parcelArea(main))}</dd>
+          <dt>Umfang</dt>
+          <dd>{formatMeters(polygonPerimeter(main.polygon))}</dd>
+        </dl>
+        <div className="plot-actions">
+          <button onClick={() => showPlot(services)} title="Das ganze Grundstück im Plan zeigen">
+            <Icon name="fit" />
+            Zeigen
+          </button>
+          <button onClick={() => openPlotDialog(services)}>
+            <Icon name="plot" />
+            Anderes …
+          </button>
+          <button className="danger" onClick={() => removeThePlot(services)}>
+            <Icon name="trash" />
+            Entfernen
+          </button>
+        </div>
+      </More>
     </div>
   );
 }
@@ -176,16 +171,32 @@ export function SurroundingsSection({ services }: { services: EditorServices }) 
   const hasSurroundings = site.areas.some((area) => area.cadastre);
   // Loaded before the app knew the real roofs (format 21), or while their server did not answer
   const onlyBlocks = hasSurroundings && !site.areas.some((area) => area.heightFrom === 'measured');
+  const real = online && site.geo !== undefined;
   return (
     <div className="plot-section">
-      <h4>Nachbarhäuser und Straßen</h4>
-      <p className="note">
-        {online && site.geo
-          ? 'Nachbarhäuser mit echter Dachform und Höhe (wo das Land Hessen sie kennt, sonst als Klotz) und Straßen mit Gehweg. '
-          : 'Im Online-Modus lädt die App Nachbarhäuser und Straßen vom Land Hessen. '}
-        {onlyBlocks && canLoadSurroundings(services) && '„Neu laden“ holt die echten Dachformen für deine Umgebung. '}
-        Selbst zeichnen geht im Garten-Werkzeug (Straße, Gehweg, Nachbarhaus).
-      </p>
+      {!real && <p className="note">Dafür brauchst du den Online-Modus und dein echtes Grundstück.</p>}
+      {real && (
+        <>
+          <SwitchRow
+            title="Luftbild"
+            info="Das echte Luftbild des Landes Hessen, unter dem Plan und in 3D auf dem Boden. Es ist meist ein bis zwei Jahre alt."
+            on={showAerial}
+            onChange={(on) => setShowAerial(services, on)}
+          />
+          {showAerial && aerialStatus === 'loading' && <p className="note">Wird geladen …</p>}
+          <AerialFile services={services} />
+        </>
+      )}
+      <Heading
+        title="Nachbarhäuser und Straßen"
+        info={
+          <>
+            Vom Land Hessen, mit echter Dachform und Höhe, wo sie bekannt ist, sonst als schlichter Klotz. Selbst zeichnen geht im
+            Garten-Werkzeug mit „Straße“, „Gehweg“ und „Nachbarhaus“.
+          </>
+        }
+      />
+      {onlyBlocks && canLoadSurroundings(services) && <p className="note">„Neu laden“ holt die echten Dachformen.</p>}
       {(canLoadSurroundings(services) || hasSurroundings) && (
         <div className="plot-actions">
           {canLoadSurroundings(services) && (
@@ -197,33 +208,11 @@ export function SurroundingsSection({ services }: { services: EditorServices }) 
           {hasSurroundings && (
             <button className="danger" onClick={() => removeTheSurroundings(services)} title="Geladene Nachbarhäuser und Straßen entfernen">
               <Icon name="trash" />
-              Umgebung entfernen
+              Entfernen
             </button>
           )}
         </div>
       )}
-      <h4>Luftbild</h4>
-      <p className="note">
-        {online && site.geo
-          ? 'Das echte Luftbild des Landes Hessen liegt unter dem Plan und auf dem Boden der 3D-Ansicht. Es ist meist ein bis zwei Jahre alt.'
-          : 'Im Online-Modus zeigt die App das echte Luftbild unter dem Plan und in 3D.'}
-        {online && site.geo && showAerial && aerialStatus === 'loading' && ' Wird geladen …'}
-        {online && site.geo && showAerial && aerialStatus === 'failed' && ' Es konnte nicht geladen werden – aus- und wieder einschalten versucht es erneut.'}
-      </p>
-      {online && site.geo && (
-        <div className="plot-actions">
-          <button
-            className={showAerial ? 'primary' : undefined}
-            aria-pressed={showAerial}
-            onClick={() => setShowAerial(services, !showAerial)}
-            title={showAerial ? 'Luftbild ausblenden' : 'Luftbild unter dem Plan und in 3D zeigen'}
-          >
-            <Icon name="image" />
-            {showAerial ? 'Luftbild an' : 'Luftbild aus'}
-          </button>
-        </div>
-      )}
-      {online && site.geo && <AerialFile services={services} />}
       {site.geo && <PlotSources />}
     </div>
   );

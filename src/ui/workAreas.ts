@@ -25,14 +25,14 @@ export const LAYOUTS: readonly LayoutInfo[] = [
   {
     id: 'classic',
     name: 'Klassisch',
-    text: 'Alle Werkzeuge in einer Leiste, rechts alles zum Plan. Wie bei gängigen Planern, alles auf einen Blick.',
-    phoneText: 'Unten die Knöpfe Auswählen, Bauen, Möbel und Garten, darüber das Panel zum Hochziehen. Alles mit wenigen Tipps erreichbar.',
+    text: 'Alle Werkzeuge in einer Leiste, alles auf einen Blick.',
+    phoneText: 'Alle Werkzeuge unten in einer Leiste.',
   },
   {
     id: 'areas',
     name: 'Arbeitsbereiche',
-    text: 'Vier Bereiche: Bauen, Einrichten, Garten und Grundstück. Jeder zeigt nur seine eigenen Werkzeuge, das wirkt aufgeräumter.',
-    phoneText: 'Unten die vier Bereiche Bauen, Einrichten, Garten und Grundstück, oben nur die Werkzeuge des Bereichs. Aufgeräumter.',
+    text: 'Bauen, Einrichten, Garten, Grundstück: jeder Bereich zeigt nur seine Werkzeuge.',
+    phoneText: 'Unten vier Bereiche, oben nur die passenden Werkzeuge.',
   },
 ];
 

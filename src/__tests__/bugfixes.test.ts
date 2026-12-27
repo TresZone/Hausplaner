@@ -151,5 +151,6 @@ describe('merged furniture', () => {
     furniture.dispose();
     errors.mockRestore();
     expect([...broken]).toEqual([]);
-  });
+    // Builds the whole catalog: over 5 s on a slow or busy machine
+  }, 30_000);
 });

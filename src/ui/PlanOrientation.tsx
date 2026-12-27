@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { type EditorServices, rotateWholePlan } from '../editor2d/actions';
 import { Icon } from './icons';
-import { InfoNote } from './PanelGroup';
+import { Heading } from './Info';
 
 /**
  * "Grundriss drehen" (format 7): the whole house with every floor, the roof and the garden turns in the model,
@@ -16,7 +16,10 @@ export function PlanOrientation({ services }: { services: EditorServices }) {
   };
   return (
     <div className="plan-orientation">
-      <h4>Grundriss drehen</h4>
+      <Heading
+        title="Grundriss drehen"
+        info="Dreht das ganze Haus mit allen Geschossen, Möbeln, Dach und Garten. Das Grundstück bleibt liegen. Nur die Ansicht drehst du am Kompass im Plan: ziehen dreht, ein Klick stellt sie wieder gerade."
+      />
       <div className="plan-turn">
         <button onClick={() => rotateWholePlan(services, -90)} title="Ganzen Grundriss um 90° gegen den Uhrzeigersinn drehen" aria-label="Grundriss 90° nach links drehen">
           <Icon name="rotateLeft" />
@@ -44,11 +47,6 @@ export function PlanOrientation({ services }: { services: EditorServices }) {
           <Icon name="check" />
         </button>
       </div>
-      <InfoNote label="Grundriss oder Ansicht drehen?">
-        „Grundriss drehen“ dreht das ganze Haus mit allen Geschossen, Möbeln, Dach und Garten, zum Beispiel passend zum Grundstück.
-        Das Grundstück bleibt liegen. Nur die Ansicht drehst du am Kompass im Plan: ziehen dreht, ein Klick stellt sie wieder
-        gerade.
-      </InfoNote>
     </div>
   );
 }

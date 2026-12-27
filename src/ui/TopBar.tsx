@@ -64,8 +64,8 @@ export function TopBar({
   const redoLabel = useStore(project, (s) => s.redoLabel);
   const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [claudeMode, setClaudeMode] = useState<'edit' | 'paste' | null>(null);
-  const closeClaude = useCallback(() => setClaudeMode(null), []);
+  const [claudeOpen, setClaudeOpen] = useState(false);
+  const closeClaude = useCallback(() => setClaudeOpen(false), []);
   const updateReady = useStore(updates, (s) => s.state === 'ready');
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const compact = useMediaQuery(COMPACT_QUERY);
@@ -128,11 +128,7 @@ export function TopBar({
         online={online}
         // Switching off is always safe; switching on is explained first (in the plot dialog)
         onToggleMode={() => (online ? setMode(services, 'offline') : openPlot())}
-        onClaude={() => setClaudeMode('edit')}
-        onPaste={() => {
-          toPlan();
-          setClaudeMode('paste');
-        }}
+        onClaude={() => setClaudeOpen(true)}
         onSettings={() => setSettingsOpen(true)}
         settingsLabel={updateReady ? 'Einstellungen · Update bereit' : 'Einstellungen'}
         updateReady={updateReady}
@@ -163,7 +159,7 @@ export function TopBar({
           className="online-badge"
           data-tour="online"
           onClick={() => openPlotDialog(services)}
-          title="Online-Modus: Grundstück suchen. Verbindungen nur zu amtlichen Servern (Suche, Karte, Umgebung, Luftbild)."
+          title="Online-Modus an: Grundstück suchen"
           aria-label="Online-Modus – Grundstück suchen"
         >
           <Icon name="globe" size={18} />
@@ -227,7 +223,7 @@ export function TopBar({
             onStartTour();
           }}
         />}
-      {claudeMode && <ClaudeDialog mode={claudeMode} onClose={closeClaude} />}
+      {claudeOpen && <ClaudeDialog onClose={closeClaude} />}
     </header>
   );
 }
@@ -243,7 +239,6 @@ export function AppMenu({
   onToggleMode,
   onSample,
   onClaude,
-  onPaste,
   onSettings,
   settingsLabel,
   updateReady,
@@ -261,7 +256,6 @@ export function AppMenu({
   onToggleMode: () => void;
   onSample: () => void;
   onClaude: () => void;
-  onPaste: () => void;
   onSettings: () => void;
   settingsLabel: string;
   updateReady: boolean;
@@ -323,15 +317,26 @@ export function AppMenu({
           {item('newFile', 'Neues Projekt', '', onNew)}
           {item('open', 'Öffnen …', 'Strg+O', onOpen)}
           {item('save', 'Speichern', 'Strg+S', onSave)}
-          {item('export', 'Exportieren …', 'PNG · PDF · 3D', onExport)}
+          {item('export', 'Exportieren …', '', onExport)}
           <hr />
-          {item('plot', 'Grundstück laden …', online ? 'Online' : 'Datei', onPlot)}
-          {item(online ? 'shield' : 'globe', online ? 'Offline-Modus einschalten' : 'Online-Modus einschalten …', '', onToggleMode)}
+          {item('plot', 'Grundstück laden …', '', onPlot)}
+          <button
+            role="menuitemcheckbox"
+            aria-checked={online}
+            className={`snap-switch${online ? ' on' : ''}`}
+            onClick={() => {
+              setOpen(false);
+              onToggleMode();
+            }}
+          >
+            <Icon name="globe" />
+            <span>Online-Modus</span>
+            <span className="switch" aria-hidden="true" />
+          </button>
           <hr />
           {item('sample', 'Beispielhaus laden', '', onSample)}
           <hr />
           {item('chat', 'Mit Claude bearbeiten …', '', onClaude)}
-          {item('paste', 'Aus Zwischenablage laden …', '', onPaste)}
           <hr />
           {extra.map((entry) => (
             <Fragment key={entry.label}>{item(entry.icon, entry.label, '', entry.action)}</Fragment>

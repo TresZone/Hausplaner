@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
+import { Info } from './Info';
 import { parseNumber } from '../utils/format';
 
 interface NumberFieldProps {
@@ -7,12 +8,15 @@ interface NumberFieldProps {
   value: number | null;
   unit: string;
   min?: number;
+  /** Explanation behind the (i) next to the label. */
+  info?: ReactNode;
   onCommit: (value: number) => void;
 }
 
 /** Text field for numbers with German decimal comma. Commits on Enter or when it loses focus. */
-export function NumberField({ label, value, unit, min = 0, onCommit }: NumberFieldProps) {
+export function NumberField({ label, value, unit, min = 0, info, onCommit }: NumberFieldProps) {
   const display = value === null ? '' : String(Math.round(value * 10) / 10).replace('.', ',');
+  const id = useId();
   const [text, setText] = useState(display);
   useEffect(() => setText(display), [display]);
 
@@ -23,10 +27,14 @@ export function NumberField({ label, value, unit, min = 0, onCommit }: NumberFie
   };
 
   return (
-    <label className="field">
-      <span>{label}</span>
+    <div className="field">
+      <span className="field-label">
+        <label htmlFor={id}>{label}</label>
+        {info && <Info label={label}>{info}</Info>}
+      </span>
       <span className="field-input">
         <input
+          id={id}
           value={text}
           placeholder={value === null ? 'gemischt' : undefined}
           inputMode="decimal"
@@ -42,6 +50,6 @@ export function NumberField({ label, value, unit, min = 0, onCommit }: NumberFie
         />
         <em>{unit}</em>
       </span>
-    </label>
+    </div>
   );
 }

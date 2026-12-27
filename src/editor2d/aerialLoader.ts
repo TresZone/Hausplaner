@@ -115,7 +115,7 @@ export function startAerialLoader(services: EditorServices, options: AerialLoade
         services.editor.set({ aerialStatus: 'failed' });
         const reason = error instanceof Error ? error.message : 'unbekannter Fehler';
         services.editor.notify(
-          `Das Luftbild konnte nicht geladen werden: ${reason.replace(/\.$/, '')}. Unter Grundstück › Umgebung und Luftbild bekommst du es als Datei.`,
+          `Luftbild nicht geladen: ${reason.replace(/\s*\([^)]*\)/g, '').replace(/\.$/, '')}. Als Datei geht es unter „Umgebung und Luftbild“.`,
           'error',
         );
       } finally {
