@@ -240,7 +240,8 @@ describe('guided tour', () => {
 
     endTour(app, session, true);
     expect(hasContent(app.project.project)).toBe(false);
-    expect(app.editor.get().tool).toBe('wall');
+    // Not the wall tool from before: the next tap would draw
+    expect(app.editor.get().tool).toBe('select');
     expect(app.editor.get().viewMode).toBe('2d');
   });
 

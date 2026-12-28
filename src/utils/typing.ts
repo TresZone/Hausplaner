@@ -9,3 +9,8 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   if (element.isContentEditable === true) return true;
   return typeof element.tagName === 'string' && ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName.toUpperCase());
 }
+
+/** True while a dialog covers the app: keys then belong to the dialog, not to the plan behind it. */
+export function dialogOpen(): boolean {
+  return document.querySelector('[aria-modal="true"]') !== null;
+}

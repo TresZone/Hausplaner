@@ -31,7 +31,7 @@ Kostenlos · keine Anmeldung · funktioniert offline · auf Wunsch mit deinem ec
 - **Aufgeräumt:** sichtbar ist nur, was du zum Bedienen brauchst. Jedes kleine ⓘ öffnet eine Erklärung dazu, selten Gebrauchtes steckt hinter „Mehr“
 - **Speichern:** automatisch im Browser, als Datei, Export als PNG, PDF oder 3D-Modell (glTF)
 - **Zwei Ansichten:** „Klassisch“ (alle Werkzeuge in einer Leiste) oder „Arbeitsbereiche“ (Bauen, Einrichten, Garten, Grundstück, jeweils nur die passenden Werkzeuge). Die App fragt beim ersten Start (am Handy mit eigenen Skizzen und Texten); umstellen unter Menü › Einstellungen › Aussehen
-- **Leicht einsteigen:** Startbildschirm, Tutorial für jede Ansicht und ein eingerichtetes Beispielhaus (Menü › Beispielhaus laden). Es zeigt fast alles, was die App kann: Dachgeschoss mit Schrägen, Gauben und Dachfenstern, Dachbodentreppe mit begehbarem Dachboden, Technik-Anbau mit eigenem Dach, Solarmodule, Schiebe- und Hebeschiebetür, Garage, leichte Hanglage
+- **Leicht einsteigen:** Startbildschirm, Tutorial für jede Ansicht und ein eingerichtetes Beispielhaus (Menü › Beispielhaus laden). Es zeigt fast alles, was die App kann: Dachgeschoss mit Schrägen, Gauben und Dachfenstern, Dachbodentreppe mit begehbarem Dachboden, Technik-Anbau mit eigenem Dach, Solarmodule, Schiebe- und Hebeschiebetür, Garage, leichte Hanglage Beim Start, bei einer neuen Zeichnung, nach dem Tutorial und wenn du die App nach einer Pause wieder öffnest, ist immer „Auswählen“ aktiv; ein anderes Werkzeug dafür stellst du unter Menü › Einstellungen ein
 
 <table>
   <tr>

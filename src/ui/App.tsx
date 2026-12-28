@@ -2,6 +2,7 @@ import { applyTheme } from '../pwa/themeColor';
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Editor2D } from '../editor2d/Editor2D';
 import { type EditorServices, newNamedProject } from '../editor2d/actions';
+import { newPlanMessage, watchFreshStart } from '../editor2d/startTool';
 import { EditorStore } from '../editor2d/editorState';
 import { backupAutosave, hasContent, loadAutosave, startAutosave } from '../io/autosave';
 import type { UpdateService } from '../pwa/updates';
@@ -112,6 +113,8 @@ export function App({ updates }: { updates: UpdateService }) {
   // Aerial photo of the real plot (online projects): loaded in the background whenever plot or switch change
   useEffect(() => startAerialLoader(services), [services]);
   useEffect(() => updates.startAutoCheck(), [updates]);
+  // Opened again after a break: back to the start tool (the tutorial needs the tool of its step)
+  useEffect(() => (tour ? undefined : watchFreshStart(services, document)), [services, tour]);
   // Colour mode "Wie Gerät": follow the device when it switches (e.g. in the evening)
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -195,16 +198,14 @@ export function App({ updates }: { updates: UpdateService }) {
       if (hasContent(services.project.project)) backupAutosave();
       newNamedProject(services, name, mode);
       closeWelcome();
-      // The wall tool explains itself with its tip the first time
-      services.editor.set({ tool: 'wall' });
       if (mode === 'online') {
         // Online projects start with the plot search (the dialog is the feedback); drawing walls comes after
         services.editor.set({ plotDialogOpen: true });
       } else {
-        services.editor.notify(`„${services.project.project.name}“ angelegt. Zeichne die erste Wand.`);
+        services.editor.notify(newPlanMessage(services, services.editor.get().layout, compact));
       }
     },
-    [closeWelcome, services],
+    [closeWelcome, compact, services],
   );
   const openFromWelcome = useCallback(async () => {
     if (hasContent(services.project.project)) backupAutosave();

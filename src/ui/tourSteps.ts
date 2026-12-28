@@ -383,16 +383,15 @@ export interface TourSession {
   readonly steps: readonly TourStep[];
   /** The plan was empty and the sample house was opened for the tour. */
   readonly loadedSample: boolean;
-  readonly previousTool: ToolId;
   readonly previousView: ViewMode;
 }
 
 /** Starts the tour: an empty plan is replaced by the sample house, so there is something to see. */
 export function beginTour(services: EditorServices): TourSession {
-  const { tool, viewMode, layout } = services.editor.get();
+  const { viewMode, layout } = services.editor.get();
   const loadedSample = !hasContent(services.project.project);
   if (loadedSample) loadSample(services);
-  return { steps: tourStepsFor(layout), loadedSample, previousTool: tool, previousView: viewMode };
+  return { steps: tourStepsFor(layout), loadedSample, previousView: viewMode };
 }
 
 /** View that shows what a step needs, starting from the current one (keeps it when it already fits). */
@@ -450,12 +449,12 @@ function polygonArea(points: ReadonlyArray<{ x: number; y: number }>): number {
 }
 
 /**
- * Ends the tour: back to the tool and view from before. With `emptyPlan` the sample house the tour opened
+ * Ends the tour: back to the start tool and the view from before. With `emptyPlan` the sample house the tour opened
  * is replaced by an empty plan (the user chose "Mit leerem Plan loslegen").
  */
 export function endTour(services: EditorServices, session: TourSession, emptyPlan: boolean): void {
   if (emptyPlan && session.loadedSample) newNamedProject(services, DEFAULT_HOUSE_NAME);
-  services.editor.set({ tool: session.previousTool, viewMode: session.previousView, selectedIds: [], placingItemId: null });
+  services.editor.set({ tool: services.editor.get().startTool, viewMode: session.previousView, selectedIds: [], placingItemId: null });
 }
 
 // ------------------------------------------------------------------ where the card goes
