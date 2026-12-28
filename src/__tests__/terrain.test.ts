@@ -15,7 +15,7 @@ import {
 import { createSampleProject } from '../model/sampleProject';
 import { contourStep, delaunay, formatTerrainHeight, groundHeightAt, hasTerrain, terrainContours, terrainSurface } from '../model/terrain';
 import { MODEL_VERSION, type Project, type Terrain, type TerrainPoint, type Vec2 } from '../model/types';
-import { drapeGeometry, gridLines, groundGeometry, groundTiles, plinthGeometry, projectOnGround, sceneGround } from '../viewer3d/terrainScene';
+import { drapeGeometry, gridLines, groundGeometry, groundLattice, groundTiles, plinthGeometry, projectOnGround, sceneGround } from '../viewer3d/terrainScene';
 import { buildWorld, worldGround } from '../viewer3d/walk/physics';
 import { isHouseObject } from '../model/housePlacement';
 
@@ -175,7 +175,7 @@ describe('terrain in 3D', () => {
 
   it('builds the ground mesh fine near the house and wide to the edge, with heights from the terrain', () => {
     const ground = sceneGround(project)!;
-    const geometry = groundGeometry(ground, { minX: -1800, minY: -1800, maxX: 3300, maxY: 2800 });
+    const geometry = groundGeometry(groundLattice(ground, { minX: -1800, minY: -1800, maxX: 3300, maxY: 2800 }));
     const position = geometry.getAttribute('position');
     let maxY = -Infinity;
     let minX = Infinity;
@@ -194,7 +194,7 @@ describe('terrain in 3D', () => {
   });
 
   it('splits the ground into parts that together are the same ground and know where they lie', () => {
-    const geometry = groundGeometry(sceneGround(project)!, { minX: -1800, minY: -1800, maxX: 3300, maxY: 2800 });
+    const geometry = groundGeometry(groundLattice(sceneGround(project)!, { minX: -1800, minY: -1800, maxX: 3300, maxY: 2800 }));
     const parts = groundTiles(geometry);
     expect(parts.length).toBeGreaterThan(30);
     const triangles = (list: THREE.BufferGeometry[]) => new Set(list.flatMap((part) => {
@@ -220,12 +220,13 @@ describe('terrain in 3D', () => {
 
   it('lays flat things onto the slope and builds a plinth where the ground falls below the floor', () => {
     const ground = sceneGround(project)!;
+    const grid = groundLattice(ground, { minX: -1800, minY: -1800, maxX: 3300, maxY: 2800 });
     const flat = new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2).translate(7.5, 0, 20);
-    const draped = drapeGeometry(flat, ground.heightAt, 0, 100);
+    const draped = drapeGeometry(flat, grid, 0);
     const position = draped.getAttribute('position');
     expect(position.count).toBeGreaterThan(6 * 10);
     for (let i = 0; i < position.count; i += 7) {
-      const expected = ground.heightAt({ x: position.getX(i) * 100, y: position.getZ(i) * 100 }) / 100;
+      const expected = grid.heightAt({ x: position.getX(i) * 100, y: position.getZ(i) * 100 }) / 100;
       expect(position.getY(i)).toBeCloseTo(expected, 5);
     }
     const plinth = plinthGeometry(ground.footprints[0]!, ground);

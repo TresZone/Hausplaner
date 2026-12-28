@@ -9,7 +9,7 @@ import { buildPond } from './pond';
 import { polygonShape } from './sceneBuilder';
 import { WATER_WITHIN } from './water';
 import type { SurfaceMaterials } from './surfaceMaterials';
-import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, drapeGeometry, groundRange } from './terrainScene';
+import { GROUND_EXTENT, GROUND_OFFSET, type DrawnGround, alongGround, drapeGeometry, groundRange } from './terrainScene';
 
 /** Surface material of each kind of garden area (see catalog/materials.ts). */
 export const SITE_MATERIAL: Record<Exclude<SiteAreaKind, 'water'>, string> = {
@@ -46,7 +46,7 @@ export function buildSite(
   selected: ReadonlySet<string>,
   highlight: THREE.Material,
   plot?: PlotMaterials,
-  ground: SceneGround | null = null,
+  ground: DrawnGround | null = null,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'site';
@@ -73,9 +73,19 @@ export function buildSite(
     if (mesh) group.add(mesh);
     if (mesh && selected.has(area.id)) group.add(outline(area, highlight, ground));
   });
-  if (plot && site.parcels && site.parcels.length > 0) group.add(buildPlotBoundaries(site.parcels, plot, ground));
+  if (plot && site.parcels && site.parcels.length > 0) {
+    // Above the highest flat area, or the lines would disappear under it
+    const covered = Math.max(0, ...site.areas.map((area, index) => (BANDS_ABOVE.includes(area.kind) ? areaOffset(area, index) : 0)));
+    group.add(buildPlotBoundaries(site.parcels, plot, ground, covered));
+  }
   return group;
 }
+
+/** Areas that lie flat on the ground, with the plot boundaries on top of them. */
+const BANDS_ABOVE: readonly SiteAreaKind[] = ['lawn', 'paving', 'gravel', 'bed', 'road'];
+
+/** Later areas lie a hair above earlier ones (cm); streets hardly rise, so they stay below everything else. */
+const areaOffset = (area: SiteArea, index: number): number => index * (area.kind === 'road' ? 0.005 : 0.05);
 
 export interface PondMaterials {
   readonly water: THREE.Material;
@@ -83,7 +93,7 @@ export interface PondMaterials {
 }
 
 /** Water and shore of a pond or pool. The water carries the area's name, so clicking it selects the area. */
-function pondMeshes(area: SiteArea, index: number, materials: PondMaterials, ground: SceneGround | null): THREE.Mesh[] {
+function pondMeshes(area: SiteArea, index: number, materials: PondMaterials, ground: DrawnGround | null): THREE.Mesh[] {
   const offset = index * 0.05;
   const lift = ground ? GROUND_OFFSET + SLOPE_LIFT - 0.5 : FLAT_LEVEL + 0.4;
   const { water, shore } = buildPond(area.polygon, ground ? (p) => ground.heightAt(p) : () => 0, lift + offset);
@@ -112,22 +122,23 @@ const STONE_HEIGHT = 6;
 
 /**
  * Plot boundaries on the ground (format 6): the own plot as a bright band with boundary stones at the corners,
- * neighbours as thin lines. All bands of one kind are merged into one mesh (few draw calls).
+ * neighbours as thin lines, `covered` cm higher than on bare ground. All bands of one kind are merged into one mesh
+ * (few draw calls).
  */
-export function buildPlotBoundaries(parcels: readonly Parcel[], materials: PlotMaterials, ground: SceneGround | null = null): THREE.Group {
+export function buildPlotBoundaries(parcels: readonly Parcel[], materials: PlotMaterials, ground: DrawnGround | null = null, covered = 0): THREE.Group {
   const group = new THREE.Group();
   group.name = 'plot';
   const own = parcels.filter((parcel) => parcel.main && parcel.polygon.length >= 3);
   const neighbours = parcels.filter((parcel) => !parcel.main && parcel.polygon.length >= 3);
   const onGround = (geometry: THREE.BufferGeometry | null, level: number) => {
     if (!geometry || !ground) return geometry;
-    const draped = drapeGeometry(geometry, ground.heightAt, GROUND_OFFSET + SLOPE_LIFT + (level - FLAT_LEVEL), 100);
+    const draped = drapeGeometry(geometry, ground.grid, GROUND_OFFSET + SLOPE_LIFT + (level - FLAT_LEVEL));
     geometry.dispose();
     return draped;
   };
-  const ownBands = onGround(bandGeometry(own.map((parcel) => parcel.polygon), PLOT_BAND, FLAT_LEVEL + 0.6), FLAT_LEVEL + 0.6);
+  const ownBands = onGround(bandGeometry(own.map((parcel) => parcel.polygon), PLOT_BAND, FLAT_LEVEL + 0.6 + covered), FLAT_LEVEL + 0.6 + covered);
   if (ownBands) group.add(named(new THREE.Mesh(ownBands, materials.boundary), 'plot-boundary'));
-  const neighbourBands = onGround(bandGeometry(neighbours.map((parcel) => parcel.polygon), NEIGHBOUR_BAND, FLAT_LEVEL + 0.4), FLAT_LEVEL + 0.4);
+  const neighbourBands = onGround(bandGeometry(neighbours.map((parcel) => parcel.polygon), NEIGHBOUR_BAND, FLAT_LEVEL + 0.4 + covered), FLAT_LEVEL + 0.4 + covered);
   if (neighbourBands) group.add(named(new THREE.Mesh(neighbourBands, materials.neighbour), 'plot-neighbours'));
   const corners = own.flatMap((parcel) => parcel.polygon);
   if (corners.length > 0) {
@@ -198,7 +209,7 @@ const FLAT_ROOF = 0.98;
  * A neighbouring house with its real roof (format 21): the roof faces and a wall under each of their outer edges.
  * On a slope it stands on the lowest ground under it.
  */
-function roofedHouse(area: SiteArea, roof: NeighbourRoof, surfaces: SurfaceMaterials, ground: SceneGround | null): THREE.Mesh {
+function roofedHouse(area: SiteArea, roof: NeighbourRoof, surfaces: SurfaceMaterials, ground: DrawnGround | null): THREE.Mesh {
   const [TILES, COVER, WALL] = [0, 1, 2];
   const base = houseBase(area, ground);
   const bottom = ground ? base - 10 : base;
@@ -231,7 +242,7 @@ function roofedHouse(area: SiteArea, roof: NeighbourRoof, surfaces: SurfaceMater
 }
 
 /** Height (cm) of the ground a neighbouring house with a real roof stands on. */
-const houseBase = (area: SiteArea, ground: SceneGround | null): number =>
+const houseBase = (area: SiteArea, ground: DrawnGround | null): number =>
   ground ? groundRange(area.polygon, ground.heightAt).min + GROUND_OFFSET : 0;
 
 /** Height of the top of an area above the ground (cm): decks, curbs and house blocks stand up. */
@@ -245,7 +256,7 @@ export function areaTop(area: SiteArea): number {
 function areaMesh(area: SiteArea, index: number, material: THREE.Material | THREE.Material[]): THREE.Mesh | null {
   if (area.polygon.length < 3) return null;
   const shape = polygonShape(area.polygon);
-  const offset = index * 0.05; // cm
+  const offset = areaOffset(area, index);
   let geometry: THREE.BufferGeometry;
   if (area.kind === 'terrace' || area.kind === 'sidewalk' || area.kind === 'neighbour') {
     geometry = new THREE.ExtrudeGeometry(shape, { depth: (areaTop(area) - FLAT_LEVEL) * CM, bevelEnabled: false });
@@ -257,7 +268,7 @@ function areaMesh(area: SiteArea, index: number, material: THREE.Material | THRE
     geometry = new THREE.ShapeGeometry(shape);
     geometry.rotateX(-Math.PI / 2);
     // Streets lie just below the other flat areas (paths and drives reach onto them)
-    geometry.translate(0, (FLAT_LEVEL - 0.4 + offset * 0.1) * CM, 0);
+    geometry.translate(0, (FLAT_LEVEL - 0.4 + offset) * CM, 0);
   } else {
     geometry = new THREE.ShapeGeometry(shape);
     geometry.rotateX(-Math.PI / 2);
@@ -279,10 +290,10 @@ const SLOPE_LIFT = 4;
  * high with a curb along its edges; a neighbouring house stands on the lowest ground under it and is as high as
  * given above the ground in its middle.
  */
-function areaOnSlope(area: SiteArea, index: number, material: THREE.Material | THREE.Material[], ground: SceneGround): THREE.Mesh | null {
+function areaOnSlope(area: SiteArea, index: number, material: THREE.Material | THREE.Material[], ground: DrawnGround): THREE.Mesh | null {
   if (area.polygon.length < 3) return null;
   const shape = polygonShape(area.polygon);
-  const offset = index * 0.05;
+  const offset = areaOffset(area, index);
   let geometry: THREE.BufferGeometry;
   if (area.kind === 'terrace' || area.kind === 'neighbour') {
     const range = groundRange(area.polygon, ground.heightAt);
@@ -297,7 +308,7 @@ function areaOnSlope(area: SiteArea, index: number, material: THREE.Material | T
     flat.rotateX(-Math.PI / 2);
     const lift = area.kind === 'road' ? SLOPE_LIFT - 1 : SLOPE_LIFT;
     const curb = area.kind === 'sidewalk' ? SIDEWALK_HEIGHT - FLAT_LEVEL : 0;
-    geometry = drapeGeometry(flat, ground.heightAt, GROUND_OFFSET + lift + curb + offset, 100);
+    geometry = drapeGeometry(flat, ground.grid, GROUND_OFFSET + lift + curb + offset);
     flat.dispose();
     if (area.kind === 'sidewalk') geometry = withCurb(geometry, area.polygon, ground, GROUND_OFFSET + lift + offset, curb);
   }
@@ -308,22 +319,29 @@ function areaOnSlope(area: SiteArea, index: number, material: THREE.Material | T
   return mesh;
 }
 
+/** The curb reaches this far down (cm) from the top of the street: into the ground, so no gap stays open below it. */
+const CURB_DEPTH = SLOPE_LIFT + 2;
+
 /** Adds the curb (vertical sides along the outline, from the ground up by `height` cm) to a sidewalk. */
-function withCurb(top: THREE.BufferGeometry, polygon: readonly Vec2[], ground: SceneGround, level: number, height: number): THREE.BufferGeometry {
-  const positions = Array.from(top.getAttribute('position').array as Float32Array);
-  const uvs = Array.from((top.getAttribute('uv')?.array as Float32Array | undefined) ?? []);
+function withCurb(top: THREE.BufferGeometry, polygon: readonly Vec2[], ground: DrawnGround, level: number, height: number): THREE.BufferGeometry {
+  const flat = top.toNonIndexed();
+  const positions = Array.from(flat.getAttribute('position').array as Float32Array);
+  const uvs = Array.from((flat.getAttribute('uv')?.array as Float32Array | undefined) ?? []);
+  const smooth = flat.getAttribute('normal').array;
+  flat.dispose();
   polygon.forEach((a, i) => {
     const b = polygon[(i + 1) % polygon.length]!;
-    const length = Math.hypot(b.x - a.x, b.y - a.y);
-    const n = Math.max(1, Math.ceil(length / 100));
-    for (let k = 0; k < n; k++) {
-      const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
-      const q = { x: a.x + ((b.x - a.x) * (k + 1)) / n, y: a.y + ((b.y - a.y) * (k + 1)) / n };
+    let along = 0;
+    const points = alongGround(a, b, ground.grid);
+    for (let k = 1; k < points.length; k++) {
+      const [p, q] = [points[k - 1]!, points[k]!];
+      const start = along;
+      along += Math.hypot(q.x - p.x, q.y - p.y);
       const hp = ground.heightAt(p) + level;
       const hq = ground.heightAt(q) + level;
       const quad = [
-        [p.x, hp - 2, p.y],
-        [q.x, hq - 2, q.y],
+        [p.x, hp - CURB_DEPTH, p.y],
+        [q.x, hq - CURB_DEPTH, q.y],
         [q.x, hq + height, q.y],
         [p.x, hp + height, p.y],
       ] as const;
@@ -331,7 +349,7 @@ function withCurb(top: THREE.BufferGeometry, polygon: readonly Vec2[], ground: S
         for (const index of order) {
           const [x, y, z] = quad[index]!;
           positions.push(x * CM, y * CM, z * CM);
-          uvs.push(((k + (index === 1 || index === 2 ? 1 : 0)) * length * CM) / n, y * CM);
+          uvs.push((index === 1 || index === 2 ? along : start) * CM, y * CM);
         }
       }
     }
@@ -341,6 +359,8 @@ function withCurb(top: THREE.BufferGeometry, polygon: readonly Vec2[], ground: S
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.computeVertexNormals();
+  // The slab keeps the smooth light of the ground under it; only the curb has hard edges
+  geometry.getAttribute('normal').array.set(smooth);
   return geometry;
 }
 
@@ -364,7 +384,7 @@ function planarUVs(geometry: THREE.BufferGeometry): void {
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
-function outline(area: SiteArea, material: THREE.Material, ground: SceneGround | null): THREE.Line {
+function outline(area: SiteArea, material: THREE.Material, ground: DrawnGround | null): THREE.Line {
   if (area.kind === 'neighbour' && area.roof) {
     const base = houseBase(area, ground) + 2;
     const edges = area.roof.flatMap((face) => face.flatMap((p, i) => [p, face[(i + 1) % face.length]!]));
@@ -376,21 +396,12 @@ function outline(area: SiteArea, material: THREE.Material, ground: SceneGround |
   const ring = [...area.polygon, area.polygon[0]!];
   let points: THREE.Vector3[];
   if (ground) {
-    // Along the slope: a point every meter
+    // Along the slope: a point at every edge of the ground's triangles
     const { max } = groundRange(area.polygon, ground.heightAt);
     const flat = area.kind === 'terrace' || area.kind === 'neighbour';
-    points = [];
-    for (let i = 0; i + 1 < ring.length; i++) {
-      const a = ring[i]!;
-      const b = ring[i + 1]!;
-      const length = Math.hypot(b.x - a.x, b.y - a.y);
-    const n = Math.max(1, Math.ceil(length / 100));
-      for (let k = 0; k <= n; k++) {
-        const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
-        const base = flat ? max : ground.heightAt(p);
-        points.push(new THREE.Vector3(p.x * CM, (base + height + SLOPE_LIFT) * CM, p.y * CM));
-      }
-    }
+    points = ring.slice(1).flatMap((b, i) =>
+      alongGround(ring[i]!, b, ground.grid).map((p) => new THREE.Vector3(p.x * CM, ((flat ? max : ground.heightAt(p)) + height + SLOPE_LIFT) * CM, p.y * CM)),
+    );
   } else points = ring.map((p) => new THREE.Vector3(p.x * CM, height * CM, p.y * CM));
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material);
   line.name = `site-outline:${area.id}`;

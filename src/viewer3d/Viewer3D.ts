@@ -71,7 +71,7 @@ import { buildSite } from './siteBuilder';
 import { AerialGround } from './aerialGround';
 import { buildingProject } from '../model/building';
 import { eaveHeight } from '../model/roofShape';
-import { GROUND_EXTENT, GROUND_OFFSET, type SceneGround, groundGeometry, groundTiles, plinthGeometry, pondKey, projectOnGround, sceneGround } from './terrainScene';
+import { GROUND_EXTENT, GROUND_OFFSET, type GroundLattice, type SceneGround, groundGeometry, groundLattice, groundTiles, onDrawnGround, plinthGeometry, pondKey, projectOnGround, sceneGround } from './terrainScene';
 import { boxCorners, northRotation } from '../model/parcels';
 import { sunInPlan } from '../model/sun';
 import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
@@ -279,6 +279,8 @@ export class Viewer3D {
   private readonly flatGround: THREE.BufferGeometry;
   /** What the current ground mesh was built from (terrain, house footprint). */
   private groundKey = '';
+  /** The drawn triangles of the terrain; null on flat ground. */
+  private groundGrid: GroundLattice | null = null;
   /** Aerial photo of the real plot on the ground (online projects, switch "Luftbild"). */
   private readonly aerialGround = new AerialGround();
   private readonly textures: TextureCache;
@@ -1601,7 +1603,7 @@ export class Viewer3D {
     const geo = project.site.geo;
     const corners = aerial && geo && project.mode === 'online' ? boxCorners(geo, aerial.box) : null;
     this.cover.setAerial(corners);
-    this.aerialGround.update(aerial, corners, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), undefined, sceneGround(project));
+    this.aerialGround.update(aerial, corners, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), undefined, this.groundGrid);
     this.shadowsDirty = true;
     this.requestRender();
   }
@@ -1778,7 +1780,7 @@ export class Viewer3D {
 
   private updateHorizon(): void {
     const { landscape } = this.services.editor.get();
-    this.horizon.update(this.scene, this.planBounds(true), this.presentation && landscape, this.lighting.current.daylight, this.lighting.hazeColor);
+    this.horizon.update(this.scene, this.planBounds(true), this.presentation && landscape, this.lighting.current.daylight, this.lighting.hazeColor, this.groundGrid);
   }
 
   /** Area of the house in the plan: walls of all floors (the garden is only included for the sun's shadows). */
@@ -2002,7 +2004,7 @@ export class Viewer3D {
           stone: this.materials.boundaryStone,
           neighbour: this.materials.neighbourBoundary,
         },
-        ground,
+        ground && this.groundGrid && onDrawnGround(ground, this.groundGrid),
       ),
     );
     content.add(siteGroup);
@@ -2084,6 +2086,7 @@ export class Viewer3D {
     this.groundKey = key;
     if (this.ground.geometry !== this.flatGround) this.ground.geometry.dispose();
     this.clearGroundTiles();
+    this.groundGrid = null;
     if (!ground) {
       this.ground.geometry = this.flatGround;
       this.ground.rotation.x = -Math.PI / 2;
@@ -2098,12 +2101,13 @@ export class Viewer3D {
       ];
       const bounds = boundsOf(points) ?? { minX: -500, minY: -500, maxX: 500, maxY: 500 };
       const margin = 1000;
-      this.ground.geometry = groundGeometry(ground, {
+      this.groundGrid = groundLattice(ground, {
         minX: bounds.minX - margin,
         minY: bounds.minY - margin,
         maxX: bounds.maxX + margin,
         maxY: bounds.maxY + margin,
       });
+      this.ground.geometry = groundGeometry(this.groundGrid);
       this.ground.rotation.x = 0;
       this.ground.position.y = 0;
       if (this.lowMemoryDevice) {

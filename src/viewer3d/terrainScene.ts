@@ -31,6 +31,20 @@ export interface SceneGround {
   readonly footprints: readonly Footprint[];
 }
 
+/** The ground as it is drawn: flat triangles between grid lines, a little off the exact terrain in between. */
+export interface GroundGrid {
+  /** Grid lines (cm), ascending. */
+  readonly xs: readonly number[];
+  readonly ys: readonly number[];
+  /** Height (cm above ±0) of the drawn ground at a plan point; beyond the grid that of its edge. */
+  heightAt(point: Vec2): number;
+}
+
+/** The ground together with its drawn triangles (see onDrawnGround). */
+export interface DrawnGround extends SceneGround {
+  readonly grid: GroundGrid;
+}
+
 export interface Footprint {
   readonly floor: Floor;
   readonly polygons: readonly (readonly Vec2[])[];
@@ -267,11 +281,13 @@ export function groundTiles(geometry: THREE.BufferGeometry): THREE.BufferGeometr
   });
 }
 
-/**
- * The ground as one mesh of triangles following the terrain (meters). Texture coordinates in meters like the
- * flat ground plane, so lawns and the ground share the grass texture.
- */
-export function groundGeometry(ground: SceneGround, region: GroundRegion): THREE.BufferGeometry {
+/** Grid lines of the ground and its height at every crossing (cm). */
+export interface GroundLattice extends GroundGrid {
+  readonly heights: Float32Array;
+}
+
+/** Lays the grid over the ground: fine near the house, coarser over the region, ever wider beyond. */
+export function groundLattice(ground: SceneGround, region: GroundRegion): GroundLattice {
   const footprint = ground.footprints.reduce(
     (box, f) => ({ minX: Math.min(box.minX, f.minX), minY: Math.min(box.minY, f.minY), maxX: Math.max(box.maxX, f.maxX), maxY: Math.max(box.maxY, f.maxY) }),
     { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
@@ -286,6 +302,46 @@ export function groundGeometry(ground: SceneGround, region: GroundRegion): THREE
   const edge = (GROUND_EXTENT / 2) * 100;
   const xs = gridLines(region.minX, region.maxX, hasHouse ? footprint.minX - margin : 0, hasHouse ? footprint.maxX + margin : -1, near, fine, edge);
   const ys = gridLines(region.minY, region.maxY, hasHouse ? footprint.minY - margin : 0, hasHouse ? footprint.maxY + margin : -1, near, fine, edge);
+  const heights = new Float32Array(xs.length * ys.length);
+  ys.forEach((y, j) => xs.forEach((x, i) => (heights[j * xs.length + i] = ground.heightAt({ x, y }))));
+  const at = (i: number, j: number) => heights[j * xs.length + i]!;
+  const heightAt = ({ x, y }: Vec2) => {
+    const i = cellOf(xs, x);
+    const j = cellOf(ys, y);
+    const u = Math.min(1, Math.max(0, (x - xs[i]!) / (xs[i + 1]! - xs[i]!)));
+    const v = Math.min(1, Math.max(0, (y - ys[j]!) / (ys[j + 1]! - ys[j]!)));
+    // The two triangles of a cell, split like in groundGeometry
+    return u + v <= 1
+      ? at(i, j) + u * (at(i + 1, j) - at(i, j)) + v * (at(i, j + 1) - at(i, j))
+      : at(i + 1, j + 1) + (1 - u) * (at(i, j + 1) - at(i + 1, j + 1)) + (1 - v) * (at(i + 1, j) - at(i + 1, j + 1));
+  };
+  return { xs, ys, heights, heightAt };
+}
+
+/** Index of the last line at or before `value` that still has a cell behind it. */
+function cellOf(lines: readonly number[], value: number): number {
+  let low = 0;
+  let high = lines.length - 2;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (lines[middle]! <= value) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+/**
+ * The ground for everything that lies on it: heights of the drawn triangles instead of the exact terrain. Between
+ * the grid lines the two differ by more than the few centimeters a street lies above the lawn, so a street laid
+ * onto the exact terrain would let the grass come through.
+ */
+export const onDrawnGround = (ground: SceneGround, grid: GroundGrid): DrawnGround => ({ ...ground, heightAt: grid.heightAt, grid });
+
+/**
+ * The ground as one mesh of triangles following the terrain (meters). Texture coordinates in meters like the
+ * flat ground plane, so lawns and the ground share the grass texture.
+ */
+export function groundGeometry({ xs, ys, heights }: GroundLattice): THREE.BufferGeometry {
   const columns = xs.length;
   const rows = ys.length;
   const positions = new Float32Array(columns * rows * 3);
@@ -295,9 +351,8 @@ export function groundGeometry(ground: SceneGround, region: GroundRegion): THREE
     for (let i = 0; i < columns; i++) {
       const x = xs[i]!;
       const y = ys[j]!;
-      const height = ground.heightAt({ x, y }) + GROUND_OFFSET;
       positions[k * 3] = x * CM;
-      positions[k * 3 + 1] = height * CM;
+      positions[k * 3 + 1] = (heights[k]! + GROUND_OFFSET) * CM;
       positions[k * 3 + 2] = y * CM;
       uvs[k * 2] = x * CM + GROUND_EXTENT / 2;
       uvs[k * 2 + 1] = -y * CM + GROUND_EXTENT / 2;
@@ -326,54 +381,121 @@ export function groundGeometry(ground: SceneGround, region: GroundRegion): THREE
 
 // ------------------------------------------------------------ laying flat things onto the ground
 
+/** A corner on the way onto the ground: plan position (cm) and texture coordinates. */
+type Corner = readonly [x: number, y: number, u: number, v: number];
+
+/** The part of a convex polygon where `side` is not negative. `snap` puts the new corners exactly onto a line. */
+function clip(polygon: readonly Corner[], side: (corner: Corner) => number, snap?: { readonly axis: 0 | 1; readonly at: number }): Corner[] {
+  const kept: Corner[] = [];
+  polygon.forEach((a, i) => {
+    const b = polygon[(i + 1) % polygon.length]!;
+    const da = side(a);
+    const db = side(b);
+    if (da >= 0) kept.push(a);
+    if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+      const t = da / (da - db);
+      const cut = a.map((value, k) => value + t * (b[k]! - value)) as [number, number, number, number];
+      if (snap) cut[snap.axis] = snap.at;
+      kept.push(cut);
+    }
+  });
+  return kept.length >= 3 ? kept : [];
+}
+
+/** Cuts a convex polygon at all grid lines along one axis; calls `each` with every strip and its cell. */
+function strips(polygon: readonly Corner[], axis: 0 | 1, lines: readonly number[], each: (strip: Corner[], cell: number) => void): void {
+  const from = Math.min(...polygon.map((corner) => corner[axis]));
+  const to = Math.max(...polygon.map((corner) => corner[axis]));
+  let rest = [...polygon];
+  for (let cell = cellOf(lines, from); rest.length >= 3; cell++) {
+    const line = cell + 1 < lines.length - 1 ? lines[cell + 1]! : Infinity;
+    if (to <= line) {
+      each(rest, cell);
+      return;
+    }
+    const strip = clip(rest, (corner) => line - corner[axis], { axis, at: line });
+    if (strip.length >= 3) each(strip, cell);
+    rest = clip(rest, (corner) => corner[axis] - line, { axis, at: line });
+  }
+}
+
 /**
- * Lays a flat geometry (meters, any height) onto the ground: its triangles are split into pieces of at most
- * `step` cm and every corner goes to the ground's height plus `lift` (cm). Texture coordinates are
- * interpolated. Returns a new, non-indexed geometry.
+ * Lays a flat geometry (meters, any height) onto the drawn ground, `lift` cm above it. Its triangles are cut along
+ * the edges of the ground's triangles, so both run exactly parallel: nothing of the ground comes through, however
+ * uneven it is. Texture coordinates are interpolated.
  */
-export function drapeGeometry(geometry: THREE.BufferGeometry, heightAt: (point: Vec2) => number, lift: number, step = 100): THREE.BufferGeometry {
-  const source = geometry.index ? geometry.toNonIndexed() : geometry;
-  const position = source.getAttribute('position');
-  const uv = source.getAttribute('uv') as THREE.BufferAttribute | undefined;
+export function drapeGeometry(geometry: THREE.BufferGeometry, grid: GroundGrid, lift: number): THREE.BufferGeometry {
+  const { xs, ys } = grid;
+  const source = geometry.getAttribute('position');
+  const uv = geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  const corners = geometry.getIndex();
   const positions: number[] = [];
   const uvs: number[] = [];
-  const corner = (i: number) => ({ x: position.getX(i), z: position.getZ(i), u: uv ? uv.getX(i) : 0, v: uv ? uv.getY(i) : 0 });
-  const push = (p: { x: number; z: number; u: number; v: number }) => {
-    positions.push(p.x, (heightAt({ x: p.x / CM, y: p.z / CM }) + lift) * CM, p.z);
-    uvs.push(p.u, p.v);
-  };
-  const mix = (a: ReturnType<typeof corner>, b: ReturnType<typeof corner>, c: ReturnType<typeof corner>, s: number, t: number) => {
-    const r = 1 - s - t;
-    return { x: a.x * r + b.x * s + c.x * t, z: a.z * r + b.z * s + c.z * t, u: a.u * r + b.u * s + c.u * t, v: a.v * r + b.v * s + c.v * t };
-  };
-  for (let i = 0; i + 2 < position.count; i += 3) {
-    const a = corner(i);
-    const b = corner(i + 1);
-    const c = corner(i + 2);
-    const longest = Math.max(Math.hypot(a.x - b.x, a.z - b.z), Math.hypot(b.x - c.x, b.z - c.z), Math.hypot(c.x - a.x, c.z - a.z)) / CM;
-    const n = Math.max(1, Math.min(64, Math.ceil(longest / step)));
-    for (let row = 0; row < n; row++) {
-      for (let col = 0; col < n - row; col++) {
-        const s0 = col / n;
-        const t0 = row / n;
-        const d = 1 / n;
-        push(mix(a, b, c, s0, t0));
-        push(mix(a, b, c, s0 + d, t0));
-        push(mix(a, b, c, s0, t0 + d));
-        if (col < n - row - 1) {
-          push(mix(a, b, c, s0 + d, t0));
-          push(mix(a, b, c, s0 + d, t0 + d));
-          push(mix(a, b, c, s0, t0 + d));
-        }
-      }
+  const index: number[] = [];
+  const known = new Map<string, number>();
+  // Neighbouring pieces share their corners (to a hundredth of a millimeter), so no gaps open between them
+  const vertex = ([x, y, u, v]: Corner): number => {
+    const key = `${Math.round(x * 1000)},${Math.round(y * 1000)}`;
+    let number = known.get(key);
+    if (number === undefined) {
+      number = positions.length / 3;
+      known.set(key, number);
+      positions.push(x * CM, (grid.heightAt({ x, y }) + lift) * CM, y * CM);
+      uvs.push(u, v);
     }
+    return number;
+  };
+  const add = (piece: readonly Corner[]) => {
+    const ring = piece.map(vertex);
+    for (let i = 1; i + 1 < ring.length; i++) {
+      const [a, b, c] = [ring[0]!, ring[i]!, ring[i + 1]!];
+      if (a !== b && b !== c && c !== a) index.push(a, b, c);
+    }
+  };
+  const count = corners?.count ?? source.count;
+  for (let i = 0; i + 2 < count; i += 3) {
+    const triangle = [i, i + 1, i + 2].map((k): Corner => {
+      const at = corners ? corners.getX(k) : k;
+      return [source.getX(at) / CM, source.getZ(at) / CM, uv ? uv.getX(at) : 0, uv ? uv.getY(at) : 0];
+    });
+    strips(triangle, 0, xs, (column, i) =>
+      strips(column, 1, ys, (cell, j) => {
+        const [x, y] = [xs[i]!, ys[j]!];
+        const [width, depth] = [xs[i + 1]! - x, ys[j + 1]! - y];
+        const beyond = (corner: Corner) => (corner[0] - x) / width + (corner[1] - y) / depth - 1;
+        add(clip(cell, (corner) => -beyond(corner)));
+        add(clip(cell, beyond));
+      }),
+    );
   }
-  if (source !== geometry) source.dispose();
   const draped = new THREE.BufferGeometry();
   draped.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   if (uv) draped.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  draped.setIndex(index);
   draped.computeVertexNormals();
   return draped;
+}
+
+/** The points at which a line in the plan crosses an edge of the drawn ground's triangles, with both ends. */
+export function alongGround(a: Vec2, b: Vec2, { xs, ys }: GroundGrid): Vec2[] {
+  const at = (t: number): Vec2 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const crossings = (lines: readonly number[], from: number, to: number) => {
+    const [low, high] = [Math.min(from, to), Math.max(from, to)];
+    return lines.filter((line) => line > low && line < high).map((line) => (line - from) / (to - from));
+  };
+  const cells = [0, ...[...crossings(xs, a.x, b.x), ...crossings(ys, a.y, b.y)].sort((p, q) => p - q), 1];
+  const points = [a];
+  for (let k = 1; k < cells.length; k++) {
+    const [from, to] = [cells[k - 1]!, cells[k]!];
+    const middle = at((from + to) / 2);
+    const [i, j] = [cellOf(xs, middle.x), cellOf(ys, middle.y)];
+    // The diagonal of the cell between two grid lines
+    const beyond = (p: Vec2) => (p.x - xs[i]!) / (xs[i + 1]! - xs[i]!) + (p.y - ys[j]!) / (ys[j + 1]! - ys[j]!) - 1;
+    const [before, after] = [beyond(at(from)), beyond(at(to))];
+    if (before * after < 0) points.push(at(from + ((to - from) * before) / (before - after)));
+    points.push(at(to));
+  }
+  return points;
 }
 
 /** Lowest and highest ground along a polygon's outline and at its middle (cm). */

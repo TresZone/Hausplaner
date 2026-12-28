@@ -92,6 +92,14 @@ void main() {
   gl_FragColor = vec4(normalize(n) * .5 + .5, 1.);
 }`;
 
+/** Reach of the ambient occlusion around a point (m). */
+const OCCLUSION_RADIUS = 0.45;
+/** Reach on the screen (pixels) from which on it counts fully, and below which it is only noise. */
+const OCCLUSION_CLEAR = 8;
+const OCCLUSION_NOISE = 3;
+/** Below this reach (pixels) single dark dots are removed; grass blades close by keep their shade. */
+const OCCLUSION_DOTS = 30;
+
 /**
  * Darkens the finished picture by the ambient occlusion. The occlusion may be computed in a much lower
  * resolution: of its four pixels around a point only those on the same surface count, so the edges of
@@ -110,11 +118,16 @@ vec3 eyePosition(vec2 uv, float depth) {
   return p.xyz / p.w;
 }
 float light(ivec2 p) { return texelFetch(occlusion, clamp(p, ivec2(0), textureSize(occlusion, 0) - 1), 0).r; }
-// A single bright pixel between two darker ones is an outline the occlusion could not judge, not light
-float steadyLight(ivec2 p) {
+// A single bright pixel between two darker ones is an outline the occlusion could not judge, not light. Some
+// meters away, a dark dot between brighter pixels is no corner either: on uneven ground seen at a flat angle, the
+// direction of the surface cannot be read from the depth everywhere, which left black dots in the lawn.
+float steadyLight(ivec2 p, float away) {
   float across = max(light(p - ivec2(1, 0)), light(p + ivec2(1, 0)));
   float upright = max(light(p - ivec2(0, 1)), light(p + ivec2(0, 1)));
-  return min(light(p), min(across, upright));
+  float here = min(light(p), min(across, upright));
+  float beside = min(light(p - ivec2(2, 0)), light(p + ivec2(2, 0)));
+  float above = min(light(p - ivec2(0, 2)), light(p + ivec2(0, 2)));
+  return mix(here, max(here, max(beside, above)), away);
 }
 void main() {
   vec4 color = textureLod(picture, uv0, 0.);
@@ -126,6 +139,8 @@ void main() {
     vec2 at = uv0 * vec2(size) - .5;
     ivec2 corner = ivec2(floor(at));
     vec2 part = at - floor(at);
+    float reach = ${OCCLUSION_RADIUS} * float(textureSize(depthMap, 0).y) / (2. * unproject[1][1] * -centre.z);
+    float away = 1. - smoothstep(${OCCLUSION_DOTS.toFixed(1)}, ${(2 * OCCLUSION_DOTS).toFixed(1)}, reach);
     float sum = 0., total = 0.;
     for (int i = 0; i < 4; i++) {
       ivec2 step = ivec2(i & 1, i >> 1);
@@ -135,10 +150,12 @@ void main() {
       float gap = dot(n, eyePosition(uv, textureLod(depthMap, uv, 0.).r) - centre) / tolerance;
       vec2 share = mix(1. - part, part, vec2(step));
       float weight = share.x * share.y / (1. + gap * gap) + 1e-6;
-      sum += weight * steadyLight(p);
+      sum += weight * steadyLight(p, away);
       total += weight;
     }
-    color.rgb *= mix(1., sum / total, strength);
+    // Far away the corners are finer than the pixels
+    float clear = smoothstep(${OCCLUSION_NOISE.toFixed(1)}, ${OCCLUSION_CLEAR.toFixed(1)}, reach);
+    color.rgb *= mix(1., sum / total, strength * clear);
   }
   gl_FragColor = color;
 }`;
@@ -246,7 +263,7 @@ export class PostProcessing {
     this.picture = new SolidFirstRenderPass(scene, camera);
     this.composer.addPass(this.picture);
     this.ambientOcclusion = new DepthAmbientOcclusionPass(scene, camera, depth);
-    this.ambientOcclusion.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.5, thickness: 1.2, scale: 1.1, samples: 16 });
+    this.ambientOcclusion.updateGtaoMaterial({ radius: OCCLUSION_RADIUS, distanceExponent: 1.5, thickness: 1.2, scale: 1.1, samples: 16 });
     this.ambientOcclusion.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
     this.ambientOcclusion.blendIntensity = 0.85;
     this.composer.addPass(this.ambientOcclusion);

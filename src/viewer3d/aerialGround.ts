@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GROUND_OFFSET, type SceneGround, drapeGeometry } from './terrainScene';
+import { GROUND_OFFSET, type GroundGrid, drapeGeometry } from './terrainScene';
 import type { Vec2 } from '../model/types';
 import { CM } from './meshBuilder';
 
@@ -103,7 +103,7 @@ export class AerialGround {
     corners: AerialCorners | null,
     anisotropy: number,
     makeTexture: (image: CanvasImageSource, width: number, height: number) => THREE.Texture = browserTexture,
-    ground: SceneGround | null = null,
+    ground: GroundGrid | null = null,
   ): void {
     if (!photo || !corners) {
       this.mesh.visible = false;
@@ -125,7 +125,7 @@ export class AerialGround {
     const flat = aerialGeometry(corners);
     if (ground) {
       // On a slope (format 12) the photo lies on the ground, just above it
-      this.mesh.geometry = drapeGeometry(flat, ground.heightAt, GROUND_OFFSET + 2, 100);
+      this.mesh.geometry = drapeGeometry(flat, ground, GROUND_OFFSET + 2);
       flat.dispose();
     } else this.mesh.geometry = flat;
     this.mesh.visible = true;
