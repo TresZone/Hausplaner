@@ -185,7 +185,7 @@ function spiral(diameter: number): CatalogItem {
 const OPEN_TREAD = 5;
 const STRINGER_THICKNESS = 1.5;
 const STRINGER_DEPTH = 26;
-const STEEL_COLOR = '#2f3236';
+export const STEEL_COLOR = '#2f3236';
 
 /** Steel plate under the side of a tread (not walkable: a prism, see walk/physics.ts). */
 const stringerPlate = (x: number, y: number, w: number, d: number, bottom: number, top: number): Part => ({
@@ -206,7 +206,7 @@ const stringerPlate = (x: number, y: number, w: number, d: number, bottom: numbe
 const STORAGE_DOOR_WIDTH = 70;
 const STORAGE_DOOR_MAX_HEIGHT = 190;
 const STORAGE_DOOR_MIN_HEIGHT = 100;
-const STORAGE_DOOR_COLOR = '#ebe8e1';
+export const STORAGE_DOOR_COLOR = '#ebe8e1';
 
 /**
  * Door of the storage cupboard in the side of the first flight (the right side, the left one when the

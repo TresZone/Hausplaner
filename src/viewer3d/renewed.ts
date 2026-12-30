@@ -6,6 +6,7 @@ import { gardenGear } from './gardenGear';
 import { gardenHouse } from './gardenHouses';
 import { household } from './household';
 import { service } from './services';
+import { staircase } from './staircases';
 import { vehicle } from './vehicles';
 
 /**
@@ -13,6 +14,9 @@ import { vehicle } from './vehicles';
  * they draw the plan symbol, the planning view and the collisions.
  */
 export function renewed(id: string, parts: readonly Part[], fine: boolean, mirrored: boolean): ModelPart[] | undefined {
+  // Built from the steps of the item itself, which are mirrored already
+  const stair = staircase(id, parts, fine);
+  if (stair) return stair;
   const model = vehicle(id, fine) ?? service(id, parts, fine) ?? greenery(id, parts, fine)
     ?? gardenGear(id, parts, fine) ?? gardenHouse(id, parts, fine)
     ?? household(id, parts, fine);
