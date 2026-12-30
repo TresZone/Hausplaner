@@ -85,7 +85,7 @@ export const UTILITY_ITEMS: CatalogItem[] = [
     cyl(0, 0, 0, 14, 14, 1.2, C.white),
     cyl(0, 0, 1.2, 8, 8, 2.3, C.white),
     cyl(0, 0, 3.5, 20, 20, 1.5, C.white),
-  ], { elevation: 245, keywords: ['Lüftung', 'KWL', 'Tellerventil', 'Zuluft', 'Abluft'] }),
+  ], { elevation: 245, mount: 'ceiling', keywords: ['Lüftung', 'KWL', 'Tellerventil', 'Zuluft', 'Abluft'] }),
   item('ventilation-wall', 'Lüfter, dezentral (Wand)', 'utility', [30, 8, 30], [
     rbox(0, -1, 0, 30, 6, 30, C.white, 3),
     ...[0, 1, 2, 3, 4].map((i) => box(0, 2.1, 8 + i * 3.5, 20, 0.2, 1, C.grey)),

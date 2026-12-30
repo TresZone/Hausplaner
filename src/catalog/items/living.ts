@@ -1,4 +1,4 @@
-import { C, box, cabinet, cyl, fireLight, fittedItem, item, lathe, legs, rbox, seat, shift, taperedLegs, woodFire } from '../parts';
+import { C, box, cabinet, cyl, disc, fireLight, fittedItem, item, lathe, legs, rbox, seat, shift, taperedLegs, woodFire } from '../parts';
 import type { CatalogItem, Finish, FitSize, Part, Seat } from '../types';
 
 /** Living and dining: sofas with real cushions, tables, storage, TV, fireplace, piano. */
@@ -47,6 +47,77 @@ export function sofaSeats(w: number, d: number, seats: number): Seat[] {
   const innerW = w - 36;
   const seatW = innerW / seats;
   return Array.from({ length: seats }, (_, i) => seat(-innerW / 2 + seatW * (i + 0.5), Math.min(d / 2 - 28, 12), 47));
+}
+
+/** Where the glass of a built-in fireplace begins and how high it is (cm). */
+const HEARTH = { z: 42, h: 48 };
+const BREAST = { color: '#ece8e0', extra: { finish: 'paint', zone: 'body', sharp: true } } as const;
+const FIREBRICK = { finish: 'stone', zone: 'fixed' } as const;
+
+/**
+ * Built-in fireplace in a chimney breast up to the ceiling: a wide glass front on a floating hearth shelf, a
+ * niche for logs beside it. Wider ones get a wider fire; the glass keeps its height.
+ */
+export function wallFireplace({ width: w, depth: d, height: h }: FitSize): Part[] {
+  const { z, h: glass } = HEARTH;
+  const niche = w >= 150 ? 34 : 0;
+  const fire = Math.min(110, w - niche - 50);
+  // The fire sits in the middle of what the niche leaves
+  const x = -niche / 2;
+  const front = d / 2 - 4;
+  const block = (from: number, to: number, bottom: number, top: number): Part =>
+    box((from + to) / 2, -2, bottom, to - from, d - 4, top - bottom, BREAST.color, BREAST.extra);
+  const left = x - fire / 2, right = x + fire / 2;
+  const nicheLeft = w / 2 - niche - 9, nicheRight = w / 2 - 9;
+  const parts: Part[] = [
+    block(-w / 2, w / 2, 0, z - 6),
+    block(-w / 2, left, z, z + glass),
+    block(right, niche ? nicheLeft : w / 2, z, z + glass),
+    block(-w / 2, w / 2, z + glass, h),
+    // Firebox behind the glass, lined with firebrick
+    box(x, -d / 2 + 2, z, fire, 4, glass, '#3a3632', FIREBRICK),
+    ...[-1, 1].map((side) => box(x + side * (fire / 2 - 0.6), 0, z, 1.2, d - 8, glass, '#3a3632', FIREBRICK)),
+    box(x, front + 0.6, z + 1, fire - 2, 0.6, glass - 2, C.darkGlass, { opacity: 0.22 }),
+    ...[z, z + glass - 2].map((at) => box(x, front + 0.6, at, fire + 3, 1.6, 2, C.blackMetal)),
+    ...[-1, 1].map((side) => box(x + side * (fire / 2 + 0.6), front + 0.6, z, 1.8, 1.6, glass, C.blackMetal)),
+    // Hearth shelf over the whole width
+    rbox(0, 0, z - 6, w, d, 6, C.stone, 0.6, { finish: 'stone', zone: 'top' }),
+    ...woodFire(x, 0, z + 0.5, Math.min(60, fire * 0.55), 22, 24),
+  ];
+  if (niche) {
+    parts.push(
+      block(nicheRight, w / 2, z, z + glass),
+      box((nicheLeft + nicheRight) / 2, -d / 2 + 2, z, niche, 4, glass, '#3a3632', FIREBRICK),
+      // Split logs, their pale ends to the front
+      ...[0, 1, 2, 3].flatMap((row) => [0, 1, 2].map((column) =>
+        disc(nicheLeft + 6 + column * 11 + (row % 2 ? 3 : 0), 2, z + 5.4 + row * 9.4, 9.6, d - 14, column % 2 ? C.lightWood : C.wood, { finish: 'wood', zone: 'fixed' }))),
+    );
+  }
+  return parts;
+}
+
+/** Built-in fireplace in a free corner of the breast: glass on the front and on the right side. */
+export function cornerFireplace({ width: w, depth: d, height: h }: FitSize): Part[] {
+  const { z, h: glass } = HEARTH;
+  const back = Math.max(14, w * 0.18);
+  const fire = w - back;
+  const x = back / 2;
+  const rear = 8;
+  return [
+    box(0, 0, 0, w, d, z - 6, BREAST.color, BREAST.extra),
+    rbox(0, 0, z - 6, w, d, 6, C.stone, 0.6, { finish: 'stone', zone: 'top' }),
+    box(-w / 2 + back / 2, 0, z, back, d, glass, BREAST.color, BREAST.extra),
+    box(x, -d / 2 + rear / 2, z, fire, rear, glass, '#3a3632', FIREBRICK),
+    box(0, 0, z + glass, w, d, h - z - glass, BREAST.color, BREAST.extra),
+    box(x, d / 2 - 1.4, z + 1, fire - 3, 0.6, glass - 2, C.darkGlass, { opacity: 0.22 }),
+    box(w / 2 - 1.4, rear / 2, z + 1, 0.6, d - rear - 3, glass - 2, C.darkGlass, { opacity: 0.22 }),
+    ...[z, z + glass - 2].flatMap((at) => [
+      box(x, d / 2 - 1.2, at, fire, 1.8, 2, C.blackMetal),
+      box(w / 2 - 1.2, rear / 2, at, 1.8, d - rear, 2, C.blackMetal),
+    ]),
+    box(-w / 2 + back + 0.8, d / 2 - 1.2, z, 1.6, 1.8, glass, C.blackMetal),
+    ...woodFire(x, 4, z + 0.5, Math.min(56, fire * 0.55), 24, 24),
+  ];
 }
 
 /**
@@ -230,6 +301,10 @@ export const LIVING_ITEMS: CatalogItem[] = [
     cyl(0, -6, 90, 15, 15, 20, C.blackMetal),
     ...woodFire(0, 2, 28.5, 36, 24, 21),
   ], { light: fireLight(0, 4, 46, 40) }),
+  fittedItem('fireplace-wall', 'Kamin, eingebaut', 'living', [180, 50, 250], wallFireplace, {
+    againstWall: true, mount: 'full', light: fireLight(0, 6, 62, 45), keywords: ['Kamin', 'Heizkamin', 'Ofen', 'Kaminwand', 'Feuer'] }),
+  fittedItem('fireplace-corner', 'Eckkamin, eingebaut', 'living', [120, 60, 250], cornerFireplace, {
+    againstWall: true, mount: 'full', light: fireLight(20, 6, 62, 45), keywords: ['Kamin', 'Heizkamin', 'Ofen', 'Panoramakamin', 'Feuer'] }),
   item('piano', 'Klavier', 'living', [150, 60, 125], [
     box(0, -12, 0, 150, 36, 125, C.black, { finish: 'lacquer' }),
     box(-71.5, 10, 0, 7, 40, 74, C.black, { finish: 'lacquer' }),

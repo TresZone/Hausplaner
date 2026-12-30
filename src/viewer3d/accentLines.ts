@@ -67,7 +67,7 @@ export function mountedLights(floor: Floor): Floor {
 
 /** Lamps on a cord: a suspended ceiling shortens it, so the shade stays at the planned height. */
 const PENDANT_LAMPS = ['pendant-lamp', 'globe-brass'];
-const CEILING_LAMPS = ['ceiling-lamp', 'spot-rail', ...PENDANT_LAMPS];
+const CEILING_LAMPS = ['ceiling-lamp', 'spot-rail', 'downlight', 'downlight-row', ...PENDANT_LAMPS];
 /** Everything that sits at the ceiling and comes down with a suspended one. */
 const CEILING_MOUNTED = [...CEILING_LAMPS, 'ventilation-valve'];
 /** Longest piece (cm) that can go from a cord before the canopy meets the shade: the lowest suspended ceiling. */

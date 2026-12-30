@@ -1,3 +1,4 @@
+import { LINE_ITEMS, lineItem } from '../catalog/items/exterior';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { OpeningSize } from '../model/factory';
 import { useStore } from '../utils/store';
@@ -64,6 +65,7 @@ export function ToolOptions() {
   const door = useStore(editor, (s) => s.doorDefaults);
   const window_ = useStore(editor, (s) => s.windowDefaults);
   const siteKind = useStore(editor, (s) => s.siteKind);
+  const lineItemId = useStore(editor, (s) => s.lineItemId);
   // "Arbeitsbereiche": height points belong to the plot area, so the garden's bar leaves them out
   const areas = useStore(editor, (s) => s.layout === 'areas');
 
@@ -106,15 +108,23 @@ export function ToolOptions() {
             ))}
           </select>
         </label>
-        <button
-          aria-pressed={siteKind === 'hedge'}
-          className={`site-kind${siteKind === 'hedge' ? ' on' : ''}`}
-          onClick={() => editor.set({ siteKind: 'hedge' })}
-          title="Hecke entlang einer Linie ziehen: Punkte nacheinander setzen"
-        >
-          <span className="swatch" style={{ background: '#4a7440' }} aria-hidden="true" />
-          Hecke
-        </button>
+        <label className={`choice site-area${siteKind === 'hedge' ? ' on' : ''}`} title="Hecke, Zaun oder Mauer entlang einer Linie ziehen: Punkte nacheinander setzen">
+          <span className="swatch" style={{ background: lineItem(lineItemId).color }} aria-hidden="true" />
+          <span className="site-area-label">Hecke/Zaun</span>
+          <select
+            value={siteKind === 'hedge' ? lineItemId : ''}
+            onChange={(e) => editor.set({ siteKind: 'hedge', lineItemId: e.target.value })}
+            onFocus={() => siteKind !== 'hedge' && editor.set({ siteKind: 'hedge' })}
+            aria-label="Hecke, Zaun oder Mauer"
+          >
+            {siteKind !== 'hedge' && <option value="">wählen …</option>}
+            {LINE_ITEMS.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+        </label>
         {!areas && (
           <button
             aria-pressed={siteKind === 'height'}

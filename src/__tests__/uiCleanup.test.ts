@@ -115,10 +115,11 @@ describe('magnet menu and garden bar', () => {
     s.editor.set({ tool: 'site', siteKind: 'terrace' });
     const html = renderToStaticMarkup(createElement(AppContext.Provider, { value: s }, createElement(ToolOptions)));
     expect(html).toContain('Fläche');
-    expect(html.match(/<option/g)?.length).toBe(9);
+    // Nine kinds of areas, and one list for hedge, fences and garden wall
+    expect(html.match(/<select.*?<\/select>/gs)?.map((select) => select.match(/<option/g)?.length)).toEqual(expect.arrayContaining([9, 6]));
     expect(html).toContain('<option value="terrace" selected="">Terrasse</option>');
     for (const label of ['Hecke', 'Höhenpunkt', 'Pflanzen &amp; Möbel', '>Höhe<', '>Pflanzen<']) expect(html).toContain(label);
-    expect(html.match(/class="site-kind[ "]/g)?.length).toBe(3);
+    expect(html.match(/class="site-kind[ "]/g)?.length).toBe(2);
   });
 });
 

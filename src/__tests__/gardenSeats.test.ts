@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CATALOG, CATEGORIES, findCatalogItem, itemsInCategory } from '../catalog/catalog';
 import { fittedVariant, objectItem } from '../catalog/objectItem';
 import { createPlacedObject, objectSize } from '../catalog/placement';
-import { addHedgeLine, hedgeObjects, type EditorServices } from '../editor2d/actions';
+import { addLineObjects, hedgeObjects, type EditorServices } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { createEmptyProject } from '../model/factory';
 import { ProjectStore } from '../model/projectStore';
@@ -126,7 +126,7 @@ describe('drawing hedges with the garden tool', () => {
   it('adds the hedges in one undo step on the ground floor', () => {
     const project = withObjects([]);
     const s = services(project);
-    const hedges = addHedgeLine(s, [
+    const hedges = addLineObjects(s, [
       { x: 0, y: 0 },
       { x: 300, y: 0 },
       { x: 300, y: 300 },

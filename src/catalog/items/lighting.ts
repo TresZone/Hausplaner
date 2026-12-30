@@ -1,5 +1,5 @@
-import { C, ball, box, cyl, item, lamp, lathe, rbox } from '../parts';
-import type { CatalogItem, Part } from '../types';
+import { C, ball, box, cyl, fittedItem, item, lamp, lathe, rbox } from '../parts';
+import type { CatalogItem, FitSize, Part } from '../types';
 
 /** Lamps: turned shades and bases; every lamp is also a light source in the realistic view. */
 
@@ -23,6 +23,20 @@ function arc(y0: number, y1: number, z0: number, z1: number, segments: number): 
   return parts;
 }
 
+/** Recessed spot: a slim ring and the light in it, flush with the ceiling. */
+const spot = (x: number): Part[] => [
+  lathe(x, 0, 0, 9, 9, 1, C.white, [[0.36, 0.5], [0.4, 0], [0.5, 0.35], [0.5, 1], [0.36, 1]]),
+  cyl(x, 0, 0.5, 6.8, 6.8, 0.4, C.shade, { glow: true }),
+];
+
+/** Distance of the spots in a row (cm): a longer row gets more of them. */
+const SPOT_DISTANCE = 90;
+/** Row of recessed spots, evenly spread, half a distance from both ends: rows set end to end go on evenly. */
+export function spotRow({ width }: FitSize): Part[] {
+  const count = Math.max(1, Math.round(width / SPOT_DISTANCE));
+  return Array.from({ length: count }, (_, i) => spot(width * ((i + 0.5) / count - 0.5))).flat();
+}
+
 export const LIGHTING_ITEMS: CatalogItem[] = [
   item('floor-lamp', 'Stehlampe', 'lighting', [40, 40, 165], [
     cyl(0, 0, 0, 28, 28, 2.5, C.blackMetal),
@@ -36,12 +50,12 @@ export const LIGHTING_ITEMS: CatalogItem[] = [
   item('ceiling-lamp', 'Deckenleuchte', 'lighting', [45, 45, 12], [
     lathe(0, 0, 0, 45, 45, 10, C.shade, [[0, 0], [0.5, 0.15], [0.48, 0.45], [0.38, 0.85], [0.18, 1], [0, 1]], { glow: true }),
     cyl(0, 0, 10, 12, 12, 2, C.white),
-  ], { elevation: 238, light: lamp(0, 0, -1, 90, 80) }),
+  ], { elevation: 238, mount: 'ceiling', light: lamp(0, 0, -1, 90, 80) }),
   item('pendant-lamp', 'Pendelleuchte', 'lighting', [40, 40, 90], [
     ball(0, 0, 0, 12, 12, 12, C.shade, { glow: true }),
     lathe(0, 0, 5, 40, 40, 27, C.blackMetal, BELL, { finish: 'steel' }),
     cyl(0, 0, 32, 1, 1, 58, C.black, { hideInPlan: true }),
-  ], { elevation: 160, light: lamp(0, 0, 1, 90, 55) }),
+  ], { elevation: 160, mount: 'ceiling', light: lamp(0, 0, 1, 90, 55) }),
   item('wall-lamp', 'Wandleuchte', 'lighting', [20, 16, 22], [
     rbox(0, -7, 4, 10, 2, 14, C.brass, 0.8),
     box(0, -3, 10, 2, 6, 2, C.brass),
@@ -72,5 +86,10 @@ export const LIGHTING_ITEMS: CatalogItem[] = [
       cyl(x, 0, 4, 9, 9, 10, C.blackMetal, { pitch: 20 }),
       cyl(x, 1.9, 3.7, 7, 7, 0.6, C.shade, { glow: true, pitch: 20 }),
     ]),
-  ], { elevation: 228, light: { ...lamp(0, 2, 2, 70, 70), span: 120 } }),
+  ], { elevation: 228, mount: 'ceiling', light: { ...lamp(0, 2, 2, 70, 70), span: 120 } }),
+  item('downlight', 'Einbaustrahler', 'lighting', [9, 9, 1], spot(0), {
+    elevation: 249, mount: 'ceiling', keywords: ['Spot', 'Deckenspot', 'Einbauspot', 'Downlight', 'Deckenstrahler'], light: lamp(0, 0, -1, 45, 48) }),
+  fittedItem('downlight-row', 'Einbaustrahler, Reihe', 'lighting', [270, 9, 1], spotRow, {
+    elevation: 249, mount: 'ceiling', keywords: ['Spots', 'Deckenspots', 'Einbauspots', 'Downlights', 'Deckenstrahler'],
+    light: { ...lamp(0, 0, -1, 100, 58), span: 180 } }),
 ];

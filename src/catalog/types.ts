@@ -17,6 +17,7 @@ export type CategoryId =
   | 'lighting'
   | 'decor'
   | 'utility'
+  | 'exterior'
   | 'outdoor'
   | 'garage'
   | 'stairs'
@@ -101,6 +102,8 @@ export interface Part {
   readonly hideInPlan?: boolean;
   /** Walking (items with collision 'parts'): you pass through it, like the glass door of a shower. */
   readonly passable?: boolean;
+  /** Walking: one stands on top of this part (entrance steps, floor of a balcony). */
+  readonly tread?: boolean;
   /** Folding items: how the part moves while the item folds in 3D (see PartFold). */
   readonly fold?: PartFold;
   /** Surface type; if missing it is derived from the color (see catalog.ts partFinish). */
@@ -213,6 +216,11 @@ export interface CatalogItem {
   readonly height: number;
   /** Default height of the base above the floor (cm), e.g. for wall cabinets and ceiling lamps. */
   readonly elevation?: number;
+  /**
+   * Belongs to the ceiling of the room, whatever its height: 'ceiling' hangs right below it (lamps, recessed
+   * spots), 'full' stands on the floor and reaches up to it (a built-in fireplace). Worked out when it is placed.
+   */
+  readonly mount?: 'ceiling' | 'full';
   /** Placed with its back against a wall when moved close to one (sofa, bed, wardrobe …). */
   readonly againstWall?: boolean;
   /** Lines up along the plot boundary when moved close to it, on the inner side (hedges, privacy screens). */

@@ -3,11 +3,12 @@ import { box,C } from './parts';
 import { floating, hoverHeight } from './accents';
 import { designItem } from './design';
 import { findCatalogItem } from './catalog';
+import { HOUSE_NUMBER_ID, houseNumberItem, houseNumberText } from './items/exterior';
 import { isPlaceholderId } from './items/placeholder';
 import { CUSTOM_STAIR_ID, customStairItem } from './stairs';
 import type { CatalogItem, Part, StairRailPoint } from './types';
 
-type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'color' | 'stair' | 'openSides' | 'folded' | 'design' | 'indirect'> & { readonly scale?: PlacedObject['scale']; readonly shorterCord?: number };
+type ItemSource = Pick<PlacedObject, 'catalogId' | 'mirrored' | 'label' | 'color' | 'stair' | 'openSides' | 'folded' | 'design' | 'indirect'> & { readonly scale?: PlacedObject['scale']; readonly shorterCord?: number };
 
 /** An object as it hangs in the 3D view: derived from the plan, never saved (see accentLines.ts). */
 export interface HungObject extends PlacedObject {
@@ -19,7 +20,7 @@ export interface HungObject extends PlacedObject {
  * The catalog item a placed object is drawn and built from (format 7). Mostly this is simply the catalog
  * entry, but some objects carry their own variant:
  * - a stair made to measure is generated from its dimensions (PlacedObject.stair),
- * - a placeholder takes its own color,
+ * - a placeholder takes its own color, a house number (format 23) its own digits,
  * - an item that adapts to its size (hedge, open shelf, flush kitchen island) is rebuilt for the real size,
  * - an open shelf without one or both side panels (format 16) is rebuilt without them,
  * - a folded folding table (format 17) is rebuilt in its folded state,
@@ -39,7 +40,9 @@ export function objectItem(object: ItemSource): CatalogItem {
     item = fittedVariant(item, object.scale ?? { x: 1, y: 1, z: 1 }, sides, folded);
   }
   if (object.color && isPlaceholderId(object.catalogId)) item = recolored(item, object.color);
-  if (object.mirrored) item = mirroredItem(item);
+  // A mirrored number would be unreadable
+  if (object.catalogId === HOUSE_NUMBER_ID) item = houseNumber(item, object.label);
+  else if (object.mirrored) item = mirroredItem(item);
   if (object.shorterCord) item = withShorterCord(item, object.shorterCord);
   if (floating(object)) {
     const parts = item.parts
@@ -52,6 +55,15 @@ export function objectItem(object: ItemSource): CatalogItem {
     item = { ...item, id: item.id + '|floating', parts };
   }
   return designItem(item, object.design);
+}
+
+const numberCache = new Map<string, CatalogItem>();
+
+function houseNumber(item: CatalogItem, label: string | undefined): CatalogItem {
+  const text = houseNumberText(label);
+  let result = numberCache.get(text);
+  if (!result) numberCache.set(text, (result = houseNumberItem(item, text)));
+  return result;
 }
 
 function withShorterCord(item: CatalogItem, by: number): CatalogItem {

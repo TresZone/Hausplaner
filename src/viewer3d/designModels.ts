@@ -6,6 +6,8 @@ import type { FrontProfile, FurnitureStyle } from '../model/types';
 import type { ModelPart } from './seating';
 import { pipe, seatPad, tableEdge } from './profiles';
 import { detailModel } from './furnitureOptions';
+import { HOUSE_NUMBER_ID } from '../catalog/items/exterior';
+import { numeralModels } from './houseNumber';
 import { modelParts } from './modelParts';
 
 // Cabinet panels stay within the catalog envelope. In particular, keep the
@@ -306,6 +308,7 @@ export function designedModel(
 }
 function baseModel(item: CatalogItem, parts: readonly Part[], visit: boolean, fine: boolean): readonly ModelPart[] {
   const id = catalogBase(item);
+  if (id === HOUSE_NUMBER_ID) return numeralModels(item);
   const style = item.design?.style;
   if (style) {
     if (id === 'pendant-lamp' && style !== 'atelier') return pendant(style);

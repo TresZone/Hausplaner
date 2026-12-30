@@ -11,9 +11,12 @@ import { houseCenter } from '../model/parcels';
 import { OnlineError } from '../io/online/onlineFetch';
 import { polygonCentroid } from '../utils/geometry';
 import { formatMeters } from '../utils/format';
-import type { ProjectMode, Vec2 } from '../model/types';
+import type { Id, ProjectMode, Vec2 } from '../model/types';
 import { boundsOf } from '../utils/geometry';
-import { type EditorServices, groundFloor } from './actions';
+import { findCatalogItem } from '../catalog/catalog';
+import { localToPlan, objectSize } from '../catalog/placement';
+import { type ObjectProps, updateObjects } from '../model/commands';
+import { activeFloor, type EditorServices, groundFloor } from './actions';
 import { fitBounds } from './viewport';
 
 /** UI actions around the real plot ("Grundstück") and the offline/online mode (format 6). */
@@ -184,6 +187,22 @@ export function setHouseAboveGround(services: EditorServices, above: number): vo
     return;
   }
   services.project.execute(raiseHouse(project, Math.round(above) - current));
+}
+
+/** Entrance steps as high as the ground lies below the door, their top level with the floor inside (cm). */
+export function fitEntranceSteps(services: EditorServices, ids: readonly Id[]): void {
+  const floor = activeFloor(services);
+  const terrain = services.project.project.site.terrain;
+  const changes = new Map<Id, Partial<ObjectProps>>();
+  for (const object of floor.objects) {
+    if (!ids.includes(object.id) || object.catalogId !== 'entrance-steps') continue;
+    const { depth } = objectSize(object);
+    const foot = localToPlan(object, { x: 0, y: depth / 2 / object.scale.y });
+    const height = Math.round(floor.elevation - groundHeightAt(terrain, foot));
+    if (height < 5) continue;
+    changes.set(object.id, { elevation: -height, scale: { ...object.scale, z: height / findCatalogItem(object.catalogId).height } });
+  }
+  if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Stufen anpassen'));
 }
 
 // ------------------------------------------------------------ terrain model from a file (format 13)

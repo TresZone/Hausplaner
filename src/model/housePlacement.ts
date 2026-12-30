@@ -1,3 +1,4 @@
+import { findCatalogItem } from '../catalog/catalog';
 import { normalizeRotation } from '../catalog/placement';
 import { pointInPolygon, polygonCentroid, projectOnSegment } from '../utils/geometry';
 import { cleanNumber } from '../utils/math';
@@ -21,7 +22,10 @@ const WALL_REACH = 25;
 export function isHouseObject(floor: Floor, object: PlacedObject): boolean {
   if (isStair(object)) return true;
   if (floor.rooms.some((room) => pointInPolygon(object.position, room.polygon))) return true;
-  return floor.walls.some((wall) => projectOnSegment(object.position, wall.start, wall.end).distance <= wall.thickness / 2 + WALL_REACH);
+  // A canopy, an awning or the entrance steps reach further out, but their back is at the wall
+  const item = findCatalogItem(object.catalogId);
+  const reach = item.category === 'exterior' && item.againstWall ? Math.max(WALL_REACH, (item.depth * object.scale.y) / 2 + 5) : WALL_REACH;
+  return floor.walls.some((wall) => projectOnSegment(object.position, wall.start, wall.end).distance <= wall.thickness / 2 + reach);
 }
 
 /** Every wall corner of the house (all floors). */

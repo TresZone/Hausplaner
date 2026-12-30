@@ -2,6 +2,7 @@ import { readLibrary } from '../catalog/designLibrary';
 import { readIndirect, readCove } from '../catalog/accents';
 import { isUpper, readDesign } from '../catalog/design';
 import { UNKNOWN_ITEM, findCatalogItem } from '../catalog/catalog';
+import { hasLabel } from '../catalog/items/exterior';
 import { isPlaceholderId } from '../catalog/items/placeholder';
 import { isHexColor, objectItem } from '../catalog/objectItem';
 import { CUSTOM_STAIR_ID, normalizeStairConfig, stairConfigWithScale } from '../catalog/stairs';
@@ -711,7 +712,7 @@ function readObject(
   const stair = configured ? stairConfigWithScale(configured, factor(scaleValue.x), factor(scaleValue.y)) : undefined;
   const stretchedStair = configured !== undefined && stair !== configured;
   const placeholder = isPlaceholderId(value.catalogId);
-  const label = placeholder && typeof value.label === 'string' && value.label.trim() ? value.label.trim().slice(0, 60) : undefined;
+  const label = hasLabel(value.catalogId) && typeof value.label === 'string' && value.label.trim() ? value.label.trim().slice(0, 60) : undefined;
   const color = placeholder && isHexColor(value.color) ? value.color.toLowerCase() : undefined;
   const mirrored = value.mirrored === true;
   const item = objectItem({ catalogId: value.catalogId, mirrored, ...(stair ? { stair } : {}) });

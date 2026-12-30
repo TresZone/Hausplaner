@@ -2,6 +2,7 @@ import { COLLECTION } from './items/collection';
 import { ATTIC_LADDER } from './items/atticLadder';
 import { BATH_ITEMS } from './items/bath';
 import { DECOR_ITEMS } from './items/decor';
+import { EXTERIOR_ITEMS } from './items/exterior';
 import { GARAGE_ITEMS } from './items/garage';
 import { KITCHEN_ITEMS } from './items/kitchen';
 import { LIGHTING_ITEMS } from './items/lighting';
@@ -27,7 +28,8 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'lighting', name: 'Beleuchtung' },
   { id: 'decor', name: 'Pflanzen & Deko' },
   { id: 'utility', name: 'Technik & Haushalt' },
-  { id: 'outdoor', name: 'Garten & Außen' },
+  { id: 'exterior', name: 'Haus außen' },
+  { id: 'outdoor', name: 'Garten' },
   { id: 'garage', name: 'Garage & Auto' },
   { id: 'stairs', name: 'Treppen' },
   { id: 'roof', name: 'Dachfenster & Gauben' },
@@ -47,6 +49,7 @@ export const CATALOG: readonly CatalogItem[] = [
   ...LIGHTING_ITEMS,
   ...DECOR_ITEMS,
   ...UTILITY_ITEMS,
+  ...EXTERIOR_ITEMS,
   ...OUTDOOR_ITEMS,
   ...GARAGE_ITEMS,
   ...STAIR_ITEMS,

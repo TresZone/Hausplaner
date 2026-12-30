@@ -6,6 +6,8 @@ import { isRoofElement } from '../model/attic';
 import { atticPlan } from '../model/atticPlan';
 import { newRoofElement } from '../model/roofElements';
 import { createOpening, createWall } from '../model/factory';
+import { lineItem } from '../catalog/items/exterior';
+import { mountToCeiling } from '../model/mounting';
 import { canPlaceOpening, clampOffset } from '../model/openings';
 import { samePoint } from '../model/queries';
 import type { Floor, Id, Opening, OpeningKind, PlacedObject, SiteArea, TerrainPoint, Wall } from '../model/types';
@@ -25,7 +27,7 @@ import { type Vec2, add, angleOf, distance, dot, normalize, perp, rotate, scale,
 import {
   type EditorServices,
   activeFloor,
-  addHedgeLine,
+  addLineObjects,
   addSiteArea,
   addTerrainPoint,
   deleteSelection,
@@ -1258,10 +1260,10 @@ export class EditorController {
 
   private finishSiteArea(closed = false): void {
     if (this.state.siteKind === 'hedge' && this.siteDraft.length >= 2) {
-      const hedges = addHedgeLine(this.services, this.siteDraft, closed);
+      const hedges = addLineObjects(this.services, this.siteDraft, closed);
       this.siteDraft = [];
       this.services.editor.set({ siteDraftPoints: 0, selectedIds: hedges.map((hedge) => hedge.id) });
-      if (hedges.length > 0) this.services.editor.notify(hedges.length === 1 ? 'Hecke gezogen' : `${hedges.length} Heckenstücke gezogen`);
+      if (hedges.length > 0) this.services.editor.notify(hedges.length === 1 ? `${lineItem(this.state.lineItemId).name}: gezogen` : `${lineItem(this.state.lineItemId).name}: ${hedges.length} Stücke gezogen`);
     } else if (this.state.siteKind !== 'hedge' && this.state.siteKind !== 'height' && this.siteDraft.length >= 3) {
       const area = addSiteArea(this.services, this.state.siteKind, this.siteDraft);
       this.services.editor.notify('Fläche angelegt');
@@ -1360,7 +1362,7 @@ export class EditorController {
       const element = newRoofElement(activeFloor(this.services), itemId, world);
       return element && { ...element, id: PREVIEW_OBJECT_ID };
     }
-    const draft = { ...createPlacedObject(findCatalogItem(itemId), world), id: PREVIEW_OBJECT_ID };
+    const draft = { ...mountToCeiling(activeFloor(this.services), createPlacedObject(findCatalogItem(itemId), world)), id: PREVIEW_OBJECT_ID };
     const placement = snapObjectTo(this.services, draft, world, !this.shiftPressed);
     return { ...draft, position: placement.position, rotation: placement.rotation };
   }
@@ -1590,7 +1592,7 @@ export class EditorController {
       north: project.site.geo ? project.site.geo.rotation : null,
       siteDraft:
         state.tool === 'site' && (this.siteDraft.length > 0 || this.preview)
-          ? { points: this.siteDraft, cursor: this.preview?.point ?? null, kind: state.siteKind }
+          ? { points: this.siteDraft, cursor: this.preview?.point ?? null, kind: state.siteKind, lineItemId: state.lineItemId }
           : null,
       width: state.viewportWidth,
       height: state.viewportHeight,

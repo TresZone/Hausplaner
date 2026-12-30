@@ -210,7 +210,8 @@ function addFlatRoofOnOutline(site: RoofSite, roof: Roof, cover: MeshBuilder, pa
   if (outlines.length === 0) return false;
   const overhang = Math.max(roof.overhang, 0);
   for (const outline of outlines) {
-    cover.addSlab(overhang > 0 ? offsetPolygon(outline, overhang) : outline, base, base + FLAT_THICKNESS, 0, 1, 1);
+    // A hair above the wall tops: the room ceilings lie exactly at their height and would flicker against it
+    cover.addSlab(overhang > 0 ? offsetPolygon(outline, overhang) : outline, base + COVER_LIFT, base + FLAT_THICKNESS, 0, 1, 1);
     if (overhang >= PARAPET_MAX_OVERHANG) continue;
     // Parapet: a ring along the edge, one block per outline edge
     const inner = offsetPolygon(outline, -PARAPET_WIDTH);

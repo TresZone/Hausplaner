@@ -130,6 +130,8 @@ export interface EditorState {
   readonly ultra: boolean;
   /** Kind of garden area drawn with the garden tool, or 'hedge': a line along which hedges grow. */
   readonly siteKind: SiteToolKind;
+  /** What the line drawn with 'hedge' becomes: a hedge, a fence or a garden wall (catalog id, see LINE_ITEMS). */
+  readonly lineItemId: string;
   /** Number of corners of the garden area being drawn (shows the "Fertig" bar). */
   readonly siteDraftPoints: number;
   /** First-person walk in the 3D view is active: the plan ignores keyboard shortcuts (WASD …). */
@@ -237,6 +239,7 @@ export class EditorStore extends Store<EditorState> {
       landscape: options.landscape ?? true,
       ultra: false,
       siteKind: 'lawn',
+      lineItemId: 'hedge',
       siteDraftPoints: 0,
       walking: false,
       walkSpot: null,

@@ -245,7 +245,7 @@
         },
         "folded": { "type": "boolean", "description": "Ab Format 17, nur klappbare Objekte (Katalog-Hinweis klappbar): Klapptisch, ab Format 20 auch Dachbodentreppe. true = zugeklappt. Fehlt es, ist das Objekt aufgeklappt." },
         "decor": { "type": "boolean", "description": "Ab Format 22: Ausnahme von der Deko des Raums, true = dekoriert, false = leer. Fehlt es, gilt der Raum (draußen: keine Deko)." },
-        "label": { "type": "string", "maxLength": 60, "description": "Ab Format 7, nur Platzhalter: Beschriftung im Plan." },
+        "label": { "type": "string", "maxLength": 60, "description": "Ab Format 7: Beschriftung eines Platzhalters im Plan; ab Format 23 auch der Text der Hausnummer (house-number), höchstens 6 Zeichen, z. B. 12a." },
         "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Ab Format 7, nur Platzhalter: Farbe." },
         "stair": { "$ref": "#/$defs/stairConfig" }
       }

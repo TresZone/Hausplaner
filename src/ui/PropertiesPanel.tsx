@@ -3,7 +3,7 @@ import { atticPlan, floorLivingArea, tooHighForSlope } from '../model/atticPlan'
 import { isAtticLadder, ladderTarget, landingHeadroom, loftHeight, openingRoom } from '../model/building';
 import { RoofElementProperties } from './RoofElementProperties';
 import { useEffect, useMemo, useState } from 'react';
-import { ObjectLights, RoomLights } from './IndirectLighting';
+import { ObjectLights, RoomLights, RoomSpots } from './IndirectLighting';
 import { DecorSection, decorSummary, houseHosts, ObjectDecor, RoomDecor } from './DecorSection';
 import { FurnitureDesignPicker } from './FurnitureDesignPicker';
 import { findCatalogItem } from '../catalog/catalog';
@@ -52,6 +52,7 @@ import { wallLength } from '../model/queries';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { isPassage } from '../catalog/doors';
+import { ExteriorFields } from './ExteriorFields';
 import { DoorDesignPicker } from './DoorDesignPicker';
 import { WindowPicker } from './WindowPicker';
 import { FrameColorPicker } from './FrameColorPicker';
@@ -554,10 +555,11 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
   const allFolded = foldable && objects.every((object) => object.folded);
   return (
     <>
-      <h2>{single ? (single.label ? `${single.label}` : objectItem(single).name) : `${objects.length} Möbel`}</h2>
+      <h2>{single ? (single.label && placeholders ? single.label : objectItem(single).name) : `${objects.length} Möbel`}</h2>
       <FurnitureDesignPicker services={services} objects={objects} />
       <ObjectLights services={services} objects={objects} />
       <ObjectDecor services={services} objects={objects} />
+      <ExteriorFields services={services} objects={objects} />
       {placeholders && <PlaceholderFields services={services} objects={objects} />}
       {!custom && (
         <>
@@ -810,6 +812,7 @@ function RoomProperties({ services, room }: { services: EditorServices; room: Ro
       </dl>
       <RoomDecor services={services} room={room} />
       <RoomLights services={services} room={room} />
+      <RoomSpots services={services} room={room} />
       <RoomMaterials services={services} room={room} />
     </>
   );

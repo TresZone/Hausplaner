@@ -361,6 +361,7 @@ function partObstacles(object: PlacedObject, item: CatalogItem, base: number): O
       polygon: partFootprint(object, part),
       bottom: base + bottom,
       top: base + (object.elevation + (part.z + part.h) * object.scale.z) / 100,
+      ...(part.tread ? { walkable: true } : {}),
     });
   }
   return obstacles;

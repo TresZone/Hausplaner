@@ -92,7 +92,7 @@ const AREA_TOOLS: Record<WorkArea, readonly AreaTool[]> = {
   garden: [
     SELECT,
     { id: 'site-area', icon: 'garden', label: 'Fläche', title: 'Rasen, Terrasse, Weg, Kies, Beet oder Wasser zeichnen (G)' },
-    { id: 'hedge', icon: 'pencil', label: 'Hecke', title: 'Hecke entlang einer Linie ziehen' },
+    { id: 'hedge', icon: 'pencil', label: 'Hecke/Zaun', title: 'Hecke, Zaun oder Gartenmauer entlang einer Linie ziehen' },
     { id: 'plants', icon: 'sprout', label: 'Pflanzen', title: 'Bäume, Sträucher, Gartenmöbel und Gartengeräte einfügen' },
   ],
   plot: [

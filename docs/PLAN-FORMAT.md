@@ -300,7 +300,7 @@ Nur für das, was es wirklich nicht gibt – Einbauschrank, Sauna, Kachelofen, A
 
 - `catalogId`: `placeholder` (eckiger Block) oder `placeholder-round` (rund).
 - Grundmaß ist 100 × 100 × 100 cm, also ist `scale` direkt die Größe in Metern: `{"x": 0.7, "y": 0.65, "z": 1.9}` = 70 × 65 × 190 cm.
-- `label` (optional, höchstens 60 Zeichen): Beschriftung im Plan. `color` (optional): Farbe `"#rrggbb"`.
+- `label` (optional, höchstens 60 Zeichen): Beschriftung im Plan. Ab Format 23 trägt auch die **Hausnummer** (`house-number`) ihren Text in `label`, z. B. `"12a"`. `color` (optional): Farbe `"#rrggbb"`.
 
 ### Treppen
 
@@ -400,7 +400,7 @@ So wird es richtig:
 { "id": "site_terrasse", "kind": "terrace", "polygon": [ {"x": 620, "y": 818}, {"x": 980, "y": 818}, {"x": 980, "y": 1100}, {"x": 620, "y": 1100} ] }
 ```
 
-`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich), ab Format 9 außerdem die Umgebung: `road` (Straße, Asphalt), `sidewalk` (Gehweg, 12 cm hoch mit Bordstein) und `neighbour` (Nachbarhaus als schlichter Klotz, Höhe in `height` in cm, ohne Angabe 650). Optional `label` (kurze Beschreibung) und `cadastre: true` für Flächen, die die App aus dem Kataster geladen hat (sie werden beim erneuten Laden der Umgebung ersetzt). Ab Format 11 haben Nachbarhäuser aus dem Kataster optional `storeys` (Geschosse laut Kataster) und `heightFrom` (`storeys`: Höhe aus den Geschossen geschätzt, `guess`: das Kataster nennt keine Geschosse, die Höhe ist nur angenommen); beim Schreiben von Hand beides weglassen. Ab Format 21 kann ein Nachbarhaus sein echtes Dach haben, siehe unten. Bäume, Hecken und Gartenmöbel sind Objekte (Kategorie „Garten & Außen“) im Erdgeschoss. Hecken (`hedge`, `hedge-low`), offene Regale (`shelf-open`), Sichtschutz (`privacy-screen`) und die Kücheninsel ohne Überstand (`kitchen-island-flush`) wachsen beim Strecken mit (mehr Büsche, Böden, Schubladen) statt sich zu verziehen: eine 6 m lange Hecke ist einfach `hedge` mit `scale.x` = 3.
+`kind`: `lawn` (Rasen), `terrace` (Terrasse), `paving` (Weg/Pflaster), `gravel` (Kies), `bed` (Beet), `water` (Teich), ab Format 9 außerdem die Umgebung: `road` (Straße, Asphalt), `sidewalk` (Gehweg, 12 cm hoch mit Bordstein) und `neighbour` (Nachbarhaus als schlichter Klotz, Höhe in `height` in cm, ohne Angabe 650). Optional `label` (kurze Beschreibung) und `cadastre: true` für Flächen, die die App aus dem Kataster geladen hat (sie werden beim erneuten Laden der Umgebung ersetzt). Ab Format 11 haben Nachbarhäuser aus dem Kataster optional `storeys` (Geschosse laut Kataster) und `heightFrom` (`storeys`: Höhe aus den Geschossen geschätzt, `guess`: das Kataster nennt keine Geschosse, die Höhe ist nur angenommen); beim Schreiben von Hand beides weglassen. Ab Format 21 kann ein Nachbarhaus sein echtes Dach haben, siehe unten. Bäume, Hecken und Gartenmöbel sind Objekte (Kategorie „Garten“) im Erdgeschoss, ebenso Zäune, Gartenmauern und Tore (Kategorie „Haus außen“). Hecken (`hedge`, `hedge-low`), offene Regale (`shelf-open`), Sichtschutz (`privacy-screen`) und die Kücheninsel ohne Überstand (`kitchen-island-flush`) wachsen beim Strecken mit (mehr Büsche, Böden, Schubladen) statt sich zu verziehen: eine 6 m lange Hecke ist einfach `hedge` mit `scale.x` = 3.
 
 **Dach eines Nachbarhauses (ab Format 21, optional):** `roof` ist eine Liste von Dachflächen, jede eine Liste von mindestens drei
 Eckpunkten `{ "x", "y", "z" }`: `x` und `y` in Plan-Koordinaten, `z` die Höhe in cm über dem Boden, auf dem das Nachbarhaus steht.
@@ -509,6 +509,8 @@ Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etw
 | `rug` | Teppich | 200 × 140 × 1 |  | `textile` `accent` |  |
 | `rug-round` | Teppich, rund | 160 × 160 × 1 |  | `textile` `accent` |  |
 | `fireplace-stove` | Kaminofen | 55 × 45 × 110 |  | `trim` |  |
+| `fireplace-wall` | Kamin, eingebaut | 180 × 50 × 250 | Kamin, Heizkamin, Ofen, Kaminwand, Feuer | `body` `top` `trim` |  |
+| `fireplace-corner` | Eckkamin, eingebaut | 120 × 60 × 250 | Kamin, Heizkamin, Ofen, Panoramakamin, Feuer | `body` `top` `trim` |  |
 | `piano` | Klavier | 150 × 60 × 125 |  | `body` `trim` |  |
 | `shelf-open` | Regal ohne Bücher | 80 × 35 × 180 | leer, offenes Regal, Schrank; Seitenwände weglassbar (`openSides`) | `body` |  |
 | `shelf-open-oak` | Regal ohne Bücher, Eiche | 120 × 35 × 180 | leer, offenes Regal, Schrank, Holz; Seitenwände weglassbar (`openSides`) | `body` |  |
@@ -610,6 +612,8 @@ Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etw
 
 ### Beleuchtung (`lighting`)
 
+Einbaustrahler sitzen bündig in der Decke: `elevation` = Raumhöhe − Höhe des Strahlers. `downlight-row` ist eine ganze Reihe; beim Strecken kommen Strahler dazu (etwa alle 90 cm).
+
 | catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
 |---|---|---|---|---|---|
 | `floor-lamp` | Stehlampe | 40 × 40 × 165 |  | `trim` |  |
@@ -621,6 +625,8 @@ Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etw
 | `led-cove` | LED-Lichtvoute | 120 × 10 × 6 (Höhe über Boden 218) | indirekt, Wandleiste, Deckenlicht, Lichtband | `trim` | `strip` |
 | `led-task` | LED-Unterbauleuchte | 60 × 4 × 2 (Höhe über Boden 143) | Arbeitslicht, Lichtleiste, Küche, Lichtband | `trim` | `strip` |
 | `spot-rail` | Strahlerschiene | 120 × 12 × 22 (Höhe über Boden 228) |  | `trim` |  |
+| `downlight` | Einbaustrahler | 9 × 9 × 1 (Höhe über Boden 249) | Spot, Deckenspot, Einbauspot, Downlight, Deckenstrahler | `trim` |  |
+| `downlight-row` | Einbaustrahler, Reihe | 270 × 9 × 1 (Höhe über Boden 249) | Spots, Deckenspots, Einbauspots, Downlights, Deckenstrahler | `trim` |  |
 | `globe-brass` | Pendelkugel, Opalglas | 32 × 32 × 76 (Höhe über Boden 174) |  | `trim` |  |
 
 ### Pflanzen & Deko (`decor`)
@@ -663,7 +669,28 @@ Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etw
 | `dryer` | Wäschetrockner | 60 × 62 × 85 |  | `trim` `appliance` |  |
 | `rack-19` | 19-Zoll-Netzwerkschrank, 12 HE | 60 × 60 × 64 (Höhe über Boden 120) |  | `trim` |  |
 
-### Garten & Außen (`outdoor`)
+### Haus außen (`exterior`)
+
+Alles, was an der Hauswand sitzt, hat den Rücken bei `rotation: 0` oben (−y): Für die Fassade unten im Plan passt also `rotation: 0`. Die Mitte liegt um T/2 vor der Außenseite der Wand (Wandachse + halbe Wanddicke). **Eingangsstufen**: Die oberste Fläche liegt auf Fußbodenhöhe, `elevation` = −Höhe der Stufen (34 cm: `-34`); dafür muss das Gelände vor dem Haus tiefer liegen, siehe `site.terrain`. **Hausnummer**: Text in `label`, höchstens 6 Zeichen aus Ziffern und kleinen Buchstaben, z. B. `"12a"`. **Zäune, Gartenmauer und Tor** wachsen beim Strecken mit (mehr Pfosten und Latten): ein 8 m langer Zaun ist ein Objekt mit `scale.x` = 4.
+
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `canopy-glass` | Vordach, Glas | 160 × 95 × 40 (Höhe über Boden 222) | Haustürdach, Glasvordach, Eingang, Überdachung | `trim` |  |
+| `canopy-flat` | Vordach, flach mit Licht | 200 × 110 × 16 (Höhe über Boden 224) | Haustürdach, Eingang, Überdachung | `body` |  |
+| `entrance-steps` | Eingangsstufen | 160 × 120 × 34 (Höhe über Boden -34) | Treppe außen, Podest, Hauseingang, Stufe, Eingangspodest | `top` |  |
+| `mailbox-wall` | Briefkasten (Wand) | 37 × 13 × 36 (Höhe über Boden 105) | Postkasten, Post, Zeitung | `body` `trim` |  |
+| `mailbox-stand` | Standbriefkasten mit Zeitungsfach | 45 × 24 × 125 | Postkasten, Post, Zeitung, Briefkastenanlage | `body` `trim` |  |
+| `house-number` | Hausnummer | 13 × 2.4 × 20 (Höhe über Boden 165) | Nummer, Ziffer, Zahl, Adresse | `body` |  |
+| `outdoor-light` | Außenleuchte, auf und ab | 11 × 13 × 22 (Höhe über Boden 185) | Wandlampe außen, Up-Down-Leuchte, Fassadenleuchte, Haustürlampe, Lampe | `body` |  |
+| `path-light` | Wegeleuchte | 16 × 16 × 65 | Pollerleuchte, Gartenlampe, Wegbeleuchtung, Außenleuchte, Lampe | `body` |  |
+| `awning` | Markise | 400 × 250 × 60 (Höhe über Boden 200) | Sonnenschutz, Terrassendach, Sonnensegel, Gelenkarmmarkise | `textile` `accent` `trim` |  |
+| `fence-mesh` | Zaun, Metallstäbe | 250 × 6 × 100 | Doppelstabmatte, Gartenzaun, Einfriedung, Gitter | `body` |  |
+| `fence-boards` | Zaun, Holz quer | 180 × 8 × 120 | Lattenzaun, Gartenzaun, Rhombus, Einfriedung | `body` `trim` |  |
+| `fence-picket` | Zaun, Latten | 200 × 10 × 90 | Lattenzaun, Staketenzaun, Gartenzaun, Landhaus, Einfriedung | `body` |  |
+| `garden-wall` | Gartenmauer | 300 × 24 × 100 | Mauer, Grundstücksmauer, Einfriedung, Sichtschutz | `body` `top` |  |
+| `garden-gate` | Gartentor | 110 × 10 × 100 | Hoftor, Pforte, Einfahrtstor, Tor, Gartentür | `body` `trim` |  |
+
+### Garten (`outdoor`)
 
 | catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
 |---|---|---|---|---|---|

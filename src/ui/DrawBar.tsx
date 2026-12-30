@@ -3,6 +3,7 @@ import { formatMeters } from '../utils/format';
 import { parseNumber } from '../utils/format';
 import { useStore } from '../utils/store';
 import { autoPlaceTheHouse, setHouseEdit } from '../editor2d/plotActions';
+import { lineItem } from '../catalog/items/exterior';
 import { useServices } from './AppContext';
 import { Icon } from './icons';
 
@@ -17,6 +18,7 @@ export function DrawBar() {
   const draft = useStore(editor, (s) => s.draft);
   const siteCorners = useStore(editor, (s) => (s.tool === 'site' ? s.siteDraftPoints : 0));
   const hedge = useStore(editor, (s) => s.siteKind === 'hedge');
+  const line = useStore(editor, (s) => lineItem(s.lineItemId).name);
   const houseEdit = useStore(editor, (s) => s.houseEdit);
   const [text, setText] = useState('');
   if (houseEdit) {
@@ -33,7 +35,7 @@ export function DrawBar() {
     );
   }
   if (siteCorners > 0) {
-    const what = hedge ? 'Hecke' : 'Fläche';
+    const what = hedge ? line : 'Fläche';
     return (
       <div className="drawbar" role="group" aria-label={`${what} zeichnen`}>
         <span className="drawbar-length">
@@ -46,7 +48,7 @@ export function DrawBar() {
           className="primary"
           disabled={siteCorners < (hedge ? 2 : 3)}
           onClick={() => editor.request({ type: 'finishSiteArea' })}
-          title={hedge ? 'Hecke fertig ziehen (Enter, Doppelklick oder lange drücken)' : 'Fläche schließen (Enter, Doppelklick oder lange drücken)'}
+          title={hedge ? 'Fertig ziehen (Enter, Doppelklick oder lange drücken)' : 'Fläche schließen (Enter, Doppelklick oder lange drücken)'}
         >
           Fertig
         </button>

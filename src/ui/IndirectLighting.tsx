@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { channels, channelsFor, defaultCove, floatingBeds, lightKeys, lightWhite } from '../catalog/accents';
-import type { EditorServices } from '../editor2d/actions';
+import { activeFloor, type EditorServices, toggleRoomSpots } from '../editor2d/actions';
+import { spotsInRoom } from '../model/roomSpots';
+import { SwitchRow } from './Info';
 import { changeCove, changeLeds } from '../editor2d/finishes';
 import type { LedSetting, PlacedObject, Room } from '../model/types';
 import { PanelGroup } from './PanelGroup';
@@ -157,5 +159,18 @@ export function RoomLights({ services, room }: { services: EditorServices; room:
         )}
       </div>
     </PanelGroup>
+  );
+}
+
+/** Recessed spots spread over the whole ceiling with one tap; each row can be moved like any lamp afterwards. */
+export function RoomSpots({ services, room }: { services: EditorServices; room: Room }) {
+  const spots = spotsInRoom(activeFloor(services), room).length > 0;
+  return (
+    <SwitchRow
+      title="Einbaustrahler"
+      on={spots}
+      onChange={() => toggleRoomSpots(services, room.id)}
+      info="Verteilt Strahler in gleichmäßigen Reihen an der Decke. Danach kannst du jede Reihe verschieben, verlängern oder heller stellen wie andere Lampen. Einzelne Strahler findest du unter „Beleuchtung“."
+    />
   );
 }

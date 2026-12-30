@@ -37,7 +37,7 @@ export function StatusBar() {
     site: heightPoint
       ? ['Klick setzt einen Höhenpunkt', 'Klicken setzt einen Höhenpunkt · Höhe im Seitenpanel eintragen (±0 = Fußboden Erdgeschoss) · Punkte mit „Auswählen“ verschieben']
       : hedge
-      ? ['Punkte entlang der Hecke · Enter beendet', 'Punkte entlang der Hecke klicken · Doppelklick oder Enter beendet, Klick auf den ersten Punkt schließt den Ring · Esc bricht ab']
+      ? ['Punkte entlang der Linie · Enter beendet', 'Punkte entlang der Linie klicken · Doppelklick oder Enter beendet, Klick auf den ersten Punkt schließt den Ring · Esc bricht ab']
       : ['Ecken nacheinander · erster Punkt schließt', 'Punkt für Punkt klicken · Klick auf den ersten Punkt, Doppelklick oder Enter schließt die Fläche · Esc bricht ab'],
     furniture: placing
       ? ['Klick legt ab · Esc bricht ab', 'Klicken legt das Möbelstück ab · an einer Wand dreht es sich passend · Shift = ohne Magnet · Esc bricht ab']

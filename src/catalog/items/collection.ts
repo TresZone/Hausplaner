@@ -126,7 +126,7 @@ export const COLLECTION: CatalogItem[] = [
       cyl(0, 0, 30, 7, 7, 5, C.brass),
       { shape: 'sphere', x: 0, y: 0, z: 0, w: 32, d: 32, h: 32, color: C.shade, finish: 'ceramic', glow: true },
     ],
-    { elevation: 174, light: lamp(0, 0, 15, 54) },
+    { elevation: 174, mount: 'ceiling', light: lamp(0, 0, 15, 54) },
   ),
   item(
     'bath-ladder',

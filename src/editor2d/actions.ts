@@ -2,11 +2,12 @@ import { replaceProjectCommand } from '../io/claudeExchange';
 import type { FurnitureDesign } from '../model/types';
 import { isKitchenUnit, readDesign } from '../catalog/design';
 import { findCatalogItem } from '../catalog/catalog';
+import { hasLabel, lineItem } from '../catalog/items/exterior';
 import { isPlaceholderId } from '../catalog/items/placeholder';
 import { isHexColor, objectItem } from '../catalog/objectItem';
 import { CUSTOM_STAIR_ID, customStairItem, normalizeStairConfig } from '../catalog/stairs';
 import { createId } from '../model/ids';
-import { createPlacedObject, localToPlan, normalizeRotation, snapObject } from '../catalog/placement';
+import { objectCorners, createPlacedObject, localToPlan, normalizeRotation, snapObject } from '../catalog/placement';
 import {
   addObjects,
   type Command,
@@ -53,6 +54,8 @@ import { bestLadderRotation } from '../model/building';
 import { freeRoofElement, newRoofElement, roofElementSize } from '../model/roofElements';
 import type { CatalogItem } from '../catalog/types';
 import { floorsBottomUp, stairHeightScale } from '../model/stairs';
+import { spotRowsFor, spotsInRoom } from '../model/roomSpots';
+import { keepBack, mountToCeiling } from '../model/mounting';
 import { canPlaceOpening, clampOffset } from '../model/openings';
 import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
@@ -474,11 +477,12 @@ function onBoundary(a: Vec2, b: Vec2, polygon: readonly Vec2[]): boolean {
   });
 }
 
-/** Garden tool, mode "Hecke": adds the hedges along the drawn line on the ground floor in one undo step. */
-export function addHedgeLine(services: EditorServices, points: readonly Vec2[], closed = false): PlacedObject[] {
+/** Garden tool, along a line: adds the chosen hedge, fence or wall on the ground floor in one undo step. */
+export function addLineObjects(services: EditorServices, points: readonly Vec2[], closed = false): PlacedObject[] {
   const floor = groundFloor(services.project.project) ?? activeFloor(services);
-  const objects = hedgeObjects(points, closed, HEDGE_ITEM_ID, mainParcel(services.project.project.site)?.polygon);
-  if (objects.length > 0) services.project.execute(addObjects(floor, objects, objects.length === 1 ? 'Hecke ziehen' : `${objects.length} Hecken ziehen`));
+  const line = lineItem(services.editor.get().lineItemId);
+  const objects = hedgeObjects(points, closed, line.id, mainParcel(services.project.project.site)?.polygon);
+  if (objects.length > 0) services.project.execute(addObjects(floor, objects, `${line.name} ziehen`));
   return objects;
 }
 
@@ -591,7 +595,7 @@ export function plotBoundary(services: EditorServices): [Vec2, Vec2][] {
 export function placeCatalogItem(services: EditorServices, itemId: string, position?: Vec2): PlacedObject {
   const item = findCatalogItem(itemId);
   const floor = activeFloor(services);
-  const created = createPlacedObject(item, position ?? placementCenter(services));
+  const created = mountToCeiling(floor, createPlacedObject(item, position ?? placementCenter(services)));
   // Stairs are as high as the floor, so their top step ends at the floor above
   // New attic ladders are folded: the hatch is closed until one goes up
   const draft = item.stair
@@ -694,12 +698,21 @@ export function setObjectProperties(services: EditorServices, ids: readonly Id[]
         y: values.depth !== undefined ? values.depth / item.depth : object.scale.y,
         z: values.height !== undefined ? values.height / item.height : object.scale.z,
       };
+      // What leans against a wall grows into the room, its back stays at the wall
+      if (values.depth !== undefined && item.againstWall && atWall(floor, object)) change.position = keepBack(object, values.depth);
     }
     if (values.rotation !== undefined) change.rotation = normalizeRotation(values.rotation);
     if (values.elevation !== undefined) change.elevation = values.elevation;
     changes.set(object.id, change);
   }
   if (changes.size > 0) services.project.execute(updateObjects(floor, changes));
+}
+
+/** Does the back of an object touch a wall? */
+function atWall(floor: Floor, object: PlacedObject): boolean {
+  const [a, b] = objectCorners(object);
+  const back = scale(add(a, b), 0.5);
+  return floor.walls.some((wall) => projectOnSegment(back, wall.start, wall.end).distance <= wall.thickness / 2 + 2);
 }
 
 /** Turns furniture around its own center (degrees, clockwise in the plan). */
@@ -710,6 +723,19 @@ export function rotateObjects(services: EditorServices, ids: readonly Id[], delt
     if (ids.includes(object.id)) changes.set(object.id, { rotation: normalizeRotation(object.rotation + delta) });
   }
   if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Möbel drehen'));
+}
+
+/** Recessed spots all over a room's ceiling, or away again. */
+export function toggleRoomSpots(services: EditorServices, roomId: Id): void {
+  const floor = activeFloor(services);
+  const room = floor.rooms.find((candidate) => candidate.id === roomId);
+  if (!room) return;
+  const present = spotsInRoom(floor, room);
+  if (present.length > 0) services.project.execute(deleteItems(floor, present.map((object) => object.id)));
+  else {
+    const rows = spotRowsFor(floor, room);
+    if (rows.length > 0) services.project.execute(addObjects(floor, rows, 'Einbaustrahler einsetzen'));
+  }
 }
 
 /** Back to the catalog size. */
@@ -826,7 +852,7 @@ export function setObjectLabel(services: EditorServices, ids: readonly Id[], lab
   const text = label.trim().slice(0, 60);
   const changes = new Map<Id, Partial<ObjectProps>>(
     floor.objects
-      .filter((object) => ids.includes(object.id) && isPlaceholderId(object.catalogId) && (object.label ?? '') !== text)
+      .filter((object) => ids.includes(object.id) && hasLabel(object.catalogId) && (object.label ?? '') !== text)
       .map((object) => [object.id, { label: text || undefined }]),
   );
   if (changes.size > 0) services.project.execute(updateObjects(floor, changes, 'Beschriftung ändern'));

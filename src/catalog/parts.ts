@@ -88,7 +88,7 @@ export function partFinish(part: Part): Finish {
 
 // ------------------------------------------------------------ part helpers
 
-export type Extra = Pick<Part, 'zone' | 'pull' | 'opacity' | 'glow' | 'hideInPlan' | 'finish' | 'radius' | 'pitch' | 'rotation' | 'sharp' | 'passable' | 'role'>;
+export type Extra = Pick<Part, 'zone' | 'pull' | 'opacity' | 'glow' | 'hideInPlan' | 'finish' | 'radius' | 'pitch' | 'rotation' | 'sharp' | 'passable' | 'role' | 'tread'>;
 
 export const box = (x: number, y: number, z: number, w: number, d: number, h: number, color: string, extra: Extra = {}): Part => ({
   shape: 'box', x, y, z, w, d, h, color, ...extra,
@@ -168,6 +168,7 @@ export const shift = (parts: readonly Part[], dx: number, dy: number, dz: number
 export interface ItemOptions {
   readonly elevation?: number;
   readonly againstWall?: boolean;
+  readonly mount?: CatalogItem['mount'];
   readonly againstBoundary?: boolean;
   readonly light?: LampLight;
   readonly collision?: 'parts';

@@ -2,6 +2,7 @@ import { canvasMeasure, drawTextBlock, fitText } from './textLayout';
 import { objectItem } from '../catalog/objectItem';
 import { objectCorners, objectSize } from '../catalog/placement';
 import { partOutline } from '../catalog/shapes';
+import { isPlaceholderId } from '../catalog/items/placeholder';
 import { CUSTOM_STAIR_ID } from '../catalog/stairs';
 import { mixColor, planParts } from '../catalog/symbol';
 import type { CatalogItem } from '../catalog/types';
@@ -69,7 +70,7 @@ export function drawObject(
   }
   if (decor) drawDecor(ctx, decor, view.scale, palette, alpha);
   ctx.restore();
-  if (object.label) drawObjectLabel(ctx, view, object, palette);
+  if (object.label && isPlaceholderId(object.catalogId)) drawObjectLabel(ctx, view, object, palette);
 
   if (look !== 'normal') {
     // Outline of the footprint: accent color for selection, preview and hover
