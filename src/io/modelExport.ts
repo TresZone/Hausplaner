@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { buildLightWells } from '../viewer3d/groundHoles';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { floorAbove, floorBelow, floorsBottomUp } from '../model/stairs';
+import { isBuried, lightWells } from '../model/cellar';
 import { ceilingHoles, floorHoles, floorRailings } from '../model/platforms';
 import type { Project } from '../model/types';
 import { FurnitureLibrary, SOLID_STAND_IN, type SolidStandIn } from '../viewer3d/furniture';
@@ -59,7 +61,7 @@ export function buildExportScene(stored: Project, options: ModelExportOptions): 
     );
     group.name = floor.name;
     if (options.roof) {
-      const roof = buildFloorRoof(floor, floorAbove(project, floor), surfaces, materials.fascia, undefined, 0, materials.glass);
+      const roof = isBuried(project, floor) ? null : buildFloorRoof(floor, floorAbove(project, floor), surfaces, materials.fascia, undefined, 0, materials.glass);
       if (roof) {
         roof.name = 'Dach';
         group.add(roof);
@@ -68,6 +70,11 @@ export function buildExportScene(stored: Project, options: ModelExportOptions): 
       if (gutters) group.add(gutters);
     }
     house.add(group);
+  }
+  const wells = buildLightWells(lightWells(project), surfaces.get('concrete', 'concrete', 'wall'), materials.railing);
+  if (wells.children.length > 0) {
+    wells.name = 'Lichtschächte';
+    house.add(wells);
   }
   if (options.garden && project.site.areas.length > 0) {
     const site = buildSite(project.site, surfaces, materials, NO_SELECTION, materials.siteSelected);

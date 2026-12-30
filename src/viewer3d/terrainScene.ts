@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isHouseObject } from '../model/housePlacement';
 import { floorsBottomUp } from '../model/stairs';
+import { groundFloor, isCellar } from '../model/cellar';
 import { hasTerrain, terrainSurface, type TerrainSurface } from '../model/terrain';
 import type { Floor, PlacedObject, Project, Vec2 } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
@@ -79,6 +80,8 @@ function buildGround(project: Project): SceneGround | null {
   const heightAt = (point: Vec2) => {
     let height = terrainAt(point);
     for (const footprint of footprints) {
+      // A cellar is cut out of the ground (groundHoles.ts), not pressed into it
+      if (isCellar(footprint.floor)) continue;
       if (point.x < footprint.minX || point.x > footprint.maxX || point.y < footprint.minY || point.y > footprint.maxY) continue;
       const limit = footprint.floor.elevation - UNDER_FLOOR;
       if (height > limit && footprint.polygons.some((polygon) => pointInPolygon(point, polygon))) height = limit;
@@ -146,19 +149,19 @@ export const pondKey = (project: Project): string =>
   project.site.areas.filter(({ kind }) => kind === 'water').map(({ polygon }) => polygon.map(({ x, y }) => `${x},${y}`).join(' ')).join('|');
 
 const lifted = new WeakMap<Project, Project>();
-/** Lifted lowest floors, per floor and terrain: other changes of the project keep the same floor object. */
+/** Lifted ground floors, per floor and terrain: other changes of the project keep the same floor object. */
 const liftedFloors = new WeakMap<Floor, { readonly terrain: object; readonly ponds: string; readonly floor: Floor }>();
 
 /**
  * The project as the 3D view shows it: furniture of the garden (trees, hedges, garden furniture, cars) on the
- * lowest floor stands on the slope. Its bottom goes to the lowest point of the ground under it, so nothing
+ * ground floor stands on the slope. Its bottom goes to the lowest point of the ground under it, so nothing
  * floats. Objects in or at the house keep their place. Without terrain: the project itself.
  */
 export function projectOnGround(project: Project): Project {
   const cached = lifted.get(project);
   if (cached) return cached;
   const ground = sceneGround(project);
-  const lowest = floorsBottomUp(project)[0];
+  const lowest = groundFloor(project);
   let result = project;
   if (ground && lowest && project.site.terrain) {
     const terrain = project.site.terrain;
@@ -519,11 +522,14 @@ export function groundRange(polygon: readonly Vec2[], heightAt: (point: Vec2) =>
  * floor, the walls continue down to the ground (and a bit into it). Null where the ground reaches the floor
  * everywhere.
  */
-export function plinthGeometry(footprint: Footprint, ground: SceneGround): THREE.BufferGeometry | null {
+export function plinthGeometry(footprint: Footprint, ground: SceneGround, cellars: readonly (readonly Vec2[])[] = []): THREE.BufferGeometry | null {
   const top = footprint.floor.elevation;
   const outlines = [...computeWallOutlines(footprint.floor.walls).values()];
   const positions: number[] = [];
   for (const outline of outlines) {
+    // Over a cellar its walls are what one sees where the ground falls away
+    const middle = { x: outline.reduce((sum, p) => sum + p.x, 0) / outline.length, y: outline.reduce((sum, p) => sum + p.y, 0) / outline.length };
+    if (cellars.some((piece) => pointInPolygon(middle, piece))) continue;
     const { min } = groundRange(outline, ground.terrainAt);
     if (min >= top - 1) continue;
     const bottom = min - 30;

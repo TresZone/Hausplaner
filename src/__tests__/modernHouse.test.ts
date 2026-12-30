@@ -1,4 +1,4 @@
-import { Box3 } from 'three';
+import { Box3, type BufferGeometry, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { findCatalogItem } from '../catalog/catalog';
 import { DEFAULT_HOUSE_NUMBER, houseNumberText } from '../catalog/items/exterior';
@@ -6,12 +6,13 @@ import { daylightPart } from '../catalog/shades';
 import { stackedPanes } from '../catalog/windows';
 import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject, objectSize } from '../catalog/placement';
-import { addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, endCornerWindow, makeCornerWindow, placeCatalogItem, placeFromCatalog, setObjectProperties, setOpeningProperties, setPlinth, setRoomStrip, setShade, toggleRoomSpots } from '../editor2d/actions';
+import { addCellar, addFloor, addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, endCornerWindow, makeCornerWindow, placeCatalogItem, placeFromCatalog, setObjectProperties, setOpeningProperties, setPlinth, setRoomStrip, setFloorHeight, setShade, shiftFloor, removeFloor, toggleRoomSpots } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { fitEntranceSteps, houseAboveGround, setHouseAboveGround } from '../editor2d/plotActions';
 import { parseProject, serializeProject } from '../io/projectJson';
 import { floorLivingArea } from '../model/atticPlan';
-import { createEmptyProject, createOpening, createWall } from '../model/factory';
+import { groundFloor, isBuried, lightWells, openGround } from '../model/cellar';
+import { CELLAR_WINDOW, createEmptyProject, createOpening, createWall } from '../model/factory';
 import { floorRoofSite } from '../model/buildingParts';
 import { setRoof } from '../model/projectCommands';
 import { roofSurface } from '../model/roofSurface';
@@ -24,12 +25,13 @@ import { spotsInRoom } from '../model/roomSpots';
 import { detectRooms, reconcileRooms, roomAreaSquareMeters } from '../model/rooms';
 import { ceilingUnderside } from '../model/stairs';
 import { MODEL_VERSION } from '../model/types';
-import type { Floor, Opening, PlacedObject, Project, Roof, Wall } from '../model/types';
+import type { Floor, Opening, PlacedObject, Project, Roof, Vec2, Wall } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
 import { commonStrip, facadeSpans, panelAt, reversedPanels, roomWallSpans } from '../model/wallPanels';
 import { pointInPolygon } from '../utils/geometry';
 import { FurnitureLibrary } from '../viewer3d/furniture';
 import { buildGutters, roofEaves } from '../viewer3d/gutters';
+import { buildLightWells, cutHoles, flatGroundGeometry } from '../viewer3d/groundHoles';
 import { buildRoof } from '../viewer3d/roofBuilder';
 import { numeralModels } from '../viewer3d/houseNumber';
 import { createMaterials } from '../viewer3d/materials';
@@ -458,5 +460,119 @@ describe('balconies, roof terraces and open voids', () => {
     const services = servicesFor(house([]).floors[0]!);
     expect(placeFromCatalog(services, 'open-void', { x: 400, y: 300 })).toBeNull();
     expect(placeFromCatalog(services, 'balcony', { x: 400, y: 300 })).toBeNull();
+  });
+});
+
+describe('cellars', () => {
+  const square = (w: number, d: number): Wall[] => {
+    const corners = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: d }, { x: 0, y: d }];
+    return corners.map((start, i) => createWall(start, corners[(i + 1) % 4]!, { thickness: 30, height: 250 }));
+  };
+  const ground = (): Floor => {
+    const walls = square(800, 600);
+    return { ...createEmptyProject().floors[0]!, height: 275, walls, rooms: reconcileRooms([], detectRooms(walls)) };
+  };
+  const levels = (project: Project) => project.floors.map((floor) => [floor.name, floor.elevation]);
+  const withCellar = (...windows: Array<Partial<Opening>>): Project => {
+    const services = servicesFor(ground());
+    addCellar(services);
+    const project = services.project.project;
+    return { ...project, floors: project.floors.map((floor, i) => (i === 0 ? { ...floor, openings: windows.map((extra) => ({ ...createOpening('window', floor.walls[2]!.id, 400, CELLAR_WINDOW), ...extra })) } : floor)) };
+  };
+
+  it('adds a cellar below, the ground floor stays at ±0', () => {
+    const services = servicesFor(ground());
+    addCellar(services);
+    expect(levels(services.project.project)).toEqual([['Kellergeschoss', -275], ['Erdgeschoss', 0]]);
+    expect(services.project.project.floors[0]!.rooms).toHaveLength(1);
+    expect(services.editor.get().activeFloorId).toBe(services.project.project.floors[0]!.id);
+    expect(groundFloor(services.project.project)?.name).toBe('Erdgeschoss');
+    // A floor on top is still the first upper floor
+    addFloor(services);
+    expect(levels(services.project.project).at(-1)).toEqual(['Obergeschoss', 275]);
+    services.project.undo();
+    services.project.undo();
+    expect(services.project.project.floors).toHaveLength(1);
+  });
+
+  it('keeps the ground floor in place when the cellar changes its height, swaps or goes', () => {
+    const services = servicesFor(ground());
+    addCellar(services);
+    addFloor(services);
+    const [cellar, eg, og] = services.project.project.floors;
+    setFloorHeight(services, cellar!.id, 240);
+    expect(levels(services.project.project)).toEqual([['Kellergeschoss', -240], ['Erdgeschoss', 0], ['Obergeschoss', 275]]);
+    shiftFloor(services, eg!.id, 'down');
+    expect(services.project.project.floors.map((floor) => floor.elevation)).toEqual([-275, 0, 240]);
+    services.project.undo();
+    removeFloor(services, eg!.id);
+    // The upper floor takes the place of the ground floor
+    expect(services.project.project.floors.map((floor) => [floor.id, floor.elevation])).toEqual([[cellar!.id, -240], [og!.id, 0]]);
+    removeFloor(services, og!.id);
+    expect(levels(services.project.project)).toEqual([['Kellergeschoss', 0]]);
+  });
+
+  it('opens the ground under the house, and only there', () => {
+    const project = withCellar();
+    const wide = { ...project, floors: project.floors.map((floor, i) => (i === 0 ? { ...floor, walls: square(1200, 600) } : floor)) };
+    const dug = (at: Vec2, only = false) => openGround(wide, only).some((piece) => pointInPolygon(at, piece));
+    expect(dug({ x: 400, y: 300 })).toBe(true);
+    expect(dug({ x: 1000, y: 300 })).toBe(false);
+    expect(dug({ x: 1000, y: 300 }, true)).toBe(true);
+    expect(openGround(projectWith(ground()))).toEqual([]);
+  });
+
+  it('cuts the holes out of a flat and an indexed ground and keeps its texture', () => {
+    const hole = [{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 800, y: 600 }, { x: 0, y: 600 }];
+    const whole = flatGroundGeometry();
+    const cut = cutHoles(whole, [hole]);
+    const area = (geometry: BufferGeometry) => {
+      const position = geometry.getAttribute('position');
+      const index = geometry.getIndex()!;
+      let sum = 0;
+      for (let i = 0; i < index.count; i += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(position, index.getX(i + k))) as [Vector3, Vector3, Vector3];
+        // Positive: facing up
+        sum += b.sub(a).cross(c.sub(a)).y / 2;
+      }
+      return sum;
+    };
+    expect(area(whole)).toBeCloseTo(160000, 0);
+    expect(area(cut)).toBeCloseTo(160000 - 48, 0);
+    const uv = cut.getAttribute('uv');
+    const position = cut.getAttribute('position');
+    for (let i = 0; i < uv.count; i++) expect(uv.getX(i)).toBeCloseTo(position.getX(i) + 200, 2);
+    expect(cutHoles(whole, [])).toBe(whole);
+  });
+
+  it('puts a light well in front of a cellar window, unless the ground is lower there', () => {
+    const project = withCellar({});
+    const [well] = lightWells(project);
+    expect(well!.top).toBe(0);
+    expect(well!.bottom).toBe(-275 + 170 - 15);
+    // Outside of the wall at y = 600
+    expect(Math.min(...well!.polygon.map((p) => p.y))).toBeCloseTo(615);
+    const slope = { ...project, site: { ...project.site, terrain: { points: [{ id: 't', position: { x: 0, y: 0 }, height: -200 }] } } };
+    expect(lightWells(slope)).toEqual([]);
+    expect(buildLightWells([well!], createMaterials().railing, createMaterials().railing).children).toHaveLength(2);
+  });
+
+  it('lets one walk down into the cellar and stand on the lawn above what reaches out', () => {
+    const project = withCellar();
+    const cellar = project.floors[0]!;
+    const walls = square(1200, 600);
+    const stair = { ...createPlacedObject(findCatalogItem('stair-straight'), { x: 400, y: 300 }) };
+    const wide = { ...project, floors: [{ ...cellar, walls, rooms: reconcileRooms([], detectRooms(walls)), objects: [stair] }, project.floors[1]!] };
+    const at = worldGround(buildWorld(wide));
+    expect(at({ x: 1, y: 1 }, 0)).toBeCloseTo(0, 5);
+    expect(at({ x: 1, y: 1 }, -2.75)).toBeCloseTo(-2.75, 5);
+    // In the stairwell one goes down step by step
+    const hole = floorHoles(wide.floors[0], wide.floors[1])[0]!;
+    const middle = { x: hole.reduce((sum, p) => sum + p.x, 0) / hole.length / 100, y: hole.reduce((sum, p) => sum + p.y, 0) / hole.length / 100 };
+    expect(at(middle, 0)).toBeLessThan(-0.2);
+    // Beside the house: lawn on top, cellar below
+    expect(at({ x: 10, y: 3 }, 0)).toBeCloseTo(0, 5);
+    expect(at({ x: 10, y: 3 }, -2.75)).toBeCloseTo(-2.75, 5);
+    expect(isBuried(wide, wide.floors[0]!)).toBe(true);
   });
 });

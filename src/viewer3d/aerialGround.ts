@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cutHoles } from './groundHoles';
 import { GROUND_OFFSET, type GroundGrid, drapeGeometry } from './terrainScene';
 import type { Vec2 } from '../model/types';
 import { CM } from './meshBuilder';
@@ -104,6 +105,7 @@ export class AerialGround {
     anisotropy: number,
     makeTexture: (image: CanvasImageSource, width: number, height: number) => THREE.Texture = browserTexture,
     ground: GroundGrid | null = null,
+    holes: readonly (readonly Vec2[])[] = [],
   ): void {
     if (!photo || !corners) {
       this.mesh.visible = false;
@@ -128,6 +130,11 @@ export class AerialGround {
       this.mesh.geometry = drapeGeometry(flat, ground, GROUND_OFFSET + 2);
       flat.dispose();
     } else this.mesh.geometry = flat;
+    if (holes.length > 0) {
+      const whole = this.mesh.geometry;
+      this.mesh.geometry = cutHoles(whole, holes);
+      if (whole !== this.mesh.geometry) whole.dispose();
+    }
     this.mesh.visible = true;
   }
 

@@ -5,6 +5,7 @@ import { normalizeRotation } from '../catalog/placement';
 import { boundsOf } from '../utils/geometry';
 import { cleanNumber } from '../utils/math';
 import { rotate as rotateVec, sub } from '../utils/vec2';
+import { groundIndex } from './cellar';
 import type { Command } from './commands';
 import { createFloor, DEFAULT_FLOOR_HEIGHT } from './factory';
 import { createId } from './ids';
@@ -60,17 +61,22 @@ function editProject(project: Project, label: string, changes: Partial<ProjectCo
 
 /**
  * Stacks the floors without gaps: each floor starts where the one below ends (elevation + height).
- * The lowest floor keeps its elevation. Also sorts the list from bottom to top.
+ * The ground floor keeps its elevation, cellars reach down from it. Also sorts the list from bottom to top.
  */
 export function stackFloors(floors: readonly Floor[]): Floor[] {
   const sorted = [...floors].sort((a, b) => a.elevation - b.elevation);
-  const result: Floor[] = [];
-  for (const floor of sorted) {
-    const below = result[result.length - 1];
-    const elevation = below ? below.elevation + below.height : floor.elevation;
-    result.push(floor.elevation === elevation ? floor : { ...floor, elevation });
-  }
-  return result;
+  const ground = groundIndex(sorted);
+  return sorted.length === 0 ? [] : stackAround(sorted, ground, sorted[ground]!.elevation);
+}
+
+/** Floors in the given order, floor number `index` at `elevation`. */
+function stackAround(floors: readonly Floor[], index: number, elevation: number): Floor[] {
+  let next = elevation - floors.slice(0, index).reduce((sum, floor) => sum + floor.height, 0);
+  return floors.map((floor) => {
+    const at = next;
+    next += floor.height;
+    return floor.elevation === at ? floor : { ...floor, elevation: at };
+  });
 }
 
 /** German name for the n-th floor above the ground floor. */
@@ -87,10 +93,10 @@ export function addFloorOnTop(project: Project): { command: ProjectEditCommand; 
   const floors = stackFloors(project.floors);
   const top = floors[floors.length - 1];
   const used = new Set(project.floors.map((floor) => floor.name));
-  let index = floors.length; // ground floor + (n - 1) upper floors exist
+  let index = floors.length - groundIndex(floors); // ground floor + (n - 1) upper floors exist
   while (used.has(upperFloorName(index))) index++;
   const base = createFloor(upperFloorName(index), top ? top.elevation + top.height : 0);
-  const walls: Wall[] = top ? outerWalls(top).map((wall) => ({ ...wall, id: createId('wall') })) : [];
+  const walls: Wall[] = top ? copiedWalls(top) : [];
   const floor: Floor = {
     ...base,
     height: top?.height ?? DEFAULT_FLOOR_HEIGHT,
@@ -104,6 +110,25 @@ export function addFloorOnTop(project: Project): { command: ProjectEditCommand; 
     command: editProject(project, 'Geschoss hinzufügen', { floors: stackFloors([...lowered, withRooms]) }),
     floorId: floor.id,
   };
+}
+
+/** Outer walls for the floor above or below: with their materials, without panels (a plinth belongs to one floor). */
+const copiedWalls = (floor: Floor): Wall[] => outerWalls(floor).map(({ panels: _panels, ...wall }) => ({ ...wall, id: createId('wall') }));
+
+/** Name of the n-th floor below the ground floor. */
+export const cellarName = (index: number): string => (index <= 1 ? 'Kellergeschoss' : `${index}. Untergeschoss`);
+
+/** Adds a cellar below the house, with the outer walls of the lowest floor. The house stays where it is. */
+export function addCellarBelow(project: Project): { command: ProjectEditCommand; floorId: Id } {
+  const floors = stackFloors(project.floors);
+  const lowest = floors[0];
+  const height = lowest?.height ?? DEFAULT_FLOOR_HEIGHT;
+  const floor = withDetectedRooms({
+    ...createFloor(cellarName(groundIndex(floors) + 1), (lowest?.elevation ?? 0) - height),
+    height,
+    walls: lowest ? copiedWalls(lowest) : [],
+  });
+  return { command: editProject(project, 'Keller hinzufügen', { floors: stackFloors([floor, ...floors]) }), floorId: floor.id };
 }
 
 function withoutRoof(floor: Floor): Floor {
@@ -132,7 +157,11 @@ export function deleteFloor(project: Project, floorId: Id): ProjectEditCommand |
   if (project.floors.length <= 1) return null;
   const removed = project.floors.find((floor) => floor.id === floorId);
   if (!removed) return null;
-  let floors = stackFloors(project.floors.filter((floor) => floor.id !== floorId));
+  // Without the ground floor the next one takes its place (from above, else the cellar comes up)
+  const sorted = stackFloors(project.floors);
+  const at = sorted.findIndex((floor) => floor.id === floorId);
+  const heir = at === groundIndex(sorted) ? (sorted[at + 1] ?? sorted[at - 1])?.id : undefined;
+  let floors = stackFloors(sorted.filter((floor) => floor.id !== floorId).map((floor) => (floor.id === heir ? { ...floor, elevation: sorted[at]!.elevation } : floor)));
   const top = floors[floors.length - 1];
   if (removed.roof && top && !top.roof && removed.elevation > top.elevation) {
     floors = floors.map((floor) => (floor === top ? { ...floor, roof: removed.roof, objects: [...floor.objects, ...removed.objects.filter(isRoofElement)] } : floor));
@@ -145,7 +174,7 @@ const LEVEL_NAME = /^(Erdgeschoss|Obergeschoss|\d+\. Obergeschoss|Dachgeschoss|K
 
 /**
  * Moves a floor one level up or down: it swaps places with the floor above or below, with everything on it
- * (walls, rooms, furniture, stairs, floor height). The floors are stacked again from the lowest elevation.
+ * (walls, rooms, furniture, stairs, floor height). The floors are stacked again around the ground floor.
  * What belongs to the level stays where it is: names like "Erdgeschoss" or "Obergeschoss" (a custom name
  * moves with the floor) and the roof, which stays on top of the house.
  */
@@ -166,13 +195,8 @@ export function moveFloor(project: Project, floorId: Id, direction: 'up' | 'down
   const order = [...floors];
   order[index] = onLevel(swapped, moved);
   order[other] = onLevel(moved, swapped);
-  // Stack again from the lowest elevation (stackFloors sorts by elevation, so set it first)
-  let elevation = floors[0]!.elevation;
-  const stacked = order.map((floor) => {
-    const placed = { ...floor, elevation };
-    elevation += floor.height;
-    return placed;
-  });
+  const ground = groundIndex(floors);
+  const stacked = stackAround(order, ground, floors[ground]!.elevation);
   const label = direction === 'up' ? `${moved.name} nach oben` : `${moved.name} nach unten`;
   return editProject(project, label, { floors: stacked });
 }

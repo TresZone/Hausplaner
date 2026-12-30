@@ -2,6 +2,7 @@ import { mountedLights } from '../accentLines';
 import * as THREE from 'three';
 import { objectItem } from '../../catalog/objectItem';
 import { objectCorners } from '../../catalog/placement';
+import { isCellar } from '../../model/cellar';
 import { atticOf, ceilingPieces } from '../../model/attic';
 import { roofWall } from '../../model/roofWall';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
@@ -249,7 +250,7 @@ export function buildVRShading(project: Project, lampsOn: boolean): THREE.Group 
     const base = floor.elevation * CM;
     const rooms = floor.rooms.map((room) => room.polygon);
     // The ground floor also shades the garden next to the house; upper floors only inside their rooms
-    const floorClip = floor.elevation > 0 ? rooms : null;
+    const floorClip = floor.elevation > 0 || isCellar(floor) ? rooms : null;
     group.add(shadePlane(area, drawShade(area, floorShadeShapes(floor), floorClip), base + 0.008, `vr-floor-shade:${floor.id}`));
     const attic = atticOf(floor);
     const ceiling = attic ? attic.ceiling : floor.walls.reduce((max, wall) => Math.max(max, wall.height), 0);

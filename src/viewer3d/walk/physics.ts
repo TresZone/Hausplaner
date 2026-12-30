@@ -9,6 +9,8 @@ import { atticOf, ceilingPieces, keepWhere, LINING, RAFTER_DEPTH, roofAt } from 
 import { isAtticLadder, isLoft } from '../../model/building';
 import { roofWall } from '../../model/roofWall';
 import { floorAbove, floorBelow, HANDRAIL_HEIGHT, RAILING_HEIGHT, stairSideRailings } from '../../model/stairs';
+import { coveredPieces } from '../../model/buildingParts';
+import { clipConvex, groundFloor, isCellar } from '../../model/cellar';
 import { BALCONY_POST, balconyPosts, floorHoles, floorRailings } from '../../model/platforms';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
 import { pointInPolygon, polygonArea, projectOnSegment } from '../../utils/geometry';
@@ -100,6 +102,8 @@ export interface WalkWorld {
   readonly roof?: RoofHeight;
   /** Height of the sloped ground (m) at a point (m); missing: flat ground at 0 (format 12). */
   readonly ground?: (p: Vec2) => number;
+  /** Where the ground is dug away for a cellar; without: no cellar. */
+  readonly dug?: readonly DugOut[];
 }
 
 /** Height of the roof over a point (m, absolute); Infinity where nothing is overhead. */
@@ -154,11 +158,27 @@ export function buildWorld(project: Project): WalkWorld {
     }
   }
   const ground = sceneGround(project);
+  // Over a cellar there is no ground: below the house one stands on its floor, outside only once one is down there
+  const cellars = project.floors.filter(isCellar);
+  const dug: DugOut[] = [];
+  if (cellars.length > 0) {
+    const bottom = Math.min(...cellars.map((floor) => floor.elevation)) / 100;
+    const house = groundFloor(project);
+    if (house && !isCellar(house)) dug.push(...coveredPieces(house).flatMap((piece) => cellars.flatMap(coveredPieces).map((other) => clipConvex(piece, other))).filter((piece) => piece.length >= 3).map((piece) => ({ polygon: toMeters(piece), bottom, open: true })));
+    dug.push(...cellars.flatMap(coveredPieces).map((piece) => ({ polygon: toMeters(piece), bottom, open: false })));
+  }
   obstacles.push(...siteObstacles(project.site.areas, ground));
   const roof = roofHeight(project);
-  const world: WalkWorld = { obstacles, surfaces, doors, foldables, ladders, ...(roof ? { roof } : {}) };
+  const world: WalkWorld = { obstacles, surfaces, doors, foldables, ladders, ...(dug.length > 0 ? { dug } : {}), ...(roof ? { roof } : {}) };
   if (!ground) return world;
   return { ...world, ground: (p) => ground.heightAt({ x: p.x * 100, y: p.y * 100 }) / 100 };
+}
+
+/** Convex piece of ground dug away for a cellar (m). `open`: with the house above; else the lawn grows on over it. */
+export interface DugOut {
+  readonly polygon: readonly Vec2[];
+  readonly bottom: number;
+  readonly open: boolean;
 }
 
 /** Where the roof is lower than this one cannot go, even ducking (cm): in rooms, and crawling around in the loft. */
@@ -549,6 +569,8 @@ export function worldGround(world: WalkWorld): GroundHeight {
   return (p, feet) => {
     const reach = feet + PLAYER.stepHeight;
     let ground = world.ground ? world.ground(p) : 0;
+    const dug = world.dug?.find((piece) => (piece.open || feet < ground - PLAYER.stepHeight - 0.4) && pointInPolygon(p, piece.polygon));
+    if (dug) ground = dug.bottom;
     for (const surface of world.surfaces) {
       if (surface.height <= ground || surface.height > reach) continue;
       if (!touches(p, foot, surface.polygon)) continue;

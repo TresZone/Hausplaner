@@ -5,7 +5,8 @@ import { addOpening, addWalls, movePoints, updateObjects, updateOpenings, type O
 import { isRoofElement } from '../model/attic';
 import { atticPlan } from '../model/atticPlan';
 import { newRoofElement } from '../model/roofElements';
-import { createOpening, createWall } from '../model/factory';
+import { CELLAR_WINDOW, DEFAULT_WINDOW, createOpening, createWall } from '../model/factory';
+import { isCellar } from '../model/cellar';
 import { lineItem } from '../catalog/items/exterior';
 import { mountToCeiling } from '../model/mounting';
 import { canPlaceOpening, clampOffset } from '../model/openings';
@@ -1372,7 +1373,9 @@ export class EditorController {
   // ------------------------------------------------------------ door / window tools
 
   private previewOpening(kind: OpeningKind, world: Vec2): OpeningPreview | null {
-    const size = kind === 'door' ? this.state.doorDefaults : this.state.windowDefaults;
+    // An untouched window size would need a two metre deep light well in a cellar
+    const cellar = kind === 'window' && this.state.windowDefaults === DEFAULT_WINDOW && isCellar(activeFloor(this.services));
+    const size = kind === 'door' ? this.state.doorDefaults : cellar ? CELLAR_WINDOW : this.state.windowDefaults;
     const placement = this.placeOpening(world, size.width);
     if (!placement) return null;
     return {

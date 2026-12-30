@@ -566,6 +566,7 @@ details.help b { color: var(--text); }
   min-width: var(--touch); min-height: var(--touch); padding: 0 8px; border-radius: var(--radius-small);
   font-weight: 600; font-size: 13px; color: var(--text); background: transparent; border: none;
 }
+.floor-button.add { color: var(--muted); font-weight: 500; }
 .floor-button:hover { background: var(--surface-hover); }
 .floor-button.active, .floor-button.active:hover { background: var(--accent); color: var(--accent-text); }
 .site-kinds { display: flex; gap: 4px; flex-wrap: wrap; }

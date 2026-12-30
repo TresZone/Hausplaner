@@ -1,4 +1,5 @@
-import { addFloor, switchFloor } from '../editor2d/actions';
+import { addCellar, addFloor, switchFloor } from '../editor2d/actions';
+import { isCellar } from '../model/cellar';
 import { floorsBottomUp } from '../model/stairs';
 import type { Floor } from '../model/types';
 import { useStore } from '../utils/store';
@@ -14,13 +15,15 @@ export function floorShortName(floor: Floor): string {
     [/^obergeschoss$/i, 'OG'],
     [/^dachgeschoss$/i, 'DG'],
     [/^(keller|kellergeschoss|untergeschoss)$/i, 'KG'],
+    [/^(\d+)\.\s*untergeschoss$/i, '$1. UG'],
   ];
   for (const [pattern, short] of known) if (pattern.test(name)) return name.replace(pattern, short);
   return name.length <= 4 ? name : name.slice(0, 3);
 }
 
 /**
- * Floor switcher in the plan: one button per floor (top floor at the top) and "+" to add a floor on top.
+ * Floor switcher in the plan: one button per floor (top floor at the top), "+" to add a floor on top and, as long
+ * as there is none, "+ KG" for a cellar below.
  * Name, height, roof and deleting are in the panel when nothing is selected.
  */
 export function FloorBar({ readOnly = false }: { readOnly?: boolean } = {}) {
@@ -44,6 +47,11 @@ export function FloorBar({ readOnly = false }: { readOnly?: boolean } = {}) {
           {floorShortName(floor)}
         </button>
       ))}
+      {!readOnly && !floors.some(isCellar) && (
+        <button className="floor-button add" onClick={() => addCellar(services)} title="Keller unter dem Haus anlegen (mit den Außenwänden von oben)" aria-label="Keller hinzufügen">
+          + KG
+        </button>
+      )}
     </div>
   );
 }

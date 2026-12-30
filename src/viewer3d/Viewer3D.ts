@@ -76,6 +76,9 @@ import { GROUND_EXTENT, GROUND_OFFSET, type GroundLattice, type SceneGround, gro
 import { boxCorners, northRotation } from '../model/parcels';
 import { sunInPlan } from '../model/sun';
 import { floorAbove, floorBelow, floorsBottomUp } from '../model/stairs';
+import { isBuried, isCellar, lightWells, openGround } from '../model/cellar';
+import { coveredPieces } from '../model/buildingParts';
+import { buildLightWells, cutHoles, flatGroundGeometry } from './groundHoles';
 import { ceilingHoles, floorHoles, floorRailings, holeKey } from '../model/platforms';
 import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache, applySurfaceTextures } from './textureCache';
@@ -185,6 +188,19 @@ function refId(value: object | undefined | null): number {
   return id;
 }
 
+/** The garden with the holes over the cellar: lawn drawn across the house must not cover the stairs down. */
+function openedSite(holes: readonly (readonly Vec2[])[], site: THREE.Group): THREE.Group {
+  if (holes.length === 0) return site;
+  site.traverse((node) => {
+    if (!(node instanceof THREE.Mesh) || !node.name.startsWith('site:') || Array.isArray(node.material)) return;
+    const geometry = node.geometry as THREE.BufferGeometry;
+    const cut = cutHoles(geometry, holes);
+    if (cut !== geometry) geometry.dispose();
+    node.geometry = cut;
+  });
+  return site;
+}
+
 /** A built 3D group and the inputs it was built from. */
 interface CachedGroup {
   readonly key: string;
@@ -273,6 +289,8 @@ export class Viewer3D {
   private groundKey = '';
   /** The drawn triangles of the terrain; null on flat ground. */
   private groundGrid: GroundLattice | null = null;
+  /** Where a cellar opens the ground (plan cm). */
+  private groundHoles: readonly (readonly Vec2[])[] = [];
   /** Aerial photo of the real plot on the ground (online projects, switch "Luftbild"). */
   private readonly aerialGround = new AerialGround();
   private readonly textures: TextureCache;
@@ -1624,7 +1642,7 @@ export class Viewer3D {
     const geo = project.site.geo;
     const corners = aerial && geo && project.mode === 'online' ? boxCorners(geo, aerial.box) : null;
     this.cover.setAerial(corners);
-    this.aerialGround.update(aerial, corners, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), undefined, this.groundGrid);
+    this.aerialGround.update(aerial, corners, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()), undefined, this.groundGrid, this.groundHoles);
     this.shadowsDirty = true;
     this.requestRender();
   }
@@ -1929,7 +1947,7 @@ export class Viewer3D {
       const aboveShown = above !== undefined && floors.includes(above);
       // Top floor: its roof in the whole-house view. Lower floors: flat roofs over the parts the floor above
       // does not cover, whenever that floor is shown too
-      const withRoof = hasFloorAbove ? aboveShown : showAll && floor.roof !== undefined;
+      const withRoof = hasFloorAbove ? aboveShown && !isBuried(project, floor) : showAll && floor.roof !== undefined;
       // Everything the floor's group depends on: the floor itself, the stairs below (holes, railings),
       // whether a floor lies above (wall height), the roof and the selection. Lamp lights are built apart
       // (updateLamps), so walking from room to room does not build the floors again
@@ -2015,10 +2033,12 @@ export class Viewer3D {
       builtFloors++;
       if (progressive) yield 30 + Math.round(30 * builtFloors / floors.length);
     }
-    const groundKey = this.updateGround(model, ground);
+    // Above a cellar the ground is open; looked at alone all of it is
+    const holes = openGround(project, floors.every(isCellar));
+    const groundKey = this.updateGround(model, ground, holes);
     const siteKey = `${this.cacheVersion}|${refId(project.site)}|${selectionKey}|${groundKey}`;
     const siteGroup = this.cachedGroup('site', siteKey, used, () =>
-      buildSite(
+      openedSite(holes, buildSite(
         project.site,
         this.surfaces,
         this.materials,
@@ -2030,8 +2050,10 @@ export class Viewer3D {
           neighbour: this.materials.neighbourBoundary,
         },
         ground && this.groundGrid && onDrawnGround(ground, this.groundGrid),
-      ),
+      )),
     );
+    const wells = lightWells(project);
+    if (wells.length > 0) content.add(this.cachedGroup('light-wells', `${this.cacheVersion}|${JSON.stringify(wells)}`, used, () => buildLightWells(wells, this.surfaces.get('concrete', 'concrete', 'wall'), this.materials.railing)));
     content.add(siteGroup);
     if (this.presentation) {
       const compact = this.lowMemoryDevice || this.vr.isActive;
@@ -2102,19 +2124,19 @@ export class Viewer3D {
    * The ground: flat, or following the terrain (format 12). Rebuilt only when the terrain or the footprint of the
    * floors on the ground changes. Returns the key it was built for.
    */
-  private updateGround(project: Project, ground: SceneGround | null): string {
+  private updateGround(project: Project, ground: SceneGround | null, holes: readonly (readonly Vec2[])[]): string {
     const onGround = floorsBottomUp(project).filter((floor) => floor.elevation <= 0);
     const key = ground
-      ? [refId(project.site.terrain), refId(project.site.parcels), pondKey(project), ...onGround.map((floor) => `${floor.elevation}:${refId(floor.walls)}:${refId(floor.rooms)}`)].join('|')
-      : '';
+      ? [JSON.stringify(holes), refId(project.site.terrain), refId(project.site.parcels), pondKey(project), ...onGround.map((floor) => `${floor.elevation}:${refId(floor.walls)}:${refId(floor.rooms)}`)].join('|')
+      : holes.length > 0 ? JSON.stringify(holes) : '';
     if (key === this.groundKey) return key;
     this.groundKey = key;
     if (this.ground.geometry !== this.flatGround) this.ground.geometry.dispose();
     this.clearGroundTiles();
     this.groundGrid = null;
     if (!ground) {
-      this.ground.geometry = this.flatGround;
-      this.ground.rotation.x = -Math.PI / 2;
+      this.ground.geometry = holes.length > 0 ? cutHoles(flatGroundGeometry(), holes) : this.flatGround;
+      this.ground.rotation.x = holes.length > 0 ? 0 : -Math.PI / 2;
       this.ground.position.y = GROUND_OFFSET * CM;
     } else {
       const points = [
@@ -2132,7 +2154,7 @@ export class Viewer3D {
         maxX: bounds.maxX + margin,
         maxY: bounds.maxY + margin,
       });
-      this.ground.geometry = groundGeometry(this.groundGrid);
+      this.ground.geometry = cutHoles(groundGeometry(this.groundGrid), holes);
       this.ground.rotation.x = 0;
       this.ground.position.y = 0;
       if (this.lowMemoryDevice) {
@@ -2146,6 +2168,7 @@ export class Viewer3D {
         this.ground.geometry.setDrawRange(0, 0);
       }
     }
+    this.groundHoles = holes;
     this.updateAerialGround();
     return key;
   }
@@ -2160,8 +2183,9 @@ export class Viewer3D {
     const group = new THREE.Group();
     group.name = 'plinths';
     const material = this.surfaces.get('concrete', 'concrete', 'wall');
+    const cellars = ground.footprints.filter(({ floor }) => isCellar(floor)).flatMap(({ floor }) => coveredPieces(floor));
     for (const footprint of ground.footprints) {
-      const geometry = plinthGeometry(footprint, ground);
+      const geometry = plinthGeometry(footprint, ground, isCellar(footprint.floor) ? [] : cellars);
       if (!geometry) continue;
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = `plinth:${footprint.floor.id}`;

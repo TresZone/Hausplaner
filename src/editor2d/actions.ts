@@ -33,6 +33,7 @@ import { moveRoof, scaleRoof } from '../model/neighbourRoof';
 import { mainParcel } from '../model/parcels';
 import { createSampleProject } from '../model/sampleProject';
 import {
+  addCellarBelow,
   addFloorOnTop,
   addSiteArea as addSiteAreaCommand,
   createSiteArea,
@@ -56,6 +57,8 @@ import { isPitched, isRoofElement, MIN_ATTIC_PITCH, onSlope, roofSlopes } from '
 import { bestLadderRotation } from '../model/building';
 import { freeRoofElement, newRoofElement, roofElementSize } from '../model/roofElements';
 import type { CatalogItem } from '../catalog/types';
+import { groundFloor } from '../model/cellar';
+export { groundFloor };
 import { hasRailing, isPlatform } from '../model/platforms';
 import { floorBelow, floorsBottomUp, stairHeightScale } from '../model/stairs';
 import { canHaveShade } from '../catalog/shades';
@@ -421,6 +424,14 @@ export function addFloor(services: EditorServices): void {
   services.editor.notify('Neues Geschoss mit den Außenwänden von unten angelegt');
 }
 
+/** Adds a cellar below the house (with its outer walls) and switches to it. */
+export function addCellar(services: EditorServices): void {
+  const { command, floorId } = addCellarBelow(services.project.project);
+  services.project.execute(command);
+  services.editor.set({ activeFloorId: floorId, selectedIds: [] });
+  services.editor.notify('Keller mit den Außenwänden des Hauses angelegt. Eine Treppe hier im Keller führt nach oben.');
+}
+
 /** Deletes a floor; the floor below (or the new lowest floor) becomes active. */
 export function removeFloor(services: EditorServices, floorId: Id): boolean {
   const project = services.project.project;
@@ -479,11 +490,6 @@ export function setRoof(services: EditorServices, roof: Roof | null, mergeKey?: 
 export function setAnnexRoof(services: EditorServices, floorId: Id, at: Vec2, roof: Roof | null, mergeKey?: string): void {
   const annex = roof ? { ...roof, at } : null;
   services.project.execute(setAnnexRoofCommand(services.project.project, floorId, at, annex), { mergeKey });
-}
-
-/** The lowest floor: the garden is drawn and edited there. */
-export function groundFloor(project: Project): Floor | undefined {
-  return floorsBottomUp(project)[0];
 }
 
 // ------------------------------------------------------------ garden (Phase 7)

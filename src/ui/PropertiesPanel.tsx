@@ -49,6 +49,7 @@ import {
   type EditorServices,
 } from '../editor2d/actions';
 import { wallLength } from '../model/queries';
+import { isBuried } from '../model/cellar';
 import { isPlatform, isVoid } from '../model/platforms';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
@@ -237,7 +238,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
   const plotLoaded = mainParcel(site) !== undefined;
   const show = (part: 'build' | 'furnish' | 'garden' | 'plot') => area === null || area === part;
   // Parts of this floor without a floor above (format 15): they get their own roof here
-  const annexes = useMemo(() => (isTop ? [] : namedParts(project).filter((entry) => entry.floor.id === floor.id)), [project, floor.id, isTop]);
+  const annexes = useMemo(() => (isTop ? [] : isBuried(project, floor) ? [] : namedParts(project).filter((entry) => entry.floor.id === floor.id)), [project, floor.id, isTop]);
 
   const rooms =
     floor.rooms.length > 0 ? (
@@ -968,7 +969,7 @@ function FloorSettings({ services, floor }: { services: EditorServices; floor: F
         unit="cm"
         min={MIN_FLOOR_HEIGHT}
         onCommit={(height) => setFloorHeight(services, floor.id, height)}
-        info={`Von Fußboden zu Fußboden, inklusive Decke (${formatMeters(floor.elevation)} über dem Erdboden). Treppen passen sich an. Höchstens ${formatMeters(MAX_FLOOR_HEIGHT)}.`}
+        info={`Von Fußboden zu Fußboden, inklusive Decke. Der Fußboden liegt ${floor.elevation < 0 ? `${formatMeters(-floor.elevation)} unter` : `${formatMeters(floor.elevation)} über`} dem des Erdgeschosses. Treppen passen sich an. Höchstens ${formatMeters(MAX_FLOOR_HEIGHT)}.`}
       />
     </>
   );

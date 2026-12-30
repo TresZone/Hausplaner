@@ -16,6 +16,8 @@ export interface OpeningSize {
 
 /** Standard German shell opening sizes (Baurichtmaß), e.g. door 88,5 × 201 cm. */
 export const DEFAULT_DOOR: OpeningSize = { width: 88.5, height: 201, sillHeight: 0 };
+/** Usual cellar window, high up under the ceiling. */
+export const CELLAR_WINDOW: OpeningSize = { width: 100, height: 50, sillHeight: 170 };
 export const DEFAULT_WINDOW: OpeningSize = { width: 126, height: 138.5, sillHeight: 90 };
 
 export function createFloor(name: string, elevation = 0): Floor {

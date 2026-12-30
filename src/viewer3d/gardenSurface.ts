@@ -1,3 +1,4 @@
+import { lightWells } from '../model/cellar';
 import type * as THREE from 'three';
 import type { Project, SiteAreaKind, Vec2 } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
@@ -94,6 +95,7 @@ export function gardenSurface(project: Project, site: THREE.Group, terrain?: THR
     for (const room of f.rooms) add(room.polygon, 'block', 4);
     for (const wall of computeWallOutlines(f.walls).values()) add(wall, 'block', 4);
   }
+  for (const well of lightWells(project)) add(well.polygon, 'block', 3);
   for (const parcel of project.site.parcels ?? []) add(parcel.polygon, 'boundary', parcel.main ? 5 : 2);
   const meshes = new Map(site.children.filter((m): m is THREE.Mesh => 'geometry' in m).map(m => [m.name, m.geometry]));
   const areas = [...project.site.areas].reverse().sort((a, b) => priority(b.kind) - priority(a.kind));
