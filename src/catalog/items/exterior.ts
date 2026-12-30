@@ -52,7 +52,7 @@ export function glassCanopy({ width: w, depth: d, height: h }: FitSize): Part[] 
   const length = Math.hypot(reach, rise);
   return [
     box(0, 1, 2, w, d - 2, 1.6, C.glass, { opacity: 0.34, ...fixed }),
-    rbox(0, back + 1.5, 0.5, w, 3, 4.5, C.metal, 0.4, steel),
+    rbox(0, back + 1.5, 0.5, w - 2, 3, 4.5, C.metal, 0.4, steel),
     ...consoles.flatMap((x) => [
       rbox(x, back + 1, 0, 7, 2, h, C.metal, 0.5, steel),
       cyl(x, back + reach / 2 + 1, 3.6 + rise / 2 - length / 2, 1.4, 1.4, length, C.metal, { ...steel, pitch: (Math.atan2(reach, rise) * 180) / Math.PI }),

@@ -19,13 +19,13 @@ export const DESIGN_TABLES_END = '<!-- end of design tables -->';
 /** Extra notes below a category's heading. */
 const CATEGORY_NOTES: Partial<Record<CategoryId, string>> = {
   exterior:
-    'Alles, was an der Hauswand sitzt, hat den Rücken bei `rotation: 0` oben (−y): Für die Fassade unten im Plan passt also `rotation: 0`. Die Mitte liegt um T/2 vor der Außenseite der Wand (Wandachse + halbe Wanddicke). **Eingangsstufen**: Die oberste Fläche liegt auf Fußbodenhöhe, `elevation` = −Höhe der Stufen (34 cm: `-34`); dafür muss das Gelände vor dem Haus tiefer liegen, siehe `site.terrain`. **Hausnummer**: Text in `label`, höchstens 6 Zeichen aus Ziffern und kleinen Buchstaben, z. B. `"12a"`. **Zäune, Gartenmauer und Tor** wachsen beim Strecken mit (mehr Pfosten und Latten): ein 8 m langer Zaun ist ein Objekt mit `scale.x` = 4.',
+    'Alles, was an der Hauswand sitzt, hat den Rücken bei `rotation: 0` oben (−y): Für die Fassade unten im Plan passt also `rotation: 0`. Die Mitte liegt um T/2 vor der Außenseite der Wand (Wandachse + halbe Wanddicke). **Eingangsstufen**: Die oberste Fläche liegt auf Fußbodenhöhe, `elevation` = −Höhe der Stufen (34 cm: `-34`); dafür muss das Gelände vor dem Haus tiefer liegen, siehe `site.terrain`. **Hausnummer**: Text in `label`, höchstens 6 Zeichen aus Ziffern und kleinen Buchstaben, z. B. `"12a"`. **Zäune, Gartenmauer und Tor** wachsen beim Strecken mit (mehr Pfosten und Latten): ein 8 m langer Zaun ist ein Objekt mit `scale.x` = 4. **Balkone, Dachterrasse und französischer Balkon** gehören ins Obergeschoss, siehe Abschnitt 6.',
   lighting:
     'Einbaustrahler sitzen bündig in der Decke: `elevation` = Raumhöhe − Höhe des Strahlers. `downlight-row` ist eine ganze Reihe; beim Strecken kommen Strahler dazu (etwa alle 90 cm).',
   garage:
     'Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür im Design `garage`. Autos und Fahrräder zeigen mit der Front nach +y (bei `rotation: 0` nach unten im Plan).',
   stairs:
-    'Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, sondern auf den Dachboden unter dem Dach. Sie gehört unter die flache Decke des obersten Geschosses, siehe Abschnitt 7.',
+    'Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, sondern auf den Dachboden unter dem Dach. Sie gehört unter die flache Decke des obersten Geschosses, siehe Abschnitt 7. Der **Luftraum** (`open-void`, ab Format 23) ist ein Loch im Boden des Obergeschosses mit Geländer, siehe Abschnitt 6.',
   roof:
     'Dachfenster und Gauben liegen in der Dachschräge des obersten Geschosses (ab Format 20). B × T ist die Fläche im Plan, die Höhe ergibt sich aus der Schräge. Wie man sie setzt, steht in Abschnitt 7. Der **Schornstein** (`chimney`, ab Format 23) gehört ins oberste Geschoss; seine Höhe setzt die App selbst (über das Dach hinaus), `scale.z` weglassen.',
 };

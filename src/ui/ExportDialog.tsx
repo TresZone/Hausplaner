@@ -219,7 +219,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               icon="file"
               title="Kopie für die Hauptversion"
               text="Ohne die Neuheiten der Beta"
-              info="Eine eigene Datei im Format 17 ohne Möbeldesigns, indirektes Licht, Dachschrägen, Dachfenster und Gauben. Deine Beta-Datei bleibt erhalten. Objekte, die es nur in der Beta gibt, können in der Hauptversion fehlen."
+              info="Eine eigene Datei im Format 17 ohne Möbeldesigns, indirektes Licht, Dachschrägen, Dachfenster, Gauben, Wandfelder, Rollläden, Dachrinnen und Luftraum. Ein Walmdach wird zum Satteldach, ein offener Durchgang zur Tür. Deine Beta-Datei bleibt erhalten. Objekte, die es nur in der Beta gibt, können in der Hauptversion fehlen."
               action="Speichern"
               disabled={busy !== null}
               onRun={() => { if (deliverFile(services, projectFileV17(project))) editor.notify('Kopie im Format 17 gespeichert.'); }}

@@ -33,16 +33,21 @@ export function floorLamps(floors: readonly Floor[], merge = true): FloorLamp[] 
  * a room, teleporting or going upstairs. Stable ties follow plan order. */
 export function fixedShadows(lamps: readonly FloorLamp[], budget: LampBudget): FloorLamp[] {
   const score = ({ lamp, outside }: FloorLamp) => (outside ? 500 : 0) + lamp.intensity * (isSpotLamp(lamp) ? 120 / Math.max(1, lamp.beam!) : 1);
-  let spots = 0;
-  const chosen: FloorLamp[] = [];
-  for (const entry of [...lamps].sort((a,b) => score(b) - score(a))) {
-    if (chosen.length >= budget.lamps) break;
-    // Keep all distributed samples instead of collapsing a strip to a spot.
-    if (entry.lamp.linear && !entry.outside) continue;
-    if (isSpotLamp(entry.lamp) && spots++ >= budget.spots) continue;
-    chosen.push(entry);
-  }
-  return chosen;
+  // Keep all distributed samples instead of collapsing a strip to a spot.
+  const sorted = lamps.filter((entry) => !entry.lamp.linear || entry.outside).sort((a, b) => score(b) - score(a));
+  const chosen = new Set<FloorLamp>();
+  const take = (limit: LampBudget, candidates: readonly FloorLamp[]) => {
+    for (const entry of candidates) {
+      const spots = [...chosen].filter((other) => isSpotLamp(other.lamp)).length;
+      if (chosen.size >= limit.lamps) break;
+      if (!chosen.has(entry) && !(isSpotLamp(entry.lamp) && spots >= limit.spots)) chosen.add(entry);
+    }
+  };
+  // Lamps outside go first, but a lit entrance and garden leave half of the slots to the rooms while those need them
+  take({ lamps: Math.ceil(budget.lamps / 2), spots: Math.ceil(budget.spots / 2) }, sorted.filter((entry) => entry.outside));
+  take(budget, sorted.filter((entry) => !entry.outside));
+  take(budget, sorted);
+  return [...chosen];
 }
 
 /** Extra distance (m) for a lamp on another floor than the viewer: the ceiling in between blocks its light. */

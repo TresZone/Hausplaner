@@ -60,7 +60,8 @@ export function floorLivingArea(floor: Floor): number {
 export function tooHighForSlope(floor: Floor, object: PlacedObject): number | null {
   if (!hasAtticRooms(floor) || isRoofElement(object)) return null;
   const item = objectItem(object);
-  if (item.stair) return null;
+  // A chimney goes through the roof on purpose
+  if (item.stair || item.mount === 'chimney') return null;
   const attic = atticShape(floor);
   if (!attic) return null;
   const free = Math.min(...objectCorners(object).map((p) => ceilingAt(attic, p)));

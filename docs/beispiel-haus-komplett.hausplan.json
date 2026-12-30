@@ -9,20 +9,55 @@
   ],
   "floors": [
     {
+      "id": "floor_kg",
+      "name": "Kellergeschoss",
+      "elevation": -280,
+      "height": 280,
+      "walls": [
+        {"id": "wall_kg_oben", "start": {"x": 400, "y": 0}, "end": {"x": 1400, "y": 0}, "thickness": 36.5, "height": 255},
+        {"id": "wall_kg_rechts", "start": {"x": 1400, "y": 0}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255},
+        {"id": "wall_kg_unten", "start": {"x": 400, "y": 800}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255},
+        {"id": "wall_kg_links", "start": {"x": 400, "y": 0}, "end": {"x": 400, "y": 800}, "thickness": 36.5, "height": 255},
+        {"id": "wall_kg_mitte", "start": {"x": 780, "y": 0}, "end": {"x": 780, "y": 800}, "thickness": 17.5, "height": 255},
+        {"id": "wall_kg_technik", "start": {"x": 400, "y": 300}, "end": {"x": 780, "y": 300}, "thickness": 11.5, "height": 255}
+      ],
+      "openings": [
+        {"id": "door_kg_technik", "wallId": "wall_kg_technik", "kind": "door", "offset": 100, "width": 88.5, "height": 201, "sillHeight": 0, "swingFlipped": true},
+        {"id": "door_kg_durchgang", "wallId": "wall_kg_mitte", "kind": "door", "offset": 690, "width": 120, "height": 210, "sillHeight": 0, "doorStyle": "passage"},
+        {"id": "window_kg_technik", "wallId": "wall_kg_oben", "kind": "window", "offset": 190, "width": 100, "height": 50, "sillHeight": 190},
+        {"id": "window_kg_hobby_oben", "wallId": "wall_kg_oben", "kind": "window", "offset": 700, "width": 100, "height": 50, "sillHeight": 190},
+        {"id": "window_kg_hobby_rechts", "wallId": "wall_kg_rechts", "kind": "window", "offset": 120, "width": 100, "height": 50, "sillHeight": 190}
+      ],
+      "rooms": [
+        {"id": "room_kg_hobby", "name": "Hobbyraum", "polygon": [{"x": 788.75, "y": 18.25}, {"x": 1381.75, "y": 18.25}, {"x": 1381.75, "y": 781.75}, {"x": 788.75, "y": 781.75}], "floorMaterialId": "oak-light"},
+        {"id": "room_kg_flur", "name": "Kellerflur", "polygon": [{"x": 418.25, "y": 305.75}, {"x": 771.25, "y": 305.75}, {"x": 771.25, "y": 781.75}, {"x": 418.25, "y": 781.75}], "floorMaterialId": "tiles-grey"},
+        {"id": "room_kg_technik", "name": "Keller Technik", "polygon": [{"x": 418.25, "y": 18.25}, {"x": 771.25, "y": 18.25}, {"x": 771.25, "y": 294.25}, {"x": 418.25, "y": 294.25}], "floorMaterialId": "concrete"}
+      ],
+      "objects": [
+        {"id": "object_kg_treppe", "catalogId": "stair-custom", "position": {"x": 676.25, "y": 454.75}, "elevation": 0, "rotation": 0, "railing": "steel", "stair": {"shape": "u", "turn": "left", "width": 90, "risers": 16, "tread": 26, "landingAfter": 7, "landingDepth": 90, "gap": 10, "construction": "storage"}},
+        {"id": "object_kg_regal", "catalogId": "garage-shelf", "position": {"x": 600, "y": 43.25}, "rotation": 0},
+        {"id": "object_kg_lampe_technik", "catalogId": "ceiling-lamp", "position": {"x": 590, "y": 160}, "rotation": 0},
+        {"id": "object_kg_strahler", "catalogId": "downlight-row", "position": {"x": 1085, "y": 250}, "rotation": 0},
+        {"id": "object_kg_strahler_2", "catalogId": "downlight-row", "position": {"x": 1085, "y": 550}, "rotation": 0},
+        {"id": "object_kg_sofa", "catalogId": "sofa-2", "position": {"x": 1340, "y": 450}, "rotation": 90},
+        {"id": "object_kg_lampe_flur", "catalogId": "ceiling-lamp", "position": {"x": 500, "y": 700}, "rotation": 0}
+      ]
+    },
+    {
       "id": "floor_eg",
       "name": "Erdgeschoss",
       "elevation": 0,
       "height": 280,
       "walls": [
-        {"id": "wall_eg_oben", "start": {"x": 400, "y": 0}, "end": {"x": 1400, "y": 0}, "thickness": 36.5, "height": 255, "materialRightId": "plaster-white"},
+        {"id": "wall_eg_oben", "start": {"x": 400, "y": 0}, "end": {"x": 1400, "y": 0}, "thickness": 36.5, "height": 255, "materialRightId": "plaster-white", "panels": [{"side": "left", "materialId": "tiles-white", "bottom": 0, "top": 120, "from": 0, "to": 380}]},
         {"id": "wall_eg_rechts", "start": {"x": 1400, "y": 0}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255},
         {"id": "wall_eg_unten", "start": {"x": 400, "y": 800}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255, "materialLeftId": "plaster-white"},
-        {"id": "wall_eg_links", "start": {"x": 400, "y": 0}, "end": {"x": 400, "y": 800}, "thickness": 36.5, "height": 255},
+        {"id": "wall_eg_links", "start": {"x": 400, "y": 0}, "end": {"x": 400, "y": 800}, "thickness": 36.5, "height": 255, "panels": [{"side": "right", "materialId": "tiles-white", "bottom": 0, "top": 120, "from": 0, "to": 300}]},
         {"id": "wall_eg_garage_oben", "start": {"x": 0, "y": 200}, "end": {"x": 400, "y": 200}, "thickness": 24, "height": 255},
         {"id": "wall_eg_garage_links", "start": {"x": 0, "y": 200}, "end": {"x": 0, "y": 800}, "thickness": 24, "height": 255},
         {"id": "wall_eg_garage_unten", "start": {"x": 0, "y": 800}, "end": {"x": 400, "y": 800}, "thickness": 24, "height": 255},
-        {"id": "wall_eg_mitte", "start": {"x": 780, "y": 0}, "end": {"x": 780, "y": 800}, "thickness": 17.5, "height": 255},
-        {"id": "wall_eg_wc", "start": {"x": 400, "y": 300}, "end": {"x": 780, "y": 300}, "thickness": 11.5, "height": 255}
+        {"id": "wall_eg_mitte", "start": {"x": 780, "y": 0}, "end": {"x": 780, "y": 800}, "thickness": 17.5, "height": 255, "panels": [{"side": "left", "materialId": "tiles-white", "bottom": 0, "top": 120, "from": 0, "to": 300}]},
+        {"id": "wall_eg_wc", "start": {"x": 400, "y": 300}, "end": {"x": 780, "y": 300}, "thickness": 11.5, "height": 255, "panels": [{"side": "right", "materialId": "tiles-white", "bottom": 0, "top": 120}]}
       ],
       "openings": [
         {"id": "door_eg_haustuer", "wallId": "wall_eg_unten", "kind": "door", "offset": 130, "width": 101, "height": 213.5, "sillHeight": 0, "swingFlipped": true, "hingeFlipped": true, "doorStyle": "entrance", "doorFinish": "anthracite"},
@@ -30,11 +65,11 @@
         {"id": "door_eg_garage", "wallId": "wall_eg_links", "kind": "door", "offset": 690, "width": 88.5, "height": 201, "sillHeight": 0, "doorStyle": "flat"},
         {"id": "door_eg_wc", "wallId": "wall_eg_wc", "kind": "door", "offset": 100, "width": 76, "height": 201, "sillHeight": 0, "swingFlipped": true},
         {"id": "door_eg_wohnen", "wallId": "wall_eg_mitte", "kind": "door", "offset": 690, "width": 88.5, "height": 201, "sillHeight": 0, "swingFlipped": true, "doorStyle": "sliding", "doorFinish": "oak"},
-        {"id": "door_eg_terrasse", "wallId": "wall_eg_rechts", "kind": "door", "offset": 460, "width": 240, "height": 215, "sillHeight": 0, "doorStyle": "lift-slide", "frameInside": "white", "frameOutside": "anthracite"},
+        {"id": "door_eg_terrasse", "wallId": "wall_eg_rechts", "kind": "door", "offset": 460, "width": 240, "height": 215, "sillHeight": 0, "doorStyle": "lift-slide", "frameInside": "white", "frameOutside": "anthracite", "shade": {"kind": "raffstore", "closed": 0}},
         {"id": "window_eg_wc", "wallId": "wall_eg_oben", "kind": "window", "offset": 80, "width": 76, "height": 101, "sillHeight": 115, "frameOutside": "anthracite"},
         {"id": "window_eg_kueche", "wallId": "wall_eg_oben", "kind": "window", "offset": 525, "width": 101, "height": 101, "sillHeight": 115, "frameOutside": "anthracite"},
         {"id": "window_eg_essen", "wallId": "wall_eg_rechts", "kind": "window", "offset": 190, "width": 151, "height": 138.5, "sillHeight": 90, "windowMode": "left", "frameOutside": "anthracite"},
-        {"id": "window_eg_wohnen", "wallId": "wall_eg_unten", "kind": "window", "offset": 690, "width": 201, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"},
+        {"id": "window_eg_wohnen", "wallId": "wall_eg_unten", "kind": "window", "offset": 690, "width": 201, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite", "shade": {"kind": "raffstore", "closed": 30}},
         {"id": "window_eg_panorama", "wallId": "wall_eg_unten", "kind": "window", "offset": 890, "width": 76, "height": 213.5, "sillHeight": 0, "windowMode": "fixed", "frameOutside": "anthracite"}
       ],
       "rooms": [
@@ -80,7 +115,7 @@
         {"id": "object_eg_ceiling_lamp", "catalogId": "ceiling-lamp", "position": {"x": 1000, "y": 620}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_eg_treppe", "catalogId": "stair-custom", "position": {"x": 676.25, "y": 454.75}, "elevation": 0, "rotation": 0, "railing": "glass", "stair": {"shape": "u", "turn": "left", "width": 90, "risers": 16, "tread": 26, "landingAfter": 7, "landingDepth": 90, "gap": 10, "construction": "storage"}, "indirect": {"step": {"color": "#ffbc78", "power": 0.8}}},
         {"id": "object_eg_einbauschrank", "catalogId": "placeholder", "position": {"x": 438.25, "y": 440}, "elevation": 0, "rotation": 270, "scale": {"x": 1.8, "y": 0.4, "z": 2.3}, "label": "Einbaugarderobe", "color": "#c9b79c"},
-        {"id": "object_eg_ceiling_lamp_2", "catalogId": "ceiling-lamp", "position": {"x": 530, "y": 640}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_ceiling_lamp_2", "catalogId": "ceiling-lamp", "position": {"x": 530, "y": 740}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_eg_toilet_wall", "catalogId": "toilet-wall", "position": {"x": 447.25, "y": 130}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_eg_washbasin_vanity", "catalogId": "washbasin-vanity", "position": {"x": 600, "y": 42.25}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"style": "nordic"}, "indirect": {"base": {"color": "#ffbc78", "power": 0.7}}},
         {"id": "object_eg_mirror_round", "catalogId": "mirror-round", "position": {"x": 600, "y": 20.25}, "elevation": 120, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"trim": "black"}, "indirect": {"back": {"color": "#fff2dd", "power": 0.8}}},
@@ -101,10 +136,19 @@
         {"id": "object_eg_tree", "catalogId": "tree", "position": {"x": 1750, "y": 1000}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_eg_tree_2", "catalogId": "tree", "position": {"x": 200, "y": -250}, "elevation": 0, "rotation": 0, "scale": {"x": 0.8, "y": 0.8, "z": 0.8}},
         {"id": "object_eg_heat_pump", "catalogId": "heat-pump", "position": {"x": 600, "y": -60}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}},
-        {"id": "object_eg_shrub", "catalogId": "shrub", "position": {"x": 1000, "y": -120}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}}
+        {"id": "object_eg_shrub", "catalogId": "shrub", "position": {"x": 1000, "y": -120}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_eg_vordach", "catalogId": "canopy-glass", "position": {"x": 530, "y": 865.75}, "rotation": 0},
+        {"id": "object_eg_stufen", "catalogId": "entrance-steps", "position": {"x": 530, "y": 878.25}, "rotation": 0},
+        {"id": "object_eg_hausnummer", "catalogId": "house-number", "position": {"x": 620, "y": 819.45}, "rotation": 0, "label": "12a"},
+        {"id": "object_eg_briefkasten", "catalogId": "mailbox-wall", "position": {"x": 640, "y": 824.75}, "rotation": 0},
+        {"id": "object_eg_aussenleuchte", "catalogId": "outdoor-light", "position": {"x": 445, "y": 824.75}, "rotation": 0},
+        {"id": "object_eg_strahler_diele", "catalogId": "downlight-row", "position": {"x": 480, "y": 640}, "rotation": 90},
+        {"id": "object_eg_gartentor", "catalogId": "garden-gate", "position": {"x": 535, "y": 1290}, "rotation": 0},
+        {"id": "object_eg_gartenmauer", "catalogId": "garden-wall", "position": {"x": 1000, "y": 1290}, "rotation": 0, "scale": {"x": 2.7, "y": 1, "z": 1}},
+        {"id": "object_eg_zaun", "catalogId": "fence-boards", "position": {"x": 1900, "y": 850}, "rotation": 90, "scale": {"x": 5, "y": 1, "z": 1}}
       ],
       "annexRoofs": [
-        {"at": {"x": 200, "y": 500}, "kind": "shed", "pitch": 8, "overhang": 30, "ridge": "y", "flipped": true, "materialId": "roof-metal"}
+        {"at": {"x": 200, "y": 500}, "kind": "shed", "pitch": 8, "overhang": 30, "ridge": "y", "flipped": true, "gutter": "anthracite", "materialId": "roof-metal"}
       ]
     },
     {
@@ -115,7 +159,7 @@
       "walls": [
         {"id": "wall_og_oben", "start": {"x": 400, "y": 0}, "end": {"x": 1400, "y": 0}, "thickness": 36.5, "height": 255, "materialRightId": "plaster-white"},
         {"id": "wall_og_rechts", "start": {"x": 1400, "y": 0}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255},
-        {"id": "wall_og_unten", "start": {"x": 400, "y": 800}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255, "materialLeftId": "plaster-white"},
+        {"id": "wall_og_unten", "start": {"x": 400, "y": 800}, "end": {"x": 1400, "y": 800}, "thickness": 36.5, "height": 255, "materialLeftId": "plaster-white", "panels": [{"side": "left", "materialId": "larch-cladding", "bottom": 0, "top": 255, "from": 190, "to": 410}]},
         {"id": "wall_og_links", "start": {"x": 400, "y": 0}, "end": {"x": 400, "y": 800}, "thickness": 36.5, "height": 255, "materialLeftId": "plaster-white"},
         {"id": "wall_og_bad", "start": {"x": 400, "y": 300}, "end": {"x": 780, "y": 300}, "thickness": 11.5, "height": 255, "materialRightId": "tiles-white"},
         {"id": "wall_og_mitte", "start": {"x": 780, "y": 0}, "end": {"x": 780, "y": 600}, "thickness": 17.5, "height": 255, "materialRightId": "paint-sage"},
@@ -127,11 +171,13 @@
         {"id": "door_og_schlafen", "wallId": "wall_og_schlafen", "kind": "door", "offset": 150, "width": 88.5, "height": 201, "sillHeight": 0, "swingFlipped": true, "doorStyle": "panels"},
         {"id": "door_og_kind", "wallId": "wall_og_kind", "kind": "door", "offset": 700, "width": 88.5, "height": 201, "sillHeight": 0, "swingFlipped": true, "hingeFlipped": true},
         {"id": "window_og_bad", "wallId": "wall_og_oben", "kind": "window", "offset": 250, "width": 101, "height": 101, "sillHeight": 110, "frameOutside": "anthracite"},
-        {"id": "window_og_schlafen", "wallId": "wall_og_oben", "kind": "window", "offset": 530, "width": 151, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"},
-        {"id": "window_og_kind_rechts", "wallId": "wall_og_rechts", "kind": "window", "offset": 400, "width": 126, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"},
+        {"id": "window_og_schlafen", "wallId": "wall_og_oben", "kind": "window", "offset": 530, "width": 151, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite", "shade": {"kind": "shutter", "closed": 40, "color": "anthracite"}},
+        {"id": "window_og_kind_rechts", "wallId": "wall_og_rechts", "kind": "window", "offset": 400, "width": 126, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite", "shade": {"kind": "shutter", "closed": 0}},
+        {"id": "door_og_balkon", "wallId": "wall_og_rechts", "kind": "door", "offset": 230, "width": 101, "height": 215, "sillHeight": 0, "doorStyle": "terrace", "frameOutside": "anthracite"},
         {"id": "window_og_kind_unten", "wallId": "wall_og_unten", "kind": "window", "offset": 840, "width": 126, "height": 138.5, "sillHeight": 90, "windowMode": "right", "frameOutside": "anthracite"},
         {"id": "window_og_flur", "wallId": "wall_og_unten", "kind": "window", "offset": 300, "width": 201, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"},
-        {"id": "window_og_flur_links", "wallId": "wall_og_links", "kind": "window", "offset": 540, "width": 76, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite"}
+        {"id": "window_og_flur_ecke", "wallId": "wall_og_unten", "kind": "window", "offset": 63, "width": 126, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite", "corner": "start"},
+        {"id": "window_og_flur_links", "wallId": "wall_og_links", "kind": "window", "offset": 737, "width": 126, "height": 138.5, "sillHeight": 90, "frameOutside": "anthracite", "corner": "end"}
       ],
       "rooms": [
         {"id": "room_og_flur", "name": "Flur", "polygon": [{"x": 420, "y": 310}, {"x": 770, "y": 310}, {"x": 770, "y": 610}, {"x": 1070, "y": 610}, {"x": 1070, "y": 780}, {"x": 420, "y": 780}], "floorMaterialId": "oak-parquet"},
@@ -164,7 +210,9 @@
         {"id": "object_og_bookshelf", "catalogId": "bookshelf", "position": {"x": 435.75, "y": 420}, "elevation": 0, "rotation": 270, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"body": "oak"}},
         {"id": "object_og_ceiling_lamp_4", "catalogId": "ceiling-lamp", "position": {"x": 700, "y": 700}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_og_plant_large", "catalogId": "plant-large", "position": {"x": 1030, "y": 740}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
-        {"id": "object_og_treppe", "catalogId": "stair-custom", "position": {"x": 676.25, "y": 454.75}, "elevation": 0, "rotation": 0, "railing": "glass", "stair": {"shape": "u", "turn": "left", "width": 90, "risers": 16, "tread": 26, "landingAfter": 7, "landingDepth": 90, "gap": 10, "construction": "open"}}
+        {"id": "object_og_treppe", "catalogId": "stair-custom", "position": {"x": 676.25, "y": 454.75}, "elevation": 0, "rotation": 0, "railing": "glass", "stair": {"shape": "u", "turn": "left", "width": 90, "risers": 16, "tread": 26, "landingAfter": 7, "landingDepth": 90, "gap": 10, "construction": "open"}},
+        {"id": "object_og_balkon", "catalogId": "balcony", "position": {"x": 1493.25, "y": 230}, "rotation": 270, "railing": "glass"},
+        {"id": "object_og_schornstein", "catalogId": "chimney", "position": {"x": 1340, "y": 750}, "rotation": 0}
       ]
     },
     {
@@ -181,8 +229,8 @@
       ],
       "openings": [
         {"id": "door_dg_gast", "wallId": "wall_dg_mitte", "kind": "door", "offset": 470, "width": 88.5, "height": 201, "sillHeight": 0},
-        {"id": "window_dg_links", "wallId": "wall_dg_links", "kind": "window", "offset": 400, "width": 126, "height": 138.5, "sillHeight": 80, "frameOutside": "anthracite"},
-        {"id": "window_dg_rechts", "wallId": "wall_dg_rechts", "kind": "window", "offset": 400, "width": 126, "height": 138.5, "sillHeight": 80, "frameOutside": "anthracite"}
+        {"id": "window_dg_links", "wallId": "wall_dg_links", "kind": "window", "offset": 400, "width": 126, "height": 213.5, "sillHeight": 0, "frameOutside": "anthracite", "fixedBelow": 85},
+        {"id": "window_dg_rechts", "wallId": "wall_dg_rechts", "kind": "window", "offset": 400, "width": 126, "height": 213.5, "sillHeight": 0, "frameOutside": "anthracite"}
       ],
       "rooms": [
         {"id": "room_dg_studio", "name": "Studio", "polygon": [{"x": 420, "y": 20}, {"x": 890, "y": 20}, {"x": 890, "y": 780}, {"x": 420, "y": 780}], "floorMaterialId": "oak-parquet"},
@@ -203,9 +251,11 @@
         {"id": "object_dg_bett", "catalogId": "single-bed", "position": {"x": 1279.25, "y": 95}, "elevation": 0, "rotation": 90, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"textile": "linen", "accent": "petrol"}},
         {"id": "object_dg_schreibtisch", "catalogId": "desk", "position": {"x": 1150, "y": 746}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}, "design": {"top": "oak"}},
         {"id": "object_dg_stuhl", "catalogId": "office-chair", "position": {"x": 1150, "y": 690}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
-        {"id": "object_dg_lampe_2", "catalogId": "ceiling-lamp", "position": {"x": 1150, "y": 400}, "elevation": 233, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}}
+        {"id": "object_dg_lampe_2", "catalogId": "ceiling-lamp", "position": {"x": 1150, "y": 400}, "elevation": 233, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
+        {"id": "object_dg_franz_balkon", "catalogId": "juliet-balcony", "position": {"x": 1423.25, "y": 400}, "rotation": 270},
+        {"id": "object_dg_schornstein", "catalogId": "chimney", "position": {"x": 1340, "y": 750}, "rotation": 0}
       ],
-      "roof": {"kind": "gable", "pitch": 42, "overhang": 50, "ridge": "x", "knee": 90, "materialId": "roof-tiles-anthracite", "solar": {"faces": ["b"], "module": {"length": 172, "width": 113, "watts": 430}, "portrait": true, "margin": 30}}
+      "roof": {"kind": "gable", "pitch": 42, "overhang": 50, "ridge": "x", "knee": 90, "gutter": "anthracite", "materialId": "roof-tiles-anthracite", "solar": {"faces": ["b"], "module": {"length": 172, "width": 113, "watts": 430}, "portrait": true, "margin": 30}}
     }
   ],
   "materials": [],

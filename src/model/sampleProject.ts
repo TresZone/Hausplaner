@@ -7,6 +7,8 @@ import { DEFAULT_SOLAR, goodFaces } from './solar';
 import { gableRoof } from './neighbourRoof';
 import { splitSidewalks } from './surroundings';
 import { detectRooms, reconcileRooms } from './rooms';
+import { fitChimney } from './roofSurface';
+import { roomWallSpans, withStrip } from './wallPanels';
 import { pointInPolygon } from '../utils/geometry';
 import type { DesignEntry, DoorFinish, DoorStyle, Floor, Opening, OpenSides, Parcel, PlacedObject, Project, Roof, Room, SavedDesign, SiteArea, StairRailingStyle, Terrain, Vec2, Wall, WindowMode } from './types';
 
@@ -18,7 +20,8 @@ import type { DesignEntry, DoorFinish, DoorStyle, Floor, Opening, OpenSides, Par
  * Ground floor: integrated garage with an SUV and a sectional door, utility room, pantry with a corner shelf and
  * a sliding door, guest WC, hallway with a straight stair (glass railing) and a large open living, dining and
  * kitchen area with a lift-and-slide door. A single-storey annex with its own shed roof holds the technical
- * equipment (heat pump, battery, inverter).
+ * equipment (heat pump, battery, inverter). The entrance has a canopy, steps, a lamp, the house number and a letter box
+ * on a strip of larch boards; an open passage leads from the hallway to the living area.
  * Attic floor ("Dachgeschoss"): sloped ceilings over a knee wall, one dormer of each kind and roof windows;
  * parents' bedroom, two children's rooms, study, guest room, a big bathroom and an L-shaped landing around the
  * stairwell, with the ladder to the loft ("Dachboden"). Outside: driveway with a second car, path, terrace with a
@@ -119,6 +122,9 @@ const NARROW_DOOR: OpeningSize = { width: 76, height: 201, sillHeight: 0 };
 const OUTER_DOOR: OpeningSize = { width: 101, height: 213.5, sillHeight: 0 };
 const GARAGE_DOOR: OpeningSize = { width: 250, height: 212.5, sillHeight: 0 };
 
+const PASSAGE: OpeningSize = { width: 120, height: 210, sillHeight: 0 };
+/** Down to the floor, with a railing in front of it upstairs. */
+const TALL_WINDOW: OpeningSize = { width: 126, height: 213.5, sillHeight: 0 };
 const LIFT_SLIDE_DOOR: OpeningSize = { width: 240, height: 215, sillHeight: 0 };
 
 /** A window with white frames inside and anthracite ones outside, like all windows of the house. */
@@ -197,6 +203,13 @@ function furnishRooms(walls: readonly Wall[], styles: readonly RoomStyle[]): { w
   return { walls: painted, rooms };
 }
 
+/** Tiles up to 1.20 m on all walls of a room, paint above. */
+function tileHalfway(floor: Floor, name: string, materialId: string): Wall[] {
+  const room = floor.rooms.find((candidate) => candidate.name === name);
+  const panels = room ? withStrip(roomWallSpans(floor, room), { materialId, height: 120 }) : new Map<string, never>();
+  return floor.walls.map((wall) => (panels.has(wall.id) ? { ...wall, panels: panels.get(wall.id)! } : wall));
+}
+
 /** The room on one side of a wall (1 = left, −1 = right) if it is the same along the whole wall, else null. */
 function roomAlong(wall: Wall, rooms: readonly Room[], side: 1 | -1): Room | null {
   const dx = wall.end.x - wall.start.x;
@@ -253,9 +266,9 @@ function createSampleGroundFloor(base: Floor): Floor {
     door(bottom, 1310, p(190, 800), GARAGE_DOOR, { style: 'garage' }),
     door(bottom, 1030, p(470, 900), OUTER_DOOR, { style: 'entrance', finish: 'anthracite' }),
     windowAt(bottom, 600),
-    windowAt(bottom, 250, WIDE_WINDOW, 'left'),
+    { ...windowAt(bottom, 250, WIDE_WINDOW, 'left'), shade: { kind: 'raffstore', closed: 25 } },
     // Garden side (east): dining window, wide lift-and-slide door to the terrace, living room window
-    windowAt(right, 250, WIDE_WINDOW),
+    { ...windowAt(right, 250, WIDE_WINDOW), shade: { kind: 'raffstore', closed: 0 } },
     door(right, 640, p(1400, 640), LIFT_SLIDE_DOOR, { style: 'lift-slide' }),
     windowAt(right, 860),
     // North: utility room, pantry, kitchen (above the worktop), dining
@@ -271,7 +284,7 @@ function createSampleGroundFloor(base: Floor): Floor {
     door(hallNorth, 120, p(500, 315), NARROW_DOOR),
     // Slides in front of the wall on the pantry's side, away from its shelves
     door(hallWall, 135, p(500, 135), NARROW_DOOR, { style: 'sliding', finish: 'oak' }),
-    door(hallWall, 462, p(800, 462), DOOR, { style: 'glass' }),
+    door(hallWall, 462, p(800, 462), PASSAGE, { style: 'passage' }),
     // Annex: from the utility room and from outside
     door(left, 875, p(-150, 125), NARROW_DOOR),
     door(annexSouth, 90, p(-90, 150), DOOR, { style: 'entrance', finish: 'anthracite' }),
@@ -281,20 +294,22 @@ function createSampleGroundFloor(base: Floor): Floor {
   const { walls, rooms } = furnishRooms(raw, [
     { name: 'Wohnen / Essen / Kochen', at: p(1100, 500), floor: 'oak-parquet' },
     { name: 'Diele', at: p(500, 700), floor: 'tiles-grey' },
-    { name: 'Gäste-WC', at: p(500, 315), floor: 'tiles-anthracite', walls: 'tiles-white' },
+    { name: 'Gäste-WC', at: p(500, 315), floor: 'tiles-anthracite', walls: 'paint-sage' },
     { name: 'Vorrat', at: p(500, 120), floor: 'tiles-grey' },
     { name: 'Hauswirtschaft', at: p(190, 150), floor: 'tiles-grey' },
     { name: 'Garage', at: p(190, 650), floor: 'concrete', walls: 'plaster-grey' },
     { name: 'Technik', at: p(-150, 150), floor: 'concrete' },
   ]);
+  // Larch boards beside the front door (the outside is on the right of this wall)
+  const clad = walls.map((wall) => (wall.id === bottom.id ? { ...wall, panels: [{ side: 'right' as const, materialId: 'larch-cladding', bottom: 0, top: wall.height, from: 895, to: 1105 }] } : wall));
   return {
     ...base,
-    walls,
+    walls: tileHalfway({ ...base, walls: clad, openings, rooms }, 'Gäste-WC', 'tiles-white'),
     openings,
     rooms,
     objects: [...createGroundFurniture(), ...createOutdoorObjects()],
     // The high side of the shed roof is at the house wall
-    annexRoofs: [{ at: p(-150, 150), kind: 'shed', pitch: 8, overhang: 30, ridge: 'y', flipped: true, materialId: 'roof-metal' }],
+    annexRoofs: [{ at: p(-150, 150), kind: 'shed', pitch: 8, overhang: 30, ridge: 'y', flipped: true, materialId: 'roof-metal', gutter: 'anthracite' }],
   };
 }
 
@@ -335,8 +350,8 @@ function createGroundFurniture(): PlacedObject[] {
     place('bench', 412, 530, 270),
     place('mirror', 394, 860, 270),
     place('plant-small', 650, 950),
-    place('ceiling-lamp', 490, 820),
-    place('ceiling-lamp', 490, 520),
+    place('downlight-row', 490, 820, 90),
+    place('downlight-row', 490, 545, 90),
     // Küche: tall units, worktop with sink under the window, island with bar stools
     place('fridge', 738.75, 52.25),
     place('tall-oven', 798.75, 48.25),
@@ -372,7 +387,7 @@ function createGroundFurniture(): PlacedObject[] {
     place('corner-sofa', 1060, 735, 90),
     {...place('rug', 904, 727, 90),scale:{x:1.55,y:1.52,z:1.55}},
     place('coffee-table', 880, 735, 90),
-    place('fireplace-stove', 1420, 959.25, 180),
+    place('fireplace-stove', 1451, 959.25, 180),
     place('armchair', 1300, 880, 200),
     place('floor-lamp', 1220, 940),
     place('bookshelf', 780, 964.25, 180),
@@ -393,7 +408,7 @@ function createGroundFurniture(): PlacedObject[] {
  * Anthracite gable roof coming down to a knee wall of 1.20 m: 2 m of headroom about 1 m into the rooms, a flat
  * ceiling in the middle and more than 2 m under the ridge in the loft above it.
  */
-const SAMPLE_ROOF: Roof = { ...DEFAULT_ROOF, pitch: 38, knee: 120, materialId: 'roof-tiles-anthracite' };
+const SAMPLE_ROOF: Roof = { ...DEFAULT_ROOF, pitch: 38, knee: 120, materialId: 'roof-tiles-anthracite', gutter: 'anthracite' };
 
 /** Roof windows and dormers: catalog id, middle along the ridge (x), a point on the slope (y) and the width (cm). */
 const ROOF_ELEMENTS: readonly (readonly [catalogId: string, x: number, y: number, width: number])[] = [
@@ -409,7 +424,7 @@ const ROOF_ELEMENTS: readonly (readonly [catalogId: string, x: number, y: number
   ['dormer-flat', 540, 1000, 336],
   ['roof-window', 925, 910, 78],
   ['roof-window', 1035, 910, 78],
-  ['dormer-gable', 1300, 1000, 240],
+  ['dormer-gable', 1275, 1000, 230],
 ];
 
 function createSampleAtticFloor(base: Floor): Floor {
@@ -429,7 +444,7 @@ function createSampleAtticFloor(base: Floor): Floor {
 
   const openings: Opening[] = [
     // Windows stand in the gables; the eave sides get their light through the roof
-    windowAt(right, 300),
+    windowAt(right, 300, TALL_WINDOW),
     windowAt(right, 710),
     windowAt(left, 240),
     windowAt(left, 600),
@@ -439,7 +454,7 @@ function createSampleAtticFloor(base: Floor): Floor {
     door(childWall, 115, p(1300, 535)),
     door(guestNorth, 200, p(900, 800)),
     door(west, 480, p(200, 480), DOOR, { hingeAtEnd: true }),
-    door(west, 700, p(200, 700)),
+    door(west, 700, p(200, 700), DOOR, { style: 'glass' }),
   ];
 
   const { walls, rooms } = furnishRooms(raw, [
@@ -452,7 +467,7 @@ function createSampleAtticFloor(base: Floor): Floor {
     { name: 'Arbeiten', at: p(190, 780), floor: 'carpet-grey', walls: 'paint-warm-grey' },
   ]);
   const plain: Floor = { ...base, name: 'Dachgeschoss', walls, openings, rooms, roof: SAMPLE_ROOF, objects: createAtticFurniture() };
-  const floor: Floor = { ...plain, objects: [...plain.objects, ...createRoofElements(plain)] };
+  const floor: Floor = { ...plain, objects: [...plain.objects.map((object) => fitChimney(plain, object)), ...createRoofElements(plain)] };
   return { ...floor, roof: { ...SAMPLE_ROOF, solar: { ...DEFAULT_SOLAR, portrait: false, faces: goodFaces(floor, SAMPLE_ROOF) } } };
 }
 
@@ -498,8 +513,8 @@ function createAtticFurniture(): PlacedObject[] {
     place('ceiling-lamp', 1150, 290),
     // Kind 1: desk in the dormer
     place('single-bed', 1436.75, 531.25),
-    place('desk', 1300, 946.75, 180),
-    place('office-chair', 1300, 885, 180),
+    place('desk', 1275, 946.75, 180),
+    place('office-chair', 1275, 885, 180),
     place('wardrobe', 1135.75, 745, 270),
     place('rug-round', 1290, 700),
     place('bookshelf', 1464.25, 828, 90),
@@ -525,6 +540,9 @@ function createAtticFurniture(): PlacedObject[] {
     place('file-cabinet', 47.25, 880, 270),
     place('plant-monstera', 320, 890),
     place('ceiling-lamp', 195, 720),
+    // Railing in front of the tall window of the parents, chimney of the stove below
+    place('juliet-balcony', 1523.25, 300, 270),
+    place('chimney', 1451, 951),
     // Flur: the ladder to the loft hangs open, so the way up is seen at once
     place('attic-ladder', 830, 536, 270),
     place('plant-large', 1060, 460),
@@ -559,6 +577,15 @@ function createOutdoorObjects(): PlacedObject[] {
   // The boards of the terrace lie this high above the ground
   const deck = { elevation: 6 };
   return [
+    // Entrance: canopy with a lamp, steps, house number, letter box and wall lamp on the larch boards
+    place('canopy-flat', 470, 1073.25),
+    place('entrance-steps', 470, 1078.25),
+    { ...place('house-number', 566, 1019.45), label: '3' },
+    place('mailbox-wall', 566, 1024.75),
+    place('outdoor-light', 407, 1024.75),
+    // Low wall beside the driveway, lamps along it
+    { ...place('garden-wall', 490, 1790), scale: { x: 0.8, y: 1, z: 0.9 } },
+    ...[1330, 1560].map((y) => place('path-light', 395, y)),
     place('car-small', 190, 1420),
     place('bins', 470, 1260, 270),
     // Outdoor unit of the heat pump beside the annex

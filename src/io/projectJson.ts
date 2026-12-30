@@ -8,7 +8,7 @@ import { isHexColor, objectItem } from '../catalog/objectItem';
 import { CUSTOM_STAIR_ID, normalizeStairConfig, stairConfigWithScale } from '../catalog/stairs';
 import { doorSides, isDoorFinish, isDoorStyle, isFrameColor } from '../catalog/doors';
 import { createId } from '../model/ids';
-import { createFloor } from '../model/factory';
+import { DEFAULT_FLOOR_HEIGHT, createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import { refitRoofElements } from '../model/roofElements';
 import { fitCornerWindows } from '../model/cornerWindows';
@@ -147,7 +147,10 @@ const migrations: Record<number, Migration> = {
   // Version 22 adds decoration by room (room.decor) and by piece of furniture (object.decor). Optional: older
   // plans are not decorated; until then it was a single switch of the browser (see ui/preferences.ts).
   21: (data) => data,
-  // Version 23 adds open passages (door design "passage"). Optional: older plans keep their doors.
+  // Version 23 adds what modern houses have: open passages (door design "passage"), panels on walls (wall.panels),
+  // sun protection, corner windows and fixed lower panes (opening.shade, corner, fixedBelow), hip roofs and gutters
+  // (roof.kind "hip", roof.gutter), balconies, roof terraces and voids (objects with a railing) and cellars (floors
+  // below ±0). All of it is optional: older plans look as before.
   22: (data) => data,
 };
 
@@ -203,7 +206,10 @@ export function readProjectData(data: unknown): ParsedProject {
   const floors: Floor[] = [];
   record.floors.forEach((value, index) => {
     const below = floors[floors.length - 1];
-    floors.push(readFloor(value, index, below ? below.elevation + below.height : 0, ids, warnings));
+    // A cellar without a height lies below the ground floor, not on the ground
+    const cellar = index === 0 && isObject(value) && /^(keller|kellergeschoss|untergeschoss|kg|ug)$/i.test(str(value.name, '').trim()) && (record.floors as unknown[]).length > 1;
+    const start = cellar ? -size(value.height, DEFAULT_FLOOR_HEIGHT) : 0;
+    floors.push(readFloor(value, index, below ? below.elevation + below.height : start, ids, warnings));
   });
   const designs = readLibrary(record.designs);
   return {

@@ -26,7 +26,12 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | Was | Feld | Abschnitt |
 | --- | --- | --- |
 | Stockwerke, Wände, Wandfarben | `floors`, `walls`, `materialLeftId` / `materialRightId` | 2, 3, 9 |
-| Türen (auch Garagentor, Schiebetür, Terrassentür) und Fenster mit Öffnungsart und Rahmenfarbe | `openings` | 4 |
+| Türen (auch Garagentor, Schiebetür, Terrassentür, offener Durchgang) und Fenster mit Öffnungsart und Rahmenfarbe | `openings` | 4 |
+| Eckfenster, festes Feld unten im Fenster, Rollläden und Raffstores | `corner`, `fixedBelow`, `shade` | 4 |
+| Halbhohe Fliesen, Sockel, Holzfelder in der Fassade | `panels` | 3 |
+| Keller mit Lichtschächten | `floors` mit negativer `elevation` | 2 |
+| Balkon, Dachterrasse, französischer Balkon, Luftraum (Galerie) | `objects`, `railing` | 6 |
+| Vordach, Eingangsstufen, Hausnummer, Briefkasten, Zaun, Mauer, Tor, Markise | `objects` | 6, 10 |
 | Raumnamen, Böden, Decken, abgehängte Decke mit Lichtband | `rooms`, `cove` | 5 |
 | Möbel, Lampen, Bad, Küche, Technik, Pflanzen, Autos, Gartenmöbel | `objects` | 6, 10 |
 | Möbel gespiegelt, in anderer Größe, ohne Seitenwand, zugeklappt | `mirrored`, `scale`, `openSides`, `folded` | 6 |
@@ -34,7 +39,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | Deko pro Raum oder Möbelstück: Gedecke, Vasen, Bücher, Handtücher | `decor` | 5, 6 |
 | Licht unter Schränken, am Sockel, hinter Spiegel und Fernseher, an Treppenstufen | `indirect` | 6 |
 | Treppen nach Maß mit Geländer | `stair`, `railing` | 6 |
-| Dach, Dächer von Anbauten, Solarmodule | `roof`, `annexRoofs`, `solar` | 7 |
+| Dach, Dächer von Anbauten, Dachrinne, Schornstein, Solarmodule | `roof`, `annexRoofs`, `gutter`, `solar` | 7 |
 | Dachgeschoss mit Schrägen: Kniestock, offen bis zum First, Dachfenster, Gauben, Dachbodentreppe | `knee`, `open`, `objects` | 7 |
 | Garten, Straße, Nachbarhäuser, Hang, Grundstück | `site` | 8 |
 
@@ -78,6 +83,7 @@ Grundgerüst:
 ```
 
 - `elevation`: Höhe des Fußbodens über dem Gelände. Erdgeschoss `0`, Obergeschoss = `elevation + height` des Geschosses darunter (z. B. `275`). Fehlt der Wert, stapelt die App die Geschosse selbst.
+- **Keller (ab Format 23):** ein Geschoss **unter** dem Erdgeschoss, zuerst in der Liste, `elevation` = −`height` (z. B. `-275`), Name „Kellergeschoss“. Das Erdgeschoss bleibt bei `0`, Garten und Gelände gehören weiter zum Erdgeschoss. Die Außenwände liegen meist genau unter denen des Erdgeschosses. Die Treppe steht im Keller und führt ins Erdgeschoss, das Loch entsteht von selbst. Kellerfenster sitzen hoch und klein, z. B. `100 × 50` mit `sillHeight: 170`; liegt das Gelände davor höher, baut die App von selbst einen Lichtschacht mit Gitterrost. Am Hang (`site.terrain`) schauen Kellerfenster und Kellertüren ins Freie, wo das Gelände tief genug liegt.
 - `height`: Geschosshöhe **von Fußboden zu Fußboden inklusive Decke**, üblich `275`–`290`. Die Wände sind niedriger: Wandhöhe = lichte Raumhöhe (Unterkante Decke), z. B. Geschosshöhe `280` mit Wandhöhe `255` (25 cm Decke).
 - `roof` (optional, nur beim obersten Geschoss): siehe Abschnitt 7.
 - `annexRoofs` (optional, ab Format 15, bei unteren Geschossen): eigene Dächer für eingeschossige Teile, siehe Abschnitt 7.
@@ -94,6 +100,16 @@ Grundgerüst:
 - **Wichtig für die Raumerkennung:** Wände, die sich treffen, müssen **exakt denselben Endpunkt** haben (Ecken), oder eine Wand endet genau auf der Mittellinie einer anderen (T-Stoß). Nur rundum geschlossene Wandzüge ergeben einen Raum mit Fläche.
 - Beim Übertragen aus einem Bild: Maßstab aus einer bekannten Länge (Bemaßung) bestimmen, dann alle Wände auf glatte Werte runden (z. B. auf 0,5 cm oder 1 cm) und Ecken exakt gleich setzen.
 - Optional: `materialLeftId`, `materialRightId` (Wandfarbe je Seite, Abschnitt 9). „Links“ ist die Seite, auf die die Wandrichtung (start → end) um +90° gedreht zeigt. Bei einer Wand von links nach rechts ist das **unten** (größeres y), bei einer Wand von oben nach unten ist es **links**.
+- Optional ab Format 23: `panels` – Felder in einem anderen Material auf einem Teil der Wand, zum Beispiel halbhohe Fliesen im Bad, ein Sockel am Haus oder ein Holzfeld in der Fassade:
+
+```json
+"panels": [
+  { "side": "left", "materialId": "tiles-white", "bottom": 0, "top": 120 },
+  { "side": "right", "materialId": "larch-cladding", "bottom": 0, "top": 250, "from": 300, "to": 520 }
+]
+```
+
+  `side` ist die Wandseite (`left`/`right` wie bei `materialLeftId`), `bottom` und `top` die Höhe über dem Fußboden, `from` und `to` der Abstand vom Wandanfang (`start`) entlang der Wand; ohne beide geht das Feld über die ganze Wand. Spätere Felder liegen über früheren. Türen und Fenster spart die App selbst aus. Halbhohe Fliesen müssen an **allen** Wänden des Raums eingetragen werden, jeweils auf der Seite des Raums.
 
 ## 4. Türen und Fenster (`openings`)
 
@@ -111,6 +127,9 @@ Grundgerüst:
   - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite` (nicht bei `terrace` und `lift-slide`: die haben Rahmenfarben).
 - Bei Fenstern bestimmt `windowMode`, welche Flügel sich öffnen lassen. Ohne Angabe oder bei `openable` sind alle Flügel beweglich. `fixed` ergibt eine durchgehende Festverglasung. Bei mehr als 110 cm Breite lassen sich mit `left` oder `right` auch ein beweglicher Flügel links oder rechts und ein festes Feld kombinieren. Die Angabe gilt von innen gesehen. Die Stellung beim Begehen wird nicht gespeichert.
 - Fenster, Terrassentüren und Hebeschiebetüren, optional (ab Format 8): `frameInside` und `frameOutside` – Rahmenfarbe innen und außen: `white`, `grey` (Silbergrau), `anthracite`, `black`, `oak`. Ohne Angabe: weiß. Innen und außen richten sich nach den Räumen, nicht nach der Wandrichtung.
+- **Sonnenschutz** (`shade`, ab Format 23), außen an Fenstern, Terrassen- und Hebeschiebetüren: `"shade": { "kind": "shutter", "closed": 40, "color": "anthracite" }`. `kind`: `shutter` (Rollladen) oder `raffstore` (Lamellen). `closed`: 0 (offen, nur der Kasten ist zu sehen) bis 100 (ganz zu). `color`: eine der Rahmenfarben, ohne Angabe wie der Rahmen außen. Weiter heruntergelassen wird der Raum dunkler.
+- **Festes Feld unten** (`fixedBelow`, ab Format 23), nur Fenster: Höhe in cm (mindestens 30), z. B. bodentiefes Fenster `sillHeight: 0`, `height: 215` mit `fixedBelow: 85`: unten feste Scheibe als Absturzsicherung, darüber die Flügel.
+- **Eckfenster** (`corner`, ab Format 23): zwei Fenster, die in einer **Außenecke** zusammenstoßen, eins je Wand, mit gleicher `height` und `sillHeight`. `corner: "end"`, wenn die Ecke am Wandende liegt, `"start"` am Wandanfang. Beispiel: Wand A endet in der Ecke, Wand B beginnt dort: Fenster auf A mit `corner: "end"` und `offset` = Wandlänge − `width`/2, Fenster auf B mit `corner: "start"` und `offset` = `width`/2.
 - **Garagentore (`doorStyle: "garage"`): `swingFlipped` weglassen!** Ein Garagentor fährt beim Öffnen automatisch nach oben unter die Decke **in den Raum hinein** (in die Garage), egal wie die Wand läuft. Hier bedeutet `swingFlipped: true` „läuft aus dem Raum hinaus“, also fast immer falsch. Würde ein Garagentor nach außen fahren, dreht die App es beim Öffnen selbst um und meldet das.
 - **Offene Durchgänge** (z. B. Diele → Wohnen, Küche → Essen) als Tür mit `doorStyle: "passage"` eintragen (ab Format 23), Breite frei wählbar. Raumhoch wird er mit `height` = Wandhöhe. **Keine Lücke in der Wand lassen:** Sonst sind die Wandzüge nicht geschlossen und die App erkennt die Räume nicht. `swingFlipped`, `hingeFlipped` und `doorFinish` haben hier keine Wirkung.
 - **Schiebetüren und Hebeschiebetüren** als Tür mit `doorStyle: "sliding"` bzw. `"lift-slide"` eintragen (ab Format 8), nicht mehr als Fenster.
@@ -305,7 +324,7 @@ Nur für das, was es wirklich nicht gibt – Einbauschrank, Sauna, Kachelofen, A
 ### Treppen
 
 **Treppen** sind Objekte der Kategorie „Treppen“. Sie stehen im **unteren** Geschoss und führen von der Vorderseite (unterste Stufe, +y bei `rotation: 0`) nach hinten (−y) hinauf; im Geschoss darüber entsteht automatisch das Treppenloch. `scale.z` weglassen – dann passt die App die Treppe an die Geschosshöhe an.
-Treppen haben optional `railing`: `"bars"` (Holz-Handlauf mit Stäben), `"rods"` (Edelstahl-Reling) oder `"glass"` (Glas). Fehlt der Wert (oder `"none"`), hat die Treppe kein Geländer. An freien Seiten erscheint das Geländer, an Wänden ein Handlauf; oben um das Treppenloch das Geländer im selben Stil.
+Treppen haben optional `railing`: `"bars"` (Holz-Handlauf mit Stäben), ab Format 23 `"steel"` (senkrechte Stäbe, Stahl anthrazit), `"rods"` (Edelstahl-Reling) oder `"glass"` (Glas). Fehlt der Wert (oder `"none"`), hat die Treppe kein Geländer. An freien Seiten erscheint das Geländer, an Wänden ein Handlauf; oben um das Treppenloch das Geländer im selben Stil.
 
 **Treppe nach Maß (ab Format 7, empfohlen für echte Grundrisse):** `catalogId: "stair-custom"` mit allen Maßen in `stair`. Die Katalog-Treppen (`stair-straight`, `stair-l-…`) haben feste Maße und sollten **nicht** über `scale` gestaucht werden – dann stimmen Stufen und Podest nicht mehr.
 
@@ -334,18 +353,41 @@ Die Grundfläche ergibt sich **nur** aus den Maßen. **Bei `stair-custom` kein `
 
 Faustregel für bequeme Treppen: Stufenhöhe 15–20 cm und `2 × Stufenhöhe + tread` = 59–65 cm.
 
+### Balkon, Dachterrasse und Luftraum (ab Format 23)
+
+Alle drei sind Objekte **im Obergeschoss** (nicht im Erdgeschoss darunter). Das Geländer gehört dazu und entsteht von selbst an allen freien Seiten; an Hauswänden und zwischen zwei aneinanderstoßenden Flächen bleibt es weg. `railing` wählt die Art (`steel`, `bars`, `rods`, `glass`; fehlt = `steel`, `none` = ohne).
+
+| Was | `catalogId` | So setzen |
+|---|---|---|
+| Balkon ohne Stützen | `balcony` | Rücken an die Hauswand: Mitte = Wandachse + Wanddicke/2 + Tiefe/2, `rotation` 0 an der unteren Fassade, 90 an der linken, 180 an der oberen, 270 an der rechten |
+| Balkon mit Stützen bis zum Boden | `balcony-posts` | wie oben |
+| Dachterrasse auf dem Flachdach eines Anbaus | `roof-terrace` | Rechteck innerhalb des Anbaus, mit dem Rücken an der Hauswand |
+| Französischer Balkon: Gitter vor einem bodentiefen Fenster | `juliet-balcony` | Breite = Fensterbreite + 10 (`scale.x`), außen vor die Wand |
+| Luftraum: Der Boden fehlt hier, man sieht von der Galerie ins Geschoss darunter | `open-void` | Rechteck im Raum des Obergeschosses, Größe über `scale` (Grundmaß 300 × 250) |
+
+```json
+{ "id": "object_balkon", "catalogId": "balcony", "position": { "x": 500, "y": 893 }, "rotation": 0, "railing": "glass", "scale": { "x": 1.2, "y": 1, "z": 1 } },
+{ "id": "object_luftraum", "catalogId": "open-void", "position": { "x": 300, "y": 250 }, "railing": "glass", "scale": { "x": 1.4, "y": 1.2, "z": 1 } }
+```
+
+- Zugang nicht vergessen: eine Terrassentür (`doorStyle: "terrace"`) oder Hebeschiebetür in der Hauswand.
+- `elevation` weglassen, dann passt die Höhe.
+- Der Luftraum schneidet den Boden hier und die Decke darunter aus. Auch über dem Luftraum braucht das Obergeschoss einen Raum (geschlossene Wände). Zur Wohnfläche zählt er nicht.
+
 ## 7. Dach (`roof`, beim obersten Geschoss)
 
 ```json
 "roof": { "kind": "gable", "pitch": 35, "overhang": 50, "ridge": "x" }
 ```
 
-`kind`: `gable` (Satteldach), `shed` (Pultdach), `flat` (Flachdach). `pitch`: Neigung in Grad (0–60). `overhang`: Dachüberstand in cm. `ridge`: First entlang `x` (links–rechts) oder `y` (oben–unten). Optional `flipped` (Pultdach: hohe Seite gegenüber), `materialId` und `angle` (ab Format 7: Drehung des Dachs in Grad im Uhrzeigersinn; setzt die App selbst, wenn der Grundriss schräg gedreht wird – beim Schreiben von Hand weglassen). Ab Format 10 optional `solar` für Solarmodule: `faces` (`a` = erste bzw. einzige Dachfläche, `b` = zweite Fläche des Satteldachs; bei First entlang `x` ist `a` die im Plan obere Fläche, bei First entlang `y` die linke; beim Pultdach liegt die hohe Seite oben bzw. links, mit `flipped` gegenüber), `module` (`length`, `width` in cm, `watts`; Standard 172 × 113 cm, 430 Wp), `portrait` (hochkant, Standard `true`) und `margin` (Randabstand in cm, Standard 30). Ab Format 14 beim Flachdach optional `mount`: `flat` (liegend, Standard), `south` (nach Süden aufgeständert, 15°, Reihen mit Abstand) oder `eastWest` (paarweise nach Osten und Westen, 10°). Die App belegt die Flächen selbst mit so vielen Modulen, wie passen; ein eigenes Modul ist einfach eine eigene Größe und Leistung in `module`.
+`kind`: `gable` (Satteldach), `hip` (Walmdach, ab Format 23: alle vier Seiten geneigt, der First läuft von selbst über die lange Seite; ohne Kniestock, Dachfenster und Gauben, nicht für `annexRoofs`), `shed` (Pultdach), `flat` (Flachdach). `pitch`: Neigung in Grad (0–60). `overhang`: Dachüberstand in cm. `ridge`: First entlang `x` (links–rechts) oder `y` (oben–unten). Optional `flipped` (Pultdach: hohe Seite gegenüber), `materialId` und `angle` (ab Format 7: Drehung des Dachs in Grad im Uhrzeigersinn; setzt die App selbst, wenn der Grundriss schräg gedreht wird – beim Schreiben von Hand weglassen). Ab Format 10 optional `solar` für Solarmodule: `faces` (`a` = erste bzw. einzige Dachfläche, `b` = zweite Fläche des Satteldachs; bei First entlang `x` ist `a` die im Plan obere Fläche, bei First entlang `y` die linke; beim Pultdach liegt die hohe Seite oben bzw. links, mit `flipped` gegenüber), `module` (`length`, `width` in cm, `watts`; Standard 172 × 113 cm, 430 Wp), `portrait` (hochkant, Standard `true`) und `margin` (Randabstand in cm, Standard 30). Ab Format 14 beim Flachdach optional `mount`: `flat` (liegend, Standard), `south` (nach Süden aufgeständert, 15°, Reihen mit Abstand) oder `eastWest` (paarweise nach Osten und Westen, 10°). Die App belegt die Flächen selbst mit so vielen Modulen, wie passen; ein eigenes Modul ist einfach eine eigene Größe und Leistung in `module`.
+
+**Dachrinne** (`gutter`, ab Format 23): `zinc`, `anthracite`, `white` oder `copper`. Die App setzt Rinnen an alle Traufen und Fallrohre an die Hausecken, auch bei `annexRoofs`. Fehlt der Wert, gibt es keine; beim Flachdach wirkungslos. **Schornstein:** Objekt `chimney` im obersten Geschoss, z. B. über dem Kaminofen; seine Höhe setzt die App.
 
 So baut die App das Dach:
 - Das Hauptdach (`roof`) gehört **nur ins oberste Geschoss**.
 - **Flachdach** (`flat`): folgt dem echten Umriss der Außenwände (auch L-Form, vorspringende Garage), mit Attika am Rand.
-- **Sattel- und Pultdach** liegen über dem Rechteck um alle Außenwände des obersten Geschosses.
+- **Sattel-, Walm- und Pultdach** liegen über dem Rechteck um alle Außenwände des obersten Geschosses.
 - **Teile eines unteren Geschosses ohne Geschoss darüber** (z. B. Garage oder Einliegerwohnung neben einem zweigeschossigen Haupthaus) bekommen **automatisch ein Flachdach**. Dafür nichts eintragen. Wer dort eine bestimmte Eindeckung möchte, gibt dem unteren Geschoss `"roof": {"kind": "flat", "materialId": "roof-green"}` (wird nur für diese Flächen benutzt).
 - **Eigenes Dach für so einen Teil** (ab Format 15): beim unteren Geschoss `annexRoofs`, eine Liste von Dächern wie oben, jedes zusätzlich mit `at` = ein Punkt **innerhalb** des Teils (z. B. Mitte eines Raums der Einliegerwohnung). Ein Teil sind alle Räume außerhalb des Geschosses darüber, die nur durch Wände getrennt sind. Das Dach liegt über dem Rechteck um diese Räume und ihre Außenwände; zur Hauswand hin hat es keinen Überstand und keine Attika. Solarmodule gehen hier genauso, beim Flachdach auch aufgeständert.
 
@@ -671,7 +713,7 @@ Einbaustrahler sitzen bündig in der Decke: `elevation` = Raumhöhe − Höhe de
 
 ### Haus außen (`exterior`)
 
-Alles, was an der Hauswand sitzt, hat den Rücken bei `rotation: 0` oben (−y): Für die Fassade unten im Plan passt also `rotation: 0`. Die Mitte liegt um T/2 vor der Außenseite der Wand (Wandachse + halbe Wanddicke). **Eingangsstufen**: Die oberste Fläche liegt auf Fußbodenhöhe, `elevation` = −Höhe der Stufen (34 cm: `-34`); dafür muss das Gelände vor dem Haus tiefer liegen, siehe `site.terrain`. **Hausnummer**: Text in `label`, höchstens 6 Zeichen aus Ziffern und kleinen Buchstaben, z. B. `"12a"`. **Zäune, Gartenmauer und Tor** wachsen beim Strecken mit (mehr Pfosten und Latten): ein 8 m langer Zaun ist ein Objekt mit `scale.x` = 4.
+Alles, was an der Hauswand sitzt, hat den Rücken bei `rotation: 0` oben (−y): Für die Fassade unten im Plan passt also `rotation: 0`. Die Mitte liegt um T/2 vor der Außenseite der Wand (Wandachse + halbe Wanddicke). **Eingangsstufen**: Die oberste Fläche liegt auf Fußbodenhöhe, `elevation` = −Höhe der Stufen (34 cm: `-34`); dafür muss das Gelände vor dem Haus tiefer liegen, siehe `site.terrain`. **Hausnummer**: Text in `label`, höchstens 6 Zeichen aus Ziffern und kleinen Buchstaben, z. B. `"12a"`. **Zäune, Gartenmauer und Tor** wachsen beim Strecken mit (mehr Pfosten und Latten): ein 8 m langer Zaun ist ein Objekt mit `scale.x` = 4. **Balkone, Dachterrasse und französischer Balkon** gehören ins Obergeschoss, siehe Abschnitt 6.
 
 | catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
 |---|---|---|---|---|---|
@@ -684,6 +726,10 @@ Alles, was an der Hauswand sitzt, hat den Rücken bei `rotation: 0` oben (−y):
 | `outdoor-light` | Außenleuchte, auf und ab | 11 × 13 × 22 (Höhe über Boden 185) | Wandlampe außen, Up-Down-Leuchte, Fassadenleuchte, Haustürlampe, Lampe | `body` |  |
 | `path-light` | Wegeleuchte | 16 × 16 × 65 | Pollerleuchte, Gartenlampe, Wegbeleuchtung, Außenleuchte, Lampe | `body` |  |
 | `awning` | Markise | 400 × 250 × 60 (Höhe über Boden 200) | Sonnenschutz, Terrassendach, Sonnensegel, Gelenkarmmarkise | `textile` `accent` `trim` |  |
+| `balcony` | Balkon | 360 × 150 × 22 (Höhe über Boden -24) | Austritt, Geländer, Loggia | `body` `top` |  |
+| `balcony-posts` | Balkon auf Stützen | 400 × 200 × 22 (Höhe über Boden -24) | Austritt, Geländer, Vorstellbalkon, Pfosten | `body` `top` |  |
+| `roof-terrace` | Dachterrasse | 400 × 300 × 8 | Terrasse, Flachdach, Geländer, Holzdeck | `body` `top` |  |
+| `juliet-balcony` | Französischer Balkon | 136 × 10 × 92 (Höhe über Boden 5) | Fenstergitter, Absturzsicherung, Geländer, bodentiefes Fenster | `body` |  |
 | `fence-mesh` | Zaun, Metallstäbe | 250 × 6 × 100 | Doppelstabmatte, Gartenzaun, Einfriedung, Gitter | `body` |  |
 | `fence-boards` | Zaun, Holz quer | 180 × 8 × 120 | Lattenzaun, Gartenzaun, Rhombus, Einfriedung | `body` `trim` |  |
 | `fence-picket` | Zaun, Latten | 200 × 10 × 90 | Lattenzaun, Staketenzaun, Gartenzaun, Landhaus, Einfriedung | `body` |  |
@@ -738,7 +784,7 @@ Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür
 
 ### Treppen (`stairs`)
 
-Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, sondern auf den Dachboden unter dem Dach. Sie gehört unter die flache Decke des obersten Geschosses, siehe Abschnitt 7.
+Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, sondern auf den Dachboden unter dem Dach. Sie gehört unter die flache Decke des obersten Geschosses, siehe Abschnitt 7. Der **Luftraum** (`open-void`, ab Format 23) ist ein Loch im Boden des Obergeschosses mit Geländer, siehe Abschnitt 6.
 
 | catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
 |---|---|---|---|---|---|
@@ -748,6 +794,7 @@ Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, son
 | `stair-spiral` | Wendeltreppe | 170 × 170 × 275 |  |  | `step` |
 | `stair-custom` | Treppe nach Maß (mit Podest) (ab Format 7) | aus `stair` berechnet, siehe Abschnitt 6 |  |  | `step` |
 | `attic-ladder` | Dachbodentreppe | 70 × 150 × 250 | Bodentreppe, Speichertreppe, Klapptreppe, Treppe, Dachboden, Leiter, Bodenluke; auf- und zuklappbar (`folded`) |  |  |
+| `open-void` | Luftraum (Galerie) | 300 × 250 × 2 (Höhe über Boden -2) | Galerie, offene Decke, Deckenöffnung, Loch in der Decke, Empore, zweigeschossig |  |  |
 
 ### Dachfenster & Gauben (`roof`)
 
@@ -783,7 +830,7 @@ Ein Garagentor, das nach außen statt in die Garage fahren würde (`swingFlipped
 
 **Ohne Meldung ignoriert** werden unbekannte Feldnamen und Werte, die es nicht gibt (z. B. ein erfundener `doorStyle`, eine `design`-Oberfläche an der falschen Stelle oder `indirect` ohne `power`). Deshalb Werte immer genau aus dieser Seite übernehmen und die Datei am besten mit dem [Schema](plan-format.schema.json) prüfen.
 
-**Ältere App.** Meldet die App „Die Datei stammt aus einer neueren Programmversion“, kennt sie dieses Format noch nicht. Dann in der App, aus der die Datei stammt, **Exportieren → Projektdatei → Kopie für die Hauptversion** wählen. Diese Kopie hat Format 17, ohne `design`, `designs`, `indirect`, `cove` und `decor`, ohne Dachschrägen (`knee`, `open`), Dachfenster und Gauben; Nachbarhäuser werden wieder zu Klötzen (ohne `roof`). Neuere Möbel erscheinen in der älteren App als graue Kästen.
+**Ältere App.** Meldet die App „Die Datei stammt aus einer neueren Programmversion“, kennt sie dieses Format noch nicht. Dann in der App, aus der die Datei stammt, **Exportieren → Projektdatei → Kopie für die Hauptversion** wählen. Diese Kopie hat Format 17, ohne `design`, `designs`, `indirect`, `cove` und `decor`, ohne Dachschrägen (`knee`, `open`), Dachfenster und Gauben, ohne `panels`, `shade`, `corner`, `fixedBelow`, `gutter` und Luftraum; ein Walmdach wird zum Satteldach, ein offener Durchgang zu einer Tür; Nachbarhäuser werden wieder zu Klötzen (ohne `roof`). Neuere Möbel erscheinen in der älteren App als graue Kästen.
 
 Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateien (kein JSON, keine Stockwerke, neuere Formatversion) werden mit einer verständlichen Meldung abgelehnt – der aktuelle Plan bleibt dann unverändert.
 
@@ -797,7 +844,7 @@ Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateie
 6. Möbel nur mit Ids aus dem Katalog; Vorderseite zeigt bei `rotation: 0` nach unten. Seitenverkehrte Möbel (z. B. Ecksofa) mit `mirrored: true`. **Vor jedem Platzhalter den ganzen Katalog durchsuchen** (Namen und „Auch gesucht als“, alle Kategorien; z. B. Dachbodentreppe = `attic-ladder` unter Treppen). Nur was es wirklich nicht gibt als **Platzhalter** (`placeholder` mit `label`), nicht als verzerrtes Möbel.
    Jedes Möbel an der Wand mit der Formel aus Abschnitt 6 rechnen (`Wanddicke/2 + Tiefe/2`) und die `rotation` nach der Tabelle dort wählen. Türen, Laufwege und Fenster frei halten.
 7. Treppen aus echten Plänen als **`stair-custom`** mit den Maßen aus dem Plan (Laufbreite, Steigungen, Auftritt, Podest), **ohne `scale`**. Grundfläche mit den Formeln aus Abschnitt 6 nachrechnen und mit dem Treppenhaus im Plan vergleichen. Treppe im unteren Geschoss, unterste Stufe vorne (+y bei `rotation: 0`). Das Loch im oberen Geschoss und sein Geländer entstehen von selbst, keine eigenen Geländer-Möbel dafür setzen.
-8. Mehrere Geschosse: `elevation` stapeln, Dach nur beim obersten. Eingeschossige Anbauten bekommen ihr Flachdach automatisch. **Dachgeschoss mit Schrägen:** `knee` am Dach setzen, Wände trotzdem mit voller Höhe eintragen, Dachfenster und Gauben als Objekte (Abschnitt 7).
+8. Mehrere Geschosse: `elevation` stapeln (Erdgeschoss 0, Keller negativ), Dach nur beim obersten. **Balkon, Dachterrasse und Luftraum** sind Objekte im Obergeschoss, ihr Geländer entsteht von selbst (Abschnitt 6). Eingeschossige Anbauten bekommen ihr Flachdach automatisch. **Dachgeschoss mit Schrägen:** `knee` am Dach setzen, Wände trotzdem mit voller Höhe eintragen, Dachfenster und Gauben als Objekte (Abschnitt 7).
 9. Farben und Stil gewünscht? Wände und Böden über Abschnitt 9, Möbel über `design` und `indirect` (Abschnitt 6). Nur Felder verwenden, die in Abschnitt 10 beim Möbel stehen.
 10. Komplette Datei in **einem** JSON-Codeblock ausgeben.
 11. **Eine vorhandene Datei überarbeiten?** Nicht nur die neuen Teile ergänzen, sondern die ganze Datei noch einmal gegen diese Checkliste prüfen. Alte Fehler (z. B. `swingFlipped` am Garagentor, doppelte Wände, gestreckte Möbel) bleiben sonst einfach stehen.

@@ -20,7 +20,7 @@ import {
  * farther to the side than the board is thick plus the normal bias: they land on the board's own back side.
  * These tests keep every light's sample reach below that limit.
  */
-const THINNEST_DOOR = Math.min(...DOOR_STYLES.map((style) => style.thickness)) / 100; // m
+const THINNEST_DOOR = Math.min(...DOOR_STYLES.filter((style) => style.thickness > 0).map((style) => style.thickness)) / 100; // m
 
 describe('no shadow bands on doors and drawer fronts', () => {
   it('lamps: the samples of the cube shadow map stay within door thickness plus bias', () => {

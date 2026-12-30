@@ -259,7 +259,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
           </li>
           {atticPlan(floor) && (
             <li className="total">
-              <span>Wohnfläche (mit Schrägen)</span>
+              <span>{floor.roof?.knee !== undefined ? 'Wohnfläche (mit Schrägen)' : 'Wohnfläche (ohne Luftraum)'}</span>
               <span>{formatSquareMeters(floorLivingArea(floor))}</span>
             </li>
           )}

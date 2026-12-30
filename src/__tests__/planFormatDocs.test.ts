@@ -47,7 +47,9 @@ const INTERFACES: Record<string, string> = {
   Floor: '$defs/floor/properties',
   AnnexRoof: '$defs/floor/properties/annexRoofs/items/properties',
   Wall: '$defs/wall/properties',
+  WallPanel: '$defs/wall/properties/panels/items/properties',
   Opening: '$defs/opening/properties',
+  WindowShade: '$defs/opening/properties/shade/properties',
   Room: '$defs/room/properties',
   CeilingCove: '$defs/room/properties/cove/properties',
   LedSetting: '$defs/led/properties',
@@ -163,7 +165,7 @@ describe('example files for other AI assistants', () => {
     ]) {
       expect(houseExample, field).toContain(`"${field}"`);
     }
-    for (const value of ['roof-window', 'dormer-gable', 'attic-ladder', 'garage', 'lift-slide', 'sliding', 'entrance', 'placeholder', 'kitchen-corner-carousel']) expect(houseExample, value).toContain(`"${value}"`);
+    for (const value of ['roof-window', 'dormer-gable', 'attic-ladder', 'garage', 'lift-slide', 'sliding', 'entrance', 'placeholder', 'kitchen-corner-carousel', 'panels', 'shade', 'corner', 'fixedBelow', 'gutter', 'passage', 'balcony', 'juliet-balcony', 'chimney', 'house-number', 'floor_kg']) expect(houseExample, value).toContain(`"${value}"`);
   });
 });
 

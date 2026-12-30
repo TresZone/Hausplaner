@@ -1,5 +1,6 @@
 import { isRoofElement } from '../model/attic';
-import type { Project, Roof } from '../model/types';
+import { isVoid } from '../model/platforms';
+import type { Opening, Project, Roof, Wall } from '../model/types';
 import { type ExportFile, safeFileName } from './download';
 import { type ParsedProject, parseProjectWithReport, serializeProject } from './projectJson';
 
@@ -11,17 +12,26 @@ export function projectFile(project: Project): ExportFile {
   return { blob, name: `${safeFileName(project.name)}${FILE_EXTENSION}` };
 }
 
-/** The roof on top of full-height walls, as releases before the attic floors know it. */
-const plainRoof = ({ knee: _knee, open: _open, ...roof }: Roof): Roof => roof;
+/** The roof on top of full-height walls, as releases before the attic floors know it; a hip roof becomes a gable roof. */
+const plainRoof = ({ knee: _knee, open: _open, gutter: _gutter, ...roof }: Roof): Roof => (roof.kind === 'hip' ? { ...roof, kind: 'gable' } : roof);
+const plainWall = ({ panels: _panels, ...wall }: Wall): Wall => wall;
+/** An open passage stays a door (the older release picks its design). */
+const plainOpening = ({ shade: _shade, corner: _corner, fixedBelow: _fixedBelow, doorStyle, ...opening }: Opening): Opening => ({
+  ...opening,
+  ...(doorStyle && doorStyle !== 'passage' ? { doorStyle } : {}),
+});
 
 /** Export a copy for the previous release without changing the open design. */
 export function projectFileV17(project: Project): ExportFile {
   const { designs: _designs, ...legacy } = project;
-  const floors = project.floors.map(({ roof, ...floor }) => ({
+  const floors = project.floors.map(({ roof, annexRoofs, ...floor }) => ({
     ...floor,
+    walls: floor.walls.map(plainWall),
+    openings: floor.openings.map(plainOpening),
     ...(roof ? { roof: plainRoof(roof) } : {}),
+    ...(annexRoofs ? { annexRoofs: annexRoofs.map((annex) => ({ ...plainRoof(annex), at: annex.at })) } : {}),
     rooms: floor.rooms.map(({ cove: _cove, decor: _decor, ...room }) => room),
-    objects: floor.objects.filter((object) => !isRoofElement(object)).map(({ design: _design, indirect: _indirect, decor: _decor, ...object }) => object),
+    objects: floor.objects.filter((object) => !isRoofElement(object) && !isVoid(object)).map(({ design: _design, indirect: _indirect, decor: _decor, railing, ...object }) => ({ ...object, ...(railing ? { railing: railing === 'steel' ? ('rods' as const) : railing } : {}) })),
   }));
   const areas = project.site.areas.map(({ roof: _roof, heightFrom, ...area }) => ({
     ...area,

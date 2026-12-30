@@ -9,7 +9,10 @@ import { createPlacedObject, objectSize } from '../catalog/placement';
 import { addCellar, addFloor, addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, endCornerWindow, makeCornerWindow, placeCatalogItem, placeFromCatalog, setObjectProperties, setOpeningProperties, setPlinth, setRoomStrip, setFloorHeight, setShade, shiftFloor, removeFloor, toggleRoomSpots } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { fitEntranceSteps, houseAboveGround, setHouseAboveGround } from '../editor2d/plotActions';
+import { projectFileV17 } from '../io/projectFile';
 import { parseProject, serializeProject } from '../io/projectJson';
+import { createSampleProject } from '../model/sampleProject';
+import { fixedShadows, floorLamps } from '../viewer3d/lampChoice';
 import { floorLivingArea } from '../model/atticPlan';
 import { groundFloor, isBuried, lightWells, openGround } from '../model/cellar';
 import { CELLAR_WINDOW, createEmptyProject, createOpening, createWall } from '../model/factory';
@@ -576,3 +579,47 @@ describe('cellars', () => {
     expect(isBuried(wide, wide.floors[0]!)).toBe(true);
   });
 });
+
+describe('files with the features of format 23', () => {
+  it('writes a copy for the main version without what it does not know', async () => {
+    const sample = createSampleProject();
+    const [ground, upper] = sample.floors as [Floor, Floor];
+    const house: Project = {
+      ...sample,
+      floors: [ground, { ...upper, roof: { ...upper.roof!, kind: 'hip' }, objects: [...upper.objects, { ...createPlacedObject(findCatalogItem('open-void'), { x: 900, y: 500 }) }, { ...createPlacedObject(findCatalogItem('balcony'), { x: 1590, y: 700 }), railing: 'steel' }] }],
+    };
+    const text = await projectFileV17(house).blob.text();
+    for (const word of ['"panels"', '"shade"', '"corner"', '"fixedBelow"', '"gutter"', '"passage"', '"hip"', '"steel"', 'open-void']) expect(text, word).not.toContain(word);
+    const copy = JSON.parse(text) as Project;
+    expect(copy.version).toBe(17);
+    expect(copy.floors[1]!.roof!.kind).toBe('gable');
+    // The passage is still an opening in its wall
+    expect(copy.floors[0]!.openings).toHaveLength(ground.openings.length);
+    expect(ground.walls.some((wall) => wall.panels)).toBe(true); // the open project keeps everything
+  });
+
+  it('puts a cellar without a height below the ground floor', () => {
+    const cellar = (name: string) => {
+      const data = JSON.parse(serializeProject(addCellarTo(createEmptyProject('Test')))) as { floors: Record<string, unknown>[] };
+      data.floors.forEach((floor) => delete floor.elevation);
+      data.floors[0]!.name = name;
+      return parseProject(JSON.stringify(data)).floors.map((floor) => floor.elevation);
+    };
+    expect(cellar('Kellergeschoss')).toEqual([-275, 0]);
+    expect(cellar('Erdgeschoss')).toEqual([0, 275]);
+  });
+
+  it('leaves lamp shadows to the rooms when the entrance and the garden are lit, too', () => {
+    const lamps = floorLamps(createSampleProject().floors, false);
+    const chosen = fixedShadows(lamps, { lamps: 4, spots: 2 });
+    expect(chosen.filter((entry) => entry.outside).length).toBeLessThanOrEqual(2);
+    // Nothing needs them inside: the garden may have them all
+    expect(fixedShadows(lamps.filter((entry) => entry.outside), { lamps: 4, spots: 2 }).length).toBeGreaterThan(2);
+  });
+});
+
+function addCellarTo(project: Project): Project {
+  const services: EditorServices = { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
+  addCellar(services);
+  return services.project.project;
+}

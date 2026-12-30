@@ -278,13 +278,19 @@ describe('sample house shows what the app can do', () => {
 
   it('shows the special kinds of doors, windows and objects', () => {
     const openings = [...ground.openings, ...upper.openings];
-    for (const style of ['garage', 'glass', 'sliding', 'lift-slide', 'entrance']) expect(openings.some((opening) => opening.doorStyle === style), style).toBe(true);
+    for (const style of ['garage', 'glass', 'sliding', 'lift-slide', 'entrance', 'passage']) expect(openings.some((opening) => opening.doorStyle === style), style).toBe(true);
     expect(openings.filter((opening) => opening.kind === 'window').every((opening) => opening.frameOutside === 'anthracite')).toBe(true);
     expect(openings.some((opening) => opening.windowMode === 'fixed')).toBe(true);
     expect(objects.some((object) => object.openSides)).toBe(true);
     expect(objects.some((object) => object.folded && objectItem(object).foldable)).toBe(true);
     expect(objects.some((object) => object.label)).toBe(true);
     expect(has('heat-pump') && has('pergola-slat') && has('e-bike')).toBe(true);
+    // What came with format 23
+    for (const id of ['canopy-flat', 'entrance-steps', 'house-number', 'mailbox-wall', 'outdoor-light', 'downlight-row', 'juliet-balcony', 'chimney']) expect(has(id), id).toBe(true);
+    expect(openings.some((opening) => opening.shade)).toBe(true);
+    expect(ground.walls.some((wall) => wall.panels?.some((panel) => panel.materialId === 'larch-cladding'))).toBe(true);
+    expect(ground.walls.some((wall) => wall.panels?.some((panel) => panel.top === 120))).toBe(true);
+    expect(upper.roof!.gutter).toBeDefined();
     expect(sample.designs).toHaveLength(1);
     expect(sample.site.terrain!.points.some((point) => point.height > 0)).toBe(true);
   });

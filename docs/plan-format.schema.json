@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/TresZone/Hausplaner/blob/main/docs/plan-format.schema.json",
   "title": "Hausplaner-Projektdatei",
-  "description": "Projektdatei des Hausplaners (Format-Version 19). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
+  "description": "Projektdatei des Hausplaners (Format-Version 23). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
   "type": "object",
   "required": ["version", "floors"],
   "properties": {
@@ -114,7 +114,7 @@
       "properties": {
         "id": { "$ref": "#/$defs/id" },
         "name": { "type": "string" },
-        "elevation": { "type": "number", "description": "Höhe des Fußbodens über Gelände (cm). EG = 0, darüber = elevation + height des Geschosses darunter." },
+        "elevation": { "type": "number", "description": "Höhe des Fußbodens über Gelände (cm). EG = 0, darüber = elevation + height des Geschosses darunter. Keller (ab Format 23) negativ: −height des Kellers." },
         "height": { "type": "number", "exclusiveMinimum": 0, "description": "Geschosshöhe (cm), meist 275." },
         "walls": { "type": "array", "items": { "$ref": "#/$defs/wall" } },
         "openings": { "type": "array", "items": { "$ref": "#/$defs/opening" } },
@@ -142,7 +142,8 @@
         "thickness": { "type": "number", "exclusiveMinimum": 0, "default": 24 },
         "height": { "type": "number", "exclusiveMinimum": 0, "default": 250 },
         "materialLeftId": { "$ref": "#/$defs/materialId" },
-        "materialRightId": { "$ref": "#/$defs/materialId" }
+        "materialRightId": { "$ref": "#/$defs/materialId" },
+        "panels": { "type": "array", "description": "Ab Format 23: Felder in einem anderen Material auf einer Wandseite (halbhohe Fliesen, Sockel, Holzfeld in der Fassade). Spätere liegen über früheren.", "items": { "type": "object", "required": ["side", "materialId", "bottom", "top"], "properties": { "side": { "enum": ["left", "right"], "description": "Wandseite wie bei materialLeftId / materialRightId." }, "materialId": { "$ref": "#/$defs/materialId" }, "bottom": { "type": "number", "minimum": 0, "description": "Unterkante über dem Fußboden (cm)." }, "top": { "type": "number", "minimum": 0, "description": "Oberkante über dem Fußboden (cm)." }, "from": { "type": "number", "minimum": 0, "description": "Beginn entlang der Wand ab start (cm). Fehlt: ab Wandanfang." }, "to": { "type": "number", "minimum": 0, "description": "Ende entlang der Wand ab start (cm). Fehlt: bis Wandende." } } } }
       }
     },
     "opening": {
@@ -162,7 +163,10 @@
         "doorFinish": { "enum": ["white", "grey", "oak", "walnut", "anthracite"] },
         "windowMode": { "enum": ["openable", "fixed", "left", "right"], "description": "Fensterart von innen gesehen. Standardmäßig lassen sich alle Flügel öffnen. Links oder rechts gilt für Fenster über 110 cm Breite." },
         "frameInside": { "enum": ["white", "grey", "anthracite", "black", "oak"], "description": "Ab Format 8: Rahmenfarbe innen (Fenster, Terrassentür, Hebeschiebetür)." },
-        "frameOutside": { "enum": ["white", "grey", "anthracite", "black", "oak"], "description": "Ab Format 8: Rahmenfarbe außen." }
+        "frameOutside": { "enum": ["white", "grey", "anthracite", "black", "oak"], "description": "Ab Format 8: Rahmenfarbe außen." },
+        "shade": { "type": "object", "required": ["kind"], "description": "Ab Format 23, Fenster, Terrassen- und Hebeschiebetüren: Rollladen oder Raffstore außen.", "properties": { "kind": { "enum": ["shutter", "raffstore"] }, "closed": { "type": "number", "minimum": 0, "maximum": 100, "description": "Wie weit heruntergelassen, in Prozent." }, "color": { "enum": ["white", "grey", "anthracite", "black", "oak"], "description": "Farbe; fehlt = wie der Rahmen außen." } } },
+        "corner": { "enum": ["start", "end"], "description": "Ab Format 23, nur Fenster: Eckfenster. Das Fenster reicht am Wandanfang (start) bzw. Wandende (end) bis in die Hausecke; das Gegenstück liegt auf der anderen Wand der Ecke, mit gleicher Höhe und Brüstung." },
+        "fixedBelow": { "type": "number", "minimum": 30, "description": "Ab Format 23, nur Fenster: Höhe eines festen Felds unten im Fenster (cm), darüber die beweglichen Flügel." }
       }
     },
     "led": {
@@ -219,7 +223,7 @@
             "strip": { "$ref": "#/$defs/led" }
           }
         },
-        "railing": { "enum": ["none", "bars", "rods", "glass"], "description": "Nur Treppen: Geländer-Art; fehlt = ohne." },
+        "railing": { "enum": ["none", "bars", "steel", "rods", "glass"], "description": "Treppen (fehlt = ohne) sowie ab Format 23 Balkone, Dachterrassen und Lufträume (fehlt = steel)." },
         "mirrored": { "type": "boolean", "description": "Ab Format 7: links/rechts gespiegelt (z. B. Ecksofa mit der langen Seite links)." },
         "openSides": { "enum": ["left", "right", "both"], "description": "Ab Format 16, nur offene Regale und Kleiderschränke (Katalog-Hinweis openSides): Seitenwand links, rechts oder beide weglassen, damit die Böden ins Nachbarregal oder Eckregal übergehen. Links/rechts von vorne gesehen." },
         "design": {
@@ -270,12 +274,13 @@
       "type": "object",
       "required": ["kind"],
       "properties": {
-        "kind": { "enum": ["gable", "shed", "flat"] },
+        "kind": { "enum": ["gable", "hip", "shed", "flat"], "description": "gable = Satteldach, hip = Walmdach (ab Format 23), shed = Pultdach, flat = Flachdach." },
         "pitch": { "type": "number", "minimum": 0, "maximum": 60 },
         "overhang": { "type": "number", "minimum": 0, "maximum": 150 },
         "ridge": { "enum": ["x", "y"] },
         "flipped": { "type": "boolean" },
         "materialId": { "$ref": "#/$defs/materialId" },
+        "gutter": { "enum": ["zinc", "anthracite", "white", "copper"], "description": "Ab Format 23: Dachrinnen mit Fallrohren an den Traufen (nicht beim Flachdach). Fehlt = keine." },
         "knee": { "type": "number", "minimum": 0, "maximum": 400, "description": "Ab Format 20, nur Sattel- und Pultdach des obersten Geschosses: Höhe des Kniestocks (cm), so hoch ist die Außenwand innen, bevor die Schräge beginnt. Fehlt der Wert, sitzt das Dach oben auf den Wänden." },
         "open": { "type": "boolean", "description": "Ab Format 20, nur oberstes Geschoss: true = keine flache Decke, Räume offen bis zum First." },
         "angle": { "type": "number", "minimum": 0, "maximum": 360, "description": "Ab Format 7: Drehung des Dachs (Grad, im Uhrzeigersinn), setzt die App beim schrägen Drehen des Grundrisses." },

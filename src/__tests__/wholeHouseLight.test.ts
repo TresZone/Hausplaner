@@ -76,7 +76,9 @@ describe('whole-house lighting', () => {
     const fixtures = floorLamps(createSampleProject().floors, false);
     const chosen = fixedShadows(fixtures, { lamps: 4, spots: 2 });
     expect(chosen).toHaveLength(4);
-    expect(chosen.filter((e) => e.lamp.beam === 55)).toHaveLength(2);
+    // The lit entrance and the pendants inside share the slots
+    expect(chosen.filter((e) => e.lamp.beam === 55)).toHaveLength(1);
+    expect(chosen.filter((e) => e.outside)).toHaveLength(2);
     expect(fixedShadows(fixtures, { lamps: 0, spots: 0 })).toEqual([]);
     const source = new THREE.Scene();
     const placeholder = new THREE.PointLight();
