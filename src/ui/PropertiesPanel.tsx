@@ -77,6 +77,7 @@ import { NumberField } from './NumberField';
 import { plotSummary, PlotSection, SurroundingsSection, surroundingsSummary } from './PlotSection';
 import { TerrainSection, terrainSummary } from './TerrainSection';
 import { mainParcel } from '../model/parcels';
+import { HousePlinth, RoomStrip, WallPanelsGroup } from './WallPanels';
 import { AnnexRoofLinks, AnnexRoofSettings, annexRoofSummary, namedParts, RoofSettings } from './RoofSettings';
 
 /** Same value for all items -> that value, otherwise null ("mixed"). */
@@ -427,6 +428,7 @@ function WallProperties({ services, walls }: { services: EditorServices; walls: 
         onCommit={(height) => setWallProperties(services, ids, { height })}
       />
       <WallMaterials services={services} walls={walls} />
+      {single && <WallPanelsGroup services={services} wall={single} />}
       {single && (
         <More hint="Koordinaten">
           <dl className="facts">
@@ -847,6 +849,7 @@ function RoomMaterials({ services, room }: { services: EditorServices; room: Roo
           onChange={(material, mergeKey) => setRoomWallsMaterial(services, room.id, material, mergeKey)}
         />
       )}
+      <RoomStrip services={services} room={room} />
       <MaterialPicker
         label="Decke"
         value={room.ceilingMaterialId}
@@ -869,13 +872,16 @@ function FacadeMaterial({ services }: { services: EditorServices }) {
   }
   if (outside.length === 0) return null;
   return (
-    <MaterialPicker
-      label="Fassade"
-      value={commonMaterial(outside)}
-      fallbackId={DEFAULT_MATERIALS.facade}
-      groups={FACADE_GROUPS}
-      onChange={(material, mergeKey) => setFacadeMaterial(services, material, mergeKey)}
-    />
+    <>
+      <MaterialPicker
+        label="Fassade"
+        value={commonMaterial(outside)}
+        fallbackId={DEFAULT_MATERIALS.facade}
+        groups={FACADE_GROUPS}
+        onChange={(material, mergeKey) => setFacadeMaterial(services, material, mergeKey)}
+      />
+      <HousePlinth services={services} />
+    </>
   );
 }
 

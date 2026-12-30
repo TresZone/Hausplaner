@@ -1,7 +1,8 @@
 import { openingInterval } from '../model/openings';
 import { wallLength } from '../model/queries';
 import { roofWall } from '../model/roofWall';
-import type { Opening, Wall } from '../model/types';
+import { panelAt, panelRange } from '../model/wallPanels';
+import type { Opening, Wall, WallPanel } from '../model/types';
 import type { WallOutline } from '../model/wallOutlines';
 import { type Vec2, add, normalize, perp, scale, sub } from '../utils/vec2';
 
@@ -80,6 +81,8 @@ export interface WallFace {
   readonly corners: readonly [WallCorner, WallCorner, WallCorner, WallCorner];
   /** A point inside the wall next to the face; the face points away from it. */
   readonly inside: WallCorner;
+  /** Panel with a surface of its own that covers this part of the wall side. */
+  readonly panel?: WallPanel;
 }
 
 export interface WallCorner {
@@ -116,8 +119,10 @@ export function wallFaces(wall: Wall, outline: WallOutline, openings: readonly O
     })
     .filter((hole) => hole.to - hole.from > 1e-6 && hole.top - hole.bottom > 1e-6);
 
-  const columns = uniqueSorted([0, length, ...holes.flatMap((hole) => [hole.from, hole.to])]);
-  const rows = uniqueSorted([0, wall.height, ...holes.flatMap((hole) => [hole.bottom, hole.top])]);
+  const panels = wall.panels ?? [];
+  const height = (h: number) => Math.min(Math.max(h, 0), wall.height);
+  const columns = uniqueSorted([0, length, ...holes.flatMap((hole) => [hole.from, hole.to]), ...panels.flatMap((panel) => panelRange(wall, panel))]);
+  const rows = uniqueSorted([0, wall.height, ...holes.flatMap((hole) => [hole.bottom, hole.top]), ...panels.flatMap((panel) => [height(panel.bottom), height(panel.top)])]);
   const solid = (column: number, row: number): boolean => {
     if (column < 0 || column >= columns.length - 1 || row < 0 || row >= rows.length - 1) return false;
     const u = (columns[column]! + columns[column + 1]!) / 2;
@@ -145,8 +150,12 @@ export function wallFaces(wall: Wall, outline: WallOutline, openings: readonly O
       const h0 = rows[row]!;
       const h1 = rows[row + 1]!;
       const inside = at(middle, (h0 + h1) / 2);
-      faces.push({ kind: 'left', corners: [at(l0, h0), at(l1, h0), at(l1, h1), at(l0, h1)], inside });
-      faces.push({ kind: 'right', corners: [at(r0, h0), at(r1, h0), at(r1, h1), at(r0, h1)], inside });
+      const side = (kind: 'left' | 'right', corners: WallFace['corners']) => {
+        const panel = panels.length > 0 ? panelAt(wall, kind, (u0 + u1) / 2, inside.z) : undefined;
+        faces.push({ kind, corners, inside, ...(panel ? { panel } : {}) });
+      };
+      side('left', [at(l0, h0), at(l1, h0), at(l1, h1), at(l0, h1)]);
+      side('right', [at(r0, h0), at(r1, h0), at(r1, h1), at(r0, h1)]);
       // Wall ends and the sides of doors and windows
       if (column === 0 || !solid(column - 1, row)) {
         faces.push({ kind: 'reveal', corners: [at(l0, h0), at(r0, h0), at(r0, h1), at(l0, h1)], inside });

@@ -2,7 +2,7 @@ import { fitOpenings } from './openings';
 import { samePoint } from './queries';
 import { refitRoofElements } from './roofElements';
 import { detectRooms, reconcileRooms } from './rooms';
-import type { Floor, Id, Opening, PlacedObject, Project, Room, Vec2, Wall } from './types';
+import type { Floor, Id, Opening, PlacedObject, Project, Room, Vec2, Wall, WallPanel } from './types';
 
 /**
  * Every change to the project goes through a command.
@@ -232,6 +232,19 @@ export function setSurfaceMaterials(
       if (!change) return room;
       return withMaterial(withMaterial(room, 'floorMaterialId', change.floor), 'ceilingMaterialId', change.ceiling);
     }),
+  });
+}
+
+/** New panels (Wall.panels) of some walls; an empty list takes them all away. */
+export function setWallPanels(floor: Floor, changes: ReadonlyMap<Id, readonly WallPanel[]>, label = 'Wandfeld ändern'): FloorEditCommand {
+  return editFloor(floor, label, {
+    walls: floor.walls.map((wall) => {
+      const panels = changes.get(wall.id);
+      if (!panels) return wall;
+      const { panels: _, ...rest } = wall;
+      return panels.length > 0 ? { ...rest, panels } : rest;
+    }),
+    rooms: floor.rooms,
   });
 }
 

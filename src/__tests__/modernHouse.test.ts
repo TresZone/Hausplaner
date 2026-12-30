@@ -3,7 +3,7 @@ import { findCatalogItem } from '../catalog/catalog';
 import { DEFAULT_HOUSE_NUMBER, houseNumberText } from '../catalog/items/exterior';
 import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject, objectSize } from '../catalog/placement';
-import { addLineObjects, type EditorServices, placeCatalogItem, setObjectProperties, toggleRoomSpots } from '../editor2d/actions';
+import { addLineObjects, changeWallPanels, type EditorServices, placeCatalogItem, setObjectProperties, setPlinth, setRoomStrip, toggleRoomSpots } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { fitEntranceSteps, houseAboveGround, setHouseAboveGround } from '../editor2d/plotActions';
 import { parseProject, serializeProject } from '../io/projectJson';
@@ -13,6 +13,8 @@ import { spotsInRoom } from '../model/roomSpots';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import { ceilingUnderside } from '../model/stairs';
 import type { Floor, Opening, Project, Wall } from '../model/types';
+import { computeWallOutlines } from '../model/wallOutlines';
+import { commonStrip, facadeSpans, panelAt, reversedPanels, roomWallSpans } from '../model/wallPanels';
 import { pointInPolygon } from '../utils/geometry';
 import { FurnitureLibrary } from '../viewer3d/furniture';
 import { numeralModels } from '../viewer3d/houseNumber';
@@ -21,6 +23,7 @@ import { type FloorLayout, type SceneContext, buildFloor } from '../viewer3d/sce
 import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
 import { TextureCache } from '../viewer3d/textureCache';
 import { trimGeometry } from '../viewer3d/trim';
+import { type WallFace, wallFaces } from '../viewer3d/wallPieces';
 import { buildDoors, buildObstacles, moveWithCollisions } from '../viewer3d/walk/physics';
 
 /** Things modern houses have (format 23): open passages, facade fields, balconies, blinds, cellars … */
@@ -155,5 +158,59 @@ describe('outside of the house', () => {
     const fences = floorOf(services).objects;
     expect(fences.map((fence) => fence.catalogId)).toEqual(['fence-mesh', 'fence-mesh']);
     expect(Math.round(objectSize(fences[0]!).width / 100)).toBe(10);
+  });
+});
+
+describe('wall panels: half-height tiles, plinth and fields in the facade', () => {
+  const area = (faces: readonly WallFace[], id?: string) =>
+    faces.filter((face) => face.kind !== 'top' && face.panel?.materialId === id && (face.kind === 'left' || face.kind === 'right'))
+      .reduce((sum, { corners: [a, b, c] }) => sum + Math.hypot(b.x - a.x, b.y - a.y) * (c.z - b.z), 0);
+  const facesOf = (floor: Floor, index: number) =>
+    wallFaces(floor.walls[index]!, computeWallOutlines(floor.walls).get(floor.walls[index]!.id)!, floor.openings);
+
+  it('tile a room all around with one switch and spare doors', () => {
+    const services = servicesFor(twoRooms({}));
+    const room = floorOf(services).rooms[0]!;
+    setRoomStrip(services, room.id, { materialId: 'tiles-white', height: 120 });
+    const floor = floorOf(services);
+    const spans = roomWallSpans(floor, room);
+    // Four walls around the room, the long ones only as far as the room reaches
+    expect(spans).toHaveLength(4);
+    expect(spans.filter((span) => span.from !== undefined || span.to !== undefined)).toHaveLength(2);
+    expect(commonStrip(spans)).toEqual({ materialId: 'tiles-white', height: 120 });
+    expect(commonStrip(roomWallSpans(floor, floor.rooms[1]!))).toBeNull();
+    // The middle wall is 4 m long (up to the wall axes) with a door of 1.2 m
+    expect(area(facesOf(floor, 4), 'tiles-white')).toBeCloseTo((400 - 120) * 120, 0);
+    setRoomStrip(services, room.id, null);
+    expect(floorOf(services).walls.every((wall) => wall.panels === undefined)).toBe(true);
+  });
+
+  it('keep a field in the facade on top of the plinth, and survive saving', () => {
+    const services = servicesFor(twoRooms());
+    const wall = floorOf(services).walls[0]!;
+    const outside = facadeSpans(floorOf(services)).find((span) => span.wall.id === wall.id)!.side;
+    changeWallPanels(services, wall.id, [{ side: outside, materialId: 'larch-cladding', from: 100, to: 300, bottom: 0, top: 250 }]);
+    setPlinth(services, { materialId: 'plaster-grey', height: 30 });
+    const loaded = reload(floorOf(services));
+    expect(loaded.walls[0]!.panels).toHaveLength(2);
+    expect(panelAt(loaded.walls[0]!, outside, 200, 10)?.materialId).toBe('larch-cladding');
+    expect(panelAt(loaded.walls[0]!, outside, 400, 10)?.materialId).toBe('plaster-grey');
+    expect(area(facesOf(loaded, 0), 'larch-cladding')).toBeCloseTo(200 * 250, 0);
+  });
+
+  it('leave out broken entries and stay on their face when a wall is turned round', () => {
+    const text = JSON.parse(serializeProject(projectWith(twoRooms())));
+    text.floors[0].walls[0].panels = [{ side: 'left' }, { side: 'left', materialId: 'tiles-white', bottom: 100, top: 50 }, { side: 'right', materialId: 'tiles-white', bottom: 0, top: 100, from: 50, to: 90 }];
+    const wall = parseProject(JSON.stringify(text)).floors[0]!.walls[0]!;
+    expect(wall.panels).toHaveLength(1);
+    expect(reversedPanels(wall)).toEqual([{ side: 'left', materialId: 'tiles-white', bottom: 0, top: 100, from: 510, to: 550 }]);
+  });
+
+  it('have no skirting in front of tiles', () => {
+    const plain = twoRooms();
+    const services = servicesFor(plain);
+    setRoomStrip(services, plain.rooms[0]!.id, { materialId: 'tiles-white', height: 120 });
+    const count = (floor: Floor) => trimGeometry(floor)!.getAttribute('position').count;
+    expect(count(floorOf(services))).toBeCloseTo(count(plain) / 2, -2);
   });
 });

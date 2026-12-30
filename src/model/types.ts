@@ -301,6 +301,22 @@ export interface Wall {
   /** Material of the left (+normal) and right (−normal) face (Phase 6). */
   readonly materialLeftId?: Id;
   readonly materialRightId?: Id;
+  /** Parts of the two faces with a surface of their own (format 23). A later panel lies on top of earlier ones. */
+  readonly panels?: readonly WallPanel[];
+}
+
+/**
+ * Part of one wall side with another surface (format 23): half-height tiles, the plinth of the house, a wooden
+ * field between the windows. Heights are measured from the floor, from/to along the wall from its start (cm).
+ */
+export interface WallPanel {
+  readonly side: 'left' | 'right';
+  readonly materialId: Id;
+  readonly bottom: number;
+  readonly top: number;
+  /** Missing: from the start / up to the end of the wall. */
+  readonly from?: number;
+  readonly to?: number;
 }
 
 export type OpeningKind = 'door' | 'window';

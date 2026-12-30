@@ -14,6 +14,7 @@ import {
   type MaterialChange,
   type RoomMaterialChange,
   setSurfaceMaterials,
+  setWallPanels,
   type WallMaterialChange,
   deleteItems,
   movePoints,
@@ -54,6 +55,7 @@ import { bestLadderRotation } from '../model/building';
 import { freeRoofElement, newRoofElement, roofElementSize } from '../model/roofElements';
 import type { CatalogItem } from '../catalog/types';
 import { floorsBottomUp, stairHeightScale } from '../model/stairs';
+import { facadeSpans, roomWallSpans, type WallStrip, withStrip } from '../model/wallPanels';
 import { spotRowsFor, spotsInRoom } from '../model/roomSpots';
 import { keepBack, mountToCeiling } from '../model/mounting';
 import { canPlaceOpening, clampOffset } from '../model/openings';
@@ -61,7 +63,7 @@ import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
 import { wallSideRooms, type WallSide } from '../model/surfaces';
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Floor, Id, OpenSides, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, TerrainPoint, Wall } from '../model/types';
+import type { Floor, Id, OpenSides, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, TerrainPoint, Wall, WallPanel } from '../model/types';
 import { groundHeightAt } from '../model/terrain';
 import { boundsOf, pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
@@ -273,6 +275,24 @@ export function setRoomWallsMaterial(services: EditorServices, roomId: Id, mater
   }
   if (walls.size === 0) return;
   services.project.execute(setSurfaceMaterials(floor, walls, new Map(), 'Wände des Raums ändern'), { mergeKey });
+}
+
+/** Strip of tiles or panelling along the floor of a room (format 23); null takes it away. */
+export function setRoomStrip(services: EditorServices, roomId: Id, strip: WallStrip | null, mergeKey?: string): void {
+  const floor = activeFloor(services);
+  const room = floor.rooms.find((candidate) => candidate.id === roomId);
+  if (room) services.project.execute(setWallPanels(floor, withStrip(roomWallSpans(floor, room), strip), 'Wände halbhoch verkleiden'), { mergeKey });
+}
+
+/** Plinth around the house: the lowest strip of all outer walls of the active floor. */
+export function setPlinth(services: EditorServices, strip: WallStrip | null, mergeKey?: string): void {
+  const floor = activeFloor(services);
+  services.project.execute(setWallPanels(floor, withStrip(facadeSpans(floor), strip), 'Sockel ändern'), { mergeKey });
+}
+
+/** The panels of one wall. */
+export function changeWallPanels(services: EditorServices, wallId: Id, panels: readonly WallPanel[], mergeKey?: string): void {
+  services.project.execute(setWallPanels(activeFloor(services), new Map([[wallId, panels]])), { mergeKey });
 }
 
 /** Material of the facade: every wall side that does not face a room. */

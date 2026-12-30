@@ -24,7 +24,7 @@ import { atticWalls, cellsForWall, clipFace, clippedPrism, slopedBottoms, sloped
 import { addCeilingSlab, atticCeiling, dormerSills, roomCeilingPieces } from './atticScene';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import { MIRROR_REFLECTOR } from './mirrors';
-import { type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
+import { type WallFace, type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
 import { buildDoorLeaf, buildGarageDoor, buildSlidingDoor, doorFrameGeometry, doorUVs } from './doors';
 import {
   TERRACE_FRAME_DEPTH,
@@ -110,7 +110,7 @@ export function buildFloor(
   const attic = atticOf(plan);
   const floor: Floor =
     layout.floorAbove && plan.height > ceilingHeight
-      ? { ...plan, walls: plan.walls.map((wall) => (wall.height >= ceilingHeight - 0.5 && !roofWall(wall) ? { ...wall, height: plan.height } : wall)) }
+      ? { ...plan, walls: plan.walls.map((wall) => (wall.height >= ceilingHeight - 0.5 && !roofWall(wall) ? raisedWall(wall, plan.height) : wall)) }
       : attic
         ? { ...plan, walls: atticWalls(plan, attic, !!layout.roofShown) }
         : plan;
@@ -141,6 +141,9 @@ export function buildFloor(
       // Reveals (wall ends, sides of doors and windows) take the inside color
       reveal = !rooms.left && rooms.right ? right : left;
     }
+    // Fields of tiles, wood or a plinth on this wall
+    const panelSlot = (face: WallFace): number | undefined =>
+      face.panel && !selected.has(wall.id) ? slots.index(surfaces.get(face.panel.materialId, DEFAULT_MATERIALS.wall, 'wall')) : undefined;
     const groups: Record<WallFaceKind, number> = { left, right, reveal, top, sill: left, bottom: left };
     const cells = attic && cellsForWall(attic, wall, floor.rooms);
     if (cells) {
@@ -150,7 +153,7 @@ export function buildFloor(
       for (const face of wallFaces(wall, outline, floor.openings)) {
         // The ends of a dormer's front wall are part of its sides: plaster of the facade, not of the room
         const end = outer && face.kind === 'reveal' && [outline[0], outline[1]].some((p) => p.x === face.corners[0].x && p.y === face.corners[0].y);
-        for (const part of clipFace(face.corners, cells, from)) builder.addPolygon(part, face.inside, groups[end ? outer : face.kind]);
+        for (const part of clipFace(face.corners, cells, from)) builder.addPolygon(part, face.inside, panelSlot(face) ?? groups[end ? outer : face.kind]);
       }
       for (const piece of wallPieces(wall, outline, floor.openings)) {
         const middle = scale(add(piece.footprint[0], piece.footprint[2]), 0.5);
@@ -166,7 +169,7 @@ export function buildFloor(
       builder.addQuad(
         face.corners.map((corner) => toWorld(corner, corner.z)),
         toWorld(face.inside, face.inside.z),
-        groups[face.kind],
+        panelSlot(face) ?? groups[face.kind],
       );
     }
     // Fill the center of joints with three or more walls (triangle passed as a quad with a repeated corner)
@@ -525,6 +528,13 @@ const HULL_SLAB = 30;
  * the visible top of a wall.
  */
 const HULL_CAP = 0.4;
+
+/** A wall that goes on through the ceiling slab; what reached its top reaches the new top. */
+const raisedWall = (wall: Wall, height: number): Wall => ({
+  ...wall,
+  height,
+  ...(wall.panels ? { panels: wall.panels.map((panel) => (panel.top >= wall.height - 0.5 ? { ...panel, top: height } : panel)) } : {}),
+});
 
 function ceilingHeightOf(floor: Floor): number {
   const attic = atticOf(floor);

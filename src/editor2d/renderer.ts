@@ -18,6 +18,9 @@ import { LIFT_SLIDE_FRAME, doorLayout, isPassage, slideTravel } from '../catalog
 import type { SiteToolKind } from './editorState';
 import type { SnapResult } from './snapping';
 import { type ViewState, screenToWorld, viewRotation, worldToScreen } from './viewport';
+import { panelRange } from '../model/wallPanels';
+import { wallLength } from '../model/queries';
+import { DEFAULT_MATERIALS, findSurfaceMaterial } from '../catalog/materials';
 import { computeJointCaps, computeWallOutlines, type JointCap, type WallOutline } from '../model/wallOutlines';
 import { type ObjectHandleId, type ObjectHandles, drawObject, drawObjectHandles } from './furnitureRenderer';
 
@@ -238,6 +241,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   const caps = computeJointCaps(wallSource);
 
   drawWalls(ctx, view, walls, outlines, caps, input);
+  drawWallPanels(ctx, view, walls);
 
   // Openings: first cut the gaps into the walls, then rooms, then the door/window symbols on top.
   const wallById = new Map(input.walls.map((wall) => [wall.id, wall]));
@@ -1056,6 +1060,29 @@ function drawWalls(
     if (wall.id === DRAFT_WALL_ID) {
       ctx.strokeStyle = COLORS.wallSelected;
       ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+}
+
+/** Fields with a surface of their own (Wall.panels) as a colored line along their side of the wall. */
+function drawWallPanels(ctx: CanvasRenderingContext2D, view: ViewState, walls: readonly Wall[]): void {
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'butt';
+  for (const wall of walls) {
+    const length = wallLength(wall);
+    if (!wall.panels || length < 1) continue;
+    const direction = { x: (wall.end.x - wall.start.x) / length, y: (wall.end.y - wall.start.y) / length };
+    for (const panel of wall.panels) {
+      const [from, to] = panelRange(wall, panel);
+      const offset = ((panel.side === 'left' ? 1 : -1) * wall.thickness) / 2;
+      const point = (u: number) =>
+        worldToScreen(view, { x: wall.start.x + direction.x * u - direction.y * offset, y: wall.start.y + direction.y * u + direction.x * offset });
+      const [a, b] = [point(from), point(to)];
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = findSurfaceMaterial(panel.materialId, DEFAULT_MATERIALS.wall).color;
       ctx.stroke();
     }
   }

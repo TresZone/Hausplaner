@@ -11,6 +11,7 @@ import { createId } from '../model/ids';
 import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import { refitRoofElements } from '../model/roofElements';
+import { reversedPanels } from '../model/wallPanels';
 import { type NeighbourRoof, roofTop } from '../model/neighbourRoof';
 import { DEFAULT_SOLAR } from '../model/solar';
 import {
@@ -39,6 +40,7 @@ import {
   type TerrainGrid,
   type Vec2,
   type Wall,
+  type WallPanel,
 } from '../model/types';
 
 /** JSON (de)serialization of the project including the format version. */
@@ -275,6 +277,7 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
         height: size(wall.height, 250),
         ...(typeof wall.materialLeftId === 'string' ? { materialLeftId: wall.materialLeftId } : {}),
         ...(typeof wall.materialRightId === 'string' ? { materialRightId: wall.materialRightId } : {}),
+        ...wallPanels(wall.panels),
       },
     ];
   });
@@ -298,6 +301,7 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
         height: Math.max(result.height, copy.height),
         ...(result.materialLeftId === undefined && left !== undefined ? { materialLeftId: left } : {}),
         ...(result.materialRightId === undefined && right !== undefined ? { materialRightId: right } : {}),
+        ...(!result.panels && copy.panels ? { panels: reversed ? reversedPanels(copy) : copy.panels } : {}),
       };
     }
     return [result];
@@ -488,6 +492,21 @@ const SITE_KINDS: readonly SiteAreaKind[] = ['lawn', 'terrace', 'paving', 'grave
 /** Height of a neighbouring house (cm): from a garden shed to a high-rise. */
 const NEIGHBOUR_HEIGHT_RANGE = [100, 10000] as const;
 const HEIGHT_SOURCES: readonly NeighbourHeightSource[] = ['storeys', 'guess', 'measured'];
+
+/** Panels of a wall (format 23); entries without a surface or without an area are left out. */
+function wallPanels(value: unknown): { panels?: readonly WallPanel[] } {
+  if (!Array.isArray(value)) return {};
+  const panels = value.flatMap((entry): WallPanel[] => {
+    const panel = (entry ?? {}) as Json;
+    if (typeof panel.materialId !== 'string') return [];
+    const [bottom, top] = [Math.max(0, num(panel.bottom, 0)), num(panel.top, 120)];
+    const from = typeof panel.from === 'number' && Number.isFinite(panel.from) ? Math.max(0, panel.from) : undefined;
+    const to = typeof panel.to === 'number' && Number.isFinite(panel.to) ? panel.to : undefined;
+    if (top - bottom < 0.5 || (to !== undefined && to - (from ?? 0) < 0.5)) return [];
+    return [{ side: panel.side === 'right' ? 'right' : 'left', materialId: panel.materialId, bottom, top, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }];
+  });
+  return panels.length > 0 ? { panels } : {};
+}
 
 function readRoof(value: Json): Roof {
   const kind = ROOF_KINDS.includes(value.kind as Roof['kind']) ? (value.kind as Roof['kind']) : 'gable';

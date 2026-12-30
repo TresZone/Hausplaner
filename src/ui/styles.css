@@ -248,6 +248,15 @@ select:hover, input:hover { border-color: var(--muted); }
 .button-row { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .button-row button { justify-content: flex-start; }
 .wide-action { width: 100%; justify-content: flex-start; margin-top: 12px; }
+/* One field on a wall: a quiet box, its four measures in two columns */
+.wall-panel { border: 1px solid var(--border); border-radius: var(--radius-small); margin: 10px 0 0; padding: 4px 10px 10px; min-width: 0; }
+.wall-panel legend { color: var(--muted); font-size: 13px; font-weight: 600; padding: 0 4px; }
+.wall-panel > button.danger { width: 100%; }
+.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-top: 8px; }
+.field-pair .field { flex-direction: column; align-items: stretch; gap: 4px; }
+.field-pair .field-input input { flex: 1; width: 100%; min-width: 0; }
+.notice-block { margin: 4px 0 10px; }
+.notice-block .note { margin: 0; }
 .panel-content > button.danger { margin-top: 16px; width: 100%; }
 .panel .error, .sheet .error { color: var(--danger); margin: 10px 0; line-height: 1.4; }
 .note { color: var(--muted); line-height: 1.45; }
