@@ -1,6 +1,6 @@
 import type { ExportFile } from '../io/download';
 import type { MapImage } from '../io/online/aerial';
-import type { CategoryId } from '../catalog/types';
+import type { CatalogGroupId } from '../catalog/shelves';
 import type { LampMode, QualitySetting, RenderMode } from '../viewer3d/renderSettings';
 import type { WalkSpot } from '../viewer3d/walk/WalkMode';
 import type { Id, SiteAreaKind } from '../model/types';
@@ -101,8 +101,9 @@ export interface EditorState {
   readonly showDimensions: boolean;
   /** Catalog item that follows the mouse in the plan until it is placed with a click (furniture tool). */
   readonly placingItemId: string | null;
-  /** Category shown in the furniture catalog. */
-  readonly catalogCategory: CategoryId;
+  /** Group shown in the catalog, and the shelf that was open last in each group (see catalog/shelves.ts). */
+  readonly catalogGroup: CatalogGroupId;
+  readonly catalogShelves: Readonly<Partial<Record<CatalogGroupId, string>>>;
   /** Point on the floor the 3D camera looks at (plan coordinates), used to place furniture in 3D. */
   readonly view3dCenter: Vec2 | null;
   readonly view: ViewState;
@@ -220,7 +221,8 @@ export class EditorStore extends Store<EditorState> {
       windowDefaults: DEFAULT_WINDOW,
       showDimensions: true,
       placingItemId: null,
-      catalogCategory: 'living',
+      catalogGroup: 'furniture',
+      catalogShelves: {},
       view3dCenter: null,
       view: DEFAULT_VIEW,
       viewportWidth: 0,
@@ -325,7 +327,10 @@ export class EditorStore extends Store<EditorState> {
 
   /** Chooses a tool; drawing tools bring the plan into view (see toolChoice). */
   chooseTool(tool: ToolId, compact = false): void {
-    this.set({ ...toolChoice(this.get().viewMode, tool, compact), placingItemId: null });
+    const { viewMode, layout, catalogGroup } = this.get();
+    // "Arbeitsbereiche": the key M means the furniture of "Einrichten", even after plants or a balcony
+    const furniture = tool === 'furniture' && layout === 'areas' && (catalogGroup === 'house' || catalogGroup === 'garden');
+    this.set({ ...toolChoice(viewMode, tool, compact), placingItemId: null, ...(furniture ? { catalogGroup: 'furniture' as const } : {}) });
   }
 
   /** Shows a short message at the bottom of the screen. */

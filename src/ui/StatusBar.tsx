@@ -40,8 +40,8 @@ export function StatusBar() {
       ? ['Punkte entlang der Linie · Enter beendet', 'Punkte entlang der Linie klicken · Doppelklick oder Enter beendet, Klick auf den ersten Punkt schließt den Ring · Esc bricht ab']
       : ['Ecken nacheinander · erster Punkt schließt', 'Punkt für Punkt klicken · Klick auf den ersten Punkt, Doppelklick oder Enter schließt die Fläche · Esc bricht ab'],
     furniture: placing
-      ? ['Klick legt ab · Esc bricht ab', 'Klicken legt das Möbelstück ab · an einer Wand dreht es sich passend · Shift = ohne Magnet · Esc bricht ab']
-      : ['Möbelstück im Katalog wählen', 'Möbelstück im Katalog auswählen'],
+      ? ['Klick legt ab · Esc bricht ab', 'Klicken legt es ab · an einer Wand dreht es sich passend · Shift = ohne Magnet · Esc bricht ab']
+      : ['Im Katalog wählen', 'Im Katalog auswählen, was in den Plan soll · ein Klick im Plan wählt dort etwas aus'],
     stairs: placing
       ? ['Klick legt die Treppe ab', 'Klicken legt die Treppe ab · sie reicht genau bis zum Geschoss darüber · Esc bricht ab']
       : ['Treppe in der Liste wählen', 'Treppe in der Liste auswählen'],

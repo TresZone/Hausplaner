@@ -27,6 +27,7 @@ import {
   areaTools,
   enterArea,
   LAYOUTS,
+  openCatalog,
   WORK_AREAS,
 } from '../ui/workAreas';
 import { PropertiesPanel } from '../ui/PropertiesPanel';
@@ -65,7 +66,7 @@ describe('work areas', () => {
   it('are build, furnish, garden and plot, each with "Auswählen" first', () => {
     expect(WORK_AREAS.map((area) => area.label)).toEqual(['Bauen', 'Einrichten', 'Garten', 'Grundstück']);
     for (const area of WORK_AREAS) expect(areaTools(area.id)[0]!.id).toBe('select');
-    expect(areaTools('build').map((tool) => tool.id)).toEqual(['select', 'wall', 'door', 'window', 'stairs', 'roof']);
+    expect(areaTools('build').map((tool) => tool.id)).toEqual(['select', 'wall', 'door', 'window', 'stairs', 'roof', 'house-parts']);
   });
 
   it('know where each tool belongs, so a key like W brings its area along', () => {
@@ -73,8 +74,9 @@ describe('work areas', () => {
     expect(areaOfTool('stairs', 'plot')).toBe('build');
     expect(areaOfTool('site', 'build')).toBe('garden');
     expect(areaOfTool('furniture', 'build')).toBe('furnish');
-    // Plants are furniture from the garden: they stay in the garden
-    expect(areaOfTool('furniture', 'garden')).toBe('garden');
+    // The catalog belongs to the area of its open group: plants to the garden, balconies to the building
+    expect(areaOfTool('furniture', 'garden', 'lawn', 'garden')).toBe('garden');
+    expect(areaOfTool('furniture', 'furnish', 'lawn', 'house')).toBe('build');
     expect(areaOfTool('select', 'plot')).toBe('plot');
   });
 
@@ -118,10 +120,47 @@ describe('work areas', () => {
     applyAreaTool(app, 'height', false);
     expect(app.editor.get().siteKind).toBe('height');
     applyAreaTool(app, 'plants', false);
-    expect(app.editor.get()).toMatchObject({ tool: 'furniture', catalogCategory: 'outdoor', workArea: 'garden' });
+    expect(app.editor.get()).toMatchObject({ tool: 'furniture', catalogGroup: 'garden', workArea: 'garden' });
     expect(areaToolActive('plants', app.editor.get())).toBe(true);
     applyAreaTool(app, 'plants', false);
     expect(app.editor.get().tool).toBe('select');
+  });
+
+  it('every button of the catalog opens its own group, a second tap closes it', () => {
+    const app = services();
+    for (const [area, tool, group] of [
+      ['furnish', 'furniture', 'furniture'],
+      ['furnish', 'power', 'power'],
+      ['furnish', 'decor', 'decor'],
+      ['build', 'house-parts', 'house'],
+      ['garden', 'plants', 'garden'],
+    ] as const) {
+      expect(areaTools(area).map((entry) => entry.id)).toContain(tool);
+      enterArea(app, area);
+      applyAreaTool(app, tool, true);
+      expect(app.editor.get()).toMatchObject({ tool: 'furniture', catalogGroup: group, workArea: area });
+      expect(areaTools(area).filter((entry) => areaToolActive(entry.id, app.editor.get())).map((entry) => entry.id)).toEqual([tool]);
+      applyAreaTool(app, tool, true);
+      expect(app.editor.get().tool).toBe('select');
+    }
+  });
+
+  it('a group opened from another area brings its area along; "Einrichten" comes back with furniture', () => {
+    const app = services();
+    enterArea(app, 'furnish');
+    openCatalog(app, 'house');
+    expect(app.editor.get()).toMatchObject({ workArea: 'build', catalogGroup: 'house', tool: 'furniture' });
+    app.editor.chooseTool('furniture');
+    expect(app.editor.get().catalogGroup).toBe('furniture');
+    openCatalog(app, 'garden');
+    enterArea(app, 'furnish');
+    expect(app.editor.get().catalogGroup).toBe('furniture');
+    // "Klassisch" has all groups in one catalog: it stays where it was
+    const classic = services(createSampleProject(), 'classic');
+    openCatalog(classic, 'garden');
+    classic.editor.chooseTool('select');
+    classic.editor.chooseTool('furniture');
+    expect(classic.editor.get().catalogGroup).toBe('garden');
   });
 
   it('"Platzieren" needs a plot', () => {

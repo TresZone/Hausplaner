@@ -20,7 +20,7 @@ export const TOOLS: readonly ToolInfo[] = [
   { id: 'wall', icon: 'wall', label: 'Wand', shortcut: 'W', title: 'Wände zeichnen' },
   { id: 'door', icon: 'door', label: 'Tür', shortcut: 'T', title: 'Tür in eine Wand setzen' },
   { id: 'window', icon: 'window', label: 'Fenster', shortcut: 'N', title: 'Fenster in eine Wand setzen' },
-  { id: 'furniture', icon: 'sofa', label: 'Möbel', shortcut: 'M', title: 'Möbel aus dem Katalog einfügen' },
+  { id: 'furniture', icon: 'sofa', label: 'Einrichten', shortcut: 'M', title: 'Einrichten: Möbel, Lampen, Schalter, Deko und Technik einfügen' },
   { id: 'stairs', icon: 'stairs', label: 'Treppe', shortcut: 'S', title: 'Treppe einsetzen: gerade, L-Form, Wendeltreppe oder nach Maß mit Podest' },
   { id: 'site', icon: 'garden', label: 'Garten', shortcut: 'G', title: 'Garten: Rasen, Terrasse, Weg, Kies, Beet, Wasser zeichnen, Hecken ziehen, Pflanzen einfügen' },
 ];
@@ -43,7 +43,7 @@ export interface ToolGroup {
 export const TOOL_GROUPS: readonly ToolGroup[] = [
   { id: 'select', label: 'Auswählen', title: 'Auswählen und verschieben', tools: ['select'] },
   { id: 'build', label: 'Bauen', title: 'Bauen: Wand, Tür, Fenster oder Treppe', tools: ['wall', 'door', 'window', 'stairs'] },
-  { id: 'furniture', label: 'Möbel', title: 'Möbel aus dem Katalog einfügen', tools: ['furniture'] },
+  { id: 'furniture', label: 'Einrichten', title: 'Einrichten: Möbel, Lampen, Schalter, Deko und Technik', tools: ['furniture'] },
   { id: 'site', label: 'Garten', title: 'Garten: Flächen, Hecken und Pflanzen', tools: ['site'] },
 ];
 
@@ -152,7 +152,7 @@ function CompactToolBar() {
                   editor.chooseTool('select', true);
                 }
               } else if (active && isCatalogTool(group.tools[0]!)) {
-                // A second tap on "Möbel" closes the catalog again
+                // A second tap on "Einrichten" closes the catalog again
                 editor.chooseTool('select', true);
               } else editor.chooseTool(group.tools[0]!, true);
             }}

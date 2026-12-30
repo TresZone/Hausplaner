@@ -1,3 +1,4 @@
+import type { CatalogGroupId } from '../catalog/shelves';
 import { type EditorServices, groundFloor } from '../editor2d/actions';
 import type { EditorState, SiteToolKind, ToolId, UiLayout, WorkArea } from '../editor2d/editorState';
 import { openPlotDialog, setHouseEdit, showPlot } from '../editor2d/plotActions';
@@ -46,9 +47,9 @@ export interface AreaInfo {
 }
 
 export const WORK_AREAS: readonly AreaInfo[] = [
-  { id: 'build', icon: 'wall', label: 'Bauen', title: 'Bauen: Wände, Türen, Fenster, Treppen und Dach' },
-  { id: 'furnish', icon: 'sofa', label: 'Einrichten', title: 'Einrichten: Möbel, Böden, Wand- und Deckenfarben' },
-  { id: 'garden', icon: 'garden', label: 'Garten', title: 'Garten: Rasen, Wege, Terrasse, Hecken und Pflanzen' },
+  { id: 'build', icon: 'wall', label: 'Bauen', title: 'Bauen: Wände, Türen, Fenster, Treppen, Dach, Balkon und Haustechnik' },
+  { id: 'furnish', icon: 'sofa', label: 'Einrichten', title: 'Einrichten: Möbel, Lampen, Schalter, Deko, Böden und Farben' },
+  { id: 'garden', icon: 'garden', label: 'Garten', title: 'Garten: Rasen, Wege, Terrasse, Zäune, Pflanzen und Gartenmöbel' },
   { id: 'plot', icon: 'plot', label: 'Grundstück', title: 'Grundstück: laden, Haus platzieren, Gelände mit Höhen, Umgebung und Luftbild' },
 ];
 
@@ -63,6 +64,9 @@ export type AreaToolId =
   | 'stairs'
   | 'roof'
   | 'furniture'
+  | 'power'
+  | 'decor'
+  | 'house-parts'
   | 'site-area'
   | 'hedge'
   | 'height'
@@ -87,13 +91,19 @@ const AREA_TOOLS: Record<WorkArea, readonly AreaTool[]> = {
     { id: 'window', icon: 'window', label: 'Fenster', title: 'Fenster in eine Wand setzen (N)' },
     { id: 'stairs', icon: 'stairs', label: 'Treppe', title: 'Treppe einsetzen (S)' },
     { id: 'roof', icon: 'roof', label: 'Dach', title: 'Dach einstellen: Form, Neigung, Material und Solarmodule' },
+    { id: 'house-parts', icon: 'houseAdd', label: 'Haus & Technik', title: 'Vordach, Balkon, Dachfenster, Gauben, Heizung, Lüftung und Solartechnik einfügen' },
   ],
-  furnish: [SELECT, { id: 'furniture', icon: 'sofa', label: 'Möbel', title: 'Möbel aus dem Katalog einfügen (M)' }],
+  furnish: [
+    SELECT,
+    { id: 'furniture', icon: 'sofa', label: 'Möbel', title: 'Möbel nach Raum einfügen (M)' },
+    { id: 'power', icon: 'lamp', label: 'Licht & Strom', title: 'Lampen, Lichtschalter und Steckdosen einfügen' },
+    { id: 'decor', icon: 'decor', label: 'Deko', title: 'Pflanzen, Bilder, Spiegel, Teppiche und Vorhänge einfügen' },
+  ],
   garden: [
     SELECT,
     { id: 'site-area', icon: 'garden', label: 'Fläche', title: 'Rasen, Terrasse, Weg, Kies, Beet oder Wasser zeichnen (G)' },
     { id: 'hedge', icon: 'pencil', label: 'Hecke/Zaun', title: 'Hecke, Zaun oder Gartenmauer entlang einer Linie ziehen' },
-    { id: 'plants', icon: 'sprout', label: 'Pflanzen', title: 'Bäume, Sträucher, Gartenmöbel und Gartengeräte einfügen' },
+    { id: 'plants', icon: 'sprout', label: 'Pflanzen & mehr', title: 'Pflanzen, Gartenmöbel, Zäune, Gartenhäuser, Geräte und Autos einfügen' },
   ],
   plot: [
     SELECT,
@@ -106,9 +116,31 @@ const AREA_TOOLS: Record<WorkArea, readonly AreaTool[]> = {
 
 export const areaTools = (area: WorkArea): readonly AreaTool[] => AREA_TOOLS[area];
 
+/** Buttons that open a group of the catalog. */
+const CATALOG_TOOLS: Partial<Record<AreaToolId, CatalogGroupId>> = {
+  furniture: 'furniture',
+  power: 'power',
+  decor: 'decor',
+  'house-parts': 'house',
+  plants: 'garden',
+};
+
+/** Where the things of a catalog group belong. */
+const areaOfGroup = (group: CatalogGroupId): WorkArea => (group === 'house' ? 'build' : group === 'garden' ? 'garden' : 'furnish');
+
+/** The groups "Einrichten" shows as tabs above its catalog on large screens. */
+export const FURNISH_GROUPS: readonly CatalogGroupId[] = ['furniture', 'power', 'decor'];
+
+/** Opens a group of the catalog; in "Arbeitsbereiche" together with the area it belongs to. */
+export function openCatalog(services: EditorServices, group: CatalogGroupId): void {
+  const { editor } = services;
+  if (editor.get().layout === 'areas') enterArea(services, areaOfGroup(group));
+  editor.set({ tool: 'furniture', catalogGroup: group, placingItemId: null });
+}
+
 const isAreaKind = (kind: SiteToolKind) => kind !== 'hedge' && kind !== 'height';
 
-type ToolState = Pick<EditorState, 'tool' | 'siteKind' | 'houseEdit' | 'workArea'>;
+type ToolState = Pick<EditorState, 'tool' | 'siteKind' | 'houseEdit' | 'catalogGroup'>;
 
 /** Whether a button of an area shows as pressed. */
 export function areaToolActive(id: AreaToolId, state: ToolState): boolean {
@@ -121,9 +153,11 @@ export function areaToolActive(id: AreaToolId, state: ToolState): boolean {
     case 'stairs':
       return state.tool === id;
     case 'furniture':
-      return state.tool === 'furniture' && state.workArea === 'furnish';
+    case 'power':
+    case 'decor':
+    case 'house-parts':
     case 'plants':
-      return state.tool === 'furniture' && state.workArea === 'garden';
+      return state.tool === 'furniture' && state.catalogGroup === CATALOG_TOOLS[id];
     case 'site-area':
       return state.tool === 'site' && isAreaKind(state.siteKind);
     case 'hedge':
@@ -155,12 +189,13 @@ export function applyAreaTool(services: EditorServices, id: AreaToolId, compact:
       editor.chooseTool(id, compact);
       return;
     case 'furniture':
-      // A second tap closes the catalog again (phones: it covers half the plan)
-      editor.chooseTool(state.tool === 'furniture' ? 'select' : 'furniture', compact);
-      return;
+    case 'power':
+    case 'decor':
+    case 'house-parts':
     case 'plants':
-      if (state.tool === 'furniture') editor.chooseTool('select', compact);
-      else editor.set({ tool: 'furniture', catalogCategory: 'outdoor', placingItemId: null });
+      // A second tap closes the catalog again (phones: it covers half the plan)
+      if (areaToolActive(id, state)) editor.chooseTool('select', compact);
+      else openCatalog(services, CATALOG_TOOLS[id]!);
       return;
     case 'site-area':
       editor.chooseTool('site', compact);
@@ -194,10 +229,10 @@ export function applyAreaTool(services: EditorServices, id: AreaToolId, compact:
 }
 
 /**
- * Area a tool belongs to; "Auswählen" belongs to every area, furniture also to the garden (plants), the garden
+ * Area a tool belongs to; "Auswählen" belongs to every area, the catalog to the area of its open group, the garden
  * tool with height points to the plot.
  */
-export function areaOfTool(tool: ToolId, current: WorkArea, siteKind?: SiteToolKind): WorkArea {
+export function areaOfTool(tool: ToolId, current: WorkArea, siteKind?: SiteToolKind, group: CatalogGroupId = 'furniture'): WorkArea {
   switch (tool) {
     case 'wall':
     case 'door':
@@ -207,7 +242,7 @@ export function areaOfTool(tool: ToolId, current: WorkArea, siteKind?: SiteToolK
     case 'site':
       return siteKind === 'height' ? 'plot' : 'garden';
     case 'furniture':
-      return current === 'garden' ? 'garden' : 'furnish';
+      return areaOfGroup(group);
     default:
       return current;
   }
@@ -228,12 +263,15 @@ export function enterArea(services: EditorServices, area: WorkArea): void {
   const state = editor.get();
   if (state.workArea === area) return;
   if (state.houseEdit) setHouseEdit(services, false);
-  const keepTool = areaOfTool(state.tool, area, state.siteKind) === area;
+  const keepTool = areaOfTool(state.tool, area, state.siteKind, state.catalogGroup) === area;
   const ground = groundFloor(project.project);
   const toGround = (area === 'garden' || area === 'plot') && ground && ground.id !== state.activeFloorId;
   const focus = AREA_FOCUS[area];
+  // "Einrichten" shows its catalog all the time, so it needs one of its own groups
+  const ownGroup = area !== 'furnish' || FURNISH_GROUPS.includes(state.catalogGroup);
   editor.set({
     workArea: area,
+    ...(ownGroup ? {} : { catalogGroup: 'furniture' as const }),
     ...(keepTool ? {} : { tool: 'select' as const, placingItemId: null }),
     ...(toGround ? { activeFloorId: ground.id, selectedIds: [] } : {}),
     ...(focus ? { panelFocus: focus } : {}),

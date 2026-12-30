@@ -177,9 +177,9 @@ export function App({ updates }: { updates: UpdateService }) {
   useEffect(
     () =>
       services.editor.subscribe(() => {
-        const { layout: current, tool, workArea, siteKind } = services.editor.get();
+        const { layout: current, tool, workArea, siteKind, catalogGroup } = services.editor.get();
         if (current !== 'areas') return;
-        const area = areaOfTool(tool, workArea, siteKind);
+        const area = areaOfTool(tool, workArea, siteKind, catalogGroup);
         if (area !== workArea) services.editor.set({ workArea: area });
       }),
     [services],

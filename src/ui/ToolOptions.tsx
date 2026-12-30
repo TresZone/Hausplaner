@@ -6,6 +6,7 @@ import { useServices } from './AppContext';
 import { Icon } from './icons';
 import { SITE_KINDS } from '../editor2d/renderer';
 import type { SiteAreaKind } from '../model/types';
+import { openCatalog } from './workAreas';
 
 const THICKNESS_PRESETS = [11.5, 17.5, 24, 30, 36.5];
 const WALL_HEIGHTS = [220, 250, 265, 275, 300];
@@ -59,7 +60,8 @@ const sizes = (presets: readonly number[], current: number) =>
 
 /** Settings of the active tool plus snapping, shown as a floating bar above the plan. */
 export function ToolOptions() {
-  const { editor } = useServices();
+  const services = useServices();
+  const { editor } = services;
   const tool = useStore(editor, (s) => s.tool);
   const wall = useStore(editor, (s) => s.wallDefaults);
   const door = useStore(editor, (s) => s.doorDefaults);
@@ -139,8 +141,8 @@ export function ToolOptions() {
         )}
         <button
           className="site-kind"
-          onClick={() => editor.set({ tool: 'furniture', catalogCategory: 'outdoor', placingItemId: null })}
-          title="Bäume, Sträucher, Gartenmöbel und Gartengeräte aus dem Katalog einfügen"
+          onClick={() => openCatalog(services, 'garden')}
+          title="Pflanzen, Gartenmöbel, Zäune, Gartenhäuser und Geräte aus dem Katalog einfügen"
         >
           <Icon name="garden" />
           <span className="label-long">Pflanzen & Möbel</span>

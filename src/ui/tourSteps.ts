@@ -92,8 +92,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     view: 'plan',
     text: (c) =>
       c.compact
-        ? 'Auswählen, Bauen, Möbel und Garten. Unter „Bauen“ stecken Wand, Tür, Fenster und Treppe – ein Tipp darauf zeigt sie.'
-        : 'Auswählen, Wand, Tür, Fenster, Möbel, Treppe und Garten. Jedes Werkzeug hat eine Taste, z. B. W für Wand und V für Auswählen.',
+        ? 'Auswählen, Bauen, Einrichten und Garten. Unter „Bauen“ stecken Wand, Tür, Fenster und Treppe – ein Tipp darauf zeigt sie.'
+        : 'Auswählen, Wand, Tür, Fenster, Einrichten, Treppe und Garten. Jedes Werkzeug hat eine Taste, z. B. W für Wand und V für Auswählen.',
   },
   {
     id: 'wall',
@@ -177,14 +177,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'furniture',
     icon: 'sofa',
-    title: 'Möbel einrichten',
+    title: 'Einrichten',
     targets: ['panel', 'tool-furniture', 'tool-group-furniture'],
     tool: 'furniture',
     view: 'plan',
     text: (c) =>
       c.touch
-        ? 'Rund 125 Möbel bis hin zum Auto. Antippen setzt ein Möbel in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
-        : 'Rund 125 Möbel bis hin zum Auto. Wählen, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
+        ? 'Oben wählst du Möbel, Licht & Strom, Deko, Haus & Technik oder Garten. Antippen setzt etwas in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
+        : 'Oben wählst du Möbel, Licht & Strom, Deko, Haus & Technik oder Garten. Etwas anklicken, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
   },
   {
     id: 'site',
@@ -329,8 +329,8 @@ export const AREA_TOUR_STEPS: readonly TourStep[] = [
     area: 'furnish',
     text: (c) =>
       c.touch
-        ? 'Rund 125 Möbel bis hin zum Auto. Antippen setzt ein Möbel in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
-        : 'Rund 125 Möbel bis hin zum Auto, links immer griffbereit. Wählen, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
+        ? 'Möbel sind nach Räumen sortiert, daneben gibt es Licht & Strom und Deko. Antippen setzt etwas in die Mitte des Plans, danach verschieben, drehen und Größe ändern.'
+        : 'Möbel sind nach Räumen sortiert, daneben gibt es Licht & Strom und Deko. Etwas anklicken, in den Plan klicken, dann verschieben, am runden Griff drehen (R) und an den Ecken die Größe ändern.',
   },
   {
     id: 'rooms',

@@ -593,13 +593,18 @@ export class EditorController {
     return handles;
   }
 
+  /** The catalog is open, but nothing from it is being placed. */
+  private get catalogIdle(): boolean {
+    return isCatalogTool(this.state.tool) && !this.state.placingItemId;
+  }
+
   private updateCursorStyle(): void {
     let cursor = 'default';
     if (this.interaction.kind === 'pan') cursor = 'grabbing';
     else if (this.interaction.kind === 'rotateView') cursor = 'alias';
     else if (this.spacePressed) cursor = 'grab';
-    else if (isCatalogTool(this.state.tool)) cursor = this.objectPreview ? 'copy' : 'default';
-    else if (this.state.tool !== 'select') cursor = this.openingPreview?.valid === false ? 'not-allowed' : 'crosshair';
+    else if (this.state.placingItemId && isCatalogTool(this.state.tool)) cursor = this.objectPreview ? 'copy' : 'default';
+    else if (this.state.tool !== 'select' && !this.catalogIdle) cursor = this.openingPreview?.valid === false ? 'not-allowed' : 'crosshair';
     else if (
       this.interaction.kind === 'dragWalls' ||
       this.interaction.kind === 'dragOpening' ||
@@ -667,6 +672,8 @@ export class EditorController {
       this.startHouseEdit(screen, world);
       return;
     }
+    // The catalog is open but nothing is chosen from it: a click selects, as with "Auswählen"
+    if (!this.isTouch && this.catalogIdle) this.services.editor.chooseTool('select');
     const tool = this.state.tool;
     if (this.isTouch) this.startLongPress();
 
@@ -833,6 +840,11 @@ export class EditorController {
       else if (tool === 'site' && this.preview) this.addSitePoint(this.preview.point);
       else if (tool === 'door' || tool === 'window') this.insertOpening(tool, world);
       else if (isCatalogTool(tool) && this.state.placingItemId) placeFromCatalog(this.services, this.state.placingItemId, world);
+      else if (this.catalogIdle && !interaction.moved) {
+        // Only when the finger is lifted: it may have been the first one of a zoom
+        this.services.editor.chooseTool('select');
+        this.handleClick(this.pickTarget(world), false);
+      }
       // No hover on touch screens: hide the preview once the finger is gone
       this.preview = null;
       this.openingPreview = null;
@@ -957,7 +969,7 @@ export class EditorController {
       this.preview = null;
       this.openingPreview = this.previewOpening(tool, world);
       this.publishStatus(world, 'none');
-    } else if (isCatalogTool(tool)) {
+    } else if (isCatalogTool(tool) && !this.catalogIdle) {
       this.preview = null;
       this.objectPreview = this.previewObject(world);
       this.publishStatus(world, 'none');
@@ -1567,7 +1579,7 @@ export class EditorController {
         else if (key === 'w') this.services.editor.chooseTool('wall');
         else if (key === 't') this.services.editor.chooseTool('door');
         else if (key === 'n') this.services.editor.chooseTool('window');
-        else if (key === 'm') this.services.editor.set({ tool: 'furniture' });
+        else if (key === 'm') this.services.editor.chooseTool('furniture');
         else if (key === 's') this.services.editor.set({ tool: 'stairs' });
         else if (key === 'g') this.services.editor.chooseTool('site');
         else if (key === 'r') rotateObjects(this.services, this.state.selectedIds, event.shiftKey ? -90 : 90);

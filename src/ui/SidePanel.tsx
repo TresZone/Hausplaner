@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CATALOG_GROUPS, catalogGroup } from '../catalog/shelves';
 import { useStore } from '../utils/store';
 import { useServices } from './AppContext';
 import { CatalogPanel } from './CatalogPanel';
@@ -7,8 +8,10 @@ import { COMPACT_QUERY } from './preferences';
 import { PropertiesPanel, useSelectionTitle } from './PropertiesPanel';
 import { useMediaQuery } from './useMediaQuery';
 
+const ALL_GROUPS = CATALOG_GROUPS.map((group) => group.id);
+
 /**
- * Properties of the selected object, or the furniture catalog while the furniture tool is active.
+ * Properties of the selected object, or the catalog while its tool is active.
  * On large screens a panel on the right, on phones a sheet that slides up from the bottom
  * (collapsed it only shows the title).
  */
@@ -19,6 +22,9 @@ export function SidePanel() {
   // "Arbeitsbereiche" on large screens: the furniture catalog of "Einrichten" sits on the left, this panel keeps the selection
   const catalogLeft = useStore(editor, (s) => s.layout === 'areas' && s.workArea === 'furnish') && !compact;
   const catalog = useStore(editor, (s) => (s.tool === 'furniture' || s.tool === 'stairs' ? s.tool : null));
+  // "Klassisch" has one button for the whole catalog, so its groups are tabs; the areas have a button for each
+  const areas = useStore(editor, (s) => s.layout === 'areas');
+  const groupName = useStore(editor, (s) => catalogGroup(s.catalogGroup).name);
   const panelFocus = useStore(editor, (s) => s.panelFocus);
   const showCatalog = catalog !== null;
   const [expanded, setExpanded] = useState(false);
@@ -50,8 +56,8 @@ export function SidePanel() {
   }, [workArea, floorId, selectionTitle, catalog, editor]);
 
   const showsCatalog = catalog !== null && !(catalog === 'furniture' && catalogLeft);
-  const content = showsCatalog && catalog ? <CatalogPanel kind={catalog} onInserted={() => setExpanded(false)} /> : <PropertiesPanel />;
-  const catalogTitle = catalog === 'stairs' ? 'Treppen' : 'Möbel';
+  const content = showsCatalog && catalog ? <CatalogPanel kind={catalog} tabs={areas ? undefined : ALL_GROUPS} onInserted={() => setExpanded(false)} /> : <PropertiesPanel />;
+  const catalogTitle = catalog === 'stairs' ? 'Treppen' : areas ? groupName : 'Einrichten';
   const title = showsCatalog ? catalogTitle : selectionTitle;
 
   if (!compact) {

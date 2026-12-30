@@ -442,27 +442,44 @@ details.help b { color: var(--text); }
 .catalog-search input { flex: 1; min-width: 0; border: none; background: transparent; padding: 0; color: var(--text); }
 .catalog-search input:focus-visible { outline: none; }
 .catalog-search:focus-within { border-color: var(--accent); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.chip {
-  min-height: 36px; padding: 0 12px; border-radius: 999px; font-size: 13px;
-  background: var(--surface-2); border-color: transparent; color: var(--muted);
+.catalog-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 10px; }
+.catalog-tabs button {
+  flex-direction: column; justify-content: flex-start; gap: 4px; min-width: 0; min-height: 60px; padding: 8px 2px 6px; border: none;
+  background: transparent; color: var(--muted); font-size: 12px; line-height: 1.15; border-radius: var(--radius);
 }
-.chip.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.catalog-tabs button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.shelf-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 4px; }
+.shelf-tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.shelf-tiles button {
+  flex-direction: column; gap: 4px; min-width: 0; min-height: 62px; padding: 7px 2px 6px; font-size: 12px; line-height: 1.15;
+  background: var(--surface-2); border-color: transparent; color: var(--text);
+}
+.shelf-tiles button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.catalog-section h3 { margin: 14px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.catalog-more { display: grid; gap: 6px; }
+.catalog-more button { justify-content: flex-start; font-size: 13px; }
+.catalog-more button span { flex: 1; text-align: left; }
+/* What is being placed stays in sight, however far the list is scrolled */
+.catalog-placing {
+  position: sticky; bottom: 8px; z-index: 1; display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 8px 8px 8px 12px;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow); font-size: 12px; color: var(--muted);
+}
+.catalog-placing > span { flex: 1; min-width: 0; }
+.catalog-placing strong { display: block; font-size: 13px; color: var(--text); }
 .catalog-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
 .catalog-item {
-  width: 100%; height: auto; padding: 10px 6px 8px; flex-direction: column; gap: 4px; text-align: center;
+  width: 100%; height: 100%; padding: 10px 6px 8px; flex-direction: column; justify-content: flex-start; gap: 4px; text-align: center;
   border-radius: var(--radius); background: var(--surface);
 }
 .catalog-item.active { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
 .catalog-item .item-symbol { margin-bottom: 2px; }
-.catalog-name { font-size: 13px; font-weight: 600; line-height: 1.25; }
+.catalog-name { max-width: 100%; font-size: 13px; font-weight: 600; line-height: 1.25; hyphens: auto; overflow-wrap: break-word; }
 .catalog-size { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .catalog .note { margin-top: 12px; font-size: 12px; }
 .button-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
 @media (max-width: 760px) {
-  .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -18px 12px; padding: 0 18px; scrollbar-width: none; }
-  .chip { flex: none; }
   .catalog-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+  .catalog-name { font-size: 12px; }
   .sheet-body .catalog > h2 { display: none; }
 }
 
@@ -800,8 +817,6 @@ details.help b { color: var(--text); }
   .sheet-body { overflow-y: auto; padding: 4px 16px 16px; }
   .sheet:not(.expanded) .sheet-body { visibility: hidden; }
   .sheet-body .panel-content > h2, .sheet-body .catalog > h2 { display: none; }
-  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .chip { flex: none; }
 
   /* The walk gets the whole screen below the top bar */
   .app.walking { grid-template-columns: 0 minmax(0, 1fr); grid-template-rows: 48px minmax(0, 1fr); }
@@ -850,7 +865,7 @@ details.help b { color: var(--text); }
 /* Touch basics: no zoom on double tap, no page bounce, no zoom-in when a field gets focus (iOS zooms below 16 px) */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { overscroll-behavior: none; }
-button, select, label, .chip, .catalog-item { touch-action: manipulation; }
+button, select, label, .catalog-item { touch-action: manipulation; }
 @media (pointer: coarse) {
   input, select, textarea { font-size: 16px; }
 }
@@ -1599,10 +1614,8 @@ body { background-color: var(--status-bar); }
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
   background: var(--surface); border-right: 1px solid var(--border);
 }
-.area-rail-tools { display: flex; gap: 6px; padding: 10px 12px 6px; flex: none; }
-.area-rail-tools button { flex: 1; height: 44px; gap: 8px; font-size: 14px; color: var(--muted); background: transparent; }
-.area-rail-tools button.active { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.area-rail.furnish .panel-content { padding: 4px 14px 14px; }
+.area-rail button { line-height: 1.15; }
+.area-rail.furnish .panel-content { padding: 10px 14px 14px; }
 .app.walking .area-rail { display: none; }
 .app.walking.catalog-left { grid-template-columns: 0 minmax(0, 1fr) 0; }
 .area-rail.furnish > [data-tour='catalog'] { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -1613,11 +1626,15 @@ body { background-color: var(--status-bar); }
 }
 .area-strip::-webkit-scrollbar { display: none; }
 .area-strip button {
-  flex: 1 0 auto; min-width: 56px; min-height: var(--touch); flex-direction: column; gap: 2px; padding: 4px 6px;
-  border: none; background: transparent; color: var(--muted); font-size: 11px; border-radius: var(--radius);
+  flex: 1 0 min-content; min-width: 48px; min-height: var(--touch); flex-direction: column; justify-content: flex-start; gap: 2px; padding: 4px;
+  line-height: 1.1; border: none; background: transparent; color: var(--muted); font-size: 11px; border-radius: var(--radius);
 }
 .area-strip button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .area-strip button:disabled { opacity: 0.45; }
+/* Phones sideways: close together on the left, so the open catalog on the right does not cover them */
+@media (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .area-strip button { flex: none; padding: 4px 8px; }
+}
 
 /* "Wie möchtest du arbeiten?" and the choice in the settings */
 .layout-choice { width: min(640px, calc(100vw - 24px)); }

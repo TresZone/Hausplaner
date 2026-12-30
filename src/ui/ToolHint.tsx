@@ -42,8 +42,8 @@ export const HINTS: Record<HintId, { icon: IconName; title: string; text: string
   },
   furniture: {
     icon: 'sofa',
-    title: 'Möbel einrichten',
-    text: 'Möbel wählen und in den Plan setzen. Danach ziehen, drehen oder die Größe ändern.',
+    title: 'Einrichten',
+    text: 'Etwas aus dem Katalog wählen und in den Plan setzen. Danach ziehen, drehen oder die Größe ändern.',
   },
 };
 

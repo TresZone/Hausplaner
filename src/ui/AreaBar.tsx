@@ -4,7 +4,7 @@ import { CatalogPanel } from './CatalogPanel';
 import { Icon } from './icons';
 import { COMPACT_QUERY } from './preferences';
 import { useMediaQuery } from './useMediaQuery';
-import { applyAreaTool, areaToolActive, areaToolEnabled, areaTools, enterArea, WORK_AREAS } from './workAreas';
+import { applyAreaTool, areaToolActive, areaToolEnabled, areaTools, enterArea, FURNISH_GROUPS, WORK_AREAS } from './workAreas';
 
 /**
  * Layout "Arbeitsbereiche": the four areas as tabs. On large screens in the middle of the top bar, on phones as
@@ -71,8 +71,9 @@ function AreaToolButtons({ size }: { size: number }) {
 }
 
 /**
- * Large screens: the tools of the area on the left. "Einrichten" uses the column for the furniture catalog,
- * which stays open there, so the panel on the right keeps showing the selected piece.
+ * Large screens: the tools of the area on the left. "Einrichten" uses the column for the catalog, which stays open
+ * there, so the panel on the right keeps showing the selected piece. It needs no button "Auswählen": as long as
+ * nothing from the catalog is being placed, a click in the plan selects.
  */
 export function AreaRail() {
   const { editor } = useServices();
@@ -80,11 +81,8 @@ export function AreaRail() {
   if (area === 'furnish') {
     return (
       <nav className="area-rail furnish" aria-label="Einrichten" data-tour="toolrail">
-        <div className="area-rail-tools">
-          <AreaToolButtons size={20} />
-        </div>
         <div data-tour="catalog">
-          <CatalogPanel />
+          <CatalogPanel tabs={FURNISH_GROUPS} />
         </div>
       </nav>
     );

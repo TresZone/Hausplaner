@@ -3,7 +3,7 @@ export function KeyList() {
   return (
     <ul className="key-list">
       <li>
-        <b>V</b> Auswählen · <b>W</b> Wand · <b>T</b> Tür · <b>N</b> Fenster · <b>S</b> Treppe · <b>M</b> Möbel · <b>G</b> Garten
+        <b>V</b> Auswählen · <b>W</b> Wand · <b>T</b> Tür · <b>N</b> Fenster · <b>S</b> Treppe · <b>M</b> Einrichten · <b>G</b> Garten
       </li>
       <li>
         <b>R</b> Möbel um 90° drehen · <b>X</b> spiegeln · <b>Strg+D</b> duplizieren
