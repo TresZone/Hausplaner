@@ -286,7 +286,7 @@ describe('sample house shows what the app can do', () => {
     expect(objects.some((object) => object.label)).toBe(true);
     expect(has('heat-pump') && has('pergola-slat') && has('e-bike')).toBe(true);
     // What came with format 23
-    for (const id of ['canopy-flat', 'entrance-steps', 'house-number', 'mailbox-wall', 'outdoor-light', 'downlight-row', 'juliet-balcony', 'chimney']) expect(has(id), id).toBe(true);
+    for (const id of ['canopy-flat', 'house-number', 'mailbox-wall', 'outdoor-light', 'downlight-row', 'juliet-balcony', 'chimney']) expect(has(id), id).toBe(true);
     expect(openings.some((opening) => opening.shade)).toBe(true);
     expect(ground.walls.some((wall) => wall.panels?.some((panel) => panel.materialId === 'larch-cladding'))).toBe(true);
     expect(ground.walls.some((wall) => wall.panels?.some((panel) => panel.top === 120))).toBe(true);

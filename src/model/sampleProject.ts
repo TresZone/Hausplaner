@@ -20,7 +20,7 @@ import type { DesignEntry, DoorFinish, DoorStyle, Floor, Opening, OpenSides, Par
  * Ground floor: integrated garage with an SUV and a sectional door, utility room, pantry with a corner shelf and
  * a sliding door, guest WC, hallway with a straight stair (glass railing) and a large open living, dining and
  * kitchen area with a lift-and-slide door. A single-storey annex with its own shed roof holds the technical
- * equipment (heat pump, battery, inverter). The entrance has a canopy, steps, a lamp, the house number and a letter box
+ * equipment (heat pump, battery, inverter). The entrance has a canopy, a lamp, the house number and a letter box
  * on a strip of larch boards; an open passage leads from the hallway to the living area.
  * Attic floor ("Dachgeschoss"): sloped ceilings over a knee wall, one dormer of each kind and roof windows;
  * parents' bedroom, two children's rooms, study, guest room, a big bathroom and an L-shaped landing around the
@@ -564,7 +564,7 @@ function createSampleGarden(): SiteArea[] {
     createSiteArea('gravel', [p(-350, -80), p(1518, -80), p(1518, -18), p(-350, -18)]),
     // Way along the garage to the door of the annex
     createSiteArea('paving', [p(-150, 320), p(-30, 320), p(-30, 1150), p(10, 1150), p(10, 1270), p(-150, 1270)]),
-    createSiteArea('bed', [p(620, 1060), p(1460, 1060), p(1460, 1160), p(620, 1160)]),
+    createSiteArea('bed', [p(800, 1060), p(1460, 1060), p(1460, 1160), p(800, 1160)]),
     // Pond and vegetable beds in the back garden
     createSiteArea('water', [p(900, -620), p(1080, -680), p(1260, -620), p(1300, -470), p(1150, -380), p(950, -420)]),
     createSiteArea('bed', [p(120, -560), p(620, -560), p(620, -420), p(120, -420)]),
@@ -577,9 +577,8 @@ function createOutdoorObjects(): PlacedObject[] {
   // The boards of the terrace lie this high above the ground
   const deck = { elevation: 6 };
   return [
-    // Entrance: canopy with a lamp, steps, house number, letter box and wall lamp on the larch boards
+    // Entrance: canopy with a lamp, house number, letter box and wall lamp on the larch boards
     place('canopy-flat', 470, 1073.25),
-    place('entrance-steps', 470, 1078.25),
     { ...place('house-number', 566, 1019.45), label: '3' },
     place('mailbox-wall', 566, 1024.75),
     place('outdoor-light', 407, 1024.75),
@@ -587,7 +586,7 @@ function createOutdoorObjects(): PlacedObject[] {
     { ...place('garden-wall', 490, 1790), scale: { x: 0.8, y: 1, z: 0.9 } },
     ...[1330, 1560].map((y) => place('path-light', 395, y)),
     place('car-small', 190, 1420),
-    place('bins', 470, 1260, 270),
+    place('bins', 700, 1062),
     // Outdoor unit of the heat pump beside the annex
     place('heat-pump', -410, 150, 90),
     // Terrace: dining set under the slatted pergola, grill, lounge and lounger
