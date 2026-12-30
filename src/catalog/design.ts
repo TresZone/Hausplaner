@@ -1,5 +1,6 @@
 import type { FrontProfile, FurnitureDesign, FurnitureStyle, FurnitureZone } from '../model/types';
 import { C, partFinish } from './parts';
+import { CUSTOM_STAIR_ID, STEEL_COLOR, STORAGE_DOOR_COLOR } from './stairs';
 import type { CatalogItem, Finish, Part } from './types';
 
 type Sample = { name: string; color: string; finish: Finish };
@@ -121,6 +122,20 @@ export const collections: Record<FurnitureStyle, Collection> = {
   },
 };
 
+/**
+ * Stairs (format 24) have other surfaces than furniture: `top` are the treads, `body` the risers and closed sides
+ * and `trim` the steel. A style therefore chooses its own set for them.
+ */
+export type StairZone = 'top' | 'body' | 'trim';
+export const stairCollections: Record<FurnitureStyle, Record<StairZone, SampleId>> = {
+  nordic: { top: 'ash', body: 'pearl', trim: 'pearl' },
+  country: { top: 'oak', body: 'sage', trim: 'black' },
+  loft: { top: 'smoked', body: 'graphite', trim: 'black' },
+  atelier: { top: 'walnut', body: 'sand', trim: 'bronze' },
+  coast: { top: 'ash', body: 'ocean', trim: 'pearl' },
+};
+export const stairZones: Record<StairZone, string> = { top: 'Stufen', body: 'Setzstufen & Seiten', trim: 'Stahl' };
+
 export const profiles: Record<FrontProfile, string> = { plain: 'Glatt', frame: 'Rahmen', fluted: 'Rillen' };
 export const zones: Record<FurnitureZone, { name: string; options: SampleId[]; custom: Finish }> = {
   body: {
@@ -135,7 +150,7 @@ export const zones: Record<FurnitureZone, { name: string; options: SampleId[]; c
   },
   top: {
     name: 'Platte',
-    options: ['marble', 'stone', 'basalt', 'oak', 'walnut', 'smoked', 'pearl', 'sand', 'graphite'],
+    options: ['marble', 'stone', 'basalt', 'ash', 'oak', 'walnut', 'smoked', 'pearl', 'sand', 'graphite'],
     custom: 'lacquer',
   },
   textile: {
@@ -154,6 +169,8 @@ export const zones: Record<FurnitureZone, { name: string; options: SampleId[]; c
 };
 export const zoneKeys = Object.keys(zones) as FurnitureZone[];
 export const catalogBase = (item: CatalogItem) => item.id.split(/[|+@]/)[0]!;
+/** A stair with steps, not the attic ladder or an open void of the same category. */
+export const isStairItem = (item: CatalogItem) => item.category === 'stairs' && item.id.startsWith('stair-');
 export const isKitchenUnit = (item: CatalogItem) =>
   item.category === 'kitchen' && !['bar-stool', 'wall-table', 'coffee-machine'].includes(catalogBase(item));
 
@@ -238,6 +255,7 @@ export function zoneOf(item: CatalogItem, p: Part): FurnitureZone | undefined {
 }
 function originalZone(item: CatalogItem, p: Part): FurnitureZone | undefined {
   if (p.zone) return p.zone === 'fixed' ? undefined : p.zone;
+  if (isStairItem(item)) return stairZoneOf(p);
   if (ineligible(item) || p.glow || (p.opacity !== undefined && p.opacity < 1) || p.role === 'plinth') return;
   const f = partFinish(p),
     c = p.color,
@@ -289,6 +307,39 @@ function originalZone(item: CatalogItem, p: Part): FurnitureZone | undefined {
   return;
 }
 
+function stairZoneOf(p: Part): StairZone | undefined {
+  if (p.color === STORAGE_DOOR_COLOR) return 'body';
+  if (p.color === STEEL_COLOR || p.shape === 'cylinder') return 'trim';
+  return partFinish(p) === 'wood' ? 'top' : undefined;
+}
+
+/** What a stair shows depends on how it is built; the catalog entry of the stair made to measure stands for all ways. */
+function zonesOfStair(item: CatalogItem): StairZone[] {
+  if (item.id === CUSTOM_STAIR_ID) return ['body', 'top', 'trim'];
+  return item.parts.some((p) => stairZoneOf(p) === 'trim') ? ['top', 'trim'] : ['body', 'top'];
+}
+
+/** Color of the chosen wooden treads, so a wooden handrail can match them. */
+export function stairWood(item: CatalogItem): string | undefined {
+  const value = isStairItem(item) ? sampleFor(item.design, 'top', item) : undefined;
+  const tread = value ? resolveSample(value, 'top') : undefined;
+  return tread?.finish === 'wood' ? tread.color : undefined;
+}
+
+/**
+ * The planning view draws a closed stair from plain blocks. With a color for its sides every block becomes a tread
+ * on top of a painted body.
+ */
+export function stairBlocks(item: CatalogItem, parts: readonly Part[]): readonly Part[] {
+  if (!isStairItem(item) || !availableZones(item).includes('body') || !sampleFor(item.design, 'body', item)) return parts;
+  const tread = 4;
+  return parts.flatMap((p) =>
+    stairZoneOf(p) === 'top' && p.h > tread
+      ? [{ ...p, h: p.h - tread, zone: 'body' as const }, { ...p, z: p.z + p.h - tread, h: tread }]
+      : [p],
+  );
+}
+
 export function isFront(item: CatalogItem, p: Part) {
   const id = catalogBase(item);
   if (p.shape !== 'box' || p.pitch || p.rotation || p.role || p.h < 8 || Math.max(p.w, p.d) < 12 || Math.min(p.w, p.d) > 3.5)
@@ -301,6 +352,11 @@ const zoneCache = new WeakMap<CatalogItem, FurnitureZone[]>();
 export function availableZones(item: CatalogItem): FurnitureZone[] {
   const old = zoneCache.get(item);
   if (old) return old;
+  if (isStairItem(item)) {
+    const zones = zonesOfStair(item);
+    zoneCache.set(item, zones);
+    return zones;
+  }
   const found = new Set(item.parts.map((p) => zoneOf(item, p)));
   if (item.design?.handles && item.design.handles !== 'push') found.add('trim');
   const result = zoneKeys.filter((z) => found.has(z));
@@ -322,7 +378,8 @@ export function choices(item: CatalogItem, zone: FurnitureZone) {
   return zone === 'textile' && !allowsLeather(item) ? options.filter((key) => samples[key].finish !== 'leather') : options;
 }
 export function sampleFor(design: FurnitureDesign | undefined, zone: FurnitureZone, item: CatalogItem): string | undefined {
-  const id = design?.[zone] ?? (design?.style && collections[design.style].colors[zone]);
+  const preset = design?.style && (isStairItem(item) ? stairCollections[design.style][zone as StairZone] : collections[design.style].colors[zone]);
+  const id = design?.[zone] ?? preset;
   return zone === 'textile' && id === 'leather' && !allowsLeather(item) ? 'tweed' : id;
 }
 export function resolveSample(value: string, zone: FurnitureZone): Sample {

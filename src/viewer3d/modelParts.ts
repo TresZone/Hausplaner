@@ -3,6 +3,7 @@ import { renewed } from './renewed';
 import { accentCushion } from './upholstery';
 import { botanical } from './botanicals';
 import { joinery } from './joinery';
+import { sampleFor } from '../catalog/design';
 import { C, box, cyl, disc, rbox } from '../catalog/parts';
 import type { CatalogItem, Part } from '../catalog/types';
 import { seating, type ModelPart } from './seating';
@@ -181,7 +182,7 @@ export function modelParts(item: CatalogItem, parts: readonly Part[], fine: bool
   const side = item.id.includes('|mirrored') ? -1 : 1;
   const id = item.id.split(/[|+@]/)[0]!;
   if (id === 'toilet-wall' || id === 'toilet') return toilet(id === 'toilet-wall', fine);
-  const customItem = renewed(id,parts,fine,side < 0) ?? botanical(id,parts,fine) ?? joinery(id,parts,fine,!!item.design?.style);
+  const customItem = renewed(id,parts,fine,side < 0,!!sampleFor(item.design,'body',item)) ?? botanical(id,parts,fine) ?? joinery(id,parts,fine,!!item.design?.style);
   if (customItem) return customItem;
   if (id === 'boxspring-bed' || id === 'double-bed') {
     // Keep the existing runner, quilt and tailored sleeping pillows.

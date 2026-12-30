@@ -12,14 +12,18 @@ import {
   frontProfile,
   hasProfiles,
   isKitchenUnit,
+  isStairItem,
   profiles,
   resolveSample,
   sampleFor,
   samples,
+  type StairZone,
+  stairZones,
   zoneKeys,
   zones,
   zoneOf,
 } from '../catalog/design';
+import { CUSTOM_STAIR_ID, customStairItem } from '../catalog/stairs';
 import type { CatalogItem } from '../catalog/types';
 import { activeFloor, type EditorServices, kitchenSelection, setFurnitureDesign } from '../editor2d/actions';
 import type { FurnitureDesign, FurnitureStyle, FurnitureZone, FrontProfile, PlacedObject } from '../model/types';
@@ -37,15 +41,36 @@ function nameOf(design?: FurnitureDesign) {
   return collections[design.style].name + (Object.keys(design).length > 1 ? ' · angepasst' : '');
 }
 
+/** The model whose surfaces are offered; a stair made to measure has steel or closed sides, depending on how it is built. */
+const modelOf = (object: PlacedObject) =>
+  object.catalogId === CUSTOM_STAIR_ID ? customStairItem(object.stair) : findCatalogItem(object.catalogId);
+
 function zoneName(zone: FurnitureZone, item: CatalogItem, kitchen: boolean) {
   if (kitchen) {
     if (zone === 'body') return 'Fronten & Korpus';
     if (zone === 'top') return 'Arbeitsplatte';
     if (zone === 'trim') return 'Griffe & Armaturen';
   }
+  if (isStairItem(item) && zone in stairZones) return stairZones[zone as StairZone];
   if (zone === 'accent' && item.id.includes('sofa')) return 'Kissen & Decke';
   if (zone === 'textile' && !item.seats) return 'Stoff';
   return zones[zone].name;
+}
+
+/** Side view of three steps: treads on closed sides, or on a steel stringer. */
+function StairPalette({ tread, side, steel }: { tread: string; side?: string; steel: string }) {
+  return (
+    <svg viewBox="0 0 84 44" className="design-image" aria-hidden="true">
+      {side ? (
+        <path d="M12 40V31h20V21h20V11h20v29z" fill={side} stroke="#17130d" strokeOpacity=".25" />
+      ) : (
+        <path d="M12 40v-7L58 11h14v6L24 40z" fill={steel} />
+      )}
+      {[0, 1, 2].map((i) => (
+        <rect key={i} x={9 + i * 20} y={28 - i * 10} width="24" height="4" rx="1" fill={tread} stroke="#17130d" strokeOpacity=".3" />
+      ))}
+    </svg>
+  );
 }
 
 // Deliberately small, local illustrations. Opening the panel doesn't start
@@ -55,6 +80,8 @@ function Palette({ item, style }: { item: CatalogItem; style?: FurnitureStyle })
   const old = (zone: FurnitureZone) => item.parts.find((p) => zoneOf(item, p) === zone)?.color;
   const get = (zone: FurnitureZone, fallback: string) =>
     style ? resolveSample(sampleFor({ style }, zone, item)!, zone).color : (old(zone) ?? fallback);
+  // Stairs have no fabric or appliances, so a style names no colors for them
+  if (isStairItem(item)) return <StairPalette tread={get('top', '#c49a6c')} side={list.includes('body') ? get('body', '#ece9e3') : undefined} steel={get('trim', '#2f3236')} />;
   const wood = get(list.includes('upper') && !list.includes('body') ? 'upper' : 'body', '#976442'),
     edge = get('trim', '#6b6053'),
     fabric = get('textile', '#cbb9a5');
@@ -189,7 +216,8 @@ export function FurnitureDesignPicker({
   objects: readonly PlacedObject[];
 }) {
   const [selected, setSelected] = useState<FurnitureZone>();
-  const items = objects.map((o) => designItem(findCatalogItem(o.catalogId), o.design));
+  const bases = objects.map(modelOf);
+  const items = objects.map((o, i) => designItem(bases[i]!, o.design));
   if (!items.length || items.some((item) => !availableZones(item).length)) return null;
   const refs = objects.map((o, i) => ({ item: items[i]!, design: o.design }));
   const ids = objects.map((o) => o.id);
@@ -200,7 +228,8 @@ export function FurnitureDesignPicker({
     ? nameOf(objects[0]!.design)
     : 'Gemischt';
   const options = zoneKeys.filter((z) => items.some((i) => availableZones(i).includes(z)));
-  const zone = selected && options.includes(selected) ? selected : options[0]!;
+  // One steps on the treads of a stair first, in the picker too
+  const zone = selected && options.includes(selected) ? selected : isStairItem(item) && options.includes('top') ? 'top' : options[0]!;
   const targets = refs.filter((r) => availableZones(r.item).includes(zone));
   const values = targets.map((r) => sampleFor(r.design, zone, r.item));
   const mixed = values.some((v) => v !== values[0]);
@@ -231,7 +260,7 @@ export function FurnitureDesignPicker({
                 onClick={() => set(style ? { style } : {}, true)}
                 title={style ? name + ' mit passenden Oberflächen anwenden' : 'Design und eigene Farben zurücksetzen'}
               >
-                <Palette item={findCatalogItem(item.id.split('|')[0]!)} style={style} />
+                <Palette item={bases[items.indexOf(item)]!} style={style} />
                 <span>{name}</span>
                 {active && (
                   <i>

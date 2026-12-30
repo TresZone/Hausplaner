@@ -8,7 +8,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 23;
+export const MODEL_VERSION = 24;
 
 export type LedChannel = 'task' | 'base' | 'back' | 'step' | 'strip';
 export interface LedSetting {
@@ -449,7 +449,7 @@ export interface PlacedObject {
    * or a corner unit without a double wall. Left and right as seen from the front. Missing = both panels.
    */
   readonly openSides?: OpenSides;
-  /** Optional per-instance finishes. Missing means the original catalog model. */
+  /** Optional per-instance finishes (format 18; stairs: format 24). Missing means the original catalog model. */
   readonly design?: FurnitureDesign;
   /**
    * Folding tables (format 17) and attic ladders (format 20): folded up. Walking and in VR they can be folded up

@@ -67,15 +67,17 @@ export interface RailingRun {
    * step edges, so between two edges it lies above the tread (the rear bar of a step would float).
    */
   readonly steps?: readonly StairStep[];
+  /** Color of the wood where it follows the treads (the usual oak otherwise). */
+  readonly wood?: string;
 }
 
 /** Stair sides and stairwell edges (not the plain "none" ones) as railing runs. */
 export function railingRuns(sides: readonly StairSideRailing[], stairwell: readonly StairwellRailing[]): RailingRun[] {
-  const runs: RailingRun[] = sides.map((side) => ({ style: side.style, kind: side.kind, points: side.points, steps: side.steps }));
-  for (const { segment, style, base = 0 } of stairwell) {
+  const runs: RailingRun[] = sides.map((side) => ({ style: side.style, kind: side.kind, points: side.points, steps: side.steps, ...(side.wood ? { wood: side.wood } : {}) }));
+  for (const { segment, style, base = 0, wood } of stairwell) {
     if (style === 'none') continue;
     const [a, b] = segment;
-    runs.push({ style, kind: 'railing', points: [{ ...a, z: base }, { ...b, z: base }], height: RAILING_HEIGHT });
+    runs.push({ style, kind: 'railing', points: [{ ...a, z: base }, { ...b, z: base }], height: RAILING_HEIGHT, ...(wood ? { wood } : {}) });
   }
   return runs;
 }

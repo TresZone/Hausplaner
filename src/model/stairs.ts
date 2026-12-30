@@ -1,3 +1,4 @@
+import { stairWood } from '../catalog/design';
 import { objectItem } from '../catalog/objectItem';
 import { localToPlan } from '../catalog/placement';
 import type { CatalogItem, Part, StairRailPoint } from '../catalog/types';
@@ -158,6 +159,8 @@ export interface StairwellRailing {
   readonly style: StairRailingStyle;
   /** What it stands on above the floor (cm), e.g. a roof terrace. Missing: the floor itself. */
   readonly base?: number;
+  /** Color of the wooden treads, when a design chooses one (format 24): a wooden handrail matches them. */
+  readonly wood?: string;
 }
 
 /** Like stairRailings, with the railing style of the stair each piece belongs to. */
@@ -169,6 +172,7 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
     const item = objectItem(object);
     if (!item.stair) continue;
     const style = object.railing ?? 'none';
+    const wood = stairWood(item);
     const steps = item.parts.filter((part) => part.shape === 'box');
     const top = steps.reduce((best, part) => (part.z + part.h > best.z + best.h ? part : best), steps[0]!);
     const topCorners = partCorners(top);
@@ -205,7 +209,7 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
         cuts.sort((x, y) => x - y);
         let open: number | null = null;
         const close = (end: number) => {
-          if (open !== null && (end - open) * length >= MIN_RAILING) segments.push({ segment: [localToPlan(object, at(open)), localToPlan(object, at(end))], style });
+          if (open !== null && (end - open) * length >= MIN_RAILING) segments.push({ segment: [localToPlan(object, at(open)), localToPlan(object, at(end))], style, ...(wood ? { wood } : {}) });
           open = null;
         };
         for (let k = 0; k + 1 < cuts.length; k++) {
@@ -286,6 +290,8 @@ export interface StairSideRailing {
   /** "railing" on a free side; "wall" = only a handrail, where the side runs along a wall. */
   readonly kind: 'railing' | 'wall';
   readonly points: readonly StairPlanPoint[];
+  /** See StairwellRailing.wood. */
+  readonly wood?: string;
   /** The steps of the stair (plan footprint, top in cm above the floor): what the bars stand on. */
   readonly steps: readonly StairStep[];
 }
@@ -332,6 +338,7 @@ export function stairSideRailings(floor: Floor): StairSideRailing[] {
     const style = object.railing ?? 'none';
     const item = objectItem(object);
     if (style === 'none' || !item.stair) continue;
+    const wood = stairWood(item);
     const steps = item.parts.filter((part) => part.shape === 'box');
     const stepsInPlan: StairStep[] = steps.map((part) => ({
       polygon: partCorners(part).map((corner) => localToPlan(object, corner)),
@@ -345,7 +352,7 @@ export function stairSideRailings(floor: Floor): StairSideRailing[] {
       let run: StairRailPoint[] = [];
       let runKind: 'railing' | 'wall' | null = null;
       const flush = () => {
-        if (runKind && run.length >= 2) result.push({ stairId: object.id, style, kind: runKind, points: run.map(toPlan), steps: stepsInPlan });
+        if (runKind && run.length >= 2) result.push({ stairId: object.id, style, kind: runKind, points: run.map(toPlan), steps: stepsInPlan, ...(wood ? { wood } : {}) });
         run = [];
         runKind = null;
       };

@@ -12,7 +12,7 @@ import type { Floor, Opening, Room, Wall } from '../model/types';
 import { pointInPolygon, subtractConvexAll } from '../utils/geometry';
 import { BALCONY_POST, balconyPosts } from '../model/platforms';
 import { RAILING_HEIGHT, type StairwellRailing, stairSideRailings } from '../model/stairs';
-import { buildRailings, railingRuns } from './railings';
+import { buildRailings, type RailingRun, railingRuns } from './railings';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
 import { type FurnitureLibrary, type LampPosition, SHARED_GEOMETRY, applyBoxUVs, lampPositions, mergeNearbyLamps } from './furniture';
 import { type Vec2, add, normalize, perp, rotate, scale, sub } from '../utils/vec2';
@@ -249,11 +249,14 @@ export function buildFloor(
   const plainRailings = (layout.railings ?? []).filter((railing) => railing.style === 'none').map((railing) => railing.segment);
   if (plainRailings.length > 0) group.add(railingMesh(plainRailings, materials.railing));
   const runs = railingRuns(stairSideRailings(floor), layout.railings ?? []);
-  if (runs.length > 0) {
+  // A wooden railing takes the wood chosen for the treads of its stair; the other styles have none
+  const woodOf = (run: RailingRun) => (run.style === 'bars' ? run.wood : undefined);
+  for (const wood of new Set(runs.map(woodOf))) {
+    const color = wood ?? '#b07f50';
     group.add(
-      buildRailings(runs, {
-        wood: surfaces.visiting && runs.some(run => run.style === 'bars')
-          ? surfaces.door({id:'handrail', color:'#b07f50', roughness:.49, wood:true}) : materials.railingWood,
+      buildRailings(runs.filter((run) => woodOf(run) === wood), {
+        wood: wood || (surfaces.visiting && runs.some(run => run.style === 'bars'))
+          ? surfaces.door({id:`handrail${wood ?? ''}`, color, roughness:.49, wood:true}) : materials.railingWood,
         white: materials.railingWhite, steel: materials.railingSteel, dark: materials.railing,
         glass: surfaces.visiting ? materials.visitGlass : materials.railingGlass,
       }),

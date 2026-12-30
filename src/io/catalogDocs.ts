@@ -1,6 +1,6 @@
 import { channelsFor } from '../catalog/accents';
 import { CATALOG, CATEGORIES } from '../catalog/catalog';
-import { availableZones, collections, detailKeys, hasProfiles, profiles, type SampleId, samples, supportsDetail, zoneKeys, zones } from '../catalog/design';
+import { availableZones, collections, detailKeys, hasProfiles, profiles, type SampleId, samples, stairCollections, supportsDetail, zoneKeys, zones } from '../catalog/design';
 import { CUSTOM_STAIR_ID } from '../catalog/stairs';
 import { isPlaceholderId } from '../catalog/items/placeholder';
 import type { CatalogItem, CategoryId } from '../catalog/types';
@@ -97,6 +97,12 @@ export function designTables(): string {
     `| \`style\` | Name | \`profile\` | ${zoneKeys.map((zone) => `\`${zone}\``).join(' | ')} |`,
     `|---|---|---|${zoneKeys.map(() => '---').join('|')}|`,
     ...styles,
+    '',
+    'Bei Treppen (ab Format 24) gibt der Stil andere Flächen vor:',
+    '',
+    '| `style` | `top` (Stufen) | `body` (Setzstufen und Seiten) | `trim` (Stahl) |',
+    '|---|---|---|---|',
+    ...Object.entries(stairCollections).map(([id, { top, body, trim }]) => `| \`${id}\` | \`${top}\` | \`${body}\` | \`${trim}\` |`),
     '',
     'Alle Oberflächen (gelten nur für die genannten Felder; Bezüge aus Leder, `leather` und `hide`, nur auf Sitzmöbeln):',
     '',

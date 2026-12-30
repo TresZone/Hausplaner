@@ -11,11 +11,11 @@ import { vehicle } from './vehicles';
 
 /**
  * Whole models that replace the simple catalog parts in the realistic visit. The catalog parts stay as they are:
- * they draw the plan symbol, the planning view and the collisions.
+ * they draw the plan symbol, the planning view and the collisions. `paintedBody`: the design chooses a surface for the body.
  */
-export function renewed(id: string, parts: readonly Part[], fine: boolean, mirrored: boolean): ModelPart[] | undefined {
+export function renewed(id: string, parts: readonly Part[], fine: boolean, mirrored: boolean, paintedBody = false): ModelPart[] | undefined {
   // Built from the steps of the item itself, which are mirrored already
-  const stair = staircase(id, parts, fine);
+  const stair = staircase(id, parts, fine, paintedBody);
   if (stair) return stair;
   const model = vehicle(id, fine) ?? service(id, parts, fine) ?? greenery(id, parts, fine)
     ?? gardenGear(id, parts, fine) ?? gardenHouse(id, parts, fine)

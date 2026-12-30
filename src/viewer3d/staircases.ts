@@ -30,8 +30,11 @@ const PLATE = 1.2;
 const STRINGER_INSET = 1;
 
 const steel = { finish: 'lacquer' } as const;
+type Paint = Pick<Part, 'finish' | 'zone'>;
 /** Fixed colors: sides, door and joints share one draw call. */
-const paint = { finish: 'paint', zone: 'fixed' } as const;
+const paint: Paint = { finish: 'paint', zone: 'fixed' };
+/** Sides and door in the surface the design chooses. */
+const designed: Paint = { finish: 'paint', zone: 'body' };
 
 type Point = readonly [number, number];
 /** Direction in the plan: along the walk (`s` grows upwards on the stair) and across it. */
@@ -168,7 +171,7 @@ function treads(steps: readonly Step[], thickness: number, fine: boolean): Part[
 }
 
 /** Closed stair: risers and sides of a flight, down to the floor. */
-function closedFlight(flight: Flight, before: Step | undefined, after: Step | undefined): ModelPart[] {
+function closedFlight(flight: Flight, before: Step | undefined, after: Step | undefined, look: Paint): ModelPart[] {
   const first = flight[0]!, last = flight[flight.length - 1]!;
   const riser = (step: Step) => step.s0 + NOSING;
   const width = (step: Step) => step.t1 - step.t0;
@@ -199,12 +202,12 @@ function closedFlight(flight: Flight, before: Step | undefined, after: Step | un
     // Everything before the riser of the landing
     outline: [...outline.slice(0, -3), [riser(last), 0]] satisfies Point[],
   };
-  const body = solid(outline, first, t0, t1, PAINT, paint, { ends, ...(side ? { side } : {}) });
+  const body = solid(outline, first, t0, t1, PAINT, look, { ends, ...(side ? { side } : {}) });
   if (!landing) return [body];
   // Beside the lower flight the riser is only free above its last tread; the upper flight hides the whole end
   const front = (bottom: number, from: number, to: number) => solid(
     [[riser(first), bottom], [riser(first), first.top - TREAD], [start, first.top - TREAD], [start, bottom]],
-    first, from, to, PAINT, paint, { ends: [start] });
+    first, from, to, PAINT, look, { ends: [start] });
   const left = before!.t0 - first.t0 < first.t1 - before!.t1;
   return [body, front(0, t0 + 1, t1 - 1), left ? front(before!.top - TREAD, t0, t0 + 1) : front(before!.top - TREAD, t1 - 1, t1)];
 }
@@ -248,7 +251,7 @@ function stringers(flight: Flight, before: Step | undefined, after: Step | undef
 }
 
 /** Paneled door of the cupboard under the stair, in the side of the first flight. */
-function storageDoor(leaf: Part, handle: Part | undefined): Part[] {
+function storageDoor(leaf: Part, handle: Part | undefined, look: Paint): Part[] {
   const out = Math.sign(leaf.x), side = leaf.x - out * 0.4;
   const at = (from: number, to: number, y: number, z: number, d: number, h: number, color: string, look: Partial<Part>, radius = 0): Part => {
     const x = side + out * ((from + to) / 2);
@@ -258,9 +261,9 @@ function storageDoor(leaf: Part, handle: Part | undefined): Part[] {
   const stile = 8.5, front = 0.3;
   const result = [
     at(-0.9, -0.6, y, z - 0.6, d + 1.4, h + 1.3, JOINT, paint),
-    at(-0.7, -0.15, y, z, d, h, DOOR, paint),
-    ...[-1, 1].map((s) => at(-0.6, front, y + (s * (d - stile)) / 2, z, stile, h, DOOR, paint, 0.2)),
-    ...[0, h * 0.45, h - stile].map((up) => at(-0.6, front, y, z + up, d - 2 * stile + 0.4, stile, DOOR, paint, 0.2)),
+    at(-0.7, -0.15, y, z, d, h, DOOR, look),
+    ...[-1, 1].map((s) => at(-0.6, front, y + (s * (d - stile)) / 2, z, stile, h, DOOR, look, 0.2)),
+    ...[0, h * 0.45, h - stile].map((up) => at(-0.6, front, y, z + up, d - 2 * stile + 0.4, stile, DOOR, look, 0.2)),
   ];
   if (handle) {
     const metal = { finish: 'metal' } as const, grip = handle.z + handle.h / 2, towardsHinge = Math.sign(y - handle.y);
@@ -300,9 +303,13 @@ function spiral(blocks: readonly Part[], pole: Part): ModelPart[] {
   ];
 }
 
-/** The stair `id` (catalog or made to measure) for the visit. Its parts are already mirrored where the object is. */
-export function staircase(id: string, parts: readonly Part[], fine: boolean): ModelPart[] | undefined {
+/**
+ * The stair `id` (catalog or made to measure) for the visit. Its parts are already mirrored where the object is.
+ * Treads and steel take their design from their finish and color (see zoneOf), the sides only with `paintedSides`.
+ */
+export function staircase(id: string, parts: readonly Part[], fine: boolean, paintedSides = false): ModelPart[] | undefined {
   if (!id.startsWith('stair-')) return;
+  const look = paintedSides ? designed : paint;
   const door = parts.find((part) => part.shape === 'box' && part.color === STORAGE_DOOR_COLOR);
   const blocks = parts.filter((part) => part.shape === 'box' && part.finish === 'wood');
   const pole = parts.find((part) => part.shape === 'cylinder');
@@ -316,8 +323,8 @@ export function staircase(id: string, parts: readonly Part[], fine: boolean): Mo
     ...treads(steps, thickness, fine),
     ...all.flatMap((flight, i): ModelPart[] => {
       const before = i ? all[i - 1]![all[i - 1]!.length - 1] : undefined, after = all[i + 1]?.[0];
-      return open ? stringers(flight, before, after, thickness) : closedFlight(flight, before, after);
+      return open ? stringers(flight, before, after, thickness) : closedFlight(flight, before, after, look);
     }),
-    ...(door ? storageDoor(door, parts.find((part) => part.shape === 'box' && part.finish === 'metal')) : []),
+    ...(door ? storageDoor(door, parts.find((part) => part.shape === 'box' && part.finish === 'metal'), look) : []),
   ];
 }

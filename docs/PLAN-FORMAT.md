@@ -38,7 +38,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | Möbeldesigns: Stil, Farben, Fronten, Griffe, Rückwand, Füße, Polster | `design`, `designs` | 6 |
 | Deko pro Raum oder Möbelstück: Gedecke, Vasen, Bücher, Handtücher | `decor` | 5, 6 |
 | Licht unter Schränken, am Sockel, hinter Spiegel und Fernseher, an Treppenstufen | `indirect` | 6 |
-| Treppen nach Maß mit Geländer | `stair`, `railing` | 6 |
+| Treppen nach Maß mit Geländer, Holz und Farben der Treppe | `stair`, `railing`, `design` | 6 |
 | Dach, Dächer von Anbauten, Dachrinne, Schornstein, Solarmodule | `roof`, `annexRoofs`, `gutter`, `solar` | 7 |
 | Dachgeschoss mit Schrägen: Kniestock, offen bis zum First, Dachfenster, Gauben, Dachbodentreppe | `knee`, `open`, `objects` | 7 |
 | Garten, Straße, Nachbarhäuser, Hang, Grundstück | `site` | 8 |
@@ -54,7 +54,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 23` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 24` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -63,7 +63,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 23,
+  "version": 24,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -213,7 +213,7 @@ Mit `design` bekommt ein einzelnes Möbel andere Farben, Materialien und Details
 | `style` | Stil als Ausgangspunkt | siehe erste Tabelle unten |
 | `body` | Korpus und Fronten; bei Küchen nur die unteren und hohen Schränke | Oberfläche oder `#rrggbb` |
 | `upper` | Oberschränke (`wall-cabinet` usw.) und der obere Teil von `kitchen-row`. **Oberschränke haben kein `body`** | wie `body` |
-| `top` | Arbeitsplatte, Tischplatte | Oberfläche oder `#rrggbb` |
+| `top` | Arbeitsplatte, Tischplatte, Stufen einer Treppe | Oberfläche oder `#rrggbb` |
 | `trim` | Griffe, Gestell, Armaturen, Lampengehäuse | Oberfläche oder `#rrggbb` |
 | `appliance` | Gehäuse von Geräten (Kühlschrank, Herd, Waschmaschine) | Oberfläche oder `#rrggbb` |
 | `textile` | Bezug von Sofa, Stuhl, Bett, Teppich, Vorhang | Oberfläche oder `#rrggbb` |
@@ -224,6 +224,13 @@ Mit `design` bekommt ein einzelnes Möbel andere Farben, Materialien und Details
 | `splash` | Rückwand über der Arbeitsplatte | `glass`, `marble`, `tile` (Fliesen), `oak` |
 | `legs` | Möbelfüße | `block` (eckig), `round` (rund), `taper` (konisch), `brass` (Messingkappe) |
 | `padding` | Polsterform von Sofas und Sesseln | `box` (gerade), `cloud` (weich gerundet), `tuft` (gesteppt) |
+
+**Treppen (ab Format 24)** kennen drei Flächen: `top` = Stufen (Holz, Stein oder Farbe; ein Holzgeländer übernimmt das gewählte Holz), `body` = Setzstufen, Seiten und die Tür zum Abstellraum, `trim` = Stahl. Geschlossene Treppen haben `top` und `body`, offene Treppen und die Wendeltreppe `top` und `trim`. Ohne `design`: Eiche mit Weiß oder dunklem Stahl.
+
+```json
+{ "id": "object_treppe", "catalogId": "stair-straight", "position": { "x": 500, "y": 300 }, "rotation": 0, "railing": "bars",
+  "design": { "top": "walnut", "body": "pearl" } }
+```
 
 **Welche Felder ein Möbel kennt, steht in Abschnitt 10 in der Spalte `design`.** Unbekannte oder nicht passende Werte ignoriert die App ohne Meldung.
 
@@ -239,6 +246,16 @@ Was jeder Stil (`style`) vorgibt:
 | `atelier` | Atelier | `fluted` (Rillen) | `walnut` | `walnut` | `marble` | `petrol` | `boucle` | `bronze` | `graphite` | `terra` |
 | `coast` | Küste | `frame` (Rahmen) | `ocean` | `ocean` | `stone` | `velvet` | `linen` | `chrome` | `steel` | `blue` |
 
+Bei Treppen (ab Format 24) gibt der Stil andere Flächen vor:
+
+| `style` | `top` (Stufen) | `body` (Setzstufen und Seiten) | `trim` (Stahl) |
+|---|---|---|---|
+| `nordic` | `ash` | `pearl` | `pearl` |
+| `country` | `oak` | `sage` | `black` |
+| `loft` | `smoked` | `graphite` | `black` |
+| `atelier` | `walnut` | `sand` | `bronze` |
+| `coast` | `ash` | `ocean` | `pearl` |
+
 Alle Oberflächen (gelten nur für die genannten Felder; Bezüge aus Leder, `leather` und `hide`, nur auf Sitzmöbeln):
 
 | Wert | Name | Farbe | Erlaubt bei |
@@ -251,7 +268,7 @@ Alle Oberflächen (gelten nur für die genannten Felder; Bezüge aus Leder, `lea
 | `pine` | Tanne | `#34534e` | `body` `upper` `appliance` |
 | `ocean` | Tintenblau | `#304862` | `body` `upper` `appliance` |
 | `clay` | Ton | `#aa6249` | `body` `upper` `appliance` |
-| `ash` | Ahorn | `#d8bc94` | `body` `upper` |
+| `ash` | Ahorn | `#d8bc94` | `body` `upper` `top` |
 | `oak` | Eiche | `#c49a6c` | `body` `upper` `top` |
 | `walnut` | Nussbaum | `#7a5236` | `body` `upper` `top` |
 | `smoked` | Räuchereiche | `#6e5340` | `body` `upper` `top` |
@@ -788,11 +805,11 @@ Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, son
 
 | catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
 |---|---|---|---|---|---|
-| `stair-straight` | Gerade Treppe | 100 × 375 × 275 |  |  | `step` |
-| `stair-l-left` | L-Treppe, nach links | 275 × 275 × 275 |  |  | `step` |
-| `stair-l-right` | L-Treppe, nach rechts | 275 × 275 × 275 |  |  | `step` |
-| `stair-spiral` | Wendeltreppe | 170 × 170 × 275 |  |  | `step` |
-| `stair-custom` | Treppe nach Maß (mit Podest) (ab Format 7) | aus `stair` berechnet, siehe Abschnitt 6 |  |  | `step` |
+| `stair-straight` | Gerade Treppe | 100 × 375 × 275 |  | `body` `top` | `step` |
+| `stair-l-left` | L-Treppe, nach links | 275 × 275 × 275 |  | `body` `top` | `step` |
+| `stair-l-right` | L-Treppe, nach rechts | 275 × 275 × 275 |  | `body` `top` | `step` |
+| `stair-spiral` | Wendeltreppe | 170 × 170 × 275 |  | `top` `trim` | `step` |
+| `stair-custom` | Treppe nach Maß (mit Podest) (ab Format 7) | aus `stair` berechnet, siehe Abschnitt 6 |  | `body` `top` `trim` | `step` |
 | `attic-ladder` | Dachbodentreppe | 70 × 150 × 250 | Bodentreppe, Speichertreppe, Klapptreppe, Treppe, Dachboden, Leiter, Bodenluke; auf- und zuklappbar (`folded`) |  |  |
 | `open-void` | Luftraum (Galerie) | 300 × 250 × 2 (Höhe über Boden -2) | Galerie, offene Decke, Deckenöffnung, Loch in der Decke, Empore, zweigeschossig |  |  |
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { catalogBase, frontProfile, isFront } from '../catalog/design';
+import { catalogBase, frontProfile, isFront, stairBlocks } from '../catalog/design';
 import { C, cyl, lathe, rbox } from '../catalog/parts';
 import type { CatalogItem, Part } from '../catalog/types';
 import type { FrontProfile, FurnitureStyle } from '../model/types';
@@ -318,7 +318,7 @@ function baseModel(item: CatalogItem, parts: readonly Part[], visit: boolean, fi
   }
   if (id === 'chair' && item.design?.legs) return parts;
   const profile = frontProfile(item.design);
-  const render = (pieces: readonly Part[]) => (visit ? modelParts(item, pieces, fine) : pieces);
+  const render = (pieces: readonly Part[]) => (visit ? modelParts(item, pieces, fine) : stairBlocks(item, pieces));
   if (!profile) return render(parts);
   const fronts = parts.filter((p) => isFront(item, p));
   if (!fronts.length) return render(parts);

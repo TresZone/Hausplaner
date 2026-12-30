@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/TresZone/Hausplaner/blob/main/docs/plan-format.schema.json",
   "title": "Hausplaner-Projektdatei",
-  "description": "Projektdatei des Hausplaners (Format-Version 23). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
+  "description": "Projektdatei des Hausplaners (Format-Version 24). Maße in cm, Grundriss-Koordinaten: x nach rechts, y nach unten. Ausführliche Beschreibung: docs/PLAN-FORMAT.md",
   "type": "object",
   "required": ["version", "floors"],
   "properties": {
     "format": { "const": "hausplaner" },
-    "version": { "type": "integer", "minimum": 1, "maximum": 23, "description": "Formatversion 23." },
+    "version": { "type": "integer", "minimum": 1, "maximum": 24, "description": "Formatversion 24." },
     "id": { "type": "string" },
     "name": { "type": "string" },
     "floors": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/floor" } },
@@ -228,7 +228,7 @@
         "openSides": { "enum": ["left", "right", "both"], "description": "Ab Format 16, nur offene Regale und Kleiderschränke (Katalog-Hinweis openSides): Seitenwand links, rechts oder beide weglassen, damit die Böden ins Nachbarregal oder Eckregal übergehen. Links/rechts von vorne gesehen." },
         "design": {
           "type": "object",
-          "description": "Optionale Stilvorlage und einzelne Oberflächen des Möbelstücks ab Format 18.",
+          "description": "Optionale Stilvorlage und einzelne Oberflächen des Möbelstücks ab Format 18, bei Treppen ab Format 24 (top = Stufen, body = Setzstufen und Seiten, trim = Stahl).",
           "additionalProperties": false,
           "properties": {
             "style": { "enum": ["nordic", "country", "loft", "atelier", "coast"] },
@@ -239,7 +239,7 @@
             "splash": { "enum": ["glass", "marble", "tile", "oak"] },
             "padding": { "enum": ["box", "cloud", "tuft"] },
             "legs": { "enum": ["block", "round", "taper", "brass"] },
-            "top": { "pattern": "^(marble|stone|basalt|oak|walnut|smoked|pearl|sand|graphite|#[0-9a-fA-F]{6})$", "type": "string" },
+            "top": { "pattern": "^(marble|stone|basalt|ash|oak|walnut|smoked|pearl|sand|graphite|#[0-9a-fA-F]{6})$", "type": "string" },
             "trim": { "pattern": "^(steel|chrome|brass|black|bronze|pearl|#[0-9a-fA-F]{6})$", "type": "string" },
             "textile": { "pattern": "^(linen|boucle|tweed|moss|rust|velvet|petrol|leather|hide|#[0-9a-fA-F]{6})$", "type": "string" },
             "accent": { "pattern": "^(linen|boucle|tweed|moss|rust|velvet|petrol|#[0-9a-fA-F]{6})$", "type": "string" },

@@ -152,6 +152,9 @@ const migrations: Record<number, Migration> = {
   // (roof.kind "hip", roof.gutter), balconies, roof terraces and voids (objects with a railing) and cellars (floors
   // below ±0). All of it is optional: older plans look as before.
   22: (data) => data,
+  // Version 24 lets stairs have a design too: treads, risers with the sides, and steel. Optional: older plans keep
+  // the original look; a design on a stair had no effect before and was dropped when a file was read.
+  23: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
