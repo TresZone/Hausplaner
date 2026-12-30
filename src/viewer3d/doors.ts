@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
+  DOOR_GAP,
   DOOR_LINING,
   DOOR_OPEN_ANGLE,
   type DoorLayout,
   LIFT_SLIDE_FRAME,
+  LIFT_SLIDE_PANE_OVERLAP,
+  TERRACE_FRAME_DEPTH,
+  TERRACE_FRAME_WIDTH,
+  TERRACE_THRESHOLD,
   garageSectionCount,
   garageSectionPoses,
   slideTravel,
@@ -203,7 +208,7 @@ function glassLeaf(parts: Parts, w: number, b: number, h: number, t: number): vo
 
 /** Country style: vertical boards with small gaps and two cross ledges on both faces. */
 function countryLeaf(parts: Parts, w: number, b: number, h: number, t: number): void {
-  parts.leaf.push(box(0.4, w - 0.4, b, b + h, -t + 1, -1));
+  parts.leaf.push(box(0, w, b, b + h, -t + 1, -1));
   const count = Math.max(3, Math.round(w / 12));
   const width = w / count;
   for (let i = 0; i < count; i++) parts.leaf.push(box(i * width + 0.3, (i + 1) * width - 0.3, b, b + h, -t, 0));
@@ -326,6 +331,51 @@ export function leafParts(layout: DoorLayout): Parts {
   return parts;
 }
 
+/** How far the stop behind a closed leaf reaches over its edges, how deep it is and its distance to the leaf (cm). */
+const STOP_OVERLAP = 1.2;
+const STOP_DEPTH = 1.8;
+const STOP_GAP = 0.1;
+/** How far the seal on the hinge side reaches into the leaf (cm): no line of light is left between them. */
+const SEAL_OVERLAP = 0.05;
+
+/**
+ * What keeps one from looking through the gap around a hinged leaf, in floor coordinates (meters):
+ * `stops`, the rebate behind the edges of the closed leaf, and `seal`, which fills the gap on the hinge side.
+ * The leaf never reaches the hinge's side of the jamb while it turns, so the seal is not in its way, and
+ * it also closes the gap one looks through standing behind the open door.
+ */
+export function doorSeals(layout: DoorLayout): { readonly stops: THREE.BufferGeometry[]; readonly seal: THREE.BufferGeometry } {
+  const terrace = layout.style === 'terrace';
+  const half = terrace ? Math.min(TERRACE_FRAME_DEPTH, layout.wallThickness) / 2 : layout.wallThickness / 2;
+  const jamb = layout.openingWidth / 2 - Math.min(terrace ? TERRACE_FRAME_WIDTH : DOOR_LINING, layout.openingWidth / 6);
+  const top = layout.bottom + layout.height + DOOR_GAP;
+  const floor = terrace ? TERRACE_THRESHOLD : 0;
+  // Across the wall, z counted towards the side the door opens to
+  const normal = perp(layout.direction);
+  const swingZ = normal.x * layout.swing.x + normal.y * layout.swing.y >= 0 ? 1 : -1;
+  const place = (geometry: THREE.BufferGeometry) => {
+    geometry.rotateY(Math.atan2(-layout.direction.y, layout.direction.x));
+    return doorUVs(geometry.translate(layout.center.x * CM, 0, layout.center.y * CM));
+  };
+  const piece = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) =>
+    place(box(x0, x1, y0, y1, swingZ * z0, swingZ * z1));
+
+  const front = half - layout.thickness - STOP_GAP;
+  const back = Math.max(-half, front - STOP_DEPTH);
+  const lip = DOOR_GAP + STOP_OVERLAP;
+  const stops: THREE.BufferGeometry[] = [];
+  if (front - back > 0.05) {
+    stops.push(piece(-jamb, -jamb + lip, floor, top, back, front), piece(jamb - lip, jamb, floor, top, back, front));
+    stops.push(piece(-jamb + lip, jamb - lip, top - lip, top, back, front));
+    // Doors to the outside also close at the bottom, room doors keep the usual gap above the floor
+    if (terrace || layout.style === 'entrance') stops.push(piece(-jamb + lip, jamb - lip, floor, layout.bottom + 0.8, back, front));
+  }
+  const hingeSide = layout.closed.x * layout.direction.x + layout.closed.y * layout.direction.y > 0 ? -1 : 1;
+  const casing = !terrace && !(layout.style === 'entrance' && layout.outside === 1);
+  const seal = piece(hingeSide * jamb, hingeSide * (jamb - DOOR_GAP - SEAL_OVERLAP), floor, top, half - layout.thickness, half + (casing ? CASING_DEPTH : 0));
+  return { stops, seal };
+}
+
 /**
  * Lining (covers the sides and the top of the wall opening) and casings on both wall faces, in floor
  * coordinates (meters). Front doors get a casing only inside: outside the plaster runs into the reveal.
@@ -364,7 +414,10 @@ export function doorFrameGeometry(layout: DoorLayout, wallHeight: number): THREE
   // Same placement as the window frames: rotate local x onto the wall, then move to the opening
   geometry.rotateY(Math.atan2(-layout.direction.y, layout.direction.x));
   geometry.translate(layout.center.x * CM, 0, layout.center.y * CM);
-  return doorUVs(geometry);
+  // The leaf of a sliding door hangs in front of the wall: nothing to close against
+  if (layout.style === 'sliding') return doorUVs(geometry);
+  const { stops, seal } = doorSeals(layout);
+  return merge([doorUVs(geometry), ...stops, seal]);
 }
 
 /**
@@ -532,6 +585,11 @@ function liftSlideParts(layout: DoorLayout, fixed: Parts, moving: Parts): void {
   const outerFace = outsideKnown ? -t - 0.5 : null;
   glazedLeaf(fixed, inner - paneWidth, inner, b, h, -t - 0.5, -0.5, outerFace);
   glazedLeaf(moving, -inner, -inner + paneWidth, b, h, 0.5, t + 0.5, outsideKnown ? 0.5 : null);
+  // Where the panes overlap a strip on each closes the gap between the two tracks
+  const strip = LIFT_SLIDE_PANE_OVERLAP / 4;
+  const edge = LIFT_SLIDE_PANE_OVERLAP / 2;
+  fixed.leaf.push(box(-edge, -edge + strip, b, b + h, -0.6, 0.4));
+  moving.leaf.push(box(edge - strip, edge, b, b + h, -0.4, 0.6));
   // Long handle on the inside face of the sliding pane, near its outer edge
   const x = -inner + 5;
   moving.metal.push(cylinder(1.3, 36, 'y', x, 105, t + 4));

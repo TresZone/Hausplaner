@@ -114,7 +114,8 @@ export class SolidFirstRenderPass extends Pass {
   }
 
   override render(renderer: THREE.WebGLRenderer, _writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
-    const autoClear = renderer.autoClear;
+    const { autoClear } = renderer;
+    const { matrixWorldAutoUpdate } = this.scene;
     renderer.autoClear = false;
     renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
     renderer.clear();
@@ -123,8 +124,14 @@ export class SolidFirstRenderPass extends Pass {
       this.scene.updateMatrixWorld();
       this.solids.sync();
       renderer.render(this.solids.scene, this.camera);
+      // Nothing moves from here on: the picture and every reflection in it need not go through the house again
+      this.scene.matrixWorldAutoUpdate = false;
     }
-    renderer.render(this.scene, this.camera);
-    renderer.autoClear = autoClear;
+    try {
+      renderer.render(this.scene, this.camera);
+    } finally {
+      this.scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
+      renderer.autoClear = autoClear;
+    }
   }
 }

@@ -160,6 +160,9 @@ const CONTEXT_RESTORE_TIMEOUT_MS = 5000;
  */
 const SHADOW_INTERVAL_MS = 120;
 
+/** Visit on PCs: so many mirrors and window panes draw their reflection again in one picture (see MirrorSettings). */
+const REFLECTIONS_PER_PICTURE = 1;
+
 /** Preparing a hidden visit: how long the user must pause (ms) before it starts, after later changes, and between its steps. */
 const PREPARE_QUIET_MS = { first: 2500, again: 6000, step: 700 } as const;
 const PREPARE_POLL_MS = 400;
@@ -2601,15 +2604,18 @@ export class Viewer3D {
     }
     this.followLamps();
     if (this.mirrors.fading) this.requestRender();
+    else if (this.mirrors.pending) this.requestRender(false);
     if (this.desktopVisit && !this.loading) {
       if (this.resolution.update(this.camera, performance.now())) this.viewDirty = true;
       // Come back for the sharp picture at rest
       if (this.resolution.moving && !this.walk.isActive) this.requestRender(false);
     }
+    // Flames move all the time: their reflections take turns without holding up the others
+    if (this.desktopVisit && (this.viewDirty || this.lightDirty || this.shadowsDirty)) this.mirrors.invalidate();
     const resting = !this.loading && (this.desktopVisit || this.mobileVisit) ? this.movingScenery() : [];
     if (this.desktopVisit && resting.length && this.scenery.due(performance.now())) this.viewDirty = true;
     if (this.desktopVisit && !this.desktopFrames.update(this.camera,
-      this.viewDirty || this.lightDirty || this.shadowsDirty || this.renderer.shadowMap.needsUpdate || !!this.loading)) {
+      this.viewDirty || this.lightDirty || this.shadowsDirty || this.renderer.shadowMap.needsUpdate || this.mirrors.pending || !!this.loading)) {
       this.updateBusy();
       return;
     }
@@ -2779,6 +2785,8 @@ export class Viewer3D {
       glazing: this.presentation && !this.lowMemoryDevice ? profile.glazing : 0,
       glazingScale: profile.glazingScale,
       elapsed: this.photo ? undefined : elapsed,
+      // Photos and the first picture show every reflection at once
+      perPicture: this.desktopVisit && !this.loading ? REFLECTIONS_PER_PICTURE : undefined,
       daylight: this.lighting.current.daylight,
       scale: compact ? 0.35 : profile.mirrorScale, width: this.drawingSize.x, height: this.drawingSize.y,
     });

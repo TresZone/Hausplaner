@@ -26,10 +26,11 @@ const FRAGMENT_SHADER = `
   uniform float daylight;
   uniform float strength;
   uniform vec2 texel;
+  uniform vec4 drawn;
   varying vec4 vUv;
   varying vec3 vEye;
   varying vec3 vFacing;
-  vec3 room(vec2 at){ return clamp(texture2D(tDiffuse,at).rgb,vec3(0.),vec3(4.)); }
+  vec3 room(vec2 at){ return clamp(texture2D(tDiffuse,clamp(at,drawn.xy,drawn.zw)).rgb,vec3(0.),vec3(4.)); }
   void main(){
     vec2 at=vUv.xy/max(vUv.w,.001);
     vec2 a=texel*vec2(.7,.3);
@@ -56,6 +57,7 @@ function glassPane(faces: readonly MirrorFace[], angle: number, start: { readonl
   material.uniforms['daylight'] = { value: 0 };
   material.uniforms['strength'] = { value: 0 };
   material.uniforms['texel'] = { value: new THREE.Vector2() };
+  material.uniforms['drawn'] = { value: new THREE.Vector4(0, 0, 1, 1) };
   material.vertexShader = VERTEX_SHADER;
   material.fragmentShader = FRAGMENT_SHADER;
   return pane;
