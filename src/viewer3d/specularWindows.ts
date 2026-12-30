@@ -1,3 +1,4 @@
+import { shadeOf } from '../catalog/shades';
 import { Vector4 } from 'three';
 import type { Floor } from '../model/types';
 import { pointInPolygon } from '../utils/geometry';
@@ -16,6 +17,8 @@ export class SpecularWindows {
     for(const [layer,floor] of floors.entries()){
       for(const o of floor.openings){
         if(o.kind!=='window'&&!['glass','terrace','lift-slide'].includes(o.doorStyle??''))continue;
+        const free=shadeOf(o)?1-shadeOf(o)!.closed/100:1;
+        if(free<.05)continue;
         const wall=floor.walls.find(w=>w.id===o.wallId);
         if(!wall)continue;
         const dx=wall.end.x-wall.start.x,dz=wall.end.y-wall.start.y;
@@ -25,8 +28,8 @@ export class SpecularWindows {
         const sides=[1,-1].map(s=>floor.rooms.findIndex(room=>pointInPolygon({x:x+s*dz*offset/len,y:z-s*dx*offset/len},room.polygon)));
         const room=Math.max(...sides);
         if(room<0||room>=254||Math.min(...sides)>=0||n>=MAX_WINDOWS)continue;
-        this.uniforms.hpLights.value[n]!.set(x*.01,(o.sillHeight+.5*o.height)*.01,z*.01,layer*256+room+1);
-        this.uniforms.hpWindows.value[n]!.set(dx/len,dz/len,o.width*.005,o.height*.005);
+        this.uniforms.hpLights.value[n]!.set(x*.01,(o.sillHeight+.5*o.height*free)*.01,z*.01,layer*256+room+1);
+        this.uniforms.hpWindows.value[n]!.set(dx/len,dz/len,o.width*.005,o.height*free*.005);
         n++;
       }
     }

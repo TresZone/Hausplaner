@@ -1,3 +1,5 @@
+import { doorSides, isOuterDoor } from '../catalog/doors';
+import { canHaveShade } from '../catalog/shades';
 import { objectItem } from '../catalog/objectItem';
 import { normalizeRotation } from '../catalog/placement';
 import { boundsOf } from '../utils/geometry';
@@ -11,7 +13,7 @@ import { wallSideRooms } from './surfaces';
 import { isRoofElement } from './attic';
 import { refitRoofElements } from './roofElements';
 import { isStair, stairHeightScale } from './stairs';
-import { TERRAIN_HEIGHT_RANGE, type AnnexRoof, type Floor, type Id, type Project, type Roof, type Site, type SiteArea, type SiteAreaKind, type Terrain, type TerrainPoint, type Vec2, type Wall } from './types';
+import { TERRAIN_HEIGHT_RANGE, type AnnexRoof, type Floor, type Id, type Project, type Roof, type Site, type SiteArea, type SiteAreaKind, type Terrain, type TerrainPoint, type Vec2, type Wall, type WindowShade } from './types';
 
 /** The parts of the project that floor and garden commands change. */
 export interface ProjectContent {
@@ -212,6 +214,20 @@ export function setFloorHeight(project: Project, floorId: Id, height: number): P
     ),
   }));
   return editProject(project, 'Geschosshöhe ändern', { floors: stackFloors(floors) });
+}
+
+// ------------------------------------------------------------ sun protection
+
+/** The same roller shutter or blind (or none) for every window and glass door in the outer walls of all floors. */
+export function setShades(project: Project, shade: WindowShade | undefined): ProjectEditCommand {
+  const floors = project.floors.map((floor) => ({
+    ...floor,
+    openings: floor.openings.map((opening) => {
+      const wall = floor.walls.find((candidate) => candidate.id === opening.wallId);
+      return wall && canHaveShade(opening) && isOuterDoor(doorSides(wall, opening, floor.rooms)) ? { ...opening, shade } : opening;
+    }),
+  }));
+  return editProject(project, 'Sonnenschutz für alle Fenster', { floors });
 }
 
 // ------------------------------------------------------------ roof

@@ -24,6 +24,8 @@ import { atticWalls, cellsForWall, clipFace, clippedPrism, slopedBottoms, sloped
 import { addCeilingSlab, atticCeiling, dormerSills, roomCeilingPieces } from './atticScene';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import { MIRROR_REFLECTOR } from './mirrors';
+import { shadeColor, shadeOf } from '../catalog/shades';
+import { shadeGeometries } from './shades';
 import { type WallFace, type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
 import { buildDoorLeaf, buildGarageDoor, buildSlidingDoor, doorFrameGeometry, doorUVs } from './doors';
 import {
@@ -349,6 +351,17 @@ export function buildFloor(
     }
   }
   if (leaves.length) floorWindows.set(group, leaves);
+  // Roller shutters and blinds, merged per color
+  const shades = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  for (const opening of floor.openings) {
+    const wall = wallById.get(opening.wallId);
+    if (!wall || !shadeOf(opening)) continue;
+    const sides = doorSides(wall, opening, floor.rooms);
+    if (!isOuterDoor(sides)) continue;
+    addTo(shades, frameMaterial(frameColorInfo(shadeColor(opening))), shadeGeometries(wall, opening, sides.left ? -1 : 1));
+  }
+  let shadeIndex = 0;
+  for (const [material, geometries] of shades) group.add(mergedMesh(geometries, material, `window-shades:${shadeIndex++}`));
   let windowFrameIndex = 0;
   for (const [material, geometries] of windowFrames) {
     const frames = mergedMesh(geometries, material, windowFrameIndex === 0 ? 'window-frames' : `window-frames:${windowFrameIndex}`);

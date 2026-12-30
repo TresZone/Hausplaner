@@ -1,3 +1,4 @@
+import { daylightPart } from '../catalog/shades';
 import { photoLines } from './ledMeshes';
 import { SOLID_STAND_IN, type SolidStandIn } from './furniture';
 import { WIDE_SHADE_BEAM } from './sceneBuilder';
@@ -245,7 +246,7 @@ export function lightInterior(scene: THREE.Scene, eye: THREE.Vector3, floors: re
     const sign = pointInPolygon(side(1), room.polygon) ? 1 : -1;
     const p = side(sign);
     if (!pointInPolygon(p, room.polygon) || floor.rooms.some((r) => pointInPolygon(side(-sign), r.polygon))) continue;
-    const light = new THREE.PointLight(0xfff6ea, day * Math.min(6, (o.width * o.height) / 10000) * 1.8);
+    const light = new THREE.PointLight(0xfff6ea, day * Math.min(6, (o.width * o.height * daylightPart(o).share) / 10000) * 1.8);
     light.position.set(p.x / 100, (floor.elevation + o.sillHeight + o.height * 0.65) / 100, p.y / 100);
     scene.add(light);
     count++;

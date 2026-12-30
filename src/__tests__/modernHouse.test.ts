@@ -2,9 +2,10 @@ import { Box3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { findCatalogItem } from '../catalog/catalog';
 import { DEFAULT_HOUSE_NUMBER, houseNumberText } from '../catalog/items/exterior';
+import { daylightPart } from '../catalog/shades';
 import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject, objectSize } from '../catalog/placement';
-import { addLineObjects, changeWallPanels, type EditorServices, placeCatalogItem, setObjectProperties, setPlinth, setRoomStrip, toggleRoomSpots } from '../editor2d/actions';
+import { addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, placeCatalogItem, setObjectProperties, setPlinth, setRoomStrip, setShade, toggleRoomSpots } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { fitEntranceSteps, houseAboveGround, setHouseAboveGround } from '../editor2d/plotActions';
 import { parseProject, serializeProject } from '../io/projectJson';
@@ -274,5 +275,56 @@ describe('hip roof, gutters and chimney', () => {
     expect(objectSize(floorOf(services).objects[0]!).height).toBeLessThan(ridge);
     services.project.execute(setRoof(services.project.project, floorOf(services).id, null));
     expect(objectSize(floorOf(services).objects[0]!).height).toBeCloseTo(floorOf(services).height, 0);
+  });
+});
+
+describe('roller shutters and blinds', () => {
+  const windowIn = (floor: Floor, index: number, extra: Partial<Opening> = {}): Opening => ({ ...createOpening('window', floor.walls[index]!.id, 200), ...extra });
+  const withOpenings = (...make: ((floor: Floor) => Opening)[]): Floor => {
+    const floor = twoRooms();
+    return { ...floor, openings: make.map((create) => create(floor)) };
+  };
+
+  it('keep the daylight out as far as they are lowered', () => {
+    const opening = { ...windowIn(twoRooms(), 0), height: 100, sillHeight: 100 };
+    expect(daylightPart(opening)).toEqual({ share: 1, middle: 150 });
+    expect(daylightPart({ ...opening, shade: { kind: 'shutter', closed: 50 } })).toEqual({ share: 0.5, middle: 125 });
+    expect(daylightPart({ ...opening, shade: { kind: 'shutter', closed: 100 } }).share).toBe(0);
+    expect(daylightPart({ ...opening, shade: { kind: 'raffstore', closed: 100 } }).share).toBe(0.25);
+  });
+
+  it('hang outside the window, down to where they are lowered', () => {
+    const floor = withOpenings((f) => windowIn(f, 0, { shade: { kind: 'shutter', closed: 50 } }));
+    const mesh = build(floor).getObjectByName('window-shades:0')!;
+    const box = new Box3().setFromObject(mesh);
+    // Wall 0 runs along y = 0 with the garden above it
+    expect(box.max.z).toBeLessThan(0);
+    expect(box.min.z).toBeGreaterThan(-0.15);
+    const opening = floor.openings[0]!;
+    expect(box.max.y).toBeCloseTo((opening.sillHeight + opening.height) / 100, 2);
+    expect(box.min.y).toBeCloseTo(opening.sillHeight / 100, 2);
+  });
+
+  it('are copied to every outer window of the house and saved', () => {
+    const services = servicesFor(withOpenings(
+      (f) => windowIn(f, 0),
+      (f) => windowIn(f, 2),
+      (f) => ({ ...createOpening('door', f.walls[4]!.id, 200), doorStyle: 'terrace' }),
+    ));
+    setShade(services, [floorOf(services).openings[0]!.id], { kind: 'raffstore', closed: 70, color: 'grey' });
+    applyShadeEverywhere(services, floorOf(services).openings[0]!);
+    const openings = reload(floorOf(services)).openings;
+    expect(openings[1]!.shade).toEqual({ kind: 'raffstore', closed: 70, color: 'grey' });
+    // The glass door between two rooms stays free
+    expect(openings[2]!.shade).toBeUndefined();
+    setShade(services, [floorOf(services).openings[0]!.id], null);
+    expect(reload(floorOf(services)).openings[0]!.shade).toBeUndefined();
+  });
+
+  it('close the way through a terrace door', () => {
+    const door = (closed: number) => withOpenings((f) => ({ ...createOpening('door', f.walls[0]!.id, 150, { width: 100, height: 210, sillHeight: 0 }), doorStyle: 'terrace', shade: { kind: 'shutter', closed } }));
+    const walk = (closed: number) => moveWithCollisions({ x: 1.5, y: 1 }, { x: 0, y: -2 }, 0, buildObstacles(door(closed))).y;
+    expect(walk(0)).toBeCloseTo(-1, 1);
+    expect(walk(100)).toBeGreaterThan(0);
   });
 });

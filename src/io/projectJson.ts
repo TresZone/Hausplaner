@@ -43,6 +43,7 @@ import {
   type Vec2,
   type Wall,
   type WallPanel,
+  type WindowShade,
 } from '../model/types';
 
 /** JSON (de)serialization of the project including the format version. */
@@ -364,6 +365,7 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
           ? { windowMode: opening.windowMode } : {}),
         ...(isFrameColor(opening.frameInside) ? { frameInside: opening.frameInside } : {}),
         ...(isFrameColor(opening.frameOutside) ? { frameOutside: opening.frameOutside } : {}),
+        ...readShade(opening.shade),
       },
     ];
   });
@@ -494,6 +496,13 @@ const SITE_KINDS: readonly SiteAreaKind[] = ['lawn', 'terrace', 'paving', 'grave
 /** Height of a neighbouring house (cm): from a garden shed to a high-rise. */
 const NEIGHBOUR_HEIGHT_RANGE = [100, 10000] as const;
 const HEIGHT_SOURCES: readonly NeighbourHeightSource[] = ['storeys', 'guess', 'measured'];
+
+/** Roller shutter or blind of a window (format 23). */
+function readShade(value: unknown): { shade?: WindowShade } {
+  if (!isObject(value) || (value.kind !== 'shutter' && value.kind !== 'raffstore')) return {};
+  const closed = Math.round(Math.min(Math.max(num(value.closed, 0), 0), 100));
+  return { shade: { kind: value.kind, closed, ...(isFrameColor(value.color) ? { color: value.color } : {}) } };
+}
 
 /** Panels of a wall (format 23); entries without a surface or without an area are left out. */
 function wallPanels(value: unknown): { panels?: readonly WallPanel[] } {

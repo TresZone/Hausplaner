@@ -77,6 +77,7 @@ import { NumberField } from './NumberField';
 import { plotSummary, PlotSection, SurroundingsSection, surroundingsSummary } from './PlotSection';
 import { TerrainSection, terrainSummary } from './TerrainSection';
 import { mainParcel } from '../model/parcels';
+import { ShadePicker } from './ShadePicker';
 import { HousePlinth, RoomStrip, WallPanelsGroup } from './WallPanels';
 import { AnnexRoofLinks, AnnexRoofSettings, annexRoofSummary, namedParts, ROOF_NAMES, RoofSettings } from './RoofSettings';
 
@@ -536,6 +537,7 @@ function OpeningProperties({
       {allDoors && <DoorDesignPicker services={services} doors={openings} />}
       {allWindows && <WindowPicker services={services} openings={openings} />}
       {allWindows && <FrameColorPicker services={services} openings={openings} />}
+      <ShadePicker services={services} openings={openings} />
     </>
   );
 }

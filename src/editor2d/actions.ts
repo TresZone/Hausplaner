@@ -48,6 +48,7 @@ import {
   rotatePlan as rotatePlanCommand,
   setAnnexRoof as setAnnexRoofCommand,
   setRoof as setRoofCommand,
+  setShades,
   updateSiteAreas,
 } from '../model/projectCommands';
 import { isPitched, isRoofElement, MIN_ATTIC_PITCH, onSlope, roofSlopes } from '../model/attic';
@@ -55,6 +56,7 @@ import { bestLadderRotation } from '../model/building';
 import { freeRoofElement, newRoofElement, roofElementSize } from '../model/roofElements';
 import type { CatalogItem } from '../catalog/types';
 import { floorsBottomUp, stairHeightScale } from '../model/stairs';
+import { canHaveShade } from '../catalog/shades';
 import { facadeSpans, roomWallSpans, type WallStrip, withStrip } from '../model/wallPanels';
 import { spotRowsFor, spotsInRoom } from '../model/roomSpots';
 import { keepBack, mountToCeiling } from '../model/mounting';
@@ -63,7 +65,7 @@ import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
 import { wallSideRooms, type WallSide } from '../model/surfaces';
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Floor, Id, OpenSides, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, TerrainPoint, Wall, WallPanel } from '../model/types';
+import type { Floor, Id, OpenSides, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, TerrainPoint, Wall, WallPanel, WindowShade } from '../model/types';
 import { groundHeightAt } from '../model/terrain';
 import { boundsOf, pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
@@ -225,6 +227,25 @@ export function setOpeningProperties(
 }
 
 /** Distance from the wall start to the opening's left edge (cm). */
+/** Changes the sun protection of windows; null takes it away. New ones hang half-way, so one sees them at once. */
+export function setShade(services: EditorServices, ids: readonly Id[], values: Partial<WindowShade> | null, mergeKey?: string): void {
+  const floor = activeFloor(services);
+  const changes = new Map<Id, Partial<OpeningProps>>();
+  for (const opening of floor.openings) {
+    if (!ids.includes(opening.id) || !canHaveShade(opening)) continue;
+    if (values === null) changes.set(opening.id, { shade: undefined });
+    else if (opening.shade || values.kind) changes.set(opening.id, { shade: { kind: 'shutter', closed: 40, ...opening.shade, ...values } });
+  }
+  if (changes.size > 0) services.project.execute(updateOpenings(floor, changes, 'Sonnenschutz ändern'), { mergeKey });
+}
+
+/** Gives every window and terrace door of the house the sun protection of one of them, in one undo step. */
+export function applyShadeEverywhere(services: EditorServices, from: Opening): void {
+  const { project } = services.project;
+  services.project.execute(setShades(project, from.shade));
+  services.editor.notify('Sonnenschutz für alle Fenster übernommen');
+}
+
 export const openingStartDistance = (opening: Opening): number => opening.offset - opening.width / 2;
 
 export function setOpeningStartDistance(services: EditorServices, opening: Opening, distance: number): boolean {

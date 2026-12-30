@@ -380,6 +380,17 @@ export interface Opening {
   readonly frameOutside?: FrameColor;
   /** Windows only. Left/right are viewed from the room. Absent = all casements openable. */
   readonly windowMode?: WindowMode;
+  /** Sun protection outside windows, terrace doors and lift-and-slide doors (format 23). Missing: none. */
+  readonly shade?: WindowShade;
+}
+
+/** Roller shutter ("Rollladen") or external blind ("Raffstore") in front of a window (format 23). */
+export interface WindowShade {
+  readonly kind: 'shutter' | 'raffstore';
+  /** How far it is lowered: 0 = up, 100 = closed. */
+  readonly closed: number;
+  /** Missing: like the frame outside. */
+  readonly color?: FrameColor;
 }
 
 /**

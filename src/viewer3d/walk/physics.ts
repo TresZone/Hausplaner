@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shadeOf } from '../../catalog/shades';
 import { NEIGHBOUR_HEIGHT, type Floor, type PlacedObject, type Project, type SiteArea } from '../../model/types';
 import type { CatalogItem, Part } from '../../catalog/types';
 import { objectItem } from '../../catalog/objectItem';
@@ -419,6 +420,18 @@ export function buildObstacles(floor: Floor): Obstacle[] {
     for (const cap of caps.get(wall.id) ?? []) {
       obstacles.push({ polygon: cap.map((p) => ({ x: p.x / 100, y: p.y / 100 })), bottom: base + (roofWall(wall)?.bottom ?? 0) / 100, top: base + wall.height / 100 });
     }
+  }
+  // A lowered shutter in front of a terrace door closes the way
+  for (const opening of floor.openings) {
+    const shade = shadeOf(opening);
+    const wall = shade && opening.kind === 'door' && shade.closed > 0 ? floor.walls.find((candidate) => candidate.id === opening.wallId) : undefined;
+    if (!shade || !wall) continue;
+    const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) || 1;
+    const [ux, uy] = [(wall.end.x - wall.start.x) / length, (wall.end.y - wall.start.y) / length];
+    const at = (u: number, d: number) => ({ x: (wall.start.x + ux * u - uy * d) / 100, y: (wall.start.y + uy * u + ux * d) / 100 });
+    const [from, to] = [opening.offset - opening.width / 2, opening.offset + opening.width / 2];
+    const top = opening.sillHeight + opening.height;
+    obstacles.push({ polygon: [at(from, 4), at(to, 4), at(to, -4), at(from, -4)], bottom: base + (top - (opening.height * shade.closed) / 100) / 100, top: base + top / 100 });
   }
   for (const object of floor.objects) {
     const item = objectItem(object);

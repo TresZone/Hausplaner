@@ -2,6 +2,7 @@ import { AccentField,ledCode,applyLed } from './accentField';
 import { mountedLights } from './accentLines';
 import * as THREE from 'three';
 import type { Floor } from '../model/types';
+import { daylightPart } from '../catalog/shades';
 import { DEFAULT_MATERIALS, findSurfaceMaterial } from '../catalog/materials';
 import { boundsOf, pointInPolygon, polygonCentroid, projectOnSegment, segmentIntersection } from '../utils/geometry';
 import { atticOf, roomTop, roomWindows, windowCentre, windowHeight } from '../model/attic';
@@ -161,7 +162,10 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
         const left = side(1),
           right = side(-1);
         if (room !== left && room !== right) continue;
-        const area = (opening.width * opening.height) / 10000;
+        // Lowered shutters keep the daylight out
+        const daylight = daylightPart(opening);
+        if (daylight.share < 0.02) continue;
+        const area = (opening.width * opening.height * daylight.share) / 10000;
         const count = Math.max(1, Math.min(10, Math.ceil(opening.width / 60)));
         for (let j = 0; j < count; j++) {
           const u = (opening.offset + opening.width * ((j + 0.5) / count - 0.5)) / len;
@@ -170,7 +174,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
             y: wall.start.y + dy * u,
             flux: (area / count) * (left && right ? 0.09 : 1),
           });
-          lights.push({...sources[sources.length-1]!,altitude:(opening.sillHeight+.5*opening.height)*.01});
+          lights.push({...sources[sources.length-1]!,altitude:daylight.middle*.01});
         }
       }
     }
