@@ -7,7 +7,7 @@ import type { Part } from '../catalog/types';
 type XYZ=[number,number,number];
 // Folded midribs, curled edges and variations in leaf colour are part
 // of one instanced plant. No transparent cards to sort in stereo.
-function leaves(sprays:XYZ[][],fine:boolean,tree:boolean) {
+export function leaves(sprays:XYZ[][],fine:boolean,tree:boolean) {
   const pos:number[]=[], uv:number[]=[], color:number[]=[], faces:number[]=[];
   const steps=fine?6:3;
   sprays.forEach((spray,k)=>{

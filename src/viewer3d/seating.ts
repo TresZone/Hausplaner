@@ -7,6 +7,8 @@ import { loft, place, seatPad, tableEdge } from './profiles';
 
 export interface ModelPart extends Part {
   readonly mesh?: () => THREE.BufferGeometry;
+  /** Drawn with the garden leaves: the dark inside of a crown or the twigs cut out of the leaf picture. */
+  readonly leaves?: 'crown' | 'spray';
 }
 
 export const sofas = new Set(['sofa-2', 'sofa-3', 'corner-sofa', 'sofa-lounge', 'armchair', 'armchair-fabric']);

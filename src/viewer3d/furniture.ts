@@ -57,6 +57,12 @@ export const SOLID_STAND_IN = 'solidStandIn';
 /** Flames are seen to move from this far away (m). */
 const FLAMES_WITHIN = 14;
 
+/** Surfaces whose fixed colors can be painted into one mesh, and the start of their material keys. */
+const PALETTE: ReadonlySet<Finish> = new Set<Finish>(['plastic', 'paint', 'steel', 'screen']);
+const PALETTE_KEY = 'palette|';
+const fixedPaint = (part: Part): boolean => part.zone === 'fixed' && !part.glow && (part.opacity ?? 1) >= 1
+  && part.color !== C.blackMetal && part.color !== indicator && PALETTE.has(partFinish(part));
+
 /** Key of the material of charred logs and embers. */
 const EMBERS = 'embers';
 
@@ -499,10 +505,7 @@ export class FurnitureLibrary {
     if (this.options.finishSize && scale && (base === 'hedge' || base === 'hedge-low' || base === 'shrub')) {
       const meshes = hedgeGeometry(item, scale, base === 'hedge-low', this.options.detailed);
       const pieces = (['crown', 'spray'] as const).map(kind => {
-        const key = 'garden-' + kind;
-        const material = this.materials.get(key) ?? foliageMaterial(kind);
-        this.materials.set(key, material);
-        return { geometry: meshes[kind], material, castShadow: kind === 'crown' };
+        return { geometry: meshes[kind], material: this.leafMaterial(kind), castShadow: kind === 'crown' };
       });
       this.templates.set(keyId, pieces);
       return pieces;
@@ -516,7 +519,18 @@ export class FurnitureLibrary {
     const flames: Part[] = [];
     const embers: THREE.BufferGeometry[] = [];
     const openWater: TemplatePiece[] = [];
+    const fixedColors = new Map<Finish, Set<string>>();
+    if (this.options.finishSize) for (const part of partsToDraw) {
+      if (!fixedPaint(part)) continue;
+      const finish = partFinish(part);
+      fixedColors.set(finish, (fixedColors.get(finish) ?? new Set<string>()).add(part.color));
+    }
+    const greens = { crown: [] as THREE.BufferGeometry[], spray: [] as THREE.BufferGeometry[] };
     for (const raw of partsToDraw) {
+      if (raw.leaves && raw.mesh) {
+        greens[raw.leaves].push(raw.mesh());
+        continue;
+      }
       if (isFlame(raw)) {
         flames.push(raw);
         continue;
@@ -542,8 +556,10 @@ export class FurnitureLibrary {
       // Keep luminous cloth separate from the much brighter bare bulb,
       // even if a ceiling lamp or a light strip was instantiated first.
       const diffuser = this.options.finishSize && part.glow && item.id.split('|')[0] === 'ceiling-lamp';
-      const key = materialKey(part, realistic) + (drum ? '|linen-drum' : diffuser ? '|ceiling-glass' : '');
-      const entry = groups.get(key) ?? { part, geometries: [] };
+      // Small parts that never change their color share one draw call per surface type; the mesh carries the colors
+      const shared = realistic && fixedPaint(source) && (fixedColors.get(partFinish(source))?.size ?? 0) > 1;
+      const key = shared ? PALETTE_KEY + partFinish(part) : materialKey(part, realistic) + (drum ? '|linen-drum' : diffuser ? '|ceiling-glass' : '');
+      const entry = groups.get(key) ?? { part: shared ? { ...part, color: '#ffffff', finish: partFinish(part) } : part, geometries: [] };
       const crown = this.options.finishSize && part.shape === 'sphere' && partFinish(part) === 'plant'
         && part.w > 6 && part.d > part.w * .6 && !part.pitch;
       const chairBack = this.options.finishSize && item.id.split('|')[0] === 'chair' && part.shape === 'box' && part.pitch;
@@ -552,7 +568,8 @@ export class FurnitureLibrary {
           partGeometry(source, realistic && this.options.detailed, !!this.options.finishSize, !!chairBack);
       if (this.options.finishSize) {
         const finish = partFinish(part);
-        if (finish === 'fabric' || finish === 'leather' || finish === 'plant') {
+        if (shared) paintSolid(geometry, part.color);
+        else if (finish === 'fabric' || finish === 'leather' || finish === 'plant') {
           // A darkened piping groove and slight nap variation, baked once into
           // the mesh. Use the same attributes for every piece in a draw call.
           if (!geometry.hasAttribute('color')) paintWhite(geometry);
@@ -587,6 +604,11 @@ export class FurnitureLibrary {
       const castShadow = (part.opacity ?? 1) >= 1 && !item.light;
       pieces.push({ geometry: merged, material: this.material(key, part, power), castShadow });
     }
+    for (const kind of ['crown', 'spray'] as const) {
+      if (!greens[kind].length) continue;
+      pieces.push({ geometry: mergeGeometries(greens[kind]), material: this.leafMaterial(kind), castShadow: kind === 'crown' });
+      for (const geometry of greens[kind]) geometry.dispose();
+    }
     if (embers.length) {
       pieces.push({ geometry: mergeGeometries(embers), material: this.emberMaterial(), castShadow: false, live: FLAMES_WITHIN });
       for (const geometry of embers) geometry.dispose();
@@ -609,6 +631,13 @@ export class FurnitureLibrary {
     this.flames ??= flameMaterial();
     this.applyFireGlow();
     return this.flames;
+  }
+
+  private leafMaterial(kind: 'crown' | 'spray'): THREE.MeshStandardMaterial {
+    const key = 'garden-' + kind;
+    const material = this.materials.get(key) ?? foliageMaterial(kind);
+    this.materials.set(key, material);
+    return material;
   }
 
   private emberMaterial(): THREE.MeshStandardMaterial {
@@ -645,6 +674,7 @@ export class FurnitureLibrary {
         material.userData.power = power;
         material.userData.glow = true;
       }
+      if (key.startsWith(PALETTE_KEY)) material.vertexColors = true;
       this.materials.set(key, material);
     }
     return material;
@@ -1154,6 +1184,15 @@ export function applyBoxUVs(geometry: THREE.BufferGeometry): void {
     }
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
+/** One color for the whole mesh, fine enough for the dark tones (linear values). */
+function paintSolid(geometry: THREE.BufferGeometry, color: string): void {
+  const { r, g, b } = new THREE.Color(color);
+  const count = geometry.getAttribute('position').count, values = new Uint16Array(count * 3);
+  const tone = [r, g, b].map((v) => Math.round(v * 65535));
+  for (let i = 0; i < values.length; i++) values[i] = tone[i % 3]!;
+  geometry.setAttribute('color', new THREE.Uint16BufferAttribute(values, 3, true));
 }
 
 /** Vertex colours that change nothing, for pieces that are drawn together with shaded ones. */

@@ -209,3 +209,42 @@ export function pipe(path: readonly (readonly [number, number, number])[], radiu
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * curve.getLength(), uv.getY(i) * radius * 0.06283);
   return g;
 }
+
+/**
+ * Curved surface from a formula: `f` gives the point in plan cm [x, depth, height] for u, v = 0 … 1. The faces
+ * turn away from `inside`, so mirrored halves need no second formula. Texture distances are in meters.
+ */
+export function sheet(nu: number, nv: number, f: (u: number, v: number) => readonly [number, number, number], inside: readonly [number, number, number]) {
+  const pos: number[] = [], uv: number[] = [], index: number[] = [];
+  const at = (i: number, j: number) => j * (nu + 1) + i;
+  for (let j = 0; j <= nv; j++)
+    for (let i = 0; i <= nu; i++) {
+      const [x, y, z] = f(i / nu, j / nv);
+      pos.push(x * 0.01, z * 0.01, y * 0.01);
+      let along = 0, across = 0;
+      if (i) along = uv[2 * at(i - 1, j)]! + distance(pos, at(i, j), at(i - 1, j));
+      if (j) across = uv[2 * at(i, j - 1) + 1]! + distance(pos, at(i, j), at(i, j - 1));
+      uv.push(along, across);
+      if (i && j) index.push(at(i - 1, j - 1), at(i - 1, j), at(i, j - 1), at(i, j - 1), at(i - 1, j), at(i, j));
+    }
+  // Sum of (face normal · direction from the inside): negative means the faces look inwards
+  let outward = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const middle = new THREE.Vector3(inside[0] * 0.01, inside[2] * 0.01, inside[1] * 0.01);
+  for (let i = 0; i < index.length; i += 3) {
+    a.fromArray(pos, 3 * index[i]!);
+    b.fromArray(pos, 3 * index[i + 1]!).sub(a);
+    c.fromArray(pos, 3 * index[i + 2]!).sub(a);
+    outward += b.cross(c).dot(a.sub(middle));
+  }
+  if (outward < 0) for (let i = 0; i < index.length; i += 3) [index[i + 1], index[i + 2]] = [index[i + 2]!, index[i + 1]!];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+const distance = (pos: readonly number[], a: number, b: number) =>
+  Math.hypot(pos[3 * a]! - pos[3 * b]!, pos[3 * a + 1]! - pos[3 * b + 1]!, pos[3 * a + 2]! - pos[3 * b + 2]!);

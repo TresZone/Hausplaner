@@ -1,4 +1,5 @@
 import { toilet } from './sanitary';
+import { renewed } from './renewed';
 import { accentCushion } from './upholstery';
 import { botanical } from './botanicals';
 import { joinery } from './joinery';
@@ -8,7 +9,7 @@ import { seating, type ModelPart } from './seating';
 import { fittings } from './fittings';
 import { splitLeaf } from './organic';
 import { curtain, hangingCloth } from './textiles';
-import { pipe, seatPad } from './profiles';
+import { pipe, seatPad, sheet } from './profiles';
 
 // Keep the cabinet sides at the worktop and leave the full basin exposed.
 // Positions come from the body, including offsets in a complete kitchen run.
@@ -114,6 +115,23 @@ function details(id: string, p: Part, fine: boolean, side: number): ModelPart[] 
     keys.push(box(0, y + 3.84, z + h, 11.4, 1.66, 0.14, C.darkGrey));
     return keys;
   }
+  if (id === 'laptop' && p.pitch) {
+    // Glass over the whole lid, the picture of a hilly landscape and a task bar on it
+    const angle = (p.pitch * Math.PI) / 180;
+    const onLid = (across: number, up: number, off: number, width: number, height: number, thick: number, color: string): Part =>
+      box(x + across, y + off * Math.cos(angle) - up * Math.sin(angle), z + h / 2 + off * Math.sin(angle) + up * Math.cos(angle) - height / 2,
+        width, thick, height, color, { pitch: p.pitch, sharp: true, finish: 'screen', zone: 'fixed' });
+    const steps = fine ? 40 : 16;
+    const hills: ModelPart = { ...onLid(0, -6, 0.52, 31.6, 6, 0.03, '#2c5a55'), mesh: () => sheet(steps, 1, (u, v) => {
+      const up = -8.75 + v * (4.6 + 2.2 * Math.sin(u * 7 + 1) + 1.1 * Math.sin(u * 15)), off = 0.62;
+      return [x + (u - 0.5) * 31.6, y + off * Math.cos(angle) - up * Math.sin(angle), z + h / 2 + off * Math.sin(angle) + up * Math.cos(angle)];
+    }, [x, y - 100, z]) };
+    return [
+      p, onLid(0, 0, 0.36, 33.2, 20.2, 0.16, '#0d0f12'), onLid(0, 0.35, 0.48, 31.6, 18.2, 0.06, '#5f8fb4'), onLid(0, -3.4, 0.54, 31.6, 7, 0.04, '#b9a08e'),
+      hills, onLid(0, -8.2, 0.67, 31.6, 1.1, 0.03, '#1c242b'), ...[-3, -1.5, 0, 1.5, 3].map((dx) => onLid(dx, -8.2, 0.72, 0.7, 0.6, 0.02, C.offWhite)),
+      onLid(0, 9.75, 0.48, 0.35, 0.35, 0.02, '#39424a'),
+    ];
+  }
   if (id === 'office-shelf' && p.finish === 'plastic' && d === 28)
     return [
       p,
@@ -126,13 +144,6 @@ function details(id: string, p: Part, fine: boolean, side: number): ModelPart[] 
       ...(seating(id, p, fine, side) ?? [p]),
       cyl(side * 0.33 * w, y - 0.34 * d, z + h, 6, 6, 0.12, C.darkGrey),
       cyl(side * 0.33 * w, y - 0.34 * d, z + h + 0.11, 4.7, 4.7, 0.06, C.blackMetal),
-    ];
-  }
-  if (id === 'fireplace-stove' && p.color === C.darkGlass) {
-    return [
-      p,
-      rbox(side * 17, 22, z + 6, 1.4, 1.2, 25, C.metal, 0.55),
-      ...Array.from({ length: 7 }, (_, i) => box(0, 22.51, 70 + i * 1.6, 40, 0.12, 0.62, C.black)),
     ];
   }
   if (id === 'bath-ladder' || id === 'towel-radiator') {
@@ -170,7 +181,7 @@ export function modelParts(item: CatalogItem, parts: readonly Part[], fine: bool
   const side = item.id.includes('|mirrored') ? -1 : 1;
   const id = item.id.split(/[|+@]/)[0]!;
   if (id === 'toilet-wall' || id === 'toilet') return toilet(id === 'toilet-wall', fine);
-  const customItem = botanical(id,parts,fine) ?? joinery(id,parts,fine,!!item.design?.style);
+  const customItem = renewed(id,parts,fine,side < 0) ?? botanical(id,parts,fine) ?? joinery(id,parts,fine,!!item.design?.style);
   if (customItem) return customItem;
   if (id === 'boxspring-bed' || id === 'double-bed') {
     // Keep the existing runner, quilt and tailored sleeping pillows.

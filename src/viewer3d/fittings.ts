@@ -6,7 +6,7 @@ import type { ModelPart } from './seating';
 // Pleated linen over a rolled wire frame. Light passing through two layers
 // at a fold is softer than at the crest. Bake the pattern with the profile
 // so it stays put when two instances share geometry or the camera moves.
-function pleatedDrum(p: Part, fine: boolean) {
+export function pleatedDrum(p: Part, fine: boolean) {
   const folds = fine ? 56 : 36;
   const sides = folds * (fine ? 4 : 2);
   const t = [0, .046, .2, .38, .53, .68, .82, .954, 1];
