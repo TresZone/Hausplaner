@@ -167,6 +167,13 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
     return viewer.tracePhoto(photoSize(format,container.clientWidth,container.clientHeight,false), signal, progress);
   }, []);
   const closePhoto = useCallback(() => setPhotoOpen(false), []);
+  // The decoration is the second page of the settings
+  const decorShown = decorOpen && viewMode === '3d';
+  const settingsOpen = lightOpen || decorShown;
+  const turnSettings = (toDecor: boolean) => {
+    setLightOpen(!toDecor);
+    setDecorOpen(toDecor);
+  };
   const showDecorPlace = (place: DecorPlace) => {
     const narrow = window.matchMedia('(max-width: 760px) and (orientation: portrait)').matches;
     viewerRef.current?.showFurniture(place.hosts.map((host) => host.object), narrow ? DECOR_CARD_SHARE : 0);
@@ -258,30 +265,15 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
             >
               <Icon name="roof" />
             </button>
-            {/* In the split view the panel beside it has the decoration */}
-            {viewMode === '3d' && (
-              <button
-                className={`icon-button floating${decorOpen ? ' on' : ''}`}
-                onClick={() => {
-                  setLightOpen(false);
-                  setDecorOpen((open) => !open);
-                }}
-                title="Deko: Räume dekorieren"
-                aria-label="Deko"
-                aria-expanded={decorOpen}
-              >
-                <Icon name="decor" />
-              </button>
-            )}
             <button
-              className={`icon-button floating${lightOpen ? ' on' : ''}`}
+              className={`icon-button floating${settingsOpen ? ' on' : ''}`}
               onClick={() => {
                 setDecorOpen(false);
-                setLightOpen((open) => !open);
+                setLightOpen(!settingsOpen);
               }}
-              title="Einstellungen: Datum, Tageszeit, Lampen, Detailgrad"
+              title={`Einstellungen: ${viewMode === '3d' ? 'Deko, ' : ''}Datum, Tageszeit, Lampen, Detailgrad`}
               aria-label="Einstellungen der 3D-Ansicht"
-              aria-expanded={lightOpen}
+              aria-expanded={settingsOpen}
             >
               <Icon name="gear" />
             </button>
@@ -299,8 +291,15 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
               <Icon name="photo" />
             </button>
           </div>
-          {lightOpen && <LightSettingsCard activeQuality={activeQuality} onClose={() => setLightOpen(false)} />}
-          {decorOpen && viewMode === '3d' && <DecorCard onClose={() => setDecorOpen(false)} onShow={showDecorPlace} />}
+          {lightOpen && (
+            <LightSettingsCard
+              activeQuality={activeQuality}
+              onClose={() => setLightOpen(false)}
+              // In the split view the panel beside it has the decoration
+              onDecor={viewMode === '3d' ? () => turnSettings(true) : undefined}
+            />
+          )}
+          {decorShown && <DecorCard onBack={() => turnSettings(false)} onClose={() => setDecorOpen(false)} onShow={showDecorPlace} />}
         </div>
       )}
 

@@ -177,13 +177,16 @@ export function ObjectDecor({ services, objects }: { services: EditorServices; o
   );
 }
 
-/** Card of the 3D view, where no panel is on screen. */
-export function DecorCard({ onClose, onShow }: { onClose: () => void; onShow: (place: DecorPlace) => void }) {
+/** Second page of the settings in the 3D view, where no panel is on screen. */
+export function DecorCard({ onBack, onClose, onShow }: { onBack: () => void; onClose: () => void; onShow: (place: DecorPlace) => void }) {
   const services = useServices();
   return (
     <div className="light-card decor-card" role="dialog" aria-label="Deko">
       <div className="light-card-header">
-        <strong>Deko</strong>
+        <button type="button" className="decor-back" onClick={onBack} title="Zurück zu den Einstellungen">
+          <Icon name="chevronLeft" size={20} />
+          <strong>Deko</strong>
+        </button>
         <button className="icon-button" onClick={onClose} aria-label="Schließen" title="Schließen">
           <Icon name="close" />
         </button>

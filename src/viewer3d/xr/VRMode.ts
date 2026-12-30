@@ -346,7 +346,9 @@ export class VRMode {
         : action.kind === 'door'
           ? isSash(action.id)
             ? this.doorStates.isOpen(action.id) ? 'closeWindow' : 'openWindow'
-            : this.doorStates.isOpen(action.id) ? 'close' : 'open'
+            : this.doors.some(({ layout }) => layout.openingId === action.id && layout.name)
+              ? this.doorStates.isOpen(action.id) ? 'closeGate' : 'openGate'
+              : this.doorStates.isOpen(action.id) ? 'close' : 'open'
           : action.kind === 'table'
             ? this.foldables.some((table) => table.id === action.id && table.kind === 'ladder')
               ? this.foldStates.isFolded(action.id) ? 'unfoldLadder' : 'foldLadder'

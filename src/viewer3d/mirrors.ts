@@ -4,6 +4,7 @@ import { C } from '../catalog/parts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { partFinish } from '../catalog/catalog';
 import type { CatalogItem } from '../catalog/types';
+import { PARTS_LAYER } from './heldPicture';
 import { CM } from './meshBuilder';
 import { Sightlines } from './sightlines';
 
@@ -656,6 +657,8 @@ export class MirrorReflections {
       this.lastUpdate.set(reflector, this.frame);
       this.remember(reflector);
       this.busy = true;
+      // Flames and water that the main picture leaves out for a moment (see PostProcessing.hold)
+      (reflector as unknown as { getReflectionCamera(camera: THREE.Camera): THREE.Camera }).getReflectionCamera(camera).layers.enable(PARTS_LAYER);
       // Seen in another reflection, window glass would show its own one from the wrong place
       const hidden = this.reflectors.filter((other) => other !== reflector && other.visible && other.userData.glazing);
       for (const other of hidden) other.visible = false;

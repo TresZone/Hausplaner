@@ -430,8 +430,8 @@ export class WalkMode {
     const { position, feet } = this.body;
     const found = aimedDoor(this.doors, this.doorStates, position, feet, yaw);
     if (!found) return [];
-    const id = found.door.layout.openingId;
-    return [{ id: `door:${id}`, ...openingLabel(this.doorStates.isOpen(id), null), angle: found.aim.angle, run: () => this.doorStates.toggle(id) }];
+    const { openingId: id, name } = found.door.layout;
+    return [{ id: `door:${id}`, ...openingLabel(this.doorStates.isOpen(id), null, name), angle: found.aim.angle, run: () => this.doorStates.toggle(id) }];
   }
 
   /** The casement the view rests on. */

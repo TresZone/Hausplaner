@@ -77,10 +77,10 @@ export function targetKeys(keys: readonly WalkKey[], view: Ray3 & { readonly yaw
   return { candidates, keys: found.map(({ key }) => key).filter((key) => key.kind !== 'shade') };
 }
 
-/** "Fenster links öffnen", "Tür schließen". */
-export function openingLabel(open: boolean, side: PaneSide | null): Pick<WalkAction, 'icon' | 'label' | 'short'> {
+/** "Fenster links öffnen", "Tür schließen"; `door`: what a door is called. */
+export function openingLabel(open: boolean, side: PaneSide | null, door = 'Tür'): Pick<WalkAction, 'icon' | 'label' | 'short'> {
   const verb = open ? 'schließen' : 'öffnen';
-  const leaf = side === 'left' ? 'Fenster links' : side === 'right' ? 'Fenster rechts' : side ? 'Fenster' : 'Tür';
+  const leaf = side === 'left' ? 'Fenster links' : side === 'right' ? 'Fenster rechts' : side ? 'Fenster' : door;
   const label = `${leaf} ${verb}`;
   return { icon: side ? 'window' : 'door', label, short: label };
 }

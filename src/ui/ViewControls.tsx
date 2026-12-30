@@ -6,7 +6,9 @@ import { formatTime } from '../viewer3d/daylight';
 import { compassName } from '../model/solar';
 import { DAYS_PER_YEAR, dayOfYear, resolveSunDate, sunAt, sunPlace, sunTimes } from '../model/sun';
 import { useStore } from '../utils/store';
+import { activeFloor } from '../editor2d/actions';
 import { useServices } from './AppContext';
+import { decorSummary } from './DecorSection';
 import { dataUrlFile, deliverFile } from './deliverFile';
 import { Icon } from './icons';
 import { Info } from './Info';
@@ -142,14 +144,31 @@ function SunSettings({ disabled }: { disabled: boolean }) {
   );
 }
 
-/** Card with date, time of day, lamps and quality of the 3D view. */
+/** Line that leads to the decoration and says how much of the storey has some. */
+function DecorLink({ onOpen }: { onOpen: () => void }) {
+  const services = useServices();
+  useStore(services.project, (s) => s.project);
+  useStore(services.editor, (s) => s.activeFloorId);
+  return (
+    <button type="button" className="decor-link" onClick={onOpen} title="Räume dekorieren">
+      <Icon name="decor" size={18} /> Deko
+      <span className="light-value">{decorSummary(activeFloor(services))}</span>
+      <Icon name="chevronRight" size={18} />
+    </button>
+  );
+}
+
+/** Card with decoration, date, time of day, lamps and quality of the 3D view. */
 export function LightSettingsCard({
   activeQuality,
   onClose,
+  onDecor,
   withMode = false,
 }: {
   activeQuality: QualityLevel;
   onClose: () => void;
+  /** Turns to the decoration of the rooms; without it the card has no line for it. */
+  onDecor?: () => void;
   /** Also offer Planung / Realistisch (when walking from the split view). */
   withMode?: boolean;
 }) {
@@ -167,11 +186,12 @@ export function LightSettingsCard({
   return (
     <div className="light-card" role="dialog" aria-label="Einstellungen der 3D-Ansicht">
       <div className="light-card-header">
-        <strong>Licht &amp; Ansicht</strong>
+        <strong>{onDecor ? 'Einstellungen' : 'Licht & Ansicht'}</strong>
         <button className="icon-button" onClick={onClose} aria-label="Schließen" title="Schließen">
           <Icon name="close" />
         </button>
       </div>
+      {onDecor && <DecorLink onOpen={onDecor} />}
       {/* Keep the mode switch accessible in narrow split views */}
       <div className={withMode ? 'card-mode' : 'card-mode optional'}>
         <RenderModeSwitch />

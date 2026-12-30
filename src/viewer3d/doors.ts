@@ -46,6 +46,8 @@ export interface DoorPivotData {
   /** Rotation of the pivot for an opening angle a is `sign * a` (depends on the leaf's mirror side). */
   readonly sign: 1 | -1;
   readonly press: (angle: number) => void;
+  /** See DoorLayout.startsClosed. */
+  readonly startsClosed?: boolean;
 }
 
 export interface DoorMaterials {

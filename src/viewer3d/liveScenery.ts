@@ -63,13 +63,16 @@ export class LiveScenery {
     for (const clock of this.clocks) clock.value = time;
   }
 
-  /** The moving parts that are in sight and near enough; `hidden`: a wall stands in front of the box. */
-  inSight(camera: THREE.PerspectiveCamera, hidden: (box: THREE.Box3) => boolean = () => false): THREE.Mesh[] {
+  /**
+   * The moving parts that are in sight and near enough; `hidden`: a wall stands in front of the box. `reach` stretches
+   * the distance up to which movement counts.
+   */
+  inSight(camera: THREE.PerspectiveCamera, hidden: (box: THREE.Box3) => boolean = () => false, reach = 1): THREE.Mesh[] {
     if (!this.parts.length) return [];
     this.frustum.setFromProjectionMatrix(this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     return this.parts
       .filter(({ boxes, within }) => boxes.some((box) =>
-        box.distanceToPoint(camera.position) < within && this.frustum.intersectsBox(box) && !hidden(box)))
+        box.distanceToPoint(camera.position) < within * reach && this.frustum.intersectsBox(box) && !hidden(box)))
       .map(({ mesh }) => mesh);
   }
 

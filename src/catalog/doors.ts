@@ -201,6 +201,10 @@ export interface DoorLayout {
   readonly wallHeight: number;
   readonly openingWidth: number;
   readonly openingHeight: number;
+  /** Shut until somebody opens it, as it is drawn in the plan (gates); other hinged doors start open. */
+  readonly startsClosed?: boolean;
+  /** What it is called on the buttons, if not "Tür". */
+  readonly name?: string;
 }
 
 /** Leaf and frame of a door; null for windows and open passages. */

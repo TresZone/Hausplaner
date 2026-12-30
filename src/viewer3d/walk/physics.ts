@@ -18,6 +18,7 @@ import { type Vec2, add, normalize, scale, sub } from '../../utils/vec2';
 import { wallPieces } from '../wallPieces';
 import { ladderObstacles, walkLadder, type WalkLadder } from './ladder';
 import { type SceneGround, groundRange, sceneGround } from '../terrainScene';
+import { gateLayouts } from '../../catalog/gates';
 import { DOOR_OPEN_ANGLE, type DoorLayout, doorLayout, doorLeafFootprint, garageDoorClearance } from '../../catalog/doors';
 
 /**
@@ -124,7 +125,7 @@ export function buildWorld(project: Project): WalkWorld {
   for (const floor of project.floors) {
     // The lamp under the ridge of a loft hangs in the way of everybody who climbs up there: one bends past it
     obstacles.push(...buildObstacles(isLoft(floor) ? { ...floor, objects: [] } : floor), ...slopeObstacles(floor));
-    doors.push(...buildDoors(floor));
+    doors.push(...buildDoors(floor), ...buildGates(floor));
     foldables.push(...buildFoldables(floor));
     shades.push(...buildShades(floor));
     const above = floorAbove(project, floor);
@@ -434,6 +435,12 @@ export function buildDoors(floor: Floor): WalkDoor[] {
     if (layout) doors.push({ layout, base: floor.elevation / 100 });
   }
   return doors;
+}
+
+/** The leaves of the gates in the garden: they open like doors, their posts are ordinary obstacles. */
+export function buildGates(floor: Floor): WalkDoor[] {
+  return floor.objects.flatMap((object) =>
+    gateLayouts(object).map((layout) => ({ layout, base: (floor.elevation + object.elevation) / 100 })));
 }
 
 /** The leaf of a door opened by `angle` (radians, 0 = closed) as an obstacle (meters). */

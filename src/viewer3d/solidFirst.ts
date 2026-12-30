@@ -84,9 +84,9 @@ export class SolidSurfaces {
     return twin;
   }
 
-  /** Follows what the view hides for this frame (see mobileVisibility.ts). */
+  /** Follows what the view hides for this frame (see mobileVisibility.ts, and heldPicture.ts for layer 0). */
   sync(): void {
-    for (const { source, twin } of this.pairs) twin.visible = source.visible;
+    for (const { source, twin } of this.pairs) twin.visible = source.visible && source.layers.isEnabled(0);
   }
 
   clear(): void {

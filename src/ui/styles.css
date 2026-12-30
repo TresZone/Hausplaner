@@ -1815,6 +1815,11 @@ details.online-info ul.online-facts { display: flex; flex-direction: column; gap
 .decor-place .decor-list { margin: 0 0 8px 26px; animation: fadeIn 0.15s var(--ease); }
 .decor-list .switch-button:disabled { opacity: 0.4; }
 .decor-card { gap: 6px; }
+.decor-link, .decor-back { display: flex; align-items: center; gap: 8px; min-height: var(--touch); border: none; background: none; color: inherit; font: inherit; cursor: pointer; }
+.decor-link { width: 100%; padding: 0 10px; border: 1px solid var(--border); border-radius: 12px; font-weight: 500; }
+.decor-link .icon { color: var(--muted); }
+.decor-back { margin-left: -8px; padding: 0 12px 0 4px; border-radius: 10px; }
+.decor-link:hover, .decor-back:hover { background: var(--surface-hover); }
 /* Phones held upright: the card leaves the lower half to the room it is about (DECOR_CARD_SHARE in Viewer3DView) */
 @media (max-width: 760px) and (orientation: portrait) { .light-card.decor-card, .viewing .light-card.decor-card { max-height: 40dvh; } }
 /* ------------------------------------------------------------------ what a switch operates */
@@ -1828,7 +1833,7 @@ details.online-info ul.online-facts { display: flex; flex-direction: column; gap
 .switch-list .led-switch input[type='checkbox'] { flex: none; width: 20px; height: 20px; }
 .switch-list .more { margin-top: 4px; }
 .switch-room { display: block; margin-top: 10px; font-size: 13px; color: var(--muted); }
-/* The mode switch and four buttons share one row, also on small phones */
+/* The mode switch and three buttons share one row, also on small phones */
 @media (max-width: 420px) {
   .viewer3d-topbar { gap: 6px; }
   .viewer3d-topbar-actions { gap: 4px; }

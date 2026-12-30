@@ -20,6 +20,7 @@ import { partFinish } from '../catalog/catalog';
 import { type JoinedSurface, kitchenJoins } from '../catalog/kitchenRuns';
 import { findCatalogItem } from '../catalog/catalog';
 import { hingeShare } from '../catalog/folding';
+import { gateLayouts, objectFitSize } from '../catalog/gates';
 import { cordPart, mirroredItem, objectItem } from '../catalog/objectItem';
 import { localToPlan, objectSize } from '../catalog/placement';
 import type { DetailPattern } from '../catalog/texturePixels';
@@ -31,6 +32,7 @@ import { degToRad } from '../utils/math';
 import { CM } from './meshBuilder';
 import { applianceReflection, mirrorPlanes, mirrorFaces } from './mirrors';
 import type { RenderMode } from './renderSettings';
+import { DOOR_PIVOT, type DoorPivotData } from './doors';
 import { emberGeometry, emberMaterial, flameGeometry, flameGlow, flameMaterial, isFlame, solidFlames } from './fire';
 import { LIVE } from './liveScenery';
 import { roundWater, WATER_WITHIN, waterMaterial } from './water';
@@ -268,9 +270,12 @@ export class FurnitureLibrary {
         group.add(this.foldRig(object, designItem(catalog, object.design)));
         continue;
       }
+      if (catalog.leaves) group.add(...this.gateLeaves(object, catalog));
       let item = withSplash(joins.items.get(object.id) ?? objectItem(object), object, floor, backs);
       if (object.indirect?.strip && this.options.mode === 'realistic')
         item = { ...item, id: item.id + '|tunable', parts: item.parts.filter((p) => !p.glow) };
+      // What swings open was built above; the posts stay
+      if (catalog.leaves) item = { ...item, id: item.id + '|posts', parts: item.parts.filter((part) => part.leaf === undefined) };
       // A stretched cabinet still has real-size grain. Only distinct dimensions
       // need separate UVs. Repeated pieces of the same size stay instanced.
       const {x,y,z} = object.scale;
@@ -507,6 +512,56 @@ export class FurnitureLibrary {
     holder.userData[FOLD_RIG] = rig;
     applyFold(rig, rig.folded ? 1 : 0);
     return holder;
+  }
+
+  /**
+   * The leaves of a gate, each on a pivot at its hinge like the leaf of a door (see DOOR_PIVOT): the 3D view opens
+   * both the same way. Built closed, as drawn in the plan.
+   */
+  private gateLeaves(object: PlacedObject, catalog: CatalogItem): THREE.Group[] {
+    const size = objectFitSize(object, catalog);
+    const item = designItem(catalog, object.design);
+    const model = { ...item, id: `${item.id}@${size.width}x${size.depth}x${size.height}`, parts: catalog.fit!(size) };
+    const built = object.mirrored ? mirroredItem(model) : model;
+    const mirror = object.mirrored ? -1 : 1;
+    const layouts = gateLayouts(object);
+    return catalog.leaves!(size).map((leaf, index) => {
+      const layout = layouts[index]!;
+      const hinge = { x: leaf.hinge * mirror, y: -leaf.thickness / 2 };
+      const spindle = { x: leaf.spindle.x * mirror, z: leaf.spindle.z };
+      const holder = new THREE.Group();
+      holder.name = `gate-leaf:${object.id}`;
+      holder.position.set(layout.hinge.x * CM, object.elevation * CM, layout.hinge.y * CM);
+      holder.rotation.y = -degToRad(object.rotation);
+      const pivot = new THREE.Group();
+      const lever = new THREE.Group();
+      lever.position.set((spindle.x - hinge.x) * CM, spindle.z * CM, -hinge.y * CM);
+      holder.add(pivot);
+      pivot.add(lever);
+      const add = (parent: THREE.Object3D, kind: 'leaf' | 'lever', origin: { x: number; y: number; z: number }) => {
+        const parts = built.parts.filter((part) => part.leaf === index && !!part.lever === (kind === 'lever'));
+        for (const piece of this.template({ ...built, id: `${built.id}|${kind}${index}`, parts })) {
+          const mesh = new THREE.Mesh(piece.geometry, piece.material);
+          mesh.name = `furniture:${catalog.id}`;
+          mesh.position.set(-origin.x * CM, -origin.z * CM, -origin.y * CM);
+          mesh.castShadow = piece.castShadow;
+          mesh.receiveShadow = true;
+          mesh.userData[SHARED_GEOMETRY] = true;
+          mesh.userData[OBJECT_IDS] = [object.id];
+          parent.add(mesh);
+        }
+      };
+      add(pivot, 'leaf', { ...hinge, z: 0 });
+      add(lever, 'lever', { x: spindle.x, y: 0, z: spindle.z });
+      // Seen from the front, a leaf hinged on the left turns counterclockwise from above, and its handle points left
+      const sign = leaf.to * mirror === 1 ? 1 : -1;
+      const data: DoorPivotData = {
+        id: object.id, sign, startsClosed: true,
+        press: (angle) => { lever.rotation.z = sign * angle; },
+      };
+      pivot.userData[DOOR_PIVOT] = data;
+      return holder;
+    });
   }
 
   /** Thin outline box around a selected object. */

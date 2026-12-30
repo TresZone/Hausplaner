@@ -45,8 +45,8 @@ export class DoorStates {
     return (Math.PI / 6) * ease(t / LATCH) * (1 - ease((t - .31) / .34));
   }
 
-  ensureHinged(id: string): void {
-    this.ensure(id, true);
+  ensureHinged(id: string, open = true): void {
+    this.ensure(id, open);
     this.hinged.add(id);
   }
 
@@ -165,11 +165,11 @@ export function doorAhead(doors: readonly WalkDoor[], states: DoorStates, { orig
 }
 
 /**
- * Starting state of a door the player has not moved yet: open as drawn, but garage doors and
+ * Starting state of a door the player has not moved yet: open as drawn, but gates, garage doors and
  * lift-and-slide doors closed; garage doors move slowly.
  */
 export function ensureDoorStart(states: DoorStates, layout: DoorLayout): void {
-  if (!isMovingHolderStyle(layout.style)) return states.ensureHinged(layout.openingId);
+  if (!isMovingHolderStyle(layout.style)) return states.ensureHinged(layout.openingId, !layout.startsClosed);
   states.ensure(layout.openingId, doorStartsOpen(layout.style), doorMovesSlowly(layout.style));
 }
 

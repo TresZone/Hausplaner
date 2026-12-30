@@ -107,6 +107,10 @@ export interface Part {
   readonly tread?: boolean;
   /** Folding items: how the part moves while the item folds in 3D (see PartFold). */
   readonly fold?: PartFold;
+  /** Gates: the part belongs to the leaf with this number and swings open with it (see CatalogItem.leaves). */
+  readonly leaf?: number;
+  /** Gates: part of the handle that is pressed down before the leaf swings. */
+  readonly lever?: boolean;
   /** Surface type; if missing it is derived from the color (see catalog.ts partFinish). */
   readonly finish?: Finish;
   /** Turn around the part's own vertical axis in degrees, clockwise in the plan (steps of a spiral stair). */
@@ -225,6 +229,24 @@ export interface WallDevice {
   readonly keys: readonly DeviceKey[];
 }
 
+/**
+ * A leaf of a gate (cm, real size, like the parts of CatalogItem.fit). It turns around an upright line at `hinge` on
+ * its back face and opens to the back (−y), into the garden.
+ */
+export interface GateLeaf {
+  /** x of the hinge side. */
+  readonly hinge: number;
+  /** Where the leaf reaches from the hinge: 1 = to the right (+x), −1 = to the left. */
+  readonly to: 1 | -1;
+  readonly width: number;
+  readonly thickness: number;
+  /** Lower edge and height of the leaf. */
+  readonly bottom: number;
+  readonly height: number;
+  /** Middle of the axle that the handle turns. */
+  readonly spindle: { readonly x: number; readonly z: number };
+}
+
 export interface CatalogItem {
   /** Resolved by objectItem. Keep raw part colors intact for detail generators. */
   readonly design?: import('../model/types').FurnitureDesign;
@@ -280,6 +302,11 @@ export interface CatalogItem {
    * object keeps its state in PlacedObject.folded.
    */
   readonly foldable?: boolean;
+  /**
+   * Gate: its leaves at the given size. They open like doors while walking (catalog/gates.ts); `fit` marks what moves
+   * with Part.leaf.
+   */
+  readonly leaves?: (size: FitSize) => GateLeaf[];
   /** Roof windows and dormers: they become part of the house (model/attic.ts) instead of a piece of furniture. */
   readonly roofElement?: RoofElementKind;
   /** Switches, sockets and other controls on the wall or ceiling (format 25). */

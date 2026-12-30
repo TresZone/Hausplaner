@@ -12,6 +12,7 @@ import { createSampleProject } from '../model/sampleProject';
 import { floorsBottomUp, stairwellRailings } from '../model/stairs';
 import { addCeilingSlab, dormerSills } from '../viewer3d/atticScene';
 import { DoorShadowWatch } from '../viewer3d/doorShadows';
+import { PostProcessing } from '../viewer3d/postProcessing';
 import { LiveScenery } from '../viewer3d/liveScenery';
 import { LiveLampShadows } from '../viewer3d/liveShadows';
 import { FurnitureLibrary } from '../viewer3d/furniture';
@@ -23,6 +24,7 @@ import { MobilePost } from '../viewer3d/mobilePost';
 import { MobileFrames } from '../viewer3d/mobileView';
 import { TextureCache } from '../viewer3d/textureCache';
 import { Viewer3D } from '../viewer3d/Viewer3D';
+import { DesktopWalkFrames } from '../viewer3d/visitPreparation';
 import { FoldStates, LADDER_SECONDS } from '../viewer3d/walk/folding';
 import { buildWorld, isFree } from '../viewer3d/walk/physics';
 import { ATTIC_ROOF, atticHouse, placed, topFloor } from './atticHouse';
@@ -273,10 +275,11 @@ describe('attic ladder', () => {
   /** A phone in the visit with an attic ladder; `frame` is one picture of the real loop, a sixtieth of a second later. */
   const visitWithLadder = (fires: THREE.Mesh[] = []) => {
     const scenery = new LiveScenery();
-    const { stepDoors, renderFrame, drawParts, ladders } = Viewer3D.prototype as unknown as Record<string, (this: unknown, dt?: number) => void>;
+    const { stepDoors, renderFrame, drawParts, holdWithout, holdsPictureOf, ladders } = Viewer3D.prototype as unknown as Record<string, (this: unknown, dt?: number) => void>;
     const post = Object.assign(Object.create(MobilePost.prototype) as MobilePost, { phase: 'still' as const });
     const hold = vi.spyOn(post, 'hold').mockImplementation(() => {});
     const parts = vi.spyOn(post, 'renderParts').mockImplementation(() => {});
+    vi.spyOn(post, 'release').mockImplementation(() => {});
     const foldStates = new FoldStates();
     foldStates.sync('ladder', true, LADDER_SECONDS);
     const camera = new THREE.PerspectiveCamera();
@@ -289,8 +292,8 @@ describe('attic ladder', () => {
       viewDirty: false, lightDirty: false, shadowsDirty: false, lampShadowsDirty: false, pictureHeld: false, pendingQuality: null,
       camera, post, foldStates, foldRigs: [{ object: ladder, data: { seconds: LADDER_SECONDS } }],
       doorStates: { step: () => false }, shadeStates: { step: () => false }, lampStates: { version: 0 }, shownLamps: 0, stepRoomLight: () => {}, doorShadows: new DoorShadowWatch(), mobileFrames: new MobileFrames(),
-      timer: { update: () => ({ getDelta: () => 1 / 60 }) }, walk: { isActive: true, update: () => {} }, mirrors: { fading: false },
-      applyFoldShares: () => {}, followLamps: () => {}, updateBusy: () => {}, applyPendingQuality: () => {}, refreshLampShadows: () => {}, stepDoors, drawParts, ladders,
+      timer: { update: () => ({ getDelta: () => 1 / 60 }) }, walk: { isActive: true, update: () => {} }, mirrors: { fading: false }, glide: { update: () => {} },
+      applyFoldShares: () => {}, followLamps: () => {}, updateBusy: () => {}, applyPendingQuality: () => {}, refreshLampShadows: () => {}, stepDoors, drawParts, holdWithout, holdsPictureOf, ladders,
       heldParts: [], movingScenery: () => fires, scenery,
       requestRender(dirty = true) {
         if (dirty) this.viewDirty = true;
@@ -359,6 +362,62 @@ describe('attic ladder', () => {
     frame();
     expect(hold).toHaveBeenCalledTimes(2);
     expect(parts.mock.calls.at(-1)![0]).toContain(ladder);
+    now.mockRestore();
+  });
+
+  it('lets a fire burn in the 3D view from outside, too, and rests as soon as none is in sight', () => {
+    const fires = [new THREE.Mesh()];
+    const { viewer, frame, hold, parts, count, now } = visitWithLadder(fires);
+    viewer.walk.isActive = false;
+    const requests = vi.spyOn(viewer, 'requestRender');
+    for (let i = 0; i < 120; i++) {
+      requests.mockClear();
+      frame();
+      // Nothing but the fire itself asks for the next picture
+      expect(requests).toHaveBeenCalled();
+    }
+    expect(count.house).toBe(1);
+    expect(hold).toHaveBeenCalledTimes(1);
+    expect(parts.mock.calls.length).toBeGreaterThan(50);
+    expect(parts.mock.calls.length).toBeLessThan(65);
+    fires.length = 0;
+    for (let i = 0; i < 5; i++) frame();
+    requests.mockClear();
+    frame();
+    expect(requests).not.toHaveBeenCalled();
+    now.mockRestore();
+  });
+
+  it('lets a fire burn at the PC with a resting camera without drawing the house again', () => {
+    const fires = [new THREE.Mesh()];
+    const { viewer, frame, count, now } = visitWithLadder(fires);
+    const post = Object.create(PostProcessing.prototype) as PostProcessing;
+    const hold = vi.spyOn(post, 'hold').mockImplementation(() => {});
+    const parts = vi.spyOn(post, 'renderParts').mockImplementation(() => {});
+    const release = vi.spyOn(post, 'release').mockImplementation(() => {});
+    const resolution = { moving: false, exhausted: false, update: () => false };
+    Object.assign(viewer, {
+      post, resolution, mobileVisit: false, desktopVisit: true, qualityLevel: 'high', desktopFrames: new DesktopWalkFrames(),
+      renderer: { shadowMap: {} }, mirrors: { fading: false, pending: false, invalidate: () => {} }, walk: { isActive: false, update: () => {} }, followWithShadows: () => {},
+    });
+    for (let i = 0; i < 120; i++) frame();
+    // The second picture settles the mirrors that reflect each other
+    expect(count.house).toBe(2);
+    expect(hold).toHaveBeenCalledTimes(2);
+    expect(hold).toHaveBeenCalledWith(fires);
+    expect(parts.mock.calls.length).toBeGreaterThan(50);
+    expect(parts.mock.calls.length).toBeLessThan(65);
+    expect(release).not.toHaveBeenCalled();
+    // On a walk its light flickers over the room: there the whole picture is drawn
+    viewer.walk.isActive = true;
+    frame();
+    frame();
+    expect(viewer.pictureHeld).toBe(false);
+    expect(count.house).toBeGreaterThan(2);
+    // Out of sight: the memory of the held picture comes back
+    fires.length = 0;
+    frame();
+    expect(release).toHaveBeenCalled();
     now.mockRestore();
   });
 

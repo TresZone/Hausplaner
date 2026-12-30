@@ -172,6 +172,8 @@ const REFLECTIONS_PER_PICTURE = 1;
 /** Preparing a hidden visit: how long the user must pause (ms) before it starts, after later changes, and between its steps. */
 const PREPARE_QUIET_MS = { first: 2500, again: 6000, step: 700 } as const;
 const PREPARE_POLL_MS = 400;
+/** From outside the eye is further away than on a walk: flames and water count up to this many times their distance. */
+const ORBIT_REACH = 2.5;
 
 export interface ViewerOptions {
   /** Starts out of sight (see setShown). */
@@ -2189,7 +2191,7 @@ export class Viewer3D {
       }
       const data = object.userData[DOOR_PIVOT] as DoorPivotData | undefined;
       if (data) {
-        this.doorStates.ensureHinged(data.id);
+        this.doorStates.ensureHinged(data.id, !data.startsClosed);
         this.doorPivots.push({ object, data });
       }
       const garage = object.userData[GARAGE_DOOR] as GarageDoorData | undefined;
@@ -2699,7 +2701,8 @@ export class Viewer3D {
         }
         this.finishVisit();
         if (this.walk.isActive) this.timer.update();
-        if (this.walk.isActive || this.viewDirty || this.lightDirty || this.shadowsDirty) this.requestRender();
+        // One more look even if nothing changed: a fire in the first picture has to go on burning
+        this.requestRender(this.walk.isActive || this.viewDirty || this.lightDirty || this.shadowsDirty);
         return;
       }
     } else if (this.needsRebuild) this.rebuild();
@@ -2724,11 +2727,25 @@ export class Viewer3D {
     // Flames move all the time: their reflections take turns without holding up the others
     if (this.desktopVisit && (this.viewDirty || this.lightDirty || this.shadowsDirty)) this.mirrors.invalidate();
     const resting = !this.loading && (this.desktopVisit || this.mobileVisit) ? this.movingScenery() : [];
-    if (this.desktopVisit && resting.length && this.scenery.due(performance.now())) this.viewDirty = true;
-    if (this.desktopVisit && !this.desktopFrames.update(this.camera,
-      this.viewDirty || this.lightDirty || this.shadowsDirty || this.renderer.shadowMap.needsUpdate || this.mirrors.pending || !!this.loading)) {
-      this.updateBusy();
-      return;
+    // From outside nothing else asks for further pictures: without this a fire would stand still with the camera
+    if (resting.length && !this.walk.isActive) this.requestRender(false);
+    if (this.desktopVisit) {
+      // On a walk the light of a fire flickers over everything around it, so the whole picture is drawn
+      const holds = resting.length > 0 && !this.resolution.moving && this.post instanceof PostProcessing && (!this.walk.isActive || this.qualityLevel === 'low');
+      if (!holds && resting.length && this.scenery.due(performance.now())) this.viewDirty = true;
+      const redraw = this.desktopFrames.update(this.camera,
+        this.viewDirty || this.lightDirty || this.shadowsDirty || this.renderer.shadowMap.needsUpdate || this.mirrors.pending || !!this.loading);
+      const held = this.holdsPictureOf(resting, holds);
+      if (holds) {
+        if (redraw || !held || this.scenery.due(performance.now())) this.drawParts(this.post as PostProcessing, resting, redraw || !held);
+        this.updateBusy();
+        return;
+      }
+      if (!resting.length && this.post instanceof PostProcessing) this.post.release();
+      if (!redraw) {
+        this.updateBusy();
+        return;
+      }
     }
     if (this.post instanceof MobilePost && this.mobileVisit) {
       const redraw = this.mobileFrames.update(this.camera, performance.now(),
@@ -2738,11 +2755,10 @@ export class Viewer3D {
       if (this.post.phase !== 'still' && !this.walk.isActive) this.requestRender(false);
       const parts = [...(this.foldStates.slowlyMoving ? this.ladders() : []), ...resting];
       // The held picture must not already show a part that begins to move now
-      const held = this.pictureHeld && parts.length === this.heldParts.length && parts.every((part, i) => part === this.heldParts[i]);
-      this.heldParts = parts;
-      this.pictureHeld = this.post.phase === 'still' && parts.length > 0 && !this.loading;
+      const held = this.holdsPictureOf(parts, this.post.phase === 'still' && parts.length > 0 && !this.loading);
       if (this.pictureHeld) {
         if (redraw || !held || this.foldStates.slowlyMoving || this.scenery.due(performance.now())) this.drawParts(this.post, parts, redraw || !held);
+        this.applyPendingQuality();
         this.updateBusy();
         return;
       }
@@ -2773,6 +2789,8 @@ export class Viewer3D {
       this.finishVisit();
       return;
     }
+    // Which walls hide a fire is only known from the picture just drawn: look again whether it has to go on burning
+    if (this.desktopVisit || this.mobileVisit) this.requestRender(false);
     this.applyPendingQuality();
     // In Auto mode, give dynamic resolution first chance to recover the
     // frame rate. A single high resolution still is not a slow walking frame.
@@ -2781,7 +2799,16 @@ export class Viewer3D {
 
   /** Flames and water in sight that go on moving in the resting view (see LiveScenery). */
   private movingScenery(): THREE.Mesh[] {
-    return this.walk.isActive && this.qualityLevel !== 'low' ? this.scenery.inSight(this.camera, (box) => this.visibility.hides(box)) : [];
+    if (!this.shown) return [];
+    return this.scenery.inSight(this.camera, (box) => this.visibility.hides(box), this.walk.isActive ? 1 : ORBIT_REACH);
+  }
+
+  /** Whether the picture held so far shows the house without exactly these parts; `holds`: it is held from now on. */
+  private holdsPictureOf(parts: readonly THREE.Object3D[], holds: boolean): boolean {
+    const held = this.pictureHeld && parts.length === this.heldParts.length && parts.every((part, i) => part === this.heldParts[i]);
+    this.heldParts = parts;
+    this.pictureHeld = holds;
+    return held;
   }
 
   private ladders(): THREE.Object3D[] {
@@ -2789,21 +2816,26 @@ export class Viewer3D {
   }
 
   /**
-   * Phones: an attic ladder moves for seconds in front of a resting eye, a fire burns all the time. Drawing the
+   * An attic ladder moves for seconds in front of a resting eye (phones), a fire burns all the time. Drawing the
    * whole house for each of these pictures would stutter, so everything else is drawn once and held.
    */
-  private drawParts(post: MobilePost, parts: readonly THREE.Object3D[], changed: boolean): void {
+  private drawParts(post: MobilePost | PostProcessing, parts: readonly THREE.Object3D[], changed: boolean): void {
     this.scenery.advance(performance.now());
     if (changed) {
       this.viewDirty = false;
-      for (const part of parts) part.visible = false;
-      try {
-        this.draw(() => post.hold());
-      } finally {
-        for (const part of parts) part.visible = true;
-      }
+      if (post instanceof PostProcessing) this.draw(() => post.hold(parts));
+      else this.holdWithout(post, parts);
     }
     post.renderParts(parts);
+  }
+
+  private holdWithout(post: MobilePost, parts: readonly THREE.Object3D[]): void {
+    for (const part of parts) part.visible = false;
+    try {
+      this.draw(() => post.hold());
+    } finally {
+      for (const part of parts) part.visible = true;
+    }
   }
 
   private draw(render = () => this.post!.render()): void {

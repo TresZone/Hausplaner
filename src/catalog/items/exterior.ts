@@ -1,6 +1,6 @@
 import { C, beam, box, cyl, disc, type Extra, fittedItem, item, lamp, rbox } from '../parts';
 import { isPlaceholderId } from './placeholder';
-import type { CatalogItem, FitSize, Part } from '../types';
+import type { CatalogItem, FitSize, GateLeaf, Part } from '../types';
 
 /**
  * Around the front door and along the street (format 23): canopy, entrance steps, mailbox, house number, lights,
@@ -149,24 +149,44 @@ export function gardenWall({ width: w, depth: d, height: h }: FitSize): Part[] {
   ];
 }
 
-/** Gate between two posts: one leaf, from 180 cm on two of them. */
-export function gardenGate({ width: w, height: h }: FitSize): Part[] {
-  const thick = 10;
-  const inner = w - 2 * thick;
-  const leaves = w >= 180 ? 2 : 1;
-  const leafW = inner / leaves - 1.5;
-  const parts: Part[] = [-1, 1].map((side) => rbox(side * (w / 2 - thick / 2), 0, 0, thick, thick, h, ANTHRACITE, 0.6, metal));
-  for (let leaf = 0; leaf < leaves; leaf++) {
-    const x = leaves === 1 ? 0 : (leaf === 0 ? -1 : 1) * (inner / 4);
-    const bars = Math.max(3, Math.round(leafW / 11));
+const GATE_POST = 10;
+const GATE_LEAF = { thickness: 4, bottom: 6 } as const;
+
+/** The leaves of a gate between two posts: one, from 180 cm on two that meet in the middle. */
+export function gateLeaves({ width: w, height: h }: FitSize): GateLeaf[] {
+  const inner = w - 2 * GATE_POST;
+  const count = w >= 180 ? 2 : 1;
+  const width = inner / count - 1.5;
+  const sides = count === 1 ? ([1] as const) : ([1, -1] as const);
+  return sides.map((to) => {
+    const hinge = -to * (inner / 2 - 0.75);
+    return { hinge, to, width, ...GATE_LEAF, height: h - 14, spindle: { x: hinge + to * (width - 2), z: Math.min(100, h * 0.7) + 1 } };
+  });
+}
+
+/** Gate: posts that stand still and leaves with a handle on both sides that swing open. */
+export function gardenGate(size: FitSize): Part[] {
+  const { width: w, height: h } = size;
+  const parts: Part[] = [-1, 1].map((side) => rbox(side * (w / 2 - GATE_POST / 2), 0, 0, GATE_POST, GATE_POST, h, ANTHRACITE, 0.6, metal));
+  gateLeaves(size).forEach(({ hinge, to, width, thickness: d, bottom, height, spindle }, leaf) => {
+    const x = hinge + to * (width / 2);
+    const bars = Math.max(3, Math.round(width / 11));
+    const frame = { ...metal, passable: true, leaf };
+    const fitting = { ...steel, passable: true, leaf };
     parts.push(
-      ...[6, h - 12].map((z) => box(x, 0, z, leafW, 4, 4, ANTHRACITE, { ...metal, passable: true })),
-      ...[-1, 1].map((side) => box(x + side * (leafW / 2 - 2), 0, 6, 4, 4, h - 14, ANTHRACITE, { ...metal, passable: true })),
-      ...Array.from({ length: bars }, (_, i) => box(x - leafW / 2 + 4 + ((leafW - 8) * (i + 0.5)) / bars, 0, 8, 2, 2, h - 18, ANTHRACITE, { ...metal, passable: true })),
+      ...[bottom, bottom + height - 4].map((z) => box(x, 0, z, width, d, 4, ANTHRACITE, frame)),
+      ...[-1, 1].map((side) => box(x + side * (width / 2 - 2), 0, bottom, 4, d, height, ANTHRACITE, frame)),
+      ...Array.from({ length: bars }, (_, i) => box(x - width / 2 + 4 + ((width - 8) * (i + 0.5)) / bars, 0, bottom + 2, 2, 2, height - 4, ANTHRACITE, frame)),
+      ...[bottom + 8, bottom + height - 17].map((z) => cyl(hinge - to * 0.2, -d / 2 - 0.4, z, 1.6, 1.6, 9, C.metal, fitting)),
     );
-    const handle = leaves === 1 ? leafW / 2 - 6 : (leaf === 0 ? 1 : -1) * (leafW / 2 - 6);
-    parts.push(rbox(x + handle, 3.2, Math.min(100, h * 0.7), 11, 1.6, 2, C.metal, 0.6, { ...steel, passable: true }));
-  }
+    for (const side of [-1, 1]) {
+      parts.push(
+        rbox(spindle.x, side * (d / 2 + 0.3), spindle.z - 9, 3, 0.6, 13, C.metal, 0.3, fitting),
+        box(spindle.x, side * (d / 2 + 1.2), spindle.z - 0.8, 1.6, 2, 1.6, C.metal, { ...fitting, lever: true }),
+        rbox(spindle.x - to * 5, side * (d / 2 + 2.2), spindle.z - 0.9, 11.6, 1.4, 1.8, C.metal, 0.6, { ...fitting, lever: true }),
+      );
+    }
+  });
   return parts;
 }
 
@@ -288,7 +308,7 @@ export const EXTERIOR_ITEMS: CatalogItem[] = [
   fittedItem('garden-wall', 'Gartenmauer', 'exterior', [300, 24, 100], gardenWall, {
     againstBoundary: true, keywords: ['Mauer', 'Grundstücksmauer', 'Einfriedung', 'Sichtschutz'] }),
   fittedItem('garden-gate', 'Gartentor', 'exterior', [110, 10, 100], gardenGate, {
-    againstBoundary: true, collision: 'parts', keywords: ['Hoftor', 'Pforte', 'Einfahrtstor', 'Tor', 'Gartentür'] }),
+    againstBoundary: true, collision: 'parts', leaves: gateLeaves, keywords: ['Hoftor', 'Pforte', 'Einfahrtstor', 'Tor', 'Gartentür'] }),
 ];
 
 /** What can be drawn along a line in the garden, with the color of the line in the plan. */

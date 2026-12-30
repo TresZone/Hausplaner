@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { createGradedOutputPass, type PostProcessingOptions } from './postProcessing';
+import { HeldPicture } from './heldPicture';
 import { mobileRatio, type MobilePhase } from './mobileView';
 import type { QualityLevel } from './renderSettings';
 import { TemporalPicture } from './temporal';
@@ -127,25 +128,6 @@ function sceneTarget() {
   });
 }
 
-/** Layer of whatever moves in front of the held picture, and of the lights that shine on it. */
-const PARTS_LAYER = 3;
-
-/** Puts the held picture and its depth back, so parts drawn afterwards disappear behind walls as usual. */
-const restore = () => new THREE.ShaderMaterial({
-  uniforms: { hdr: { value: null as THREE.Texture | null }, depthMap: { value: null as THREE.Texture | null } },
-  depthFunc: THREE.AlwaysDepth,
-  blending: THREE.NoBlending,
-  vertexShader: `varying vec2 uv0; void main(){ uv0=uv; gl_Position=vec4(position.xy,0.,1.); }`,
-  fragmentShader: `
-    uniform sampler2D hdr;
-    uniform highp sampler2D depthMap;
-    varying vec2 uv0;
-    void main(){
-      gl_FragColor=texture2D(hdr,uv0);
-      gl_FragDepth=texture2D(depthMap,uv0).r;
-    }`,
-});
-
 /** Mobile only. Two persistent sizes avoid reallocating a full framebuffer at
  * the start and end of every swipe. Mirrors still see the original scene. */
 export class MobilePost {
@@ -180,9 +162,8 @@ export class MobilePost {
     fragmentShader: relief,
   });
   private readonly quad = new FullScreenQuad(this.screenEffect);
-  private held?: FullScreenQuad;
-  /** The held picture with the moving parts. Its own one, so a first step does not have to resize `moving`. */
-  private front?: THREE.WebGLRenderTarget;
+  /** The held picture with the moving parts. It has its own buffer, so a first step does not have to resize `moving`. */
+  private readonly held = new HeldPicture();
   private readonly detail = { value: 0.22 };
   private readonly withAccents = { value: false };
   private readonly together = { value: false };
@@ -294,42 +275,19 @@ export class MobilePost {
     }
   }
 
-  /** The held picture with `parts` in front, in full resolution: costs next to nothing, however large the house is. */
+  /** The held picture with `parts` in front, in full resolution (see HeldPicture). */
   renderParts(parts: readonly THREE.Object3D[]) {
-    const { renderer: r, scene, camera, still } = this;
-    const { autoClear } = r, { background } = scene, { mask } = camera.layers, prev = r.getRenderTarget();
-    const front = (this.front ??= sceneTarget());
-    front.setSize(still.width, still.height);
-    this.held ??= new FullScreenQuad(restore());
-    const { uniforms } = this.held.material as THREE.ShaderMaterial;
-    uniforms['hdr']!.value = still.texture;
-    uniforms['depthMap']!.value = still.depthTexture;
-    // The same lights, or every material would need another shader
-    scene.traverse((object) => {
-      if (object instanceof THREE.Light) object.layers.enable(PARTS_LAYER);
-    });
-    for (const part of parts) part.traverse((object) => object.layers.enable(PARTS_LAYER));
+    const { renderer: r, still } = this, prev = r.getRenderTarget();
     try {
-      r.setRenderTarget(front);
-      this.held.render(r);
-      r.autoClear = false;
-      scene.background = null;
-      camera.layers.set(PARTS_LAYER);
-      r.render(scene, camera);
-      r.autoClear = autoClear;
-      this.finish(front);
+      this.finish(this.held.draw(r, this.scene, this.camera, { color: still.texture, depth: still.depthTexture, width: still.width, height: still.height }, parts));
     } finally {
-      r.autoClear = autoClear;
-      scene.background = background;
-      camera.layers.mask = mask;
       r.setRenderTarget(prev);
     }
   }
 
   /** The held picture is no longer needed: its memory comes back. */
   release() {
-    this.front?.dispose();
-    this.front = undefined;
+    this.held.release();
   }
 
   private drawScene(sceneTarget: THREE.WebGLRenderTarget, prev: THREE.WebGLRenderTarget | null) {
@@ -373,12 +331,10 @@ export class MobilePost {
     this.still.dispose();
     this.moving.dispose();
     this.temporal.dispose();
-    this.release();
     this.effects.dispose();
     this.screenEffect.dispose();
     this.quad.dispose();
-    (this.held?.material as THREE.Material | undefined)?.dispose();
-    this.held?.dispose();
+    this.held.dispose();
     this.output.dispose();
   }
 }

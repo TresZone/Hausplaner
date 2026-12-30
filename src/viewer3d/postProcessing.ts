@@ -4,6 +4,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { HeldPicture, PARTS_LAYER } from './heldPicture';
 import { SolidFirstRenderPass, type SolidSurfaces } from './solidFirst';
 import { FULL_SHARPNESS, type Sharpness } from './visitPreparation';
 
@@ -268,8 +269,9 @@ export class PostProcessing {
   private size = { width: 1, height: 1, pixelRatio: 1 };
   private occlusionScale = 1;
   private sharpness: Sharpness = FULL_SHARPNESS;
+  private readonly held = new HeldPicture();
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  constructor(renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera) {
     // Multisampled target: smooth edges (the canvas' own antialiasing does not apply to effect passes)
     const depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
@@ -341,7 +343,58 @@ export class PostProcessing {
     this.composer.render();
   }
 
+  /**
+   * Draws the scene without `parts` up to the glow and keeps it for `renderParts`. Reflections still show the parts:
+   * a fire must not vanish from the window beside it as soon as the camera stops.
+   */
+  hold(parts: readonly THREE.Object3D[]): void {
+    const { bloom, output, composer } = this;
+    const glows = bloom.enabled;
+    const setLayers = (on: boolean) => {
+      for (const part of parts) part.traverse((object) => {
+        object.layers.enable(PARTS_LAYER);
+        if (on) object.layers.enable(0);
+        else object.layers.disable(0);
+      });
+    };
+    bloom.enabled = output.enabled = composer.renderToScreen = false;
+    setLayers(false);
+    try {
+      this.render();
+    } finally {
+      setLayers(true);
+      bloom.enabled = glows;
+      output.enabled = composer.renderToScreen = true;
+    }
+  }
+
+  /** The held picture with `parts` in front, on the screen (see HeldPicture). */
+  renderParts(parts: readonly THREE.Object3D[]): void {
+    const { composer, sceneTarget, bloom, output } = this;
+    const { renderer } = composer;
+    const { width, height } = sceneTarget;
+    const previous = renderer.getRenderTarget();
+    try {
+      // The last effect left its result in the read buffer; nothing else draws there until the next picture
+      const front = this.held.draw(renderer, this.scene, this.camera, { color: composer.readBuffer.texture, depth: sceneTarget.depthTexture, width, height }, parts);
+      if (bloom.enabled) {
+        bloom.renderToScreen = false;
+        bloom.render(renderer, front, front, 0, false);
+      }
+      output.renderToScreen = true;
+      output.render(renderer, front, front, 0, false);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
+
+  /** The held picture is no longer needed: its memory comes back. */
+  release(): void {
+    this.held.release();
+  }
+
   dispose(): void {
+    this.held.dispose();
     this.ambientOcclusion.dispose();
     this.bloom.dispose();
     this.composer.dispose();
