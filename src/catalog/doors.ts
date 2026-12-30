@@ -35,6 +35,7 @@ export const DOOR_STYLES: readonly DoorStyleInfo[] = [
     thickness: 6,
     defaultFinish: 'white',
   },
+  { id: 'passage', name: 'Durchgang', description: 'Offen, ohne Tür und Rahmen: die Wand hört hier einfach auf', thickness: 0, defaultFinish: 'white' },
 ];
 
 /** Usual size of a new lift-and-slide door and terrace door (cm): much larger than a room door. */
@@ -43,6 +44,8 @@ export const TERRACE_DOOR_SIZE = { width: 101, height: 215 } as const;
 
 /** Doors that slide instead of swinging: the leaf moves along the wall. */
 export const isSlidingStyle = (style: DoorStyle): boolean => style === 'sliding' || style === 'lift-slide';
+/** An open doorway without leaf and frame (format 23): nothing to open, nothing in the way. */
+export const isPassage = (opening: Pick<Opening, 'kind' | 'doorStyle'>): boolean => opening.kind === 'door' && opening.doorStyle === 'passage';
 /** Glass doors with a window-like frame: their frame colors are chosen inside and outside, like windows. */
 export const hasFrameColors = (style: DoorStyle): boolean => style === 'terrace' || style === 'lift-slide';
 /** Doors that move like a garage door or a slide, not around a hinge (see viewer3d/doors.ts). */
@@ -200,8 +203,9 @@ export interface DoorLayout {
   readonly openingHeight: number;
 }
 
+/** Leaf and frame of a door; null for windows and open passages. */
 export function doorLayout(wall: Wall, opening: Opening, rooms: readonly Room[]): DoorLayout | null {
-  if (opening.kind !== 'door') return null;
+  if (opening.kind !== 'door' || isPassage(opening)) return null;
   const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
   if (length < 1e-6) return null;
   const direction = normalize(sub(wall.end, wall.start));

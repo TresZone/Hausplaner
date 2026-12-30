@@ -8,7 +8,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 22;
+export const MODEL_VERSION = 23;
 
 export type LedChannel = 'task' | 'base' | 'back' | 'step' | 'strip';
 export interface LedSetting {
@@ -309,10 +309,11 @@ export type OpeningKind = 'door' | 'window';
  * Look of a door leaf (see catalog/doors.ts): plain, raised panels, country-style boards,
  * glass inset, a front door, (format 5) a sectional garage door that runs up under the ceiling, and
  * (format 8) a glazed terrace door, a sliding door running in front of the wall and a lift-and-slide door
- * (two large glass panes, one of them slides in front of the other).
+ * (two large glass panes, one of them slides in front of the other). 'passage' (format 23) is an open doorway:
+ * no leaf and no frame, the plastered wall simply ends there.
  * Missing = automatic: front door in outer walls, plain inside.
  */
-export type DoorStyle = 'flat' | 'panels' | 'country' | 'glass' | 'entrance' | 'garage' | 'terrace' | 'sliding' | 'lift-slide';
+export type DoorStyle = 'flat' | 'panels' | 'country' | 'glass' | 'entrance' | 'garage' | 'terrace' | 'sliding' | 'lift-slide' | 'passage';
 
 /**
  * Color of window frames and of the frames of glass doors (format 8), chosen separately for the inside

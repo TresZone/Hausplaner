@@ -140,6 +140,8 @@ const migrations: Record<number, Migration> = {
   // Version 22 adds decoration by room (room.decor) and by piece of furniture (object.decor). Optional: older
   // plans are not decorated; until then it was a single switch of the browser (see ui/preferences.ts).
   21: (data) => data,
+  // Version 23 adds open passages (door design "passage"). Optional: older plans keep their doors.
+  22: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */

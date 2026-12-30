@@ -146,7 +146,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
       const len = Math.hypot(dx, dy) || 1;
       for (const opening of floor.openings) {
         if (opening.wallId !== wall.id) continue;
-        if (opening.kind !== 'window' && !['glass', 'terrace', 'lift-slide'].includes(opening.doorStyle ?? '')) continue;
+        if (opening.kind !== 'window' && !['glass', 'terrace', 'lift-slide', 'passage'].includes(opening.doorStyle ?? '')) continue;
         // A long wall can border multiple rooms. Resolve the sides at each aperture.
         const outer = outerSide(wall);
         const side = (sign: number) => {

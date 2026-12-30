@@ -49,7 +49,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 22` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 23` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -58,7 +58,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 22,
+  "version": 23,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -107,11 +107,12 @@ Grundgerüst:
 - Nur Türen, optional:
   - `swingFlipped: true` – Türblatt öffnet zur anderen Wandseite. Ohne: zur „linken“ Seite der Wand (siehe Wände: bei einer Wand von links nach rechts ist das **unten**, bei einer Wand von oben nach unten **links**). So rechnest du es aus: Liegt der Raum, in den die Tür aufgehen soll, auf der linken Seite der Wandrichtung, `swingFlipped` weglassen, sonst `true`.
   - `hingeFlipped: true` – Türband auf der Seite des Wandendes (`end`) statt des Wandanfangs (`start`).
-  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`), ab Format 8 außerdem `terrace` (Terrassentür: Glastür mit Fensterrahmen, übliche Größe `101 × 215`), `sliding` (Schiebetür, läuft vor der Wand zur Seite: ohne Angabe auf der linken Wandseite in Richtung Wandanfang `start`; `swingFlipped` wählt die andere Wandseite, `hingeFlipped` die Richtung zum Wandende. Dort eine Türbreite Wand frei lassen) und `lift-slide` (Hebeschiebetür zur Terrasse, übliche Größe `240 × 215`; `hingeFlipped` wählt, welcher Flügel schiebt). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
+  - `doorStyle`: `flat` (glatt), `panels` (Kassette), `country` (Landhaus), `glass` (Glaseinsatz), `entrance` (Haustür), `garage` (Garagentor, Sektionaltor, übliche Größe `250 × 212.5`, Doppelgarage `500 × 212.5`), ab Format 8 außerdem `terrace` (Terrassentür: Glastür mit Fensterrahmen, übliche Größe `101 × 215`), `sliding` (Schiebetür, läuft vor der Wand zur Seite: ohne Angabe auf der linken Wandseite in Richtung Wandanfang `start`; `swingFlipped` wählt die andere Wandseite, `hingeFlipped` die Richtung zum Wandende. Dort eine Türbreite Wand frei lassen) und `lift-slide` (Hebeschiebetür zur Terrasse, übliche Größe `240 × 215`; `hingeFlipped` wählt, welcher Flügel schiebt). Ab Format 23 `passage` (offener Durchgang ohne Tür und Rahmen, siehe unten). Ohne Angabe: Haustür in Außenwänden, sonst glatt.
   - `doorFinish`: `white`, `grey`, `oak`, `walnut`, `anthracite` (nicht bei `terrace` und `lift-slide`: die haben Rahmenfarben).
 - Bei Fenstern bestimmt `windowMode`, welche Flügel sich öffnen lassen. Ohne Angabe oder bei `openable` sind alle Flügel beweglich. `fixed` ergibt eine durchgehende Festverglasung. Bei mehr als 110 cm Breite lassen sich mit `left` oder `right` auch ein beweglicher Flügel links oder rechts und ein festes Feld kombinieren. Die Angabe gilt von innen gesehen. Die Stellung beim Begehen wird nicht gespeichert.
 - Fenster, Terrassentüren und Hebeschiebetüren, optional (ab Format 8): `frameInside` und `frameOutside` – Rahmenfarbe innen und außen: `white`, `grey` (Silbergrau), `anthracite`, `black`, `oak`. Ohne Angabe: weiß. Innen und außen richten sich nach den Räumen, nicht nach der Wandrichtung.
 - **Garagentore (`doorStyle: "garage"`): `swingFlipped` weglassen!** Ein Garagentor fährt beim Öffnen automatisch nach oben unter die Decke **in den Raum hinein** (in die Garage), egal wie die Wand läuft. Hier bedeutet `swingFlipped: true` „läuft aus dem Raum hinaus“, also fast immer falsch. Würde ein Garagentor nach außen fahren, dreht die App es beim Öffnen selbst um und meldet das.
+- **Offene Durchgänge** (z. B. Diele → Wohnen, Küche → Essen) als Tür mit `doorStyle: "passage"` eintragen (ab Format 23), Breite frei wählbar. Raumhoch wird er mit `height` = Wandhöhe. **Keine Lücke in der Wand lassen:** Sonst sind die Wandzüge nicht geschlossen und die App erkennt die Räume nicht. `swingFlipped`, `hingeFlipped` und `doorFinish` haben hier keine Wirkung.
 - **Schiebetüren und Hebeschiebetüren** als Tür mit `doorStyle: "sliding"` bzw. `"lift-slide"` eintragen (ab Format 8), nicht mehr als Fenster.
 
 ## 5. Räume (`rooms`)

@@ -1,8 +1,12 @@
 import * as THREE from 'three';
-import type { Floor } from '../model/types';
+import type { Floor, Opening } from '../model/types';
 import { MeshBuilder } from './meshBuilder';
 import { roofWall } from '../model/roofWall';
+import { isPassage } from '../catalog/doors';
 import { pointInPolygon } from '../utils/geometry';
+
+/** The skirting stops at the casing of a door (5 cm beside the opening), at an open passage right at its edge. */
+const gapBeside = (opening: Opening): number => (isPassage(opening) ? 0 : 5);
 
 /** Thin skirting on interior sides only. Section each wall by jambs and T-junctions.
  * Interior window boards stop short of the frame. All strips share one draw call. */
@@ -40,13 +44,13 @@ export function trimGeometry(floor: Floor): THREE.BufferGeometry | undefined {
         });
       }
       const gaps = openings.filter((o) => o.sillHeight < 8);
-      for (const o of gaps) cuts.push(Math.max(0, o.offset - o.width / 2 - 5), Math.min(length, o.offset + o.width / 2 + 5));
+      for (const o of gaps) cuts.push(Math.max(0, o.offset - o.width / 2 - gapBeside(o)), Math.min(length, o.offset + o.width / 2 + gapBeside(o)));
       cuts.sort((a, b) => a - b);
       for (let i = 1; i < cuts.length; i++) {
         const a = cuts[i - 1]!,
           b = cuts[i]!,
           mid = (a + b) / 2;
-        if (!inside(mid) || gaps.some((o) => Math.abs(mid - o.offset) < o.width / 2 + 5)) continue;
+        if (!inside(mid) || gaps.some((o) => Math.abs(mid - o.offset) < o.width / 2 + gapBeside(o))) continue;
         prism(a, b, half - 0.1, half + 1.45, 0.5, 6.6);
         prism(a, b, half - 0.1, half + 1.1, 7.1, 0.42);
       }

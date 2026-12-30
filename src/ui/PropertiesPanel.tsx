@@ -51,6 +51,7 @@ import {
 import { wallLength } from '../model/queries';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
+import { isPassage } from '../catalog/doors';
 import { DoorDesignPicker } from './DoorDesignPicker';
 import { WindowPicker } from './WindowPicker';
 import { FrameColorPicker } from './FrameColorPicker';
@@ -449,6 +450,7 @@ const DOOR_TITLES: Readonly<Record<string, string>> = {
   terrace: 'Terrassentür',
   sliding: 'Schiebetür',
   'lift-slide': 'Hebeschiebetür',
+  passage: 'Durchgang',
 };
 
 function OpeningProperties({
@@ -508,7 +510,7 @@ function OpeningProperties({
         />
       )}
       {single && <SlopeOpeningNote floor={activeFloor(services)} opening={single} />}
-      {single?.kind === 'door' && (
+      {single?.kind === 'door' && !isPassage(single) && (
         <div className="button-row">
           {single.doorStyle !== 'lift-slide' && (
             <button onClick={() => setOpeningProperties(services, ids, { swingFlipped: !single.swingFlipped })}>

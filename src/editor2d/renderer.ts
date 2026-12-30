@@ -12,7 +12,7 @@ import { boundsOf, labelPoint } from '../utils/geometry';
 import { formatMeters, formatSquareMeters } from '../utils/format';
 import { type Vec2, add, angleOf, cross, distance, normalize, perp, scale, sub } from '../utils/vec2';
 import { doorLeaf, type OpeningFrame, openingFrame } from './openingGeometry';
-import { LIFT_SLIDE_FRAME, doorLayout, slideTravel } from '../catalog/doors';
+import { LIFT_SLIDE_FRAME, doorLayout, isPassage, slideTravel } from '../catalog/doors';
 import type { SiteToolKind } from './editorState';
 import type { SnapResult } from './snapping';
 import { type ViewState, screenToWorld, viewRotation, worldToScreen } from './viewport';
@@ -1259,6 +1259,21 @@ function drawOpeningSymbol(
     return;
   }
 
+  if (isPassage(opening)) {
+    // Open doorway: only the edges of the lintel above, dashed like everything above the cut
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    for (const offset of [t, -t]) {
+      const p = across(frame.a, offset);
+      const q = across(frame.b, offset);
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    return;
+  }
   if (opening.doorStyle === 'garage') {
     drawGarageDoorSymbol(ctx, view, wall, opening, rooms);
     return;

@@ -1,7 +1,8 @@
-import { Heading } from './Info';
-import { DOOR_FINISHES, DOOR_STYLES, GARAGE_DOOR_SIZE, LIFT_SLIDE_DOOR_SIZE, TERRACE_DOOR_SIZE, doorLayout, hasFrameColors } from '../catalog/doors';
+import { Heading, SwitchRow } from './Info';
+import { DOOR_FINISHES, DOOR_STYLES, GARAGE_DOOR_SIZE, LIFT_SLIDE_DOOR_SIZE, TERRACE_DOOR_SIZE, doorSides, hasFrameColors, resolveDoorFinish, resolveDoorStyle } from '../catalog/doors';
 import { FrameColorPicker } from './FrameColorPicker';
 import { type EditorServices, activeFloor, setOpeningProperties } from '../editor2d/actions';
+import { DEFAULT_DOOR } from '../model/factory';
 import type { DoorFinish, DoorStyle, Opening } from '../model/types';
 
 /** Small front view of each door design (drawn here, no image files). */
@@ -21,6 +22,11 @@ function DoorPreview({ style }: { style: DoorStyle }) {
           <rect x="3.5" y="8.5" width="10.5" height="31" fill="currentColor" opacity="0.25" stroke="currentColor" strokeWidth={1} />
           <rect x="14" y="8.5" width="10.5" height="31" fill="currentColor" opacity="0.15" stroke="currentColor" strokeWidth={1} />
           <path d="M6 4h9 M12.5 2.5l2.5 1.5-2.5 1.5" {...stroke} strokeWidth={1} />
+        </>
+      ) : style === 'passage' ? (
+        <>
+          <path d="M1 42h5V6h16v36h5" {...stroke} />
+          <path d="M1 2h26" {...stroke} strokeWidth={0.9} />
         </>
       ) : (
         <rect x="3" y="2" width="22" height="40" rx="1" {...stroke} />
@@ -48,7 +54,7 @@ function DoorPreview({ style }: { style: DoorStyle }) {
       )}
       {style === 'terrace' && <rect x="6" y="5" width="16" height="34" fill="currentColor" opacity="0.25" stroke="currentColor" strokeWidth={1.2} />}
       {style === 'sliding' && <path d="M1 1.5h26 M7 6h12 M16.5 4.5l2.5 1.5-2.5 1.5" {...stroke} strokeWidth={1} />}
-      {style !== 'entrance' && style !== 'garage' && style !== 'lift-slide' && style !== 'sliding' && (
+      {style !== 'entrance' && style !== 'garage' && style !== 'lift-slide' && style !== 'sliding' && style !== 'passage' && (
         <path d="M21.5 23h-4" {...stroke} strokeWidth={2} strokeLinecap="round" />
       )}
       {style === 'sliding' && <path d="M21.5 19v8" {...stroke} strokeWidth={1.6} strokeLinecap="round" />}
@@ -61,12 +67,14 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
   const floor = activeFloor(services);
   const ids = doors.map((door) => door.id);
   // Doors without a chosen design are shown automatically (front door outside, plain inside)
-  const layouts = doors.map((door) => {
+  const looks = doors.map((door) => {
     const wall = floor.walls.find((candidate) => candidate.id === door.wallId);
-    return wall ? doorLayout(wall, door, floor.rooms) : null;
+    if (!wall) return null;
+    const style = resolveDoorStyle(door, doorSides(wall, door, floor.rooms));
+    return { style, finish: resolveDoorFinish(door, style), full: door.height >= wall.height - 0.5, room: wall.height };
   });
-  const styles = new Set(layouts.map((layout) => layout?.style));
-  const finishes = new Set(layouts.map((layout) => layout?.finish));
+  const styles = new Set(looks.map((look) => look?.style));
+  const finishes = new Set(looks.map((look) => look?.finish));
   const style = styles.size === 1 ? [...styles][0] : undefined;
   const finish = finishes.size === 1 ? [...finishes][0] : undefined;
 
@@ -87,6 +95,9 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
     // A new design brings its usual surface, unless one was chosen on purpose
     setOpeningProperties(services, ids, { doorStyle: value });
   };
+  /** Open passages: up to the ceiling, or as high as a usual door. */
+  const setFullHeight = (full: boolean) =>
+    setOpeningProperties(services, ids, { height: full ? Math.min(...looks.map((look) => look?.room ?? Infinity)) : DEFAULT_DOOR.height });
   const chooseFinish = (value: DoorFinish) => setOpeningProperties(services, ids, { doorFinish: value });
 
   return (
@@ -99,6 +110,7 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
             Doppelklick.
             {style === 'garage' && ' Das Garagentor fährt dabei nach oben unter die Decke, in den Raum hinein.'}
             {style === 'sliding' && ' Die Schiebetür läuft vor der Wand zur Seite; daneben braucht sie so viel freie Wand, wie sie breit ist.'}
+            {style === 'passage' && ' Ein Durchgang bleibt immer offen. Die beiden Räume behalten ihre eigenen Namen und Flächen.'}
             {style === 'lift-slide' && ' Der innere Flügel schiebt sich vor den festen Flügel.'}
           </>
         }
@@ -121,7 +133,9 @@ export function DoorDesignPicker({ services, doors }: { services: EditorServices
           );
         })}
       </div>
-      {style && hasFrameColors(style) ? (
+      {style === 'passage' ? (
+        <SwitchRow title="Raumhoch" on={looks.every((look) => look?.full)} onChange={setFullHeight} info="Ohne Sturz: Der Durchgang reicht bis zur Decke." />
+      ) : style && hasFrameColors(style) ? (
         <FrameColorPicker services={services} openings={doors} />
       ) : (
         <DoorFinishes finish={finish} onChoose={chooseFinish} />
