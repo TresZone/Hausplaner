@@ -126,13 +126,20 @@ export function Row({ title, info, children }: { title: string; info?: ReactNode
   );
 }
 
+/** The switch itself; `label` names it for screen readers. */
+export function Switch({ label, on, disabled, onChange }: { label: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" className={`switch-button${on ? ' on' : ''}`} role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
+      <span className="switch" aria-hidden="true" />
+    </button>
+  );
+}
+
 /** Something that is on or off. */
 export function SwitchRow({ title, info, on, onChange }: { title: string; info?: ReactNode; on: boolean; onChange: (on: boolean) => void }) {
   return (
     <Row title={title} info={info}>
-      <button type="button" className={`switch-button${on ? ' on' : ''}`} role="switch" aria-checked={on} aria-label={title} onClick={() => onChange(!on)}>
-        <span className="switch" aria-hidden="true" />
-      </button>
+      <Switch label={title} on={on} onChange={onChange} />
     </Row>
   );
 }

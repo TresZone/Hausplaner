@@ -31,6 +31,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | Möbel, Lampen, Bad, Küche, Technik, Pflanzen, Autos, Gartenmöbel | `objects` | 6, 10 |
 | Möbel gespiegelt, in anderer Größe, ohne Seitenwand, zugeklappt | `mirrored`, `scale`, `openSides`, `folded` | 6 |
 | Möbeldesigns: Stil, Farben, Fronten, Griffe, Rückwand, Füße, Polster | `design`, `designs` | 6 |
+| Deko pro Raum oder Möbelstück: Gedecke, Vasen, Bücher, Handtücher | `decor` | 5, 6 |
 | Licht unter Schränken, am Sockel, hinter Spiegel und Fernseher, an Treppenstufen | `indirect` | 6 |
 | Treppen nach Maß mit Geländer | `stair`, `railing` | 6 |
 | Dach, Dächer von Anbauten, Solarmodule | `roof`, `annexRoofs`, `solar` | 7 |
@@ -48,7 +49,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 21` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 22` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -57,7 +58,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 21,
+  "version": 22,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -123,6 +124,8 @@ Räume erkennt der Hausplaner **selbst** aus den geschlossenen Wandzügen und be
 
 Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wände); die App ersetzt es durch die exakt erkannte Form. Optional `floorMaterialId` und `ceilingMaterialId`.
 
+**Deko** (`decor`, ab Format 22), am Raum: Mit `"decor": true` dekoriert die App die Möbel in diesem Raum von selbst, zum Beispiel Gedecke und Vase auf dem Esstisch, Bücher auf dem Sideboard, Kissen auf dem Bett, Seifenspender am Waschtisch. Was wo steht, ergibt sich aus dem Möbel. Selbst gestellte Dinge haben Vorrang: Wo schon etwas steht, kommt nichts dazu. Fehlt das Feld, ist der Raum nicht dekoriert.
+
 **Abgehängte Decke mit Lichtband** (`cove`, ab Format 19), am Raum:
 
 ```json
@@ -149,6 +152,7 @@ Das `polygon` muss nur ungefähr im Raum liegen (z. B. die Innenkanten der Wänd
 - Lampen haben optional `brightness` (0 … 3, 1 = normal).
 - `openSides` (ab Format 16) – nur bei offenen Regalen und Kleiderschränken (in Abschnitt 10 mit „Seitenwände weglassbar“ markiert): `"left"`, `"right"` oder `"both"` lässt die Seitenwand links, rechts oder beide weg (von vorne gesehen). So gehen die Böden in einer Ecke ohne Doppelwand ins Eckregal (`shelf-corner`) oder den Eck-Kleiderschrank (`wardrobe-open-corner`) über. Beim Eckteil ist „links“ das vordere Ende des linken Schenkels, „rechts“ das Ende des hinteren Schenkels.
 - `folded` (ab Format 17) – nur bei klappbaren Objekten (in Abschnitt 10 mit „auf- und zuklappbar“ markiert): beim Klapptisch (`wall-table`) und ab Format 20 bei der Dachbodentreppe (`attic-ladder`, Abschnitt 7). `true` heißt zugeklappt, fehlt es, ist das Objekt aufgeklappt. Beim Begehen und in VR lässt es sich zusätzlich zum Ausprobieren auf- und zuklappen, das ändert die Datei nicht. Die frühere Id `wall-table-folded` wird beim Öffnen zu `wall-table` mit `"folded": true`.
+- `decor` (ab Format 22) – Ausnahme von der Deko des Raums (Abschnitt 5): `false` lässt dieses Möbel leer, `true` dekoriert nur dieses. Fehlt es, gilt der Raum. Draußen gibt es keinen Raum: Ein Gartentisch (`garden-table`) bekommt Windlicht und Gläser mit `"decor": true`.
 
 ### Möbel richtig stellen
 
@@ -750,7 +754,7 @@ Ein Garagentor, das nach außen statt in die Garage fahren würde (`swingFlipped
 
 **Ohne Meldung ignoriert** werden unbekannte Feldnamen und Werte, die es nicht gibt (z. B. ein erfundener `doorStyle`, eine `design`-Oberfläche an der falschen Stelle oder `indirect` ohne `power`). Deshalb Werte immer genau aus dieser Seite übernehmen und die Datei am besten mit dem [Schema](plan-format.schema.json) prüfen.
 
-**Ältere App.** Meldet die App „Die Datei stammt aus einer neueren Programmversion“, kennt sie dieses Format noch nicht. Dann in der App, aus der die Datei stammt, **Exportieren → Projektdatei → Kopie für die Hauptversion** wählen. Diese Kopie hat Format 17, ohne `design`, `designs`, `indirect` und `cove`, ohne Dachschrägen (`knee`, `open`), Dachfenster und Gauben; Nachbarhäuser werden wieder zu Klötzen (ohne `roof`). Neuere Möbel erscheinen in der älteren App als graue Kästen.
+**Ältere App.** Meldet die App „Die Datei stammt aus einer neueren Programmversion“, kennt sie dieses Format noch nicht. Dann in der App, aus der die Datei stammt, **Exportieren → Projektdatei → Kopie für die Hauptversion** wählen. Diese Kopie hat Format 17, ohne `design`, `designs`, `indirect`, `cove` und `decor`, ohne Dachschrägen (`knee`, `open`), Dachfenster und Gauben; Nachbarhäuser werden wieder zu Klötzen (ohne `roof`). Neuere Möbel erscheinen in der älteren App als graue Kästen.
 
 Was repariert wurde, steht danach als Hinweis unten im Bild. Unbrauchbare Dateien (kein JSON, keine Stockwerke, neuere Formatversion) werden mit einer verständlichen Meldung abgelehnt – der aktuelle Plan bleibt dann unverändert.
 

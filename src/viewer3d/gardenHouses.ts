@@ -105,7 +105,7 @@ function gardenShed(fine: boolean): ModelPart[] {
     rbox(-40, 100, 0, 92, 9, 4, C.darkWood, 0.5));
   parts.push(...framedWindow(65, 94.4, 90, 60, 60, C.offWhite, true));
   // Shingle roof: every course is a thin strip on top of the one below it
-  const run = 110, courses = fine ? 9 : 5, step = run / courses, degrees = 20, length = 1 / Math.cos((degrees * Math.PI) / 180);
+  const run = 103, courses = fine ? 9 : 5, step = run / courses, degrees = 20, length = 1 / Math.cos((degrees * Math.PI) / 180);
   for (const s of [-1, 1]) {
     parts.push({ ...box(0, (s * run) / 2, roofPoint(run / 2, slope, ridge) - 1.2, 244, run * length, 1.8, C.oak), pitch: -s * degrees });
     for (let i = 0; i < courses; i++) {
@@ -114,7 +114,7 @@ function gardenShed(fine: boolean): ModelPart[] {
       if (fine) for (let k = 0; k < 15; k++) parts.push(box(-119.5 + k * 16.5 + (i % 2) * 8, s * (y + 0.3), roofPoint(y, slope, ridge) + 1.35, 0.7, step * length * 0.96, 0.7, '#33363a', { ...plastic, ...sharp, pitch: -s * (degrees - 2.4) }));
     }
     // Barge boards at both gables, gutter board at the eaves
-    for (const x of [-124, 124]) parts.push(beam(x, s * 111, roofPoint(111, slope, ridge) - 4.4, 0, ridge - 4.4, 2, 11, C.offWhite, { radius: 0.4 }));
+    for (const x of [-124, 124]) parts.push(beam(x, s * 104, roofPoint(104, slope, ridge) - 4.4, 0, ridge - 4.4, 2, 11, C.offWhite, { radius: 0.4 }));
   }
   parts.push(rbox(0, 0, ridge + 1.6, 249, 12, 1.6, C.darkGrey, 0.7));
   return parts;

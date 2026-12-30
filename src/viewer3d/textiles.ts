@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import type { CatalogItem, Part } from '../catalog/types';
 import { place } from './profiles';
-import { C, rbox, cushion } from '../catalog/parts';
+import { C, rbox } from '../catalog/parts';
 
 const beds = new Set(['boxspring-bed', 'double-bed', 'single-bed', 'bunk-bed']);
 const isBedding = (p: Part) => p.shape === 'box' && p.w > 65 && p.h <= 7 && p.color !== C.pillow && p.d >= 30;
 
-/** Visit-only fabric pieces, measured in the original furniture's local cm. */
-export function tailoredParts(item: CatalogItem, parts: readonly Part[], furnished: boolean): readonly Part[] {
+/** Visit-only fabric pieces, measured in the original furniture's local cm. Cushions in front come from catalog/decoration.ts. */
+export function tailoredParts(item: CatalogItem, parts: readonly Part[]): readonly Part[] {
   const id = item.id.split('|')[0]!;
   if (!beds.has(id)) return parts;
   const result: Part[] = [];
@@ -17,14 +17,6 @@ export function tailoredParts(item: CatalogItem, parts: readonly Part[], furnish
     } else if (p.shape === 'cushion' && p.color === C.pillow) {
       // Raise the pillows against their headboard so the welt and piping are visible.
       result.push({ ...p, z: p.z + 3.3, h: 17, d: 39, pitch: -14, rotation: Math.sign(p.x) * 3.2 });
-      if (furnished && id !== 'bunk-bed') {
-        result.push(
-          cushion(p.x, p.y + 15, p.z + 6, Math.min(p.w - 3, 56), 17, 32, id === 'boxspring-bed' ? C.fabricBlue : C.linen, {
-            pitch: 22,
-            rotation: -Math.sign(p.x) * 4,
-          }),
-        );
-      }
     } else result.push(p);
   }
   return result;

@@ -150,8 +150,6 @@ export interface AppSettings {
   readonly startView: StartView;
   /** Look speed while walking (mouse, touchpad, swipe); 1 = normal. */
   readonly lookSensitivity: number;
-  /** Optional decorative props, independent of the saved floor plan. */
-  readonly furnished: boolean;
   /** Soft hills on the horizon of the visit. */
   readonly landscape: boolean;
 }
@@ -162,7 +160,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   startup: 'welcome',
   startView: 'auto',
   lookSensitivity: 1,
-  furnished: false,
   landscape: true,
 };
 
@@ -197,7 +194,6 @@ export function parseSettings(text: string | null): AppSettings {
     startup: migrateStartup(data.startup, data.version),
     startView: pick(data.startView, ['auto', '2d', 'split', '3d'] as const, DEFAULT_SETTINGS.startView),
     lookSensitivity: sensitivity,
-    furnished: data.furnished === true,
     landscape: data.landscape !== false,
   };
 }
@@ -214,6 +210,22 @@ function migrateStartup(value: unknown, version: unknown): StartupBehavior {
 export const loadSettings = (): AppSettings => parseSettings(read(SETTINGS_KEY));
 export const saveSettings = (settings: AppSettings): void =>
   write(SETTINGS_KEY, JSON.stringify({ ...settings, version: SETTINGS_VERSION }));
+
+/**
+ * Decoration used to be one switch for everything in the settings; it now belongs to the plan (Room.decor).
+ * True once for whoever had it on, so the open house keeps its decoration.
+ */
+export function takeOldDecorSwitch(): boolean {
+  try {
+    const saved = JSON.parse(read(SETTINGS_KEY) ?? '{}') as Record<string, unknown> | null;
+    if (!saved || !('furnished' in saved)) return false;
+    const { furnished, ...rest } = saved;
+    write(SETTINGS_KEY, JSON.stringify(rest));
+    return furnished === true;
+  } catch {
+    return false;
+  }
+}
 
 /** View the app opens with. */
 export function resolveStartView(setting: StartView, compact: boolean): ViewMode {

@@ -103,7 +103,6 @@ export function SettingsDialog({
       markLayoutChosen();
       editor.set({ layout: patch.layout });
     }
-    if (patch.furnished !== undefined) editor.set({ furnished: patch.furnished });
     if (patch.landscape !== undefined) editor.set({ landscape: patch.landscape });
     if (patch.lookSensitivity !== undefined) editor.set({ lookSensitivity: patch.lookSensitivity });
   };
@@ -185,12 +184,6 @@ export function SettingsDialog({
 
           <section className="export-section">
             <h3>3D</h3>
-            <SwitchRow
-              title="Deko"
-              info="Zeigt in „Realistisch“ etwa Geschirr, Bücher und Handtücher auf deinen Möbeln. Der Plan bleibt unverändert."
-              on={settings.furnished}
-              onChange={(furnished) => change({ furnished })}
-            />
             <SwitchRow title="Hügel am Horizont" on={settings.landscape} onChange={(landscape) => change({ landscape })} />
             <Row
               title="Tempo beim Umsehen"

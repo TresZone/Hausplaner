@@ -381,7 +381,7 @@ const ceilingLamp = (): ModelPart[] => [
 ];
 
 function wallLamp(fine: boolean): ModelPart[] {
-  const shade = lathe(0, 1.2, 0, 16, 13.2, 22, C.shade, [[0, 0], [0.5, 0], [0.44, 1], [0, 1]], { glow: true });
+  const shade = lathe(0, 1.2, 0, 17.6, 13.2, 22, C.shade, [[0, 0], [0.5, 0], [0.44, 1], [0, 1]], { glow: true });
   return [
     { ...shade, mesh: () => pleatedDrum(shade, false) },
     { shape: 'sphere', x: 0, y: 1.2, z: 9, w: 5, d: 5, h: 7, color: C.shade, glow: true },

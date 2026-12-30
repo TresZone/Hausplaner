@@ -20,8 +20,8 @@ export function projectFileV17(project: Project): ExportFile {
   const floors = project.floors.map(({ roof, ...floor }) => ({
     ...floor,
     ...(roof ? { roof: plainRoof(roof) } : {}),
-    rooms: floor.rooms.map(({ cove: _cove, ...room }) => room),
-    objects: floor.objects.filter((object) => !isRoofElement(object)).map(({ design: _design, indirect: _indirect, ...object }) => object),
+    rooms: floor.rooms.map(({ cove: _cove, decor: _decor, ...room }) => room),
+    objects: floor.objects.filter((object) => !isRoofElement(object)).map(({ design: _design, indirect: _indirect, decor: _decor, ...object }) => object),
   }));
   const areas = project.site.areas.map(({ roof: _roof, heightFrom, ...area }) => ({
     ...area,

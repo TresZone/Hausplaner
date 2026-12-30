@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { C, beam, box, disc, lathe, rbox } from '../catalog/parts';
 import type { Part } from '../catalog/types';
 import { sheet } from './profiles';
@@ -290,7 +290,29 @@ export function vehicle(id: string, fine: boolean): ModelPart[] | undefined {
   parts.push(box(0, 0, sill + 1, half * 1.5, length * 2 - 50, 8, TRIM, { ...trim, sharp: true }));
   for (const end of [-1, 1]) parts.push(box(0, end * (length - 34), sill + 2, half * 1.45, 30, 34, TRIM, { ...trim, sharp: true }));
   for (const y of [frontAxle, rearAxle])
-    parts.push(disc(0, y, wheel / 2 + 2, wheel + ARCH_GAP * 2 + 8, half * 1.8, TRIM, { rotation: 90, ...trim }));
+    parts.push({
+      ...disc(0, y, wheel / 2 + 2, wheel + ARCH_GAP * 2 + 8, half * 1.8, TRIM, { rotation: 90, ...trim }),
+      // Upper half only, so nothing reaches down to the road
+      mesh: () => {
+        const r = (wheel / 2 + ARCH_GAP + 4) * 0.01;
+        return new THREE.CylinderGeometry(r, r, half * 0.018, fine ? 24 : 14, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, (wheel / 2 + 2) * 0.01, y * 0.01);
+      },
+    });
+
+  // Inner lining of the arches: closes the view between wheel and shell
+  for (const axle of [frontAxle, rearAxle]) for (const side of [-1, 1]) {
+    const r = wheel / 2 + ARCH_GAP;
+    parts.push({
+      ...box(side * half * 0.9, axle, 10, 20, 2 * r, r, TRIM, trim),
+      mesh: () => sheet(fine ? 25 : 17, 1, (u, v) => {
+        // Straight down to the sill on both sides of the arch
+        const a = clamp((u - 0.12) / 0.76) * Math.PI, below = clamp(Math.max(0.12 - u, u - 0.88) / 0.12);
+        const y = axle + Math.cos(a) * r, z = mix(wheel / 2 + Math.sin(a) * r, sill, below);
+        const [x, along] = shape.body(shape.at(y), z);
+        return [side * (x - 0.3 - v * 24), along, z];
+      }, [side * half * 0.85, axle, 1000]),
+    });
+  }
 
   // Glasshouse: one dark glossy shell, a painted roof and pillars on it
   parts.push(...shape.pair(GLASS, glass, count(26), count(8), (u, v) => shape.cabin(u * 3, v * 0.97)));

@@ -1,5 +1,6 @@
 import { boxesOverlap, canvasMeasure, drawTextBlock, fitText, keepApart, rotatedLabelBox, type ScreenBox, type TextBlock } from './textLayout';
 import type { AtticPlan } from '../model/atticPlan';
+import { floorDecor } from '../model/decor';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type TerrainPoint, type Wall } from '../model/types';
@@ -261,9 +262,10 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   for (const item of placed) cutOpening(ctx, view, openingFrame(item.wall, item.opening), COLORS);
   drawRooms(ctx, view, input);
   drawStairwells(ctx, view, input);
+  const decor = floorDecor(input);
   for (const object of input.objects) {
     const look = input.selectedIds.has(object.id) ? 'selected' : object.id === input.hoverId ? 'hover' : 'normal';
-    drawObject(ctx, view, object, COLORS, look);
+    drawObject(ctx, view, object, COLORS, look, decor.get(object.id));
   }
   if (input.attic) drawAtticLines(ctx, view, input.attic, COLORS);
   if (input.objectPreview) drawObject(ctx, view, input.objectPreview, COLORS, 'preview');

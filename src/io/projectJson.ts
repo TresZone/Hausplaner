@@ -137,6 +137,9 @@ const migrations: Record<number, Migration> = {
   // Version 21 adds the real roofs of neighbouring houses (roof, heightFrom "measured"). Optional: older plans
   // keep their plain blocks until the surroundings are loaded again.
   20: (data) => data,
+  // Version 22 adds decoration by room (room.decor) and by piece of furniture (object.decor). Optional: older
+  // plans are not decorated; until then it was a single switch of the browser (see ui/preferences.ts).
+  21: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -370,6 +373,7 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
         polygon,
         ...(typeof room.floorMaterialId === 'string' ? { floorMaterialId: room.floorMaterialId } : {}),
         ...(typeof room.ceilingMaterialId === 'string' ? { ceilingMaterialId: room.ceilingMaterialId } : {}),
+        ...(room.decor === true ? { decor: true } : {}),
       },
     ];
   });
@@ -739,6 +743,7 @@ function readObject(
       ...(design ? { design } : {}),
       ...(indirect ? { indirect } : {}),
       ...(item.foldable && value.folded === true ? { folded: true } : {}),
+      ...(typeof value.decor === 'boolean' ? { decor: value.decor } : {}),
     },
   ];
 }

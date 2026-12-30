@@ -1,6 +1,6 @@
 {
   "format": "hausplaner",
-  "version": 21,
+  "version": 22,
   "id": "project_beispiel_haus",
   "name": "Beispiel: Haus mit Garage",
   "mode": "offline",
@@ -38,7 +38,7 @@
         {"id": "window_eg_panorama", "wallId": "wall_eg_unten", "kind": "window", "offset": 890, "width": 76, "height": 213.5, "sillHeight": 0, "windowMode": "fixed", "frameOutside": "anthracite"}
       ],
       "rooms": [
-        {"id": "room_eg_wohnen", "name": "Wohnen / Essen / Kochen", "polygon": [{"x": 790, "y": 20}, {"x": 1380, "y": 20}, {"x": 1380, "y": 780}, {"x": 790, "y": 780}], "floorMaterialId": "oak-herringbone", "cove": {"color": "#ffbc78", "power": 0.8, "drop": 13, "gap": 16}},
+        {"id": "room_eg_wohnen", "name": "Wohnen / Essen / Kochen", "polygon": [{"x": 790, "y": 20}, {"x": 1380, "y": 20}, {"x": 1380, "y": 780}, {"x": 790, "y": 780}], "floorMaterialId": "oak-herringbone", "decor": true, "cove": {"color": "#ffbc78", "power": 0.8, "drop": 13, "gap": 16}},
         {"id": "room_eg_diele", "name": "Diele", "polygon": [{"x": 420, "y": 306}, {"x": 770, "y": 306}, {"x": 770, "y": 780}, {"x": 420, "y": 780}], "floorMaterialId": "tiles-grey"},
         {"id": "room_eg_wc", "name": "Gäste-WC / Hauswirtschaft", "polygon": [{"x": 420, "y": 20}, {"x": 770, "y": 20}, {"x": 770, "y": 294}, {"x": 420, "y": 294}], "floorMaterialId": "tiles-sand"},
         {"id": "room_eg_garage", "name": "Garage", "polygon": [{"x": 12, "y": 212}, {"x": 380, "y": 212}, {"x": 380, "y": 788}, {"x": 12, "y": 788}], "floorMaterialId": "concrete"}
@@ -136,7 +136,7 @@
       "rooms": [
         {"id": "room_og_flur", "name": "Flur", "polygon": [{"x": 420, "y": 310}, {"x": 770, "y": 310}, {"x": 770, "y": 610}, {"x": 1070, "y": 610}, {"x": 1070, "y": 780}, {"x": 420, "y": 780}], "floorMaterialId": "oak-parquet"},
         {"id": "room_og_bad", "name": "Bad", "polygon": [{"x": 420, "y": 20}, {"x": 770, "y": 20}, {"x": 770, "y": 290}, {"x": 420, "y": 290}], "floorMaterialId": "tiles-anthracite"},
-        {"id": "room_og_schlafen", "name": "Schlafen", "polygon": [{"x": 790, "y": 20}, {"x": 1070, "y": 20}, {"x": 1070, "y": 590}, {"x": 790, "y": 590}], "floorMaterialId": "carpet-beige"},
+        {"id": "room_og_schlafen", "name": "Schlafen", "polygon": [{"x": 790, "y": 20}, {"x": 1070, "y": 20}, {"x": 1070, "y": 590}, {"x": 790, "y": 590}], "floorMaterialId": "carpet-beige", "decor": true},
         {"id": "room_og_kind", "name": "Kinderzimmer", "polygon": [{"x": 1090, "y": 20}, {"x": 1380, "y": 20}, {"x": 1380, "y": 780}, {"x": 1090, "y": 780}], "floorMaterialId": "oak-light"}
       ],
       "objects": [

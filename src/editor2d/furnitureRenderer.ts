@@ -4,6 +4,7 @@ import { objectCorners, objectSize } from '../catalog/placement';
 import { partOutline } from '../catalog/shapes';
 import { CUSTOM_STAIR_ID } from '../catalog/stairs';
 import { mixColor, planParts } from '../catalog/symbol';
+import type { CatalogItem } from '../catalog/types';
 import type { PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import type { Vec2 } from '../utils/vec2';
@@ -31,6 +32,8 @@ export function drawObject(
   object: PlacedObject,
   palette: PlanPalette,
   look: ObjectLook,
+  /** What decorates it (see model/decor.ts). */
+  decor?: CatalogItem,
 ): void {
   const item = objectItem(object);
   const center = worldToScreen(view, object.position);
@@ -64,6 +67,7 @@ export function drawObject(
       ctx.stroke();
     }
   }
+  if (decor) drawDecor(ctx, decor, view.scale, palette, alpha);
   ctx.restore();
   if (object.label) drawObjectLabel(ctx, view, object, palette);
 
@@ -79,6 +83,23 @@ export function drawObject(
     ctx.stroke();
     ctx.setLineDash([]);
   }
+}
+
+/** Smallest detail of the decoration that is worth drawing (px): no cutlery while the whole house is in view. */
+const DECOR_DETAIL_PX = 3;
+
+/** Plates, books, vases: at real size on the furniture, whose axes are already set. */
+function drawDecor(ctx: CanvasRenderingContext2D, decor: CatalogItem, scale: number, palette: PlanPalette, alpha: number): void {
+  ctx.globalAlpha = alpha;
+  for (const part of planParts(decor)) {
+    if (Math.max(part.w, part.d) * scale < DECOR_DETAIL_PX) continue;
+    tracePolygon(ctx, partOutline(part).outer, scale, scale);
+    ctx.fillStyle = mixColor(part.color, palette.background, OBJECT_FADE);
+    ctx.fill();
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+  ctx.lineWidth = 1;
 }
 
 /**

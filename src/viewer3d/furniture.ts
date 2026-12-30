@@ -7,7 +7,6 @@ import type { ModelPart } from './seating';
 import { C } from '../catalog/parts';
 import { beddingCover, pillow, tailoredParts, textileGeometry } from './textiles';
 import { indicator, visitParts } from './appliances';
-import { dressing } from './dressing';
 import { hedgeGeometry } from './hedge';
 import { foliageMaterial } from './gardenFoliage';
 import { foliage, upholstered } from './organic';
@@ -22,10 +21,11 @@ import { type JoinedSurface, kitchenJoins } from '../catalog/kitchenRuns';
 import { findCatalogItem } from '../catalog/catalog';
 import { hingeShare } from '../catalog/folding';
 import { cordPart, mirroredItem, objectItem } from '../catalog/objectItem';
-import { localToPlan, objectSize, objectContains } from '../catalog/placement';
+import { localToPlan, objectSize } from '../catalog/placement';
 import type { DetailPattern } from '../catalog/texturePixels';
 import { ARC_SEGMENTS, CUSHION_ROUNDNESS, hollowRings, prismCorners, rimBevel, roundedOutline, signedPow } from '../catalog/shapes';
 import type { CatalogItem, Finish, Part, PartFold } from '../catalog/types';
+import { floorDecor } from '../model/decor';
 import type { Floor, Id, PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import { CM } from './meshBuilder';
@@ -165,7 +165,6 @@ const FINISHES: Record<Finish, FinishLook> = {
 
 interface LibraryOptions {
   readonly finishSize?: FabricSize;
-  readonly furnished?: boolean;
   readonly mode: RenderMode;
   readonly textureSize: number;
   /** Rounded edges (realistic view, medium/high quality). */
@@ -196,7 +195,6 @@ export class FurnitureLibrary {
     const current = this.options;
     if (
       current.finishSize === options.finishSize &&
-      current.furnished === options.furnished &&
       current.mode === options.mode &&
       current.textureSize === options.textureSize &&
       current.detailed === options.detailed &&
@@ -256,13 +254,18 @@ export class FurnitureLibrary {
       const {x,y,z} = object.scale;
       let key = this.options.finishSize && (x !== 1 || y !== 1 || z !== 1) ? `${item.id}|${x},${y},${z}` : item.id;
       if (this.options.finishSize && item.light && (object.brightness ?? 1) !== 1) key += '|light=' + object.brightness;
-      // Explicitly placed tableware wins over automatic decoration.
-      if (this.options.furnished && ['coffee-table','coffee-table-round','dining-table','round-table','kitchen-island','sideboard'].includes(catalogBase(item))
-        && objects.some(o => o!==object && Math.abs(o.elevation-object.elevation-item.height*z)<2 && objectContains(object,o.position)))
-        key += '|occupied';
       const entry = byItem.get(key) ?? { item, list: [] };
       entry.list.push(object);
       byItem.set(key, entry);
+    }
+    // Decoration stands on its furniture at real size and belongs to it (a click on a plate hits the table)
+    const decor = floor ? floorDecor(floor) : undefined;
+    if (decor?.size) for (const object of objects) {
+      const item = decor.get(object.id);
+      if (!item) continue;
+      const entry = byItem.get(item.id) ?? { item, list: [] };
+      entry.list.push({ ...object, scale: { x: 1, y: 1, z: 1 } });
+      byItem.set(item.id, entry);
     }
 
     const matrix = new THREE.Matrix4();
@@ -512,21 +515,20 @@ export class FurnitureLibrary {
     }
     const realistic = this.options.mode === 'realistic';
     const groups = new Map<string, { part: Part; geometries: THREE.BufferGeometry[] }>();
-    const parts = this.options.finishSize ? tailoredParts(item,visitParts(item),!!this.options.furnished) : item.parts;
+    const parts = this.options.finishSize ? tailoredParts(item,visitParts(item)) : item.parts;
     const cover = this.options.finishSize ? beddingCover(item, parts) : undefined;
     const model: readonly ModelPart[] = designedModel(item, parts, !!this.options.finishSize, this.options.detailed);
-    const partsToDraw: readonly ModelPart[] = this.options.furnished && !keyId.endsWith('|occupied') ? [...model, ...dressing(item)] : model;
     const flames: Part[] = [];
     const embers: THREE.BufferGeometry[] = [];
     const openWater: TemplatePiece[] = [];
     const fixedColors = new Map<Finish, Set<string>>();
-    if (this.options.finishSize) for (const part of partsToDraw) {
+    if (this.options.finishSize) for (const part of model) {
       if (!fixedPaint(part)) continue;
       const finish = partFinish(part);
       fixedColors.set(finish, (fixedColors.get(finish) ?? new Set<string>()).add(part.color));
     }
     const greens = { crown: [] as THREE.BufferGeometry[], spray: [] as THREE.BufferGeometry[] };
-    for (const raw of partsToDraw) {
+    for (const raw of model) {
       if (raw.leaves && raw.mesh) {
         greens[raw.leaves].push(raw.mesh());
         continue;

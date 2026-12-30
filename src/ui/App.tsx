@@ -31,6 +31,7 @@ import {
   saveViewPreferences,
   shouldShowWelcome,
   systemTheme,
+  takeOldDecorSwitch,
   welcomeSeen,
 } from './preferences';
 import { SidePanel } from './SidePanel';
@@ -46,6 +47,7 @@ import { UpdateBanner, VersionLine } from './UpdateBanner';
 import { WelcomeDialog } from './WelcomeDialog';
 import { PlotDialog } from './PlotDialog';
 import { startAerialLoader } from '../editor2d/aerialLoader';
+import { withDecor } from '../model/decor';
 import type { ProjectMode } from '../model/types';
 import type { UiLayout } from '../editor2d/editorState';
 import { AreaRail, AreaStrip, AreaTabs } from './AreaBar';
@@ -79,7 +81,6 @@ function createStartup(): Startup {
       startTool: settings.startTool,
       layout: settings.layout,
       lookSensitivity: settings.lookSensitivity,
-      furnished: settings.furnished,
       landscape: settings.landscape,
       ...loadViewPreferences(),
     }),
@@ -109,7 +110,12 @@ export function App({ updates }: { updates: UpdateService }) {
   const entering = useEntrance();
   const welcome = useExitTransition(welcomeOpen, WELCOME_EXIT_MS);
 
-  useEffect(() => startAutosave(services.project), [services]);
+  useEffect(() => {
+    const stop = startAutosave(services.project);
+    // Decoration was a switch of the browser before it belonged to the plan: the open house keeps it
+    if (takeOldDecorSwitch()) services.project.load(withDecor(services.project.project, true));
+    return stop;
+  }, [services]);
   // Aerial photo of the real plot (online projects): loaded in the background whenever plot or switch change
   useEffect(() => startAerialLoader(services), [services]);
   useEffect(() => updates.startAutoCheck(), [updates]);

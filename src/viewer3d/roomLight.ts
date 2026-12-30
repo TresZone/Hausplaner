@@ -81,6 +81,20 @@ export function storeLight(floor: Floor, size: number, shadowIds: readonly strin
   cache.set(floor, sizes);
 }
 
+/** Whether two states of a floor differ in nothing but their decoration, which the baked light leaves out. */
+export function sameButDecor(a: Floor, b: Floor): boolean {
+  if (a === b) return true;
+  const same = (x: object, y: object) => {
+    const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
+    keys.delete('decor');
+    return [...keys].every((key) => (x as Record<string, unknown>)[key] === (y as Record<string, unknown>)[key]);
+  };
+  const sameList = (x: readonly object[], y: readonly object[]) =>
+    x === y || (x.length === y.length && x.every((entry, i) => entry === y[i] || same(entry, y[i]!)));
+  return same({ ...a, rooms: null, objects: null }, { ...b, rooms: null, objects: null })
+    && sameList(a.rooms, b.rooms) && sameList(a.objects, b.objects);
+}
+
 export function bakeLight(floor: Floor, size: number, shadowIds: readonly string[] = []): Field {
   const prior = cachedLight(floor, size, shadowIds);
   if (prior) return prior;
@@ -546,9 +560,16 @@ export class RoomLight {
       key === this.shadowKey &&
       size === this.size &&
       ordered.length === this.floors.length &&
-      ordered.every((f, i) => this.floors[i] === f)
-    )
+      ordered.every((f, i) => sameButDecor(this.floors[i]!, f))
+    ) {
+      // Decorating a room keeps its light: baking it again would hold up every switch
+      ordered.forEach((f, i) => {
+        const baked = cache.get(this.floors[i]!);
+        if (baked && !cache.has(f)) cache.set(f, baked);
+      });
+      this.floors = ordered;
       return;
+    }
     this.texture?.dispose();
     this.footprints?.dispose();
     this.footprints = null;

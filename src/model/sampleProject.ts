@@ -34,7 +34,7 @@ export function createSampleProject(): Project {
   const { command } = addFloorOnTop(withGround);
   const stacked = command.apply(withGround);
   const upper = createSampleAtticFloor(stacked.floors[1]!);
-  const floors = [showLighting(stacked.floors[0]!), showLighting(upper)];
+  const floors = [showLighting(stacked.floors[0]!), showLighting(upper)].map(showDecor);
   return {
     ...stacked,
     floors,
@@ -86,6 +86,13 @@ function showLighting(floor: Floor): Floor {
     }),
   };
 }
+
+/** Rooms of the example that are decorated; the others show how it looks without. */
+const DECORATED = ['Wohnen / Essen / Kochen', 'Bad', 'Eltern'];
+const showDecor = (floor: Floor): Floor => ({
+  ...floor,
+  rooms: floor.rooms.map((room) => (DECORATED.includes(room.name) ? { ...room, decor: true } : room)),
+});
 
 /** The look of the kitchen as a template of its own ("Meine Designs"), to be used on other cabinets. */
 function sampleKitchenDesign(ground: Floor): SavedDesign {

@@ -124,10 +124,10 @@ const bark = (mesh: () => THREE.BufferGeometry): ModelPart => ({ ...cyl(0, 0, 0,
 
 function tree(fine: boolean): ModelPart[] {
   const parts: ModelPart[] = [bark(() => limb([[0, 0, -3], [2, 1, 70], [-3, 2, 150], [1, -2, 235], [6, 3, 330], [2, 0, 430]], 14, 3.2, fine, 9))];
-  const clumps: Clump[] = [[4, 0, 446, 76, 74, 66], [-6, 8, 330, 88, 86, 70]];
+  const clumps: Clump[] = [[4, 0, 440, 76, 74, 62], [-6, 8, 330, 88, 86, 70]];
   for (let i = 0; i < 9; i++) {
     const a = i * 2.39996 + 0.5, low = i < 5;
-    const reach = low ? 98 - (i % 3) * 6 : 66, z = low ? 280 + (i % 3) * 22 : 385 + (i % 2) * 18;
+    const reach = low ? 90 - (i % 3) * 5 : 66, z = low ? 280 + (i % 3) * 22 : 385 + (i % 2) * 18;
     const from = low ? 170 + i * 17 : 270 + i * 12;
     const x = cos(a) * reach, y = sin(a) * reach;
     parts.push(bark(() => limb([[0, 0, from], [x * 0.35, y * 0.35, from + 42], [x * 0.8, y * 0.8, z - 8], [x, y, z + 12]], low ? 6 - i * 0.4 : 3.4, 1.1, fine)));

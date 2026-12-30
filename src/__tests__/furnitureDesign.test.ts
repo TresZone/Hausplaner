@@ -61,7 +61,7 @@ describe('Design & Farben', () => {
       for (const style of Object.keys(collections) as FurnitureStyle[]) {
         const d = readDesign(c, { style });
         const item = designItem(c, d);
-        const model = designedModel(item, tailoredParts(item, visitParts(item), false), true, false);
+        const model = designedModel(item, tailoredParts(item, visitParts(item)), true, false);
         const active = new Set(model.filter((p) => designPart(item, p) !== p).map((p) => zoneOf(item, p)));
         for (const z of zones) {
           expect(active.has(z), [c.id, style, z].join(' ')).toBe(true);
