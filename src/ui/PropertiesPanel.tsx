@@ -49,6 +49,7 @@ import {
   type EditorServices,
 } from '../editor2d/actions';
 import { wallLength } from '../model/queries';
+import { isPlatform, isVoid } from '../model/platforms';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { isPassage } from '../catalog/doors';
@@ -549,6 +550,8 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
   const set = (values: Parameters<typeof setObjectProperties>[2]) => setObjectProperties(services, ids, values);
   const commonSize = (pick: (size: (typeof sizes)[number]) => number) => common(sizes, pick);
   const ladders = objects.every(isAtticLadder);
+  // An open void is only an area in the plan
+  const voids = objects.every(isVoid);
   const allStairs = !ladders && objects.every((object) => objectItem(object).stair);
   const tooHigh = single ? tooHighForSlope(activeFloor(services), single) : null;
   // Stairs made to measure get their width and depth from their dimensions (see StairConfigEditor)
@@ -571,9 +574,9 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
           <NumberField label="Tiefe" value={commonSize((size) => round1(size.depth))} unit="cm" min={1} onCommit={(depth) => set({ depth })} />
         </>
       )}
-      {!ladders && <NumberField label="Höhe" value={commonSize((size) => round1(size.height))} unit="cm" min={1} onCommit={(height) => set({ height })} />}
+      {!ladders && !voids && <NumberField label="Höhe" value={commonSize((size) => round1(size.height))} unit="cm" min={1} onCommit={(height) => set({ height })} />}
       <NumberField label="Drehung" value={common(objects, (object) => object.rotation)} unit="°" onCommit={(rotation) => set({ rotation })} />
-      {!ladders && (
+      {!ladders && !voids && (
         <NumberField
           label="Höhe über Boden"
           value={common(objects, (object) => object.elevation)}
@@ -585,6 +588,19 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
         <p className="error">Zu hoch für die Dachschräge: Hier sind nur {formatMeters(tooHigh)} Platz.</p>
       )}
       {ladders && <AtticLadderNote services={services} ladder={single} />}
+      {objects.every(isPlatform) && (
+        <>
+          <StairRailingPicker services={services} stairs={objects} />
+          <div className="heading-row">
+            <span>{voids ? 'Offen bis ins Geschoss darunter' : 'Geländer an allen freien Seiten'}</span>
+            <Info label={voids ? 'Luftraum' : 'Balkon und Terrasse'}>
+              {voids
+                ? 'Der Luftraum schneidet den Boden hier und die Decke darunter aus. Das Geländer steht an allen freien Seiten, an Wänden und vor der Treppe bleibt es weg. Zur Wohnfläche zählt der Luftraum nicht.'
+                : 'Das Geländer steht an allen freien Seiten; an Hauswänden und zwischen zwei aneinanderstoßenden Flächen bleibt es weg. So lassen sich auch Balkone über Eck zusammensetzen. Für den Zugang eine Terrassentür in die Hauswand setzen.'}
+            </Info>
+          </div>
+        </>
+      )}
       {allStairs && (
         <>
           <StairConfigEditor services={services} stairs={objects} />
@@ -801,7 +817,7 @@ function RoomProperties({ services, room }: { services: EditorServices; room: Ro
           Nettofläche
           <Info label="Raum und Fläche">
             Räume werden automatisch aus den Wänden erkannt. Die Fläche wird bis zu den Wandinnenseiten gemessen.
-            {living !== undefined && ' Zur Wohnfläche zählt unter der Schräge der Teil unter 1 m Höhe nicht, der zwischen 1 und 2 m halb.'}
+            {living !== undefined && ' Zur Wohnfläche zählt unter der Schräge der Teil unter 1 m Höhe nicht, der zwischen 1 und 2 m halb. Ein Luftraum zählt nicht mit.'}
           </Info>
         </dt>
         <dd>{formatSquareMeters(roomAreaSquareMeters(room))}</dd>

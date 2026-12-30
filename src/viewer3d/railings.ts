@@ -10,6 +10,8 @@ export interface RailingMaterials {
   readonly wood: THREE.Material;
   readonly white: THREE.Material;
   readonly steel: THREE.Material;
+  /** Powder-coated steel in anthracite. */
+  readonly dark: THREE.Material;
   readonly glass: THREE.Material;
 }
 
@@ -28,6 +30,7 @@ const POST_SPACING = 100;
 /**
  * Railings along the sides of stairs and around stairwells, in one of the styles:
  * - bars: oak handrail and newel posts, white square bars (classic),
+ * - steel: anthracite steel, upright flat bars between two rails,
  * - rods: stainless steel posts, handrail and four horizontal rods following the slope,
  * - glass: clear glass panels with a stainless steel handrail.
  * Along a wall a side only gets a handrail. Lines run in plan cm; z is the height above the floor.
@@ -35,7 +38,7 @@ const POST_SPACING = 100;
 export function buildRailings(runs: readonly RailingRun[], materials: RailingMaterials): THREE.Group {
   const group = new THREE.Group();
   group.name = 'stair-railings';
-  const parts: Record<keyof RailingMaterials, THREE.BufferGeometry[]> = { wood: [], white: [], steel: [], glass: [] };
+  const parts: Record<keyof RailingMaterials, THREE.BufferGeometry[]> = { wood: [], white: [], steel: [], dark: [], glass: [] };
   for (const run of runs) addRun(run, parts);
   for (const key of Object.keys(parts) as Array<keyof RailingMaterials>) {
     const geometries = parts[key];
@@ -69,10 +72,10 @@ export interface RailingRun {
 /** Stair sides and stairwell edges (not the plain "none" ones) as railing runs. */
 export function railingRuns(sides: readonly StairSideRailing[], stairwell: readonly StairwellRailing[]): RailingRun[] {
   const runs: RailingRun[] = sides.map((side) => ({ style: side.style, kind: side.kind, points: side.points, steps: side.steps }));
-  for (const { segment, style } of stairwell) {
+  for (const { segment, style, base = 0 } of stairwell) {
     if (style === 'none') continue;
     const [a, b] = segment;
-    runs.push({ style, kind: 'railing', points: [{ ...a, z: 0 }, { ...b, z: 0 }], height: RAILING_HEIGHT });
+    runs.push({ style, kind: 'railing', points: [{ ...a, z: base }, { ...b, z: base }], height: RAILING_HEIGHT });
   }
   return runs;
 }
@@ -83,18 +86,19 @@ function addRun(run: RailingRun, parts: Record<keyof RailingMaterials, THREE.Buf
   if (points.length < 2) return;
   // The handrail matches the railing: wood with the wooden bars, stainless steel otherwise (also along a
   // wall, so both sides of the stair look alike)
-  const handrailMaterial = run.style === 'bars' ? 'wood' : 'steel';
+  const handrailMaterial = run.style === 'bars' ? 'wood' : run.style === 'steel' ? 'dark' : 'steel';
   // Handrail on top (the wall handrail is slimmer)
   for (let i = 0; i + 1 < points.length; i++) {
     const a = points[i]!;
     const b = points[i + 1]!;
     if (run.kind === 'wall') parts[handrailMaterial].push(sloped(a, b, height - 4.5, height, run.style === 'bars' ? 5 : 4));
     else if (run.style === 'bars') parts.wood.push(sloped(a, b, height - 5, height, 6));
+    else if (run.style === 'steel') parts.dark.push(sloped(a, b, height - 1.5, height, 5), sloped(a, b, height - 5, height - 1.5, 1.2));
     else parts.steel.push(sloped(a, b, height - 4.5, height, 4.5));
   }
   if (run.kind === 'wall') {
     // Brackets that hold the handrail (towards the wall is not known here: short stubs below it)
-    for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, height - 9, height - 4, 1.5));
+    for (const p of spaced(points, POST_SPACING)) parts[run.style === 'steel' ? 'dark' : 'steel'].push(post(p, height - 9, height - 4, 1.5));
     return;
   }
   // Bottom of a bar or post standing at p, relative to the line: the step under it, or the line itself
@@ -103,6 +107,12 @@ function addRun(run: RailingRun, parts: Record<keyof RailingMaterials, THREE.Buf
     case 'bars': {
       for (const p of [points[0]!, points[points.length - 1]!]) parts.wood.push(post(p, foot(p), height + 8, 9));
       for (const p of spaced(points, BAR_SPACING, true)) parts.white.push(post(p, foot(p), height - 5, 2.2));
+      break;
+    }
+    case 'steel': {
+      for (const p of spaced(points, POST_SPACING)) parts.dark.push(post(p, foot(p), height - 1.5, 3.6));
+      for (const p of spaced(points, BAR_SPACING, true)) parts.dark.push(post(p, run.steps ? foot(p) : 7, height - 5, 1.2));
+      if (!run.steps) for (let i = 0; i + 1 < points.length; i++) parts.dark.push(sloped(points[i]!, points[i + 1]!, 7, 10, 1.2));
       break;
     }
     case 'rods': {

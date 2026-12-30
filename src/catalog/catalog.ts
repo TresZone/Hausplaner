@@ -2,7 +2,7 @@ import { COLLECTION } from './items/collection';
 import { ATTIC_LADDER } from './items/atticLadder';
 import { BATH_ITEMS } from './items/bath';
 import { DECOR_ITEMS } from './items/decor';
-import { EXTERIOR_ITEMS } from './items/exterior';
+import { EXTERIOR_ITEMS, OPEN_VOID } from './items/exterior';
 import { GARAGE_ITEMS } from './items/garage';
 import { KITCHEN_ITEMS } from './items/kitchen';
 import { LIGHTING_ITEMS } from './items/lighting';
@@ -54,6 +54,7 @@ export const CATALOG: readonly CatalogItem[] = [
   ...GARAGE_ITEMS,
   ...STAIR_ITEMS,
   ATTIC_LADDER,
+  OPEN_VOID,
   ...ROOF_ITEMS,
   ...COLLECTION,
   ...PLACEHOLDER_ITEMS,

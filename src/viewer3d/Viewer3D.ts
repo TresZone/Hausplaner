@@ -75,7 +75,8 @@ import { eaveHeight } from '../model/roofShape';
 import { GROUND_EXTENT, GROUND_OFFSET, type GroundLattice, type SceneGround, groundGeometry, groundLattice, groundTiles, onDrawnGround, plinthGeometry, pondKey, projectOnGround, sceneGround } from './terrainScene';
 import { boxCorners, northRotation } from '../model/parcels';
 import { sunInPlan } from '../model/sun';
-import { floorAbove, floorBelow, floorsBottomUp, isStair, stairCutouts, stairwellRailings } from '../model/stairs';
+import { floorAbove, floorBelow, floorsBottomUp } from '../model/stairs';
+import { ceilingHoles, floorHoles, floorRailings, holeKey } from '../model/platforms';
 import { SurfaceMaterials } from './surfaceMaterials';
 import { TextureCache, applySurfaceTextures } from './textureCache';
 import { variationFor } from './antiTiling';
@@ -182,16 +183,6 @@ function refId(value: object | undefined | null): number {
     refIds.set(value, id);
   }
   return id;
-}
-
-/** The stairs of a floor (they cut holes into the floor above); other furniture does not matter there. */
-function stairKey(floor: Floor | undefined): string {
-  if (!floor) return '';
-  return JSON.stringify(
-    floor.objects
-      .filter(isStair)
-      .map((object) => [object.catalogId, object.position, object.rotation, object.scale, object.elevation]),
-  );
 }
 
 /** A built 3D group and the inputs it was built from. */
@@ -1945,7 +1936,8 @@ export class Viewer3D {
       const key = [
         this.cacheVersion,
         refId(floor),
-        stairKey(below),
+        holeKey(below, 'stairs'),
+        holeKey(above, 'voids'),
         hasFloorAbove,
         aboveShown,
         withRoof,
@@ -1985,9 +1977,9 @@ export class Viewer3D {
           },
           {
             floorAbove: hasFloorAbove,
-            floorHoles: stairCutouts(below),
-            ceilingHoles: stairCutouts(floor),
-            railings: stairwellRailings(below, floor),
+            floorHoles: floorHoles(below, floor),
+            ceilingHoles: ceilingHoles(floor, above),
+            railings: floorRailings(below, floor),
             aboveShown,
             roofShown: withRoof && !hasFloorAbove,
           },

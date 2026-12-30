@@ -178,6 +178,7 @@ export interface ItemOptions {
   readonly openSides?: boolean;
   readonly stair?: StairInfo;
   readonly roofElement?: RoofElementKind;
+  readonly platform?: CatalogItem['platform'];
 }
 
 export const item = (

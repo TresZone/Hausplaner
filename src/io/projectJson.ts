@@ -773,7 +773,7 @@ function readObject(
       ...(typeof value.brightness === 'number' && value.brightness >= 0
         ? { brightness: Math.min(value.brightness, MAX_BRIGHTNESS) }
         : {}),
-      ...(item.stair && isRailingStyle(value.railing) && value.railing !== 'none' ? { railing: value.railing } : {}),
+      ...((item.stair ? value.railing !== 'none' : item.platform && value.railing !== 'steel') && isRailingStyle(value.railing) ? { railing: value.railing } : {}),
       ...(mirrored ? { mirrored: true } : {}),
       ...(label ? { label } : {}),
       ...(color ? { color } : {}),

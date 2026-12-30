@@ -12,7 +12,8 @@ import { canPlaceOpening, clampOffset } from '../model/openings';
 import { samePoint } from '../model/queries';
 import type { Floor, Id, Opening, OpeningKind, PlacedObject, SiteArea, TerrainPoint, Wall } from '../model/types';
 import { terrainContours } from '../model/terrain';
-import { floorBelow, stairCutouts, stairRailings } from '../model/stairs';
+import { floorBelow } from '../model/stairs';
+import { floorHoles, floorRailings, isPlatform } from '../model/platforms';
 import { pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { degToRad, roundToStep } from '../utils/math';
 import { cleanNumber, radToDeg } from '../utils/math';
@@ -520,12 +521,9 @@ export class EditorController {
 
   /** Topmost piece of furniture under the cursor (the last one drawn wins). */
   private objectAt(world: Vec2): PlacedObject | null {
-    const objects = activeFloor(this.services).objects;
-    for (let i = objects.length - 1; i >= 0; i--) {
-      const object = objects[i]!;
-      if (objectContains(object, world, this.pickTolerance * 0.3)) return object;
-    }
-    return null;
+    const hits = activeFloor(this.services).objects.filter((object) => objectContains(object, world, this.pickTolerance * 0.3)).reverse();
+    // What stands on a balcony comes before the balcony
+    return hits.find((object) => !isPlatform(object)) ?? hits[0] ?? null;
   }
 
   /** The single selected piece of furniture (handles are only shown for one object). */
@@ -1586,8 +1584,8 @@ export class EditorController {
     const siteSelected = this.siteVisible;
     renderPlan(this.ctx, {
       lowerWalls: below?.walls ?? [],
-      stairwells: stairCutouts(below),
-      railings: stairRailings(below, floor),
+      stairwells: floorHoles(below, floor),
+      railings: floorRailings(below, floor).map((railing) => railing.segment),
       siteAreas: siteSelected ? project.site.areas : [],
       parcels: siteSelected ? (project.site.parcels ?? []) : [],
       terrainPoints: siteSelected ? (project.site.terrain?.points ?? []) : [],

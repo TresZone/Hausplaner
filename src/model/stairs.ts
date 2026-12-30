@@ -156,6 +156,8 @@ export function stairRailings(below: Floor | undefined, upper: Floor | undefined
 export interface StairwellRailing {
   readonly segment: [Vec2, Vec2];
   readonly style: StairRailingStyle;
+  /** What it stands on above the floor (cm), e.g. a roof terrace. Missing: the floor itself. */
+  readonly base?: number;
 }
 
 /** Like stairRailings, with the railing style of the stair each piece belongs to. */
@@ -244,7 +246,7 @@ function crossings(a: Vec2, b: Vec2, polygon: readonly Vec2[]): number[] {
   });
 }
 
-function partCorners(part: { x: number; y: number; w: number; d: number; rotation?: number }): Vec2[] {
+export function partCorners(part: { x: number; y: number; w: number; d: number; rotation?: number }): Vec2[] {
   const angle = ((part.rotation ?? 0) * Math.PI) / 180;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);

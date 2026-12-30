@@ -434,7 +434,7 @@ export interface PlacedObject {
   /** Lamps only: brightness relative to the catalog lamp (1 = 100 %, 0 = off). Missing = 1. */
   readonly brightness?: number;
   readonly indirect?: IndirectLights;
-  /** Stairs only (format 4): railing along the free sides of the stair. Missing = "none". */
+  /** Stairs (format 4): railing along the free sides, missing = "none". Balconies and voids (format 23): missing = "steel". */
   readonly railing?: StairRailingStyle;
   /** Mirrored left–right (format 7), e.g. a corner sofa with the long side on the other end. Missing = false. */
   readonly mirrored?: boolean;
@@ -516,8 +516,8 @@ export type StairConstruction = 'solid' | 'open' | 'storage';
  * Railing of a stair (format 4): none, wooden handrail with vertical bars, stainless steel with horizontal
  * rods, or glass panels with a steel handrail. Sides along a wall get a plain wall handrail instead.
  */
-export type StairRailingStyle = 'none' | 'bars' | 'rods' | 'glass';
-export const STAIR_RAILING_STYLES: readonly StairRailingStyle[] = ['none', 'bars', 'rods', 'glass'];
+export type StairRailingStyle = 'none' | 'bars' | 'steel' | 'rods' | 'glass';
+export const STAIR_RAILING_STYLES: readonly StairRailingStyle[] = ['none', 'bars', 'steel', 'rods', 'glass'];
 
 /** Surface material (Phase 6). */
 export interface Material {

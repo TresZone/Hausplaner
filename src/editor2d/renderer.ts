@@ -1,6 +1,7 @@
 import { boxesOverlap, canvasMeasure, drawTextBlock, fitText, keepApart, rotatedLabelBox, type ScreenBox, type TextBlock } from './textLayout';
 import type { AtticPlan } from '../model/atticPlan';
 import { floorDecor } from '../model/decor';
+import { isPlatform } from '../model/platforms';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { type Opening, type Parcel, type PlacedObject, type Room, type SiteArea, type SiteAreaKind, type TerrainPoint, type Wall } from '../model/types';
@@ -268,10 +269,16 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   drawRooms(ctx, view, input);
   drawStairwells(ctx, view, input);
   const decor = floorDecor(input);
-  for (const object of input.objects) {
-    const look = input.selectedIds.has(object.id) ? 'selected' : object.id === input.hoverId ? 'hover' : 'normal';
-    drawObject(ctx, view, object, COLORS, look, decor.get(object.id));
-  }
+  const drawAll = (objects: readonly PlacedObject[]) => {
+    for (const object of objects) {
+      const look = input.selectedIds.has(object.id) ? 'selected' : object.id === input.hoverId ? 'hover' : 'normal';
+      drawObject(ctx, view, object, COLORS, look, decor.get(object.id));
+    }
+  };
+  // Balconies lie under what stands on them, their railings in between
+  drawAll(input.objects.filter(isPlatform));
+  drawRailings(ctx, view, input);
+  drawAll(input.objects.filter((object) => !isPlatform(object)));
   if (input.attic) drawAtticLines(ctx, view, input.attic, COLORS);
   if (input.objectPreview) drawObject(ctx, view, input.objectPreview, COLORS, 'preview');
   for (const item of placed) drawOpeningSymbol(ctx, view, item.wall, item.opening, item.color, COLORS, input.rooms);
@@ -932,7 +939,10 @@ function drawStairwells(ctx: CanvasRenderingContext2D, view: ViewState, input: R
     ctx.stroke();
     ctx.restore();
   }
-  // Railings as a double line
+}
+
+/** Railings around stairwells and voids and on balconies. */
+function drawRailings(ctx: CanvasRenderingContext2D, view: ViewState, input: RenderInput): void {
   ctx.strokeStyle = input.palette.wallStroke;
   ctx.lineWidth = Math.max(2, 4 * view.scale);
   ctx.beginPath();

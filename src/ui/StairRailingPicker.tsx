@@ -1,10 +1,12 @@
 import { type EditorServices, setStairRailing } from '../editor2d/actions';
+import { isPlatform, railingStyle } from '../model/platforms';
 import { STAIR_RAILING_STYLES, type PlacedObject, type StairRailingStyle } from '../model/types';
 
 /** Names and short descriptions of the railing styles, in the order of the picker. */
 export const STAIR_RAILING_OPTIONS: Readonly<Record<StairRailingStyle, { name: string; description: string }>> = {
   none: { name: 'Ohne', description: 'Kein Geländer an der Treppe (oben um die Öffnung bleibt ein schlichtes Stahlgeländer)' },
   bars: { name: 'Holz', description: 'Holzstäbe: Holz-Handlauf mit weißen Stäben, klassisch' },
+  steel: { name: 'Stahl', description: 'Schlanke senkrechte Stäbe aus Stahl in Anthrazit, modern' },
   rods: { name: 'Edelstahl', description: 'Edelstahl-Pfosten mit Handlauf und waagrechten Stangen (Reling)' },
   glass: { name: 'Glas', description: 'Glasscheiben mit Edelstahl-Handlauf, modern und offen' },
 };
@@ -32,6 +34,14 @@ function RailingPreview({ style }: { style: StairRailingStyle }) {
           <path d={previewPath(4, 44, 15)} {...stroke} strokeWidth={2.6} />
         </>
       )}
+      {style === 'steel' && (
+        <>
+          {[5.5, 9, 12.5, 16, 19.5, 23, 26.5, 30, 33.5, 37, 40.5].map((x) => (
+            <path key={x} d={`M${x} ${previewLine(x, 3).toFixed(1)}V${previewLine(x, 15).toFixed(1)}`} {...stroke} strokeWidth={0.9} />
+          ))}
+          <path d={`${previewPath(5.5, 40.5, 3)} ${previewPath(4, 44, 15)}`} {...stroke} strokeWidth={1.4} />
+        </>
+      )}
       {style === 'rods' && (
         <>
           <path d={`${previewPath(5.5, 40.5, 5)} ${previewPath(5.5, 40.5, 10)}`} {...stroke} strokeWidth={0.8} />
@@ -57,15 +67,16 @@ function RailingPreview({ style }: { style: StairRailingStyle }) {
   );
 }
 
-/** Railing of the selected stairs: the 3D view shows it on the free sides, along walls a handrail. */
+/** Railing of the selected stairs, balconies or voids: the 3D view shows it on the free sides. */
 export function StairRailingPicker({ services, stairs }: { services: EditorServices; stairs: readonly PlacedObject[] }) {
   const ids = stairs.map((stair) => stair.id);
-  const styles = new Set(stairs.map((stair) => stair.railing ?? 'none'));
+  const styles = new Set(stairs.map(railingStyle));
+  const platforms = stairs.every(isPlatform);
   const current = styles.size === 1 ? [...styles][0] : undefined;
   return (
     <>
       <h3>Geländer</h3>
-      <div className="door-styles railing-styles" role="radiogroup" aria-label="Geländer der Treppe">
+      <div className="door-styles railing-styles" role="radiogroup" aria-label={platforms ? 'Geländer' : 'Geländer der Treppe'}>
         {STAIR_RAILING_STYLES.map((style) => {
           const active = current === style;
           const option = STAIR_RAILING_OPTIONS[style];
@@ -76,7 +87,7 @@ export function StairRailingPicker({ services, stairs }: { services: EditorServi
               aria-checked={active}
               className={`door-style${active ? ' active' : ''}`}
               onClick={() => setStairRailing(services, ids, style)}
-              title={option.description}
+              title={platforms && style === 'none' ? 'Kein Geländer' : option.description}
             >
               <RailingPreview style={style} />
               <span>{option.name}</span>

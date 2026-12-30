@@ -232,6 +232,11 @@ export interface CatalogItem {
   /** Stairs: every step is its own obstacle you can climb, and the floor above gets a hole. */
   readonly stair?: StairInfo;
   /**
+   * Balcony or roof terrace ('slab', with `posts` on its own feet) or an open void ('void', a hole in the floor and in
+   * the ceiling below). Their railings come from model/platforms.ts.
+   */
+  readonly platform?: { readonly kind: 'slab' | 'void'; readonly posts?: boolean };
+  /**
    * Walking: 'parts' collides with the single parts (a tree's trunk, the glass walls of a shower) instead of
    * the whole bounding box. Parts that start above head height (crown, parasol canopy, rain shower head),
    * parts low enough to step over (shower tray) and `passable` parts (shower door) never block.

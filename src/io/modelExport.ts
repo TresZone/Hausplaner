@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
-import { floorAbove, floorBelow, floorsBottomUp, stairCutouts, stairwellRailings } from '../model/stairs';
+import { floorAbove, floorBelow, floorsBottomUp } from '../model/stairs';
+import { ceilingHoles, floorHoles, floorRailings } from '../model/platforms';
 import type { Project } from '../model/types';
 import { FurnitureLibrary, SOLID_STAND_IN, type SolidStandIn } from '../viewer3d/furniture';
 import { createMaterials, disposeMaterials } from '../viewer3d/materials';
@@ -50,9 +51,9 @@ export function buildExportScene(stored: Project, options: ModelExportOptions): 
       { materials, surfaces, furniture, mode, maxLamps: 0, lampsOn: false },
       {
         floorAbove: floorAbove(project, floor) !== undefined,
-        floorHoles: stairCutouts(below),
-        ceilingHoles: stairCutouts(floor),
-        railings: stairwellRailings(below, floor),
+        floorHoles: floorHoles(below, floor),
+        ceilingHoles: ceilingHoles(floor, floorAbove(project, floor)),
+        railings: floorRailings(below, floor),
         roofShown: options.roof && floorAbove(project, floor) === undefined,
       },
     );

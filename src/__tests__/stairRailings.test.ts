@@ -109,13 +109,14 @@ describe('stair railings', () => {
 
   it('builds each style from its own parts (one mesh per material)', () => {
     const materials = createMaterials();
-    const railingMaterials = { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, glass: materials.railingGlass };
+    const railingMaterials = { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, dark: materials.railing, glass: materials.railingGlass };
     const expected: Record<Exclude<StairRailingStyle, 'none'>, string[]> = {
       bars: ['stair-railing-white', 'stair-railing-wood'],
+      steel: ['stair-railing-dark'],
       rods: ['stair-railing-steel'],
       glass: ['stair-railing-glass', 'stair-railing-steel'],
     };
-    for (const style of ['bars', 'rods', 'glass'] as const) {
+    for (const style of ['bars', 'steel', 'rods', 'glass'] as const) {
       const sides = stairSideRailings(freeStair('stair-straight', style));
       const group = buildRailings(railingRuns(sides, []), railingMaterials);
       expect(group.children.map((child) => child.name).sort()).toEqual(expected[style]);
@@ -136,7 +137,7 @@ describe('stair railings', () => {
     // The panel reaches below the line of the step edges, but never below the floor
     const sides = stairSideRailings(freeStair('stair-straight', 'glass'));
     const materials = createMaterials();
-    const group = buildRailings(railingRuns(sides, []), { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, glass: materials.railingGlass });
+    const group = buildRailings(railingRuns(sides, []), { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, dark: materials.railing, glass: materials.railingGlass });
     const glass = group.getObjectByName('stair-railing-glass') as THREE.Mesh;
     const box = new THREE.Box3().setFromObject(glass);
     expect(box.min.y).toBeGreaterThanOrEqual(0);
@@ -268,7 +269,7 @@ describe('railing geometry', () => {
 describe('wall handrail', () => {
   it('matches the railing of the stair: wood with wooden bars, steel otherwise', () => {
     const materials = createMaterials();
-    const railingMaterials = { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, glass: materials.railingGlass };
+    const railingMaterials = { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, dark: materials.railing, glass: materials.railingGlass };
     const points = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 300, z: 250 }];
     const names = (style: 'bars' | 'rods' | 'glass') =>
       buildRailings([{ style, kind: 'wall', points }], railingMaterials).children.map((child) => child.name).sort();
@@ -282,7 +283,7 @@ describe('wall handrail', () => {
 describe('railing bars on the steps', () => {
   it('stands every bar on the step below it, the rear bar of a step too', () => {
     const materials = createMaterials();
-    const railingMaterials = { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, glass: materials.railingGlass };
+    const railingMaterials = { wood: materials.railingWood, white: materials.railingWhite, steel: materials.railingSteel, dark: materials.railing, glass: materials.railingGlass };
     for (const id of STAIR_IDS) {
       const sides = stairSideRailings(freeStair(id, 'bars'));
       const group = buildRailings(railingRuns(sides, []), railingMaterials);

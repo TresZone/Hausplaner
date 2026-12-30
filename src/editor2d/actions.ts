@@ -56,7 +56,8 @@ import { isPitched, isRoofElement, MIN_ATTIC_PITCH, onSlope, roofSlopes } from '
 import { bestLadderRotation } from '../model/building';
 import { freeRoofElement, newRoofElement, roofElementSize } from '../model/roofElements';
 import type { CatalogItem } from '../catalog/types';
-import { floorsBottomUp, stairHeightScale } from '../model/stairs';
+import { hasRailing, isPlatform } from '../model/platforms';
+import { floorBelow, floorsBottomUp, stairHeightScale } from '../model/stairs';
 import { canHaveShade } from '../catalog/shades';
 import { facadeSpans, roomWallSpans, type WallStrip, withStrip } from '../model/wallPanels';
 import { spotRowsFor, spotsInRoom } from '../model/roomSpots';
@@ -681,6 +682,15 @@ export function placeCatalogItem(services: EditorServices, itemId: string, posit
 /** Adds what was picked in the catalog: furniture where it is put, roof windows and dormers (format 20) into the roof. */
 export function placeFromCatalog(services: EditorServices, itemId: string, position?: Vec2): PlacedObject | null {
   const item = findCatalogItem(itemId);
+  if (item.platform && !floorBelow(services.project.project, activeFloor(services))) {
+    services.editor.notify(
+      item.platform.kind === 'void'
+        ? `${item.name}: bitte zuerst zum Obergeschoss wechseln, dort entsteht die Öffnung im Boden`
+        : `${item.name}: bitte zuerst zum Obergeschoss wechseln, der Boden liegt auf dessen Höhe`,
+      'error',
+    );
+    return null;
+  }
   return item.roofElement ? placeRoofElement(services, item, position) : placeCatalogItem(services, itemId, position);
 }
 
@@ -746,9 +756,10 @@ export function setLampBrightness(services: EditorServices, ids: readonly Id[], 
 /** Railing style of the selected stairs ('none' removes it, as in files without one). */
 export function setStairRailing(services: EditorServices, ids: readonly Id[], style: StairRailingStyle): void {
   const floor = activeFloor(services);
-  const stairs = floor.objects.filter((object) => ids.includes(object.id) && objectItem(object).stair);
-  const railing = style === 'none' ? undefined : style;
-  const changes = new Map<Id, Partial<ObjectProps>>(stairs.filter((object) => object.railing !== railing).map((object) => [object.id, { railing }]));
+  const stairs = floor.objects.filter((object) => ids.includes(object.id) && hasRailing(object));
+  // Left out in the file when it is the usual one: none for stairs, steel for balconies and voids
+  const railingOf = (object: PlacedObject) => (style === (isPlatform(object) ? 'steel' : 'none') ? undefined : style);
+  const changes = new Map<Id, Partial<ObjectProps>>(stairs.filter((object) => object.railing !== railingOf(object)).map((object) => [object.id, { railing: railingOf(object) }]));
   if (changes.size === 0) return;
   services.project.execute(updateObjects(floor, changes, 'Geländer ändern'));
 }

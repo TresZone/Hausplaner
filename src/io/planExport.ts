@@ -5,7 +5,8 @@ import { terrainContours } from '../model/terrain';
 import { groundFloor } from '../editor2d/actions';
 import { PLAN_PALETTES, type PlanImage, renderPlan, type PlanPalette } from '../editor2d/renderer';
 import type { ViewState } from '../editor2d/viewport';
-import { floorBelow, floorsBottomUp, stairCutouts, stairRailings } from '../model/stairs';
+import { floorBelow, floorsBottomUp } from '../model/stairs';
+import { floorHoles, floorRailings } from '../model/platforms';
 import type { Floor, Project } from '../model/types';
 import { formatSquareMeters } from '../utils/format';
 import { type Bounds, boundsOf } from '../utils/geometry';
@@ -122,8 +123,8 @@ function renderSheet(
   renderPlan(ctx, {
     grid: false,
     lowerWalls: [],
-    stairwells: stairCutouts(below),
-    railings: stairRailings(below, floor),
+    stairwells: floorHoles(below, floor),
+    railings: floorRailings(below, floor).map((railing) => railing.segment),
     siteAreas: withGarden ? project.site.areas : [],
     parcels: withGarden ? (project.site.parcels ?? []) : [],
     terrainPoints: withGarden ? (project.site.terrain?.points ?? []) : [],

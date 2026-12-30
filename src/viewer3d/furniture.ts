@@ -242,6 +242,8 @@ export class FurnitureLibrary {
     for (const object of objects) {
       // Folding tables get their own model with hinges, so each one can fold on its own
       const catalog = findCatalogItem(object.catalogId);
+      // An open void is a hole in the floor, nothing to see
+      if (catalog.platform?.kind === 'void') continue;
       if (catalog.foldable && catalog.fit) {
         group.add(this.foldRig(object, designItem(catalog, object.design)));
         continue;

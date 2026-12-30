@@ -6,10 +6,11 @@ import { daylightPart } from '../catalog/shades';
 import { stackedPanes } from '../catalog/windows';
 import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject, objectSize } from '../catalog/placement';
-import { addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, endCornerWindow, makeCornerWindow, placeCatalogItem, setObjectProperties, setOpeningProperties, setPlinth, setRoomStrip, setShade, toggleRoomSpots } from '../editor2d/actions';
+import { addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, endCornerWindow, makeCornerWindow, placeCatalogItem, placeFromCatalog, setObjectProperties, setOpeningProperties, setPlinth, setRoomStrip, setShade, toggleRoomSpots } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { fitEntranceSteps, houseAboveGround, setHouseAboveGround } from '../editor2d/plotActions';
 import { parseProject, serializeProject } from '../io/projectJson';
+import { floorLivingArea } from '../model/atticPlan';
 import { createEmptyProject, createOpening, createWall } from '../model/factory';
 import { floorRoofSite } from '../model/buildingParts';
 import { setRoof } from '../model/projectCommands';
@@ -17,11 +18,13 @@ import { roofSurface } from '../model/roofSurface';
 import { DEFAULT_SOLAR, solarLayout } from '../model/solar';
 import { movePoints } from '../model/commands';
 import { canPlaceOpening } from '../model/openings';
+import { balconyPosts, ceilingHoles, floorHoles, floorRailings } from '../model/platforms';
 import { ProjectStore } from '../model/projectStore';
 import { spotsInRoom } from '../model/roomSpots';
-import { detectRooms, reconcileRooms } from '../model/rooms';
+import { detectRooms, reconcileRooms, roomAreaSquareMeters } from '../model/rooms';
 import { ceilingUnderside } from '../model/stairs';
-import type { Floor, Opening, Project, Roof, Wall } from '../model/types';
+import { MODEL_VERSION } from '../model/types';
+import type { Floor, Opening, PlacedObject, Project, Roof, Wall } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
 import { commonStrip, facadeSpans, panelAt, reversedPanels, roomWallSpans } from '../model/wallPanels';
 import { pointInPolygon } from '../utils/geometry';
@@ -35,7 +38,7 @@ import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
 import { TextureCache } from '../viewer3d/textureCache';
 import { trimGeometry } from '../viewer3d/trim';
 import { type WallFace, wallFaces } from '../viewer3d/wallPieces';
-import { buildDoors, buildObstacles, moveWithCollisions } from '../viewer3d/walk/physics';
+import { buildDoors, buildObstacles, buildWorld, moveWithCollisions, worldGround } from '../viewer3d/walk/physics';
 
 /** Things modern houses have (format 23): open passages, facade fields, balconies, blinds, cellars … */
 
@@ -379,5 +382,81 @@ describe('corner windows and fixed lower panes', () => {
     expect(below).toMatchObject({ sillHeight: 0, height: 90, windowMode: 'fixed' });
     expect(above).toMatchObject({ id: opening.id, sillHeight: 90, height: 125 });
     expect(stackedPanes({ ...opening, fixedBelow: 200 })).toHaveLength(1);
+  });
+});
+
+describe('balconies, roof terraces and open voids', () => {
+  const wall = (id: string, a: [number, number], b: [number, number]): Wall => ({ id, start: { x: a[0], y: a[1] }, end: { x: b[0], y: b[1] }, thickness: 30, height: 250 });
+  const box = (w: number, d: number, name: string) => [wall(`${name}1`, [0, 0], [w, 0]), wall(`${name}2`, [w, 0], [w, d]), wall(`${name}3`, [w, d], [0, d]), wall(`${name}4`, [0, d], [0, 0])];
+  const put = (catalogId: string, x: number, y: number, extra: Partial<PlacedObject> = {}): PlacedObject => ({ ...createPlacedObject(findCatalogItem(catalogId), { x, y }), ...extra });
+  const house = (upper: PlacedObject[], lower: PlacedObject[] = []): Project => {
+    const text = JSON.stringify({ version: MODEL_VERSION, id: 'p', name: 'P', mode: 'offline', materials: [], site: { areas: [] }, floors: [
+      { id: 'eg', name: 'EG', elevation: 0, height: 280, walls: box(900, 700, 'e'), openings: [], rooms: [], objects: lower },
+      { id: 'og', name: 'OG', elevation: 280, height: 280, walls: box(900, 700, 'o'), openings: [], rooms: [], objects: upper },
+    ] });
+    return parseProject(text);
+  };
+  const lengths = (project: Project) => floorRailings(project.floors[0], project.floors[1]).map(({ segment: [a, b] }) => Math.round(Math.hypot(b.x - a.x, b.y - a.y)));
+
+  it('rails the free sides of a balcony, not the wall', () => {
+    const project = house([put('balcony', 400, 715 + 75)]);
+    // Two sides of 150 cm less the inset, the front 360 less both insets
+    expect(lengths(project).sort((a, b) => a - b)).toEqual([145, 145, 350]);
+    expect(floorRailings(undefined, project.floors[1]).every((railing) => railing.style === 'steel')).toBe(true);
+  });
+
+  it('leaves the railing out between two balconies and with "none"', () => {
+    const pair = house([put('balcony', 300, 790), put('balcony', 660, 790)]);
+    expect(lengths(pair)).toHaveLength(4);
+    expect(lengths(house([put('balcony', 400, 790, { railing: 'none' })]))).toEqual([]);
+  });
+
+  it('carries one on the balcony and stops at the railing', () => {
+    const world = buildWorld(house([put('balcony', 400, 790)]));
+    expect(worldGround(world)({ x: 4, y: 7.9 }, 2.8)).toBeCloseTo(2.78, 2);
+    expect(world.obstacles.some((o) => o.top > 3.6 && o.bottom < 3 && pointInPolygon({ x: 4, y: 8.6 }, o.polygon))).toBe(true);
+  });
+
+  it('puts posts down to the ground under a balcony on posts', () => {
+    const project = house([put('balcony-posts', 400, 815)]);
+    expect(balconyPosts(project.floors[1]!)).toHaveLength(2);
+    const group = build(project.floors[1]!);
+    const posts = new Box3().setFromObject(group.getObjectByName('balcony-posts')!);
+    expect(posts.min.y - group.position.y).toBeLessThan(-2.8);
+  });
+
+  it('cuts an open void out of the floor and the ceiling below and rails it', () => {
+    const project = house([put('open-void', 450, 350)]);
+    const [eg, og] = project.floors as [Floor, Floor];
+    expect(floorHoles(eg, og)).toHaveLength(1);
+    expect(ceilingHoles(eg, og)).toHaveLength(1);
+    expect(ceilingHoles(og, undefined)).toHaveLength(0);
+    expect(lengths(project)).toHaveLength(4);
+    // One falls through, and beside it one stands on the floor
+    const world = buildWorld(project);
+    expect(worldGround(world)({ x: 4.5, y: 3.5 }, 2.8)).toBeCloseTo(0, 5);
+    expect(worldGround(world)({ x: 1, y: 1 }, 2.8)).toBeCloseTo(2.8, 5);
+    // Not part of the living area, but of the net area
+    expect(floorLivingArea(og)).toBeCloseTo(roomAreaSquareMeters(og.rooms[0]!) - 7.5, 1);
+  });
+
+  it('leaves the railing of a void open along a wall and where a stair arrives', () => {
+    expect(lengths(house([put('open-void', 165, 350)]))).toHaveLength(3);
+    const stair = put('stair-straight', 450, 350, { scale: { x: 1, y: 1, z: 1 } });
+    const withStair = lengths(house([put('open-void', 450, 350, { scale: { x: 1, y: 1.6, z: 1 } })], [stair]));
+    const without = lengths(house([put('open-void', 450, 350, { scale: { x: 1, y: 1.6, z: 1 } })]));
+    expect(withStair.reduce((a, b) => a + b, 0)).toBeLessThan(without.reduce((a, b) => a + b, 0) - 60);
+  });
+
+  it('keeps the chosen railing in the file, steel stays implicit', () => {
+    const [glass, steel] = parseProject(serializeProject(house([put('balcony', 300, 790, { railing: 'glass' }), put('open-void', 450, 350, { railing: 'steel' })]))).floors[1]!.objects;
+    expect(glass!.railing).toBe('glass');
+    expect(steel!.railing).toBeUndefined();
+  });
+
+  it('asks for the upper floor when a void or balcony is placed on the ground floor', () => {
+    const services = servicesFor(house([]).floors[0]!);
+    expect(placeFromCatalog(services, 'open-void', { x: 400, y: 300 })).toBeNull();
+    expect(placeFromCatalog(services, 'balcony', { x: 400, y: 300 })).toBeNull();
   });
 });

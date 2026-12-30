@@ -10,11 +10,12 @@ import { DEFAULT_MATERIALS } from '../catalog/materials';
 import { wallSideRooms } from '../model/surfaces';
 import type { Floor, Opening, Room, Wall } from '../model/types';
 import { pointInPolygon, subtractConvexAll } from '../utils/geometry';
+import { BALCONY_POST, balconyPosts } from '../model/platforms';
 import { RAILING_HEIGHT, type StairwellRailing, stairSideRailings } from '../model/stairs';
 import { buildRailings, railingRuns } from './railings';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
 import { type FurnitureLibrary, type LampPosition, SHARED_GEOMETRY, applyBoxUVs, lampPositions, mergeNearbyLamps } from './furniture';
-import { type Vec2, add, normalize, perp, scale, sub } from '../utils/vec2';
+import { type Vec2, add, normalize, perp, rotate, scale, sub } from '../utils/vec2';
 import type { Materials } from './materials';
 import type { RenderMode } from './renderSettings';
 import type { SurfaceMaterials } from './surfaceMaterials';
@@ -253,11 +254,14 @@ export function buildFloor(
       buildRailings(runs, {
         wood: surfaces.visiting && runs.some(run => run.style === 'bars')
           ? surfaces.door({id:'handrail', color:'#b07f50', roughness:.49, wood:true}) : materials.railingWood,
-        white: materials.railingWhite, steel: materials.railingSteel,
+        white: materials.railingWhite, steel: materials.railingSteel, dark: materials.railing,
         glass: surfaces.visiting ? materials.visitGlass : materials.railingGlass,
       }),
     );
   }
+
+  const posts = balconyPosts(floor);
+  if (posts.length > 0) group.add(shadowMesh(postGeometry(posts, floor.elevation), materials.railing, 'balcony-posts'));
 
   // Windows and doors
   const realistic = context.mode === 'realistic';
@@ -761,6 +765,18 @@ function stairwellEdges(
   geometry.computeVertexNormals();
   applyBoxUVs(geometry);
   return geometry;
+}
+
+/** Posts under balconies, down to the ground (and a little into it, for sloping gardens). */
+function postGeometry(posts: ReturnType<typeof balconyPosts>, elevation: number): THREE.BufferGeometry {
+  const builder = new MeshBuilder();
+  const half = BALCONY_POST / 2;
+  for (const { center, rotation, top } of posts) {
+    const angle = THREE.MathUtils.degToRad(rotation);
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => add(center, rotate({ x: x! * half, y: y! * half }, angle)));
+    builder.addPrism(corners, -elevation - 60, top);
+  }
+  return builder.build();
 }
 
 /** Railing: posts, a handrail and a knee rail along each segment (steel). */

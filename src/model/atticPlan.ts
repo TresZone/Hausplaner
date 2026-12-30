@@ -2,6 +2,7 @@ import { objectItem } from '../catalog/objectItem';
 import { objectCorners } from '../catalog/placement';
 import type { Vec2 } from '../utils/vec2';
 import { atticShape, ceilingAt, hasAtticRooms, heightLines, isRoofElement, livingArea, roofSlopes, upAtHeight } from './attic';
+import { voidArea } from './platforms';
 import { roomAreaSquareMeters } from './rooms';
 import type { Floor, Id, PlacedObject } from './types';
 
@@ -18,7 +19,7 @@ export interface AtticPlan {
 
 const plans = new WeakMap<Floor, { plan: AtticPlan | null }>();
 
-/** null on floors without slopes in their rooms. */
+/** null on floors without slopes or open voids in their rooms. */
 export function atticPlan(floor: Floor): AtticPlan | null {
   let entry = plans.get(floor);
   if (!entry) {
@@ -30,7 +31,12 @@ export function atticPlan(floor: Floor): AtticPlan | null {
 
 function build(floor: Floor): AtticPlan | null {
   const attic = hasAtticRooms(floor) ? atticShape(floor) : null;
-  if (!attic) return null;
+  const voids = new Map(floor.rooms.map((room) => [room.id, voidArea(floor, room.polygon) / 10000]));
+  if (!attic) {
+    // Without slopes only an open void takes something off the living area
+    if (![...voids.values()].some((area) => area > 0)) return null;
+    return { lines: [], ridge: null, living: new Map(floor.rooms.map((room) => [room.id, Math.max(0, roomAreaSquareMeters(room) - voids.get(room.id)!)])) };
+  }
   const slope = roofSlopes(floor)[0]!;
   const segments = (height: number) => floor.rooms.flatMap((room) => heightLines(attic, room.polygon, height));
   // The ridge is only seen in rooms that are open up to it
@@ -40,7 +46,7 @@ function build(floor: Floor): AtticPlan | null {
   return {
     lines: ([100, 200] as const).map((height) => ({ height, segments: segments(height) })),
     ridge,
-    living: new Map(floor.rooms.map((room) => [room.id, livingArea(attic, room.polygon) / 10000])),
+    living: new Map(floor.rooms.map((room) => [room.id, Math.max(0, livingArea(attic, room.polygon) / 10000 - voids.get(room.id)!)])),
   };
 }
 

@@ -8,7 +8,8 @@ import { localToPlan, objectCorners, objectSize } from '../../catalog/placement'
 import { atticOf, ceilingPieces, keepWhere, LINING, RAFTER_DEPTH, roofAt } from '../../model/attic';
 import { isAtticLadder, isLoft } from '../../model/building';
 import { roofWall } from '../../model/roofWall';
-import { floorAbove, floorBelow, HANDRAIL_HEIGHT, RAILING_HEIGHT, stairCutouts, stairRailings, stairSideRailings } from '../../model/stairs';
+import { floorAbove, floorBelow, HANDRAIL_HEIGHT, RAILING_HEIGHT, stairSideRailings } from '../../model/stairs';
+import { BALCONY_POST, balconyPosts, floorHoles, floorRailings } from '../../model/platforms';
 import { computeJointCaps, computeWallOutlines } from '../../model/wallOutlines';
 import { pointInPolygon, polygonArea, projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../../utils/vec2';
@@ -127,18 +128,23 @@ export function buildWorld(project: Project): WalkWorld {
     const height = floor.elevation / 100;
     // Upper floors: their floor has holes where the stairs from below come up, with railings around them
     const below = floorBelow(project, floor);
-    const holes = stairCutouts(below).map(toMeters);
-    for (const [a, b] of stairRailings(below, floor)) {
+    const holes = floorHoles(below, floor).map(toMeters);
+    for (const { segment: [a, b], base = 0 } of floorRailings(below, floor)) {
       const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const nx = (-(b.y - a.y) / length) * 3;
       const ny = ((b.x - a.x) / length) * 3;
       obstacles.push({
         polygon: toMeters([{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }]),
-        bottom: height,
-        top: height + RAILING_HEIGHT / 100,
+        bottom: height + base / 100,
+        top: height + (base + RAILING_HEIGHT) / 100,
       });
     }
     obstacles.push(...stairSideObstacles(floor));
+    for (const { center, top } of balconyPosts(floor)) {
+      const half = BALCONY_POST / 2;
+      const polygon = toMeters([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => ({ x: center.x + x! * half, y: center.y + y! * half })));
+      obstacles.push({ polygon, bottom: Math.min(0, height), top: height + top / 100 });
+    }
     for (const room of floor.rooms) surfaces.push({ polygon: toMeters(room.polygon), height, holes });
     // Under doorways (between two rooms) the floor is the wall's footprint
     const outlines = computeWallOutlines(floor.walls);
@@ -448,6 +454,7 @@ export function buildObstacles(floor: Floor): Obstacle[] {
       }
       continue;
     }
+    if (item.platform?.kind === 'void') continue;
     // Folding tables block the way as they are at the moment (see buildFoldables)
     if (item.foldable) continue;
     if (item.collision === 'parts') {

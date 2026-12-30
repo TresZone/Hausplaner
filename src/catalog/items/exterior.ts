@@ -196,6 +196,44 @@ export function awning({ width: w, depth: d, height: h }: FitSize): Part[] {
   return parts;
 }
 
+// ------------------------------------------------------------ balconies and roof terraces
+
+/** Boards laid across `d` cm, one stands on them; `z` is their underside. */
+function boards(w: number, d: number, z: number, thick: number): Part[] {
+  const count = Math.max(1, Math.round(d / 14.5));
+  const step = d / count;
+  return Array.from({ length: count }, (_, i) => rbox(0, -d / 2 + step * (i + 0.5), z, w, step - 0.6, thick, C.wood, 0.3, { finish: 'wood', zone: 'top', tread: true }));
+}
+
+/** Balcony: a slab with boards on top. The railing is no part of it, it follows the walls (model/platforms.ts). */
+export function balconySlab({ width: w, depth: d, height: h }: FitSize): Part[] {
+  const deck = Math.min(3, h / 3);
+  return [box(0, 0, 0, w, d, h - deck - 0.5, C.offWhite, { ...plaster, hideInPlan: true }), ...boards(w - 4, d - 4, h - deck - 0.5, deck + 0.5)];
+}
+
+/** Boards on a slim frame, laid on a flat roof. */
+export function roofDeck({ width: w, depth: d, height: h }: FitSize): Part[] {
+  const deck = Math.min(3, h / 2);
+  return [box(0, 0, 0, w - 1, d - 1, h - deck, ANTHRACITE, { finish: 'paint', zone: 'body', hideInPlan: true }), ...boards(w, d, h - deck, deck)];
+}
+
+/** Railing in front of a floor-length window: flat bars between two rails, on four brackets. */
+export function julietBalcony({ width: w, depth: d, height: h }: FitSize): Part[] {
+  const count = Math.max(2, Math.ceil((w - 4) / 11.5));
+  const front = d / 2 - 1.5;
+  return [
+    rbox(0, front, h - 3, w, 3, 3, ANTHRACITE, 0.4, metal),
+    box(0, front, 6, w, 1.4, 3, ANTHRACITE, metal),
+    ...Array.from({ length: count + 1 }, (_, i) => box(-w / 2 + 1.5 + ((w - 3) * i) / count, front, 0, i === 0 || i === count ? 3 : 1.2, i === 0 || i === count ? 3 : 1.2, h - 3, ANTHRACITE, metal)),
+    ...[-1, 1].flatMap((side) => [8, h - 14].map((z) => box(side * (w / 2 - 1.5), -1.5, z, 3, d - 3, 3, ANTHRACITE, { ...metal, hideInPlan: true }))),
+  ];
+}
+
+/** Open void: only an area in the plan; the hole and its railing come from model/platforms.ts. */
+const voidArea = ({ width: w, depth: d, height: h }: FitSize): Part[] => [box(0, 0, 0, w, d, h, C.offWhite, { opacity: 0.05, zone: 'fixed' })];
+export const OPEN_VOID: CatalogItem = fittedItem('open-void', 'Luftraum (Galerie)', 'stairs', [300, 250, 2], voidArea, {
+  elevation: -2, platform: { kind: 'void' }, keywords: ['Galerie', 'offene Decke', 'Deckenöffnung', 'Loch in der Decke', 'Empore', 'zweigeschossig'] });
+
 // ------------------------------------------------------------ catalog
 
 export const EXTERIOR_ITEMS: CatalogItem[] = [
@@ -233,6 +271,14 @@ export const EXTERIOR_ITEMS: CatalogItem[] = [
   ], { light: lamp(0, 0, 57, 22), keywords: ['Pollerleuchte', 'Gartenlampe', 'Wegbeleuchtung', 'Außenleuchte', 'Lampe'] }),
   fittedItem('awning', 'Markise', 'exterior', [400, 250, 60], awning, {
     elevation: 200, againstWall: true, collision: 'parts', keywords: ['Sonnenschutz', 'Terrassendach', 'Sonnensegel', 'Gelenkarmmarkise'] }),
+  fittedItem('balcony', 'Balkon', 'exterior', [360, 150, 22], balconySlab, {
+    elevation: -24, againstWall: true, collision: 'parts', platform: { kind: 'slab' }, keywords: ['Austritt', 'Geländer', 'Loggia'] }),
+  fittedItem('balcony-posts', 'Balkon auf Stützen', 'exterior', [400, 200, 22], balconySlab, {
+    elevation: -24, againstWall: true, collision: 'parts', platform: { kind: 'slab', posts: true }, keywords: ['Austritt', 'Geländer', 'Vorstellbalkon', 'Pfosten'] }),
+  fittedItem('roof-terrace', 'Dachterrasse', 'exterior', [400, 300, 8], roofDeck, {
+    elevation: 0, againstWall: true, collision: 'parts', platform: { kind: 'slab' }, keywords: ['Terrasse', 'Flachdach', 'Geländer', 'Holzdeck'] }),
+  fittedItem('juliet-balcony', 'Französischer Balkon', 'exterior', [136, 10, 92], julietBalcony, {
+    elevation: 5, againstWall: true, keywords: ['Fenstergitter', 'Absturzsicherung', 'Geländer', 'bodentiefes Fenster'] }),
   fittedItem('fence-mesh', 'Zaun, Metallstäbe', 'exterior', [250, 6, 100], meshFence, {
     againstBoundary: true, keywords: ['Doppelstabmatte', 'Gartenzaun', 'Einfriedung', 'Gitter'] }),
   fittedItem('fence-boards', 'Zaun, Holz quer', 'exterior', [180, 8, 120], boardFence, {
