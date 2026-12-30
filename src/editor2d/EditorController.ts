@@ -48,7 +48,7 @@ import {
   snapObjectTo,
 } from './actions';
 import { isCatalogTool } from './editorState';
-import { deviceCenter, deviceContains, type DeviceLinks, isDevice } from './deviceSymbols';
+import { deviceCenter, deviceContains, deviceStacks, type DeviceLinks, isDevice } from './deviceSymbols';
 import { type ObjectHandleId, objectHandles } from './furnitureRenderer';
 import { hitsOpening, openingFrame } from './openingGeometry';
 import { HOUSE_HANDLE_RADIUS, type HouseFrame, type OpeningPreview, PLAN_PALETTES, renderPlan } from './renderer';
@@ -529,9 +529,11 @@ export class EditorController {
     const hits = objects.filter((object) => objectContains(object, world, this.pickTolerance * 0.3)).reverse();
     // Switches and sockets are drawn on top and larger than they are; the nearest one counts
     const { view } = this.state;
+    const stacks = deviceStacks(objects, view);
+    const away = (object: PlacedObject) => distance(deviceCenter(object, view, stacks.get(object.id)), world);
     const [device] = objects
-      .filter((object) => isDevice(object) && deviceContains(object, world, view, this.pickTolerance * 0.3))
-      .sort((a, b) => distance(deviceCenter(a, view), world) - distance(deviceCenter(b, view), world));
+      .filter((object) => isDevice(object) && deviceContains(object, world, view, this.pickTolerance * 0.3, stacks.get(object.id)))
+      .sort((a, b) => away(a) - away(b));
     // What stands on a balcony comes before the balcony
     return device ?? hits.find((object) => !isPlatform(object)) ?? hits[0] ?? null;
   }
@@ -551,7 +553,7 @@ export class EditorController {
     const floor = activeFloor(this.services);
     const targets = objectItem(device).device!.keys.flatMap((_, i) => [...keyLamps(project, floor, device, i), ...keyShades(project, floor, device, i)]);
     const to = new Map(targets.filter((target) => target.floorId === floor.id).map((target) => [`${target.position.x}|${target.position.y}`, target.position]));
-    return { from: deviceCenter(device, this.state.view), to: [...to.values()] };
+    return { from: deviceCenter(device, this.state.view, deviceStacks(floor.objects, this.state.view).get(device.id)), to: [...to.values()] };
   }
 
   private objectHandleAt(world: Vec2): PressTarget | null {

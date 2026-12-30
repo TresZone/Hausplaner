@@ -394,7 +394,8 @@ details.help b { color: var(--text); }
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .walk-actions {
-  position: absolute; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); margin: 0; padding: 0; list-style: none;
+  /* Below the cross-hair with some room: the switch one looks at stays in sight */
+  position: absolute; left: 50%; top: calc(50% + 92px); transform: translateX(-50%); margin: 0; padding: 0; list-style: none;
   display: grid; gap: 4px; justify-items: start; pointer-events: none;
 }
 .walk-actions li {

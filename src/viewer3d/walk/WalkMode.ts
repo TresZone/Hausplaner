@@ -453,7 +453,7 @@ export class WalkMode {
   private updateActions(): void {
     const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
     const direction = this.camera.getWorldDirection(this.viewDirection);
-    const { candidates, keys } = targetKeys(this.keysOfHouse, { origin: this.camera.position, direction, yaw }, this.obstacles, this.lampStates, this.shadeStates);
+    const { candidates, keys } = targetKeys(this.keysOfHouse, { origin: this.camera.position, direction, yaw }, this.currentObstacles(), this.lampStates, this.shadeStates);
     this.lightKeys = keys;
     const other: Candidate[] = this.sitting
       ? [{ id: 'stand', icon: 'sofa', label: 'Aufstehen (oder einfach loslaufen)', short: 'Aufstehen', angle: 0, run: () => this.standUp() }]

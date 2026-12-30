@@ -23,7 +23,7 @@ import { panelRange } from '../model/wallPanels';
 import { wallLength } from '../model/queries';
 import { DEFAULT_MATERIALS, findSurfaceMaterial } from '../catalog/materials';
 import { computeJointCaps, computeWallOutlines, type JointCap, type WallOutline } from '../model/wallOutlines';
-import { type DeviceLinks, drawDeviceLinks, isDevice } from './deviceSymbols';
+import { type DeviceLinks, deviceStacks, drawDeviceLinks, isDevice } from './deviceSymbols';
 import { type ObjectHandleId, type ObjectHandles, drawObject, drawObjectHandles } from './furnitureRenderer';
 
 export const DRAFT_WALL_ID = '__draft__';
@@ -275,10 +275,11 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   drawRooms(ctx, view, input);
   drawStairwells(ctx, view, input);
   const decor = floorDecor(input);
+  const stacks = deviceStacks(input.objects, view);
   const drawAll = (objects: readonly PlacedObject[]) => {
     for (const object of objects) {
       const look = input.selectedIds.has(object.id) ? 'selected' : object.id === input.hoverId ? 'hover' : 'normal';
-      drawObject(ctx, view, object, COLORS, look, decor.get(object.id));
+      drawObject(ctx, view, object, COLORS, look, decor.get(object.id), stacks.get(object.id));
     }
   };
   // Balconies lie under what stands on them, their railings in between

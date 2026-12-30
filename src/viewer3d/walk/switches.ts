@@ -1,8 +1,8 @@
 import { objectItem } from '../../catalog/objectItem';
 import { localToPlan } from '../../catalog/placement';
 import type { DeviceKey } from '../../catalog/types';
-import { keyLamps, keyShades, lightsOf } from '../../model/switches';
-import type { Project } from '../../model/types';
+import { type SwitchLamp, keyLamps, keyShades, lightsOf, switchRoom } from '../../model/switches';
+import type { Id, Project } from '../../model/types';
 import type { Vec2 } from '../../utils/vec2';
 import type { LampStates, ShadeStates } from '../switchStates';
 import type { Obstacle } from './physics';
@@ -38,6 +38,22 @@ export interface Ray3 {
 
 const LIGHT_NAMES = { all: 'Licht', main: 'Deckenlicht', accent: 'Stimmungslicht', house: 'Alle Lichter' } as const;
 
+/** Lamps chosen one by one: named after the place they light, unless that is the room one stands in. */
+function ownName(project: Project, lamps: readonly SwitchLamp[], roomId: Id | null): string {
+  const places = new Set(lamps.map((lamp) => lamp.roomId));
+  const [place] = places;
+  if (places.size === 1 && place !== roomId) {
+    if (place === null) return 'Außenlicht';
+    const room = project.floors.flatMap((floor) => floor.rooms).find((entry) => entry.id === place);
+    if (room) return `Licht ${room.name}`;
+  }
+  if (lamps.length === 1) return lamps[0]!.name.replace(': indirektes Licht', ' (indirekt)');
+  // "Pendelleuchte 1" and "Pendelleuchte 2": "Pendelleuchten"
+  const kinds = new Set(lamps.map((lamp) => lamp.name.replace(/ \d+$/, '')));
+  const [kind] = kinds;
+  return kinds.size === 1 && /(leuchte|lampe)$/i.test(kind!) ? `${kind}n` : 'Licht';
+}
+
 /** Every key of the house. */
 export function buildKeys(project: Project): WalkKey[] {
   return project.floors.flatMap((floor) => floor.objects.flatMap((object) => {
@@ -54,7 +70,7 @@ export function buildKeys(project: Project): WalkKey[] {
       const lights = lightsOf(object, index, key);
       const raffstores = shades.every((shade) => shade.name.startsWith('Raffstore'));
       const shadeName = shades.length === 1 ? (raffstores ? 'Raffstore' : 'Rollladen') : raffstores ? 'Raffstores' : 'Rollläden';
-      const lightName = typeof lights === 'string' ? LIGHT_NAMES[lights] : lamps.length === 1 ? lamps[0]!.name : 'Licht';
+      const lightName = typeof lights === 'string' ? LIGHT_NAMES[lights] : ownName(project, lamps, switchRoom(floor, object)?.id ?? null);
       return {
         id: `${object.id}#${index}`,
         kind: key.kind,
@@ -148,8 +164,8 @@ export function keyActions(key: WalkKey, lamps: LampStates, shades: ShadeStates,
     if (!key.shades.length) return [];
     const act = (suffix: string, label: string, run: () => void): KeyAction => ({ id: `${id}:${suffix}`, icon: 'shutter', label, short: label, run });
     if (shades.isMoving(key.shades)) return [act('stop', `${name} anhalten`, () => shades.stop(key.shades))];
-    const up = act('up', `${name} hoch`, () => shades.drive(key.shades, 0));
-    const down = act('down', `${name} runter`, () => shades.drive(key.shades, 100));
+    const up = act('lift', `${name} hoch`, () => shades.drive(key.shades, 0));
+    const down = act('lower', `${name} runter`, () => shades.drive(key.shades, 100));
     return [
       ...(shades.isAt(key.shades, 0) ? [] : [{ first: upper, action: up }]),
       ...(shades.isAt(key.shades, 100) ? [] : [{ first: !upper, action: down }]),

@@ -36,9 +36,11 @@ export function drawObject(
   look: ObjectLook,
   /** What decorates it (see model/decor.ts). */
   decor?: CatalogItem,
+  /** Switches: see deviceStacks. */
+  stack = 0,
 ): void {
   const item = objectItem(object);
-  if (item.device) return drawDevice(ctx, view, object, palette, look);
+  if (item.device) return drawDevice(ctx, view, object, palette, look, stack);
   const center = worldToScreen(view, object.position);
   const sx = view.scale * object.scale.x;
   const sy = view.scale * object.scale.y;

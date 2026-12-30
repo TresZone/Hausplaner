@@ -192,6 +192,8 @@ export class LiveField {
     const wanted = job && this.queue.find((task) => task.storey === job.storey && task.room === job.room && task.part === job.part);
     // A shutter on its way: let the room be finished as it was a moment ago, so its light follows in steps
     if (!wanted || (wanted.key !== job!.key && job!.part === 'lamps')) this.job = null;
+    // Pressed while its light was still being prepared: now it counts, so it is shown as soon as it is ready
+    else if (wanted.key === job!.key) this.job = { ...job!, ahead: false };
     if (written) this.flush();
     return written;
   }

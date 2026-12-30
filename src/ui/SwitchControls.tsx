@@ -13,7 +13,7 @@ interface Target {
   readonly roomId: Id | null;
 }
 
-const KEY_NAMES: readonly (readonly string[])[] = [[''], ['Linke Taste', 'Rechte Taste'], ['Linke Taste', 'Mittlere Taste', 'Rechte Taste']];
+const KEY_NAMES: readonly (readonly string[])[] = [[''], ['Links', 'Rechts'], ['Links', 'Mitte', 'Rechts']];
 
 /** "Schaltet": what every key of a switch operates. New switches work at once, for the whole room they hang in. */
 export function SwitchControls({ services, device }: { services: EditorServices; device: PlacedObject }) {
@@ -42,9 +42,9 @@ export function SwitchControls({ services, device }: { services: EditorServices;
 }
 
 const LIGHT_OPTIONS = (outside: boolean) => [
-  { value: 'all', label: outside ? 'Alle Lampen draußen' : 'Alles im Raum' },
-  { value: 'main', label: 'Nur Deckenlicht' },
-  { value: 'accent', label: 'Nur Stimmungslicht' },
+  { value: 'all', label: outside ? 'Alles draußen' : 'Alles im Raum' },
+  { value: 'main', label: 'Deckenlicht' },
+  { value: 'accent', label: 'Stimmungslicht' },
   { value: 'house', label: 'Ganzes Haus' },
   { value: 'own', label: 'Eigene Auswahl' },
 ];
@@ -73,7 +73,7 @@ function KeyControl({
   const store = (value: string | readonly string[]) => setSwitchLink(services, device.id, index, (shutter ? { shades: value } : { lights: value }) as SwitchLink);
   const toggle = (ref: string, on: boolean) => store(on ? [...operated, ref] : operated.filter((entry) => entry !== ref));
   const usual = shutter ? (deviceKey.shades ?? 'room') : (deviceKey.lights ?? 'all');
-  const kind = shutter ? 'Rollläden' : deviceKey.kind === 'dimmer' ? 'Licht (dimmbar)' : 'Licht';
+  const kind = shutter ? 'Rollläden' : deviceKey.kind === 'dimmer' ? 'Licht, dimmbar' : 'Licht';
   const title = name ? `${name}: ${kind}` : kind;
 
   const all = project.floors.flatMap((entry) => targets(entry));

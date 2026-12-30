@@ -496,7 +496,7 @@ export class VRMode {
     });
     // A switch is small: whoever hits one means it, even with an open door behind it
     for (const { handedness, origin, direction } of rays) {
-      const hit = keyAt(this.keysOfHouse, { origin, direction }, KEY_POINT_REACH, this.obstacles);
+      const hit = keyAt(this.keysOfHouse, { origin, direction }, KEY_POINT_REACH, this.currentObstacles());
       const action = hit && keyActions(hit.key, this.lampStates, this.shadeStates, hit.upper)[0];
       if (action) return { kind: 'key', key: hit.key, action, hand: handedness };
     }

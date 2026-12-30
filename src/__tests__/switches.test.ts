@@ -12,7 +12,12 @@ const SIZE = 48;
 function liveGround(shadowIds: readonly string[] = []) {
   const baked = bakeLight(ground, SIZE, shadowIds);
   const shown = { field: baked, writes: 0 };
-  const field = new LiveField(bakeInSteps, (_storey, next) => {
+  // On slow devices baking a room takes many pictures
+  const slowly: typeof bakeInSteps = function* (...args) {
+    for (let i = 0; i < 1000; i++) yield;
+    return yield* bakeInSteps(...args);
+  };
+  const field = new LiveField(slowly, (_storey, next) => {
     shown.field = next;
     shown.writes += 1;
   });
@@ -85,6 +90,20 @@ describe('light of a room after a switch was pressed', () => {
     lamps.set([lamp.ref], 0);
     expect(field.follow({ lamps, shades, lampsOn: true })).toBe(true);
     expect(field.pending).toBe(false);
+  });
+
+  it('shows up although the switch was pressed while its light was still being prepared', () => {
+    const { baked, field, lamps, shades, shown } = liveGround();
+    lamps.follow(true);
+    const lamp = floorSwitchLamps(ground).find((entry) => entry.name === 'Pendelleuchte 1')!;
+    field.expect({ lamps: lamps.preview([lamp.ref], 0), shades, lampsOn: true });
+    field.work(0.001);
+    expect(field.pending).toBe(true);
+    lamps.set([lamp.ref], 0);
+    field.follow({ lamps, shades, lampsOn: true });
+    field.finish();
+    expect(difference(shown.field, baked)).toBeGreaterThan(10);
+    expect(difference(shown.field, bakeLight(floorNow(ground, (ref) => lamps.level(ref)), SIZE))).toBe(0);
   });
 
   it('gets dark behind a lowered shutter while the lamps stay as they are', () => {

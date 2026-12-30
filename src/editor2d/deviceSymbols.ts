@@ -27,18 +27,43 @@ const onCeiling = (item: CatalogItem): boolean => item.mount === 'ceiling';
 
 export const isDevice = (object: PlacedObject): boolean => objectItem(object).device !== undefined;
 
+/** How many symbols stand between a device and its wall, by object id (missing: none). */
+export type DeviceStacks = ReadonlyMap<string, number>;
+
+/**
+ * A socket below a switch, a thermostat above it: from above they are in the same place. As in an electrical plan
+ * their symbols stand one behind the other then, the lowest device at the wall.
+ */
+export function deviceStacks(objects: readonly PlacedObject[], view: ViewState): DeviceStacks {
+  const reach = (symbolSize(view.scale) / view.scale) * 0.7;
+  const placed = objects.filter((object) => isDevice(object) && !onCeiling(objectItem(object))).sort((a, b) => a.elevation - b.elevation);
+  const stacks = new Map<string, number>();
+  placed.forEach((object, index) => {
+    const taken = new Set<number>();
+    for (const other of placed.slice(0, index)) {
+      if (other.rotation !== object.rotation) continue;
+      const local = planToObjectAxes(object, other.position);
+      if (Math.abs(local.x) < reach && Math.abs(local.y) < 6) taken.add(stacks.get(other.id) ?? 0);
+    }
+    let level = 0;
+    while (taken.has(level)) level += 1;
+    if (level) stacks.set(object.id, level);
+  });
+  return stacks;
+}
+
 /** Whether the symbol of a device is under the pointer (`tolerance` in cm). */
-export function deviceContains(object: PlacedObject, p: Vec2, view: ViewState, tolerance: number): boolean {
+export function deviceContains(object: PlacedObject, p: Vec2, view: ViewState, tolerance: number, stack = 0): boolean {
   const size = symbolSize(view.scale) / view.scale;
   const local = planToObjectAxes(object, p);
-  const back = onCeiling(objectItem(object)) ? -size / 2 : -objectSize(object).depth / 2;
+  const back = onCeiling(objectItem(object)) ? -size / 2 : stack * size - objectSize(object).depth / 2;
   return Math.abs(local.x) <= size / 2 + tolerance && local.y >= back - tolerance && local.y <= back + size + tolerance;
 }
 
 /** The middle of the symbol in the plan (cm): where the lines to its lamps start. */
-export function deviceCenter(object: PlacedObject, view: ViewState): Vec2 {
+export function deviceCenter(object: PlacedObject, view: ViewState, stack = 0): Vec2 {
   if (onCeiling(objectItem(object))) return object.position;
-  const reach = symbolSize(view.scale) / view.scale / 2 - objectSize(object).depth / 2;
+  const reach = (symbolSize(view.scale) / view.scale) * (stack + 0.5) - objectSize(object).depth / 2;
   const angle = degToRad(object.rotation);
   return { x: object.position.x - Math.sin(angle) * reach, y: object.position.y + Math.cos(angle) * reach };
 }
@@ -49,6 +74,7 @@ export function drawDevice(
   object: PlacedObject,
   palette: PlanPalette,
   look: 'normal' | 'hover' | 'selected' | 'preview',
+  stack = 0,
 ): void {
   const item = objectItem(object);
   const size = symbolSize(view.scale);
@@ -58,7 +84,7 @@ export function drawDevice(
   ctx.translate(center.x, center.y);
   ctx.rotate(degToRad(object.rotation) + viewRotation(view));
   // From here on: x along the wall, y from the wall into the room, 1 = the size of the symbol
-  ctx.translate(0, onCeiling(item) ? -size / 2 : (-objectSize(object).depth / 2) * view.scale);
+  ctx.translate(0, onCeiling(item) ? -size / 2 : stack * size - (objectSize(object).depth / 2) * view.scale);
   ctx.scale(size, size);
   ctx.globalAlpha = look === 'preview' ? 0.7 : 1;
   if (look === 'selected' || look === 'preview') {

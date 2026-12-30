@@ -87,6 +87,7 @@ function showLighting(floor: Floor): Floor {
           return { ...o, design: { style: 'atelier', trim: 'black' }, indirect: { base: warm } };
         case 'boxspring-bed':
           return { ...o, indirect: { base: warm } };
+        case 'mirror-round':
         case 'mirror-cabinet':
           return { ...o, indirect: { back: neutral } };
         case 'tv-board':
@@ -393,13 +394,12 @@ function createGroundFurniture(): PlacedObject[] {
     place('ceiling-lamp', -165, 160),
     // Vorrat: the shelf runs on into the corner unit without a double side
     place('shelf-corner', 442, 68.25, 0, { openSides: 'left' }),
-    place('downlight', 545, 122),
     place('shelf-open', 409.5, 158.25, 270, { openSides: 'right' }),
     place('fridge', 620, 52.25),
     // Gäste-WC
     place('toilet-wall', 662.25, 315, 90),
     place('handbasin', 440, 251.75),
-    place('downlight-row', 542, 312),
+    place('downlight', 545, 315),
     place('mirror-round', 440, 237.75),
     // Diele: open stair with glass railing, coat bench, mirror, plant
     sampleStair('open'),

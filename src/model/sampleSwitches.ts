@@ -49,7 +49,7 @@ const CELLAR: readonly Device[] = [
 
 const GROUND: readonly Device[] = [
   // Hallway: at the front door lamps, stair lights and everything outside; the panel switches the whole house
-  on('light-switch-triple', 548, 981.75, 'north', {
+  on('light-switch-triple', 392, 940, 'east', {
     controls: (floor) => [{}, {}, { lights: lamps(floor, ['canopy-flat', 'outdoor-light', 'path-light']) }],
   }),
   on('smart-panel', 392, 620, 'east'),
@@ -63,16 +63,16 @@ const GROUND: readonly Device[] = [
   on('light-shutter-switch', 1481.75, 498, 'west', { controls: () => [{ lights: 'accent' }] }),
   on('light-switch', 1481.75, 76, 'west', { controls: (floor) => [{ lights: lamps(floor, ['globe-brass']) }] }),
   on('socket-double', 1481.75, 76, 'west'),
-  on('socket-triple', 1119, 18.25, 'south', { elevation: WORKTOP }),
+  // On the marble behind the worktop, which is 1.4 cm thick
+  on('socket-triple', 1119, 19.7, 'south', { elevation: WORKTOP }),
   on('data-socket', 708.75, 635, 'east'),
   on('socket-double', 708.75, 846, 'east'),
   on('socket-usb', 900, 981.75, 'north'),
   // Garden room
   on('light-switch', 1518.25, 345, 'east'),
-  // Guest toilet, pantry, utility room, garage and annex
+  // Guest toilet, utility room, garage and annex
   on('light-switch', 558, 394.25, 'north'),
   on('socket', 492, 235.75, 'south', { elevation: WORKTOP }),
-  on('light-switch', 691.25, 192, 'west'),
   on('light-shutter-switch', 235, 291.25, 'north'),
   on('socket-double', 124, 18.25, 'south', { elevation: 112 }),
   on('switch-socket', 368, 636, 'west'),

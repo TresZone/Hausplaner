@@ -29,16 +29,21 @@ export const MOST_ACTIONS = 4;
 /** How far away (m) a key is reached when it is looked at, and when one only stands in front of it. */
 const KEY_REACH = { aimed: 2.2, near: 1.6 };
 
-/** Order of what is offered besides the first one: always the same, so that a number keeps its meaning. */
+/**
+ * Order of what is offered besides the first one: always the same, so that a number keeps its meaning. Only the other
+ * half of the key that comes first ("runter" next to "hoch") follows it at once.
+ */
 const ORDER: readonly WalkAction['icon'][] = ['lamp', 'shutter', 'window', 'door', 'fold', 'sofa'];
+
+/** Ids of keys are "<device>#<key>:<what it does>". */
+const keyOf = ({ id }: WalkAction): string => id.split(':')[0]!;
 
 export function sortActions(candidates: readonly Candidate[]): Candidate[] {
   if (candidates.length < 2) return [...candidates];
   const first = candidates.reduce((best, entry) => (entry.angle < best.angle - 1e-6 ? entry : best));
+  const sameKey = (entry: Candidate) => first.icon === 'shutter' && keyOf(entry) === keyOf(first);
   const rest = candidates.filter((entry) => entry !== first)
-    .map((entry, index) => ({ entry, index }))
-    .sort((a, b) => ORDER.indexOf(a.entry.icon) - ORDER.indexOf(b.entry.icon) || a.index - b.index)
-    .map(({ entry }) => entry);
+    .sort((a, b) => Number(sameKey(b)) - Number(sameKey(a)) || ORDER.indexOf(a.icon) - ORDER.indexOf(b.icon) || (a.id < b.id ? -1 : 1));
   return [first, ...rest].slice(0, MOST_ACTIONS);
 }
 

@@ -339,14 +339,14 @@ Sie stehen in der Kategorie „Schalter & Steckdosen“ (Abschnitt 10) und häng
 - `lights` (Lichttaste und Dimmer): `"all"` = alle Lampen im Raum, `"main"` = nur die Lampen an der Decke, `"accent"` = alle anderen (Lichtbänder, Lichtvoute, Steh-, Tisch- und Wandlampen), `"house"` = das ganze Haus. Oder eine Liste einzelner Lampen: die `id` der Lampe, `"<id>#led"` für die Lichtbänder eines Möbels (`indirect`), `"room:<id des Raums>"` für die Lichtvoute (`cove`). Die Lampen dürfen in anderen Räumen und Geschossen sein.
 - `shades` (Rollladentaste): `"room"` = alle im Raum, `"house"` = das ganze Haus, oder eine Liste mit den `id` der Fenster und Türen.
 
-| `catalogId` | Tasten, von links nach rechts | Ohne `controls` |
+| Schalter | Tasten, von links nach rechts | Ohne `controls` |
 |---|---|---|
-| `light-switch`, `light-dimmer`, `switch-socket` | Licht | `all` |
-| `light-switch-double` | Licht, Licht | `main`, `accent` |
-| `light-switch-triple` | Licht, Licht, Licht | `main`, `accent`, `all` |
-| `shutter-switch` | Rollladen | `room` |
-| `light-shutter-switch` | Licht, Rollladen | `all`, `room` |
-| `smart-panel` | Licht, Rollladen | `house`, `house` |
+| Einfach: `light-switch`, `light-dimmer`, `switch-socket` | Licht | `all` |
+| Doppelt: `light-switch-double` | Licht, Licht | `main`, `accent` |
+| Dreifach: `light-switch-triple` | Licht, Licht, Licht | `main`, `accent`, `all` |
+| Rollladen: `shutter-switch` | Rollladen | `room` |
+| Kombiniert: `light-shutter-switch` | Licht, Rollladen | `all`, `room` |
+| Bedienfeld: `smart-panel` | Licht, Rollladen | `house`, `house` |
 
 Steckdosen, Thermostat, Sprechanlage, Klingel und Rauchmelder zeigen nur, wo etwas sitzt, und haben keine `controls`. Kamine und Öfen schaltet kein Schalter.
 
@@ -722,7 +722,7 @@ Ab Format 25. Rücken an die Wand wie bei jedem Wandmöbel, `elevation` und `sca
 |---|---|---|---|---|---|
 | `light-switch` | Lichtschalter | 8.1 × 1.4 × 8.1 (Höhe über Boden 100.95) | Schalter, Wippschalter, Ausschalter, Wechselschalter, Taster, Licht | `body` |  |
 | `light-switch-double` | Doppelschalter | 8.1 × 1.4 × 8.1 (Höhe über Boden 100.95) | Serienschalter, Lichtschalter zweifach, Licht | `body` |  |
-| `light-switch-triple` | Lichtschalter, dreifach | 22.299999999999997 × 1.4 × 8.1 (Höhe über Boden 100.95) | Dreifachschalter, Schalterkombination, Licht | `body` |  |
+| `light-switch-triple` | Lichtschalter, dreifach | 22.3 × 1.4 × 8.1 (Höhe über Boden 100.95) | Dreifachschalter, Schalterkombination, Licht | `body` |  |
 | `light-dimmer` | Dimmer | 8.1 × 2.2 × 8.1 (Höhe über Boden 100.95) | Drehdimmer, Lichtschalter, Helligkeit | `body` |  |
 | `shutter-switch` | Rollladenschalter | 8.1 × 1.4 × 8.1 (Höhe über Boden 100.95) | Jalousieschalter, Rolladenschalter, Rollo, Raffstore, Taster | `body` |  |
 | `light-shutter-switch` | Licht- und Rollladenschalter | 15.2 × 1.4 × 8.1 (Höhe über Boden 100.95) | Kombination, Jalousieschalter, Rolladenschalter, Lichtschalter | `body` |  |
@@ -730,7 +730,7 @@ Ab Format 25. Rücken an die Wand wie bei jedem Wandmöbel, `elevation` und `sca
 | `smart-panel` | Smart-Home-Bedienfeld | 18 × 1.6 × 11.5 (Höhe über Boden 118) | Touchpanel, Zentralschalter, Alles aus, Zentral aus, KNX, Tablet, Haussteuerung, Szenen | `body` |  |
 | `socket` | Steckdose | 8.1 × 1.4 × 8.1 (Höhe über Boden 25.95) | Schuko, Steckdose einfach, Strom | `body` |  |
 | `socket-double` | Steckdose, zweifach | 15.2 × 1.4 × 8.1 (Höhe über Boden 25.95) | Doppelsteckdose, Schuko, Strom | `body` |  |
-| `socket-triple` | Steckdose, dreifach | 22.299999999999997 × 1.4 × 8.1 (Höhe über Boden 25.95) | Dreifachsteckdose, Schuko, Strom | `body` |  |
+| `socket-triple` | Steckdose, dreifach | 22.3 × 1.4 × 8.1 (Höhe über Boden 25.95) | Dreifachsteckdose, Schuko, Strom | `body` |  |
 | `socket-usb` | Steckdose mit USB-Lader | 15.2 × 1.4 × 8.1 (Höhe über Boden 25.95) | USB, USB-C, Ladegerät, Handy laden, Schuko | `body` |  |
 | `socket-outdoor` | Außensteckdose | 8.4 × 5.2 × 9.4 (Höhe über Boden 40) | Feuchtraumsteckdose, Klappdeckel, Garten, Terrasse, Schuko, Strom | `body` |  |
 | `data-socket` | Netzwerk- und TV-Dose | 15.2 × 1.4 × 8.1 (Höhe über Boden 25.95) | LAN, Internet, Antennendose, SAT, Fernsehen, RJ45 | `body` |  |
