@@ -99,6 +99,35 @@ describe('renewed catalog models', () => {
     expect(materials.length).toBeLessThan(new Set(model(findCatalogItem('garage-shelf'))!.map((part) => part.color)).size);
   });
 
+  it('shows the propeller of the heat pump in a real opening instead of hiding it in the housing', () => {
+    for (const detailed of [true, false]) {
+      const library = new FurnitureLibrary();
+      library.configure({ mode: 'realistic', finishSize: 512, textureSize: 256, detailed });
+      const group = library.build([{ ...createPlacedObject(findCatalogItem('heat-pump'), { x: 0, y: 0 }), elevation: 0 }], new Set());
+      group.updateMatrixWorld(true);
+      // Look at the unit from the front, on a circle through the middle of the blades (fan axis at x = -16, height 49.5 cm)
+      const depths = Array.from({ length: 180 }, (_, i) => {
+        const a = (i / 180) * Math.PI * 2;
+        const ray = new THREE.Raycaster(new THREE.Vector3(-0.16 + Math.cos(a) * 0.2, 0.495 + Math.sin(a) * 0.2, 2), new THREE.Vector3(0, 0, -1));
+        return ray.intersectObject(group, true)[0]!.point.z * 100;
+      });
+      const blades = depths.filter((z) => z > 14.2 && z < 20).length, gaps = depths.filter((z) => z <= 14.2).length;
+      expect(blades).toBeGreaterThan(60);
+      expect(gaps).toBeGreaterThan(20);
+      library.dispose();
+    }
+  });
+
+  it('puts the beads of the ventilation ducts at even distances', () => {
+    for (const fine of [true, false]) {
+      const beads = model(findCatalogItem('ventilation-unit'), fine)!
+        .filter((part) => part.shape === 'lathe' && part.finish === 'steel' && part.h < 2 && part.x < 0 && part.y < 0).map((part) => part.z);
+      expect(beads.length).toBeGreaterThanOrEqual(7);
+      const steps = beads.slice(1).map((z, i) => z - beads[i]!);
+      expect(Math.max(...steps) - Math.min(...steps)).toBeLessThan(0.01);
+    }
+  });
+
   it('shares the leaves of the hedges with trees and pots', () => {
     for (const id of ['tree', 'planter', 'raised-bed'])
       expect(drawn(id, true).materials.map((material) => material.name)).toEqual(expect.arrayContaining(['garden-crown', 'garden-spray']));

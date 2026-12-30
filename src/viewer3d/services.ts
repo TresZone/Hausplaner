@@ -1,7 +1,7 @@
 import { C, beam, box, cyl, disc, lathe, rbox } from '../catalog/parts';
 import type { Part } from '../catalog/types';
 import { indicator } from './appliances';
-import { pipe } from './profiles';
+import { pipe, sheet } from './profiles';
 import type { ModelPart } from './seating';
 import { hangingCloth } from './textiles';
 
@@ -182,41 +182,97 @@ function distributionBox(): Part[] {
   ];
 }
 
-/** Round fan guard with the propeller behind it, facing the front. */
-function fan(x: number, y: number, z: number, d: number, fine: boolean): Part[] {
-  const rings = fine ? 7 : 4;
-  const blades = Array.from({ length: 5 }, (_, i) => {
-    const a = (i / 5) * Math.PI * 2;
-    return [0.16, 0.27, 0.38].map((r, k) => rbox(x + Math.cos(a + k * 0.24) * d * r, y - 1.1, z + Math.sin(a + k * 0.24) * d * r - d * 0.075,
-      d * 0.15, 0.8, d * (0.13 + 0.03 * k), '#3b3f44', 0.3, fixed));
-  }).flat();
+/** Round opening in the front of a housing and the outline of that front, in cm across and up. */
+interface Opening { readonly x: number; readonly z: number; readonly r: number }
+type Outline = readonly [left: number, right: number, bottom: number, top: number];
+
+/** Distance from the opening to the rounded outline, moved inwards by `inset`, in the direction `a`. */
+function toOutline(hole: Opening, [left, right, bottom, top]: Outline, corner: number, inset: number, a: number): number {
+  const dx = Math.cos(a), dz = Math.sin(a), r = corner - inset;
+  const reach = (d: number, low: number, high: number) => (Math.abs(d) < 1e-9 ? Infinity : ((d > 0 ? high : low) / d));
+  const flat = Math.min(reach(dx, left + inset - hole.x, right - inset - hole.x), reach(dz, bottom + inset - hole.z, top - inset - hole.z));
+  // Near a corner the ray meets the quarter circle instead of the straight edges
+  const cx = (dx > 0 ? right - corner : left + corner) - hole.x, cz = (dz > 0 ? top - corner : bottom + corner) - hole.z;
+  if (Math.abs(dx * flat) <= Math.abs(cx) || Math.abs(dz * flat) <= Math.abs(cz)) return flat;
+  const along = dx * cx + dz * cz;
+  return along + Math.sqrt(Math.max(0, along * along - cx * cx - cz * cz + r * r));
+}
+
+/** Sheet metal front from depth `back` to `front` with a real opening, so that the propeller sits inside the housing. */
+function frontWithOpening(hole: Opening, outline: Outline, back: number, front: number, fine: boolean) {
+  const corner = 1.6, n = fine ? 48 : 28;
+  const [left, right, bottom, top] = outline;
+  const angles = Array.from({ length: n }, (_, i) => (i / n) * Math.PI * 2);
+  for (const x of [left, right]) for (const z of [bottom, top])
+    for (const [ox, oz] of [[corner, 0], [corner * 0.3, corner * 0.3], [0, corner]] as const) {
+      const a = Math.atan2(z + (z === top ? -oz : oz) - hole.z, x + (x === right ? -ox : ox) - hole.x);
+      angles.push(a < 0 ? a + Math.PI * 2 : a);
+    }
+  angles.sort((a, b) => a - b).push(Math.PI * 2);
+  const rows = [[1.3, 0], [0.45, 0.3], [0, 1.2], [0, front - back]] as const;
+  return sheet(angles.length - 1, rows.length, (u, v) => {
+    const a = angles[Math.round(u * (angles.length - 1))]!, row = Math.round(v * rows.length);
+    const [inset, depth] = rows[row - 1] ?? [0, 0];
+    const r = row ? toOutline(hole, outline, corner, inset, a) : hole.r;
+    return [hole.x + Math.cos(a) * r, front - depth, hole.z + Math.sin(a) * r];
+  }, [hole.x, back - 40, hole.z]);
+}
+
+/**
+ * Propeller blade as one curved surface: narrow at the hub, wide outside, swept like a sickle and twisted, with the
+ * leading edge towards the front. `y` is the depth of its middle, `r` the radius of the propeller.
+ */
+function blade(x: number, y: number, z: number, r: number, turn: number, fine: boolean) {
+  return sheet(fine ? 14 : 6, fine ? 14 : 7, (u, v) => {
+    const out = 0.17 + 0.8 * v;
+    // Rounded tip: the chord gets shorter over the last part of the blade
+    const tip = v > 0.7 ? Math.sqrt(1 - ((v - 0.7) / 0.3) ** 2 * 0.85) : 1;
+    const chord = (1.02 - 0.16 * v) * tip, across = u - 0.5;
+    const a = turn - 0.62 * v ** 1.5 + across * chord;
+    const depth = y + across * (4.4 - 1.4 * v) + 0.8 * (1 - (2 * across) ** 2);
+    return [x + Math.cos(a) * out * r, depth, z + Math.sin(a) * out * r];
+  }, [x, y - 100, z]);
+}
+
+/** Fan in the opening of a housing: dark duct from depth `back` to `front`, propeller and wire guard. */
+function fan(hole: Opening, back: number, front: number, fine: boolean): ModelPart[] {
+  const { x, z, r } = hole, d = r * 2;
+  const rings = fine ? 9 : 5, blades = 5, spokes = 4;
+  // Wires with three edges: the back of the guard is never seen
+  const wire = (diameter: number) => {
+    const inner = 0.5 - 0.7 / diameter;
+    return facing(x, front + 0.35, z, diameter, 0.5, DARK, [[0.5, 0], [(0.5 + inner) / 2, 1], [inner, 0]]);
+  };
   return [
-    facing(x, y - 2.2, z, d, 0.5, '#101214', [[0, 0], [0.5, 0], [0.5, 1], [0, 1]]),
-    ...blades,
-    hoop(x, y - 2.2, z, d * 1.09, d, 3, DARK),
-    ...Array.from({ length: rings }, (_, i) => {
-      const out = d * (0.22 + (0.76 * i) / (rings - 1));
-      return hoop(x, y + 0.1, z, out, out - 1.1, 0.5, DARK);
+    disc(x, back + 0.15, z, d + 1, 0.3, '#101214', fixed),
+    // Inlet ring: covers the edge of the opening and lines it down to the back
+    facing(x, back, z, d + 3, front - back + 0.9, DARK, [[0.5, 0.86], [0.5, 0.95], [0.493, 1], [0.474, 1], [0.462, 0.94], [0.458, 0.84], [0.458, 0]]),
+    ...Array.from({ length: blades }, (_, i): ModelPart => ({
+      ...box(x, back + 3, z - r, d, 4, d, '#767c84', fixed), mesh: () => blade(x, back + 2.9, z, r * 0.92, (i / blades) * Math.PI * 2, fine),
+    })),
+    facing(x, back, z, d * 0.2, 5, '#5d636a', [[0.5, 0], [0.5, 0.8], [0.44, 0.94], [0.3, 1], [0, 1]]),
+    ...Array.from({ length: rings }, (_, i) => wire(d * (0.2 + (0.72 * i) / (rings - 1)))),
+    ...Array.from({ length: spokes }, (_, i): ModelPart => {
+      const a = (i / spokes) * Math.PI + 0.39, dx = Math.cos(a) * r * 0.96, dz = Math.sin(a) * r * 0.96;
+      return { ...box(x, front + 0.4, z, d, 0.5, 0.8, DARK, fixed), mesh: () => pipe([[x - dx, front + 0.4, z - dz], [x, front + 0.4, z], [x + dx, front + 0.4, z + dz]], 0.32, false) };
     }),
-    ...Array.from({ length: 4 }, (_, i) => {
-      const a = (i / 8) * Math.PI * 2 + 0.39;
-      const half = d * 0.5, dx = Math.cos(a) * half, dz = Math.sin(a) * half;
-      return { ...box(x, y + 0.65, z, d, 0.5, 0.8, DARK, fixed), mesh: () => pipe([[x - dx, y + 0.6, z - dz], [x, y + 0.6, z], [x + dx, y + 0.6, z + dz]], 0.42, false) } as ModelPart;
-    }),
-    facing(x, y, z, d * 0.18, 1.2, DARK, [[0, 0], [0.5, 0], [0.48, 0.6], [0.36, 1], [0, 1]]),
+    facing(x, front + 0.3, z, d * 0.17, 1, DARK, [[0.5, 0], [0.48, 0.6], [0.36, 1], [0, 1]]),
   ];
 }
 
-function heatPump(fine: boolean): Part[] {
+function heatPump(fine: boolean): ModelPart[] {
   const shell = { zone: 'trim', finish: 'lacquer' } as const;
-  const front = 20.4;
+  // The fan sits in a recess between the closed housing and its front
+  const front = 20.4, recess = 13.6;
+  const hole: Opening = { x: -16, z: 49.5, r: 34 };
   return [
     ...[-42, 42].flatMap((x) => [rbox(x, 0, 0, 9, 45, 5, DARK, 1, fixed), box(x, 0, 5, 5, 41, 3.2, C.grey, { ...metal, sharp: true })]),
-    rbox(0, 0, 8, 108, 40.6, 83.6, '#d9d9d6', 1.6, shell),
+    rbox(0, (recess - 20.3) / 2, 8, 108, recess + 20.3, 83.6, '#d9d9d6', 1.6, shell),
+    { ...box(0, 17, 8, 108, front - recess, 83.6, '#d9d9d6', shell), mesh: () => frontWithOpening(hole, [-54, 54, 8, 91.6], recess - 1.6, front, fine) },
     // Overhanging lid with a shadow joint below it
     box(0, 0, 91.4, 106, 39, 1, JOINT, { ...fixed, sharp: true }),
     rbox(0, 0, 92, 110, 43, 3, '#d9d9d6', 1, shell),
-    ...fan(-16, front + 0.8, 49, 66, fine),
+    ...fan(hole, recess, front, fine),
     // Joint to the service side, its cover, name plate and valves
     box(29, front - 0.05, 8.6, 0.5, 0.4, 82, JOINT, { ...fixed, sharp: true }),
     rbox(42, front + 0.1, 44, 19, 0.9, 38, '#cfcfcb', 0.35, shell),
@@ -287,20 +343,22 @@ function waterTank(): Part[] {
   ];
 }
 
+const SHEET = '#b4b8bb';
 const STREAMS = ['#4b8bd4', '#e2b33c', '#d65a4a', '#5aa35e'];
 
-/** Insulated duct with shallow folds between two clamps. */
+/** Straight sheet metal duct with narrow beads at even distances, a sleeve at the unit and a ring in the color of its air stream. */
 function duct(x: number, y: number, z: number, h: number, d: number, color: string, fine: boolean): Part[] {
-  const folds = fine ? 10 : 5;
-  const profile: [number, number][] = [[0, 0], [0.47, 0]];
-  for (let i = 0; i < folds; i++) profile.push([0.5, 0.05 + ((i + 0.5) / folds) * 0.92], [0.468, 0.05 + ((i + 1) / folds) * 0.92]);
-  profile.push([0.47, 1], [0, 1]);
+  const beads = fine ? 11 : 7, step = h / (beads + 0.5), wall = 0.5 - 0.35 / d, low = wall - 0.06 / d;
+  const bead = (at: number): Part => lathe(x, y, at - 0.7, d, d, 1.4, SHEET, [[low, 0], [0.5, 0.5], [low, 1]], metal);
   return [
-    lathe(x, y, z, d, d, h, '#3a3d42', profile, fixed),
+    // Beads of their own keep the wall between them straight in the light; turned like the wall, so their corners meet
+    lathe(x, y, z, d, d, h, SHEET, [[wall, 0], [wall, 1]], metal),
+    cyl(x, y, z + h - 0.3, d * low * 2, d * low * 2, 0.3, SHEET, metal),
+    ...Array.from({ length: beads }, (_, i) => bead(z + (i + 1) * step)),
     cyl(x, y, z - 3.6, d * 1.15, d * 1.15, 4, C.white, { zone: 'body' }),
-    cyl(x, y, z + 1.4, d * 1.04, d * 1.04, 1.4, C.metal, metal),
-    rbox(x, y + d * 0.52, z + 0.8, 2.4, 1.4, 2.6, C.metal, 0.3, metal),
-    cyl(x, y, z + h * 0.24, d * 1.03, d * 1.03, 3.4, color, fixed),
+    // Rubber sleeve with a rounded upper edge
+    lathe(x, y, z + 0.4, d * 1.07, d * 1.07, 4, DARK, [[0.5, 0], [0.5, 0.82], [0.485, 1], [0.46, 1]], fixed),
+    lathe(x, y, z + step * 2.5 - 1.9, d * 1.03, d * 1.03, 3.8, color, [[0.47, 0], [0.5, 0], [0.5, 1], [0.47, 1]], fixed),
   ];
 }
 
