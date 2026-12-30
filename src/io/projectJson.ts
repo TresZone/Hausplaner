@@ -12,6 +12,7 @@ import { DEFAULT_FLOOR_HEIGHT, createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import { refitRoofElements } from '../model/roofElements';
 import { fitCornerWindows } from '../model/cornerWindows';
+import { readControls } from '../model/switches';
 import { reversedPanels } from '../model/wallPanels';
 import { type NeighbourRoof, roofTop } from '../model/neighbourRoof';
 import { DEFAULT_SOLAR } from '../model/solar';
@@ -155,6 +156,9 @@ const migrations: Record<number, Migration> = {
   // Version 24 lets stairs have a design too: treads, risers with the sides, and steel. Optional: older plans keep
   // the original look; a design on a stair had no effect before and was dropped when a file was read.
   23: (data) => data,
+  // Version 25 brings switches, sockets and controls as catalog items, and what the keys of a switch operate
+  // (object.controls). Optional: older plans look as before.
+  24: (data) => data,
 };
 
 /** Reads a project file. Throws ProjectFormatError with a German message if the file is unusable. */
@@ -763,6 +767,7 @@ function readObject(
   const item = objectItem({ catalogId: value.catalogId, mirrored, ...(stair ? { stair } : {}) });
   const design = readDesign(findCatalogItem(value.catalogId), value.design);
   const indirect = readIndirect(value.catalogId, value.indirect);
+  const controls = readControls(item, value.controls);
   // Stairs reach the floor above: without a stored height factor they follow the floor height
   const stairZ = item.stair ? floorHeight / item.height : 1;
   // Roof windows and dormers lie in the roof: their height follows from it
@@ -792,6 +797,7 @@ function readObject(
       ...(indirect ? { indirect } : {}),
       ...(item.foldable && value.folded === true ? { folded: true } : {}),
       ...(typeof value.decor === 'boolean' ? { decor: value.decor } : {}),
+      ...(controls ? { controls } : {}),
     },
   ];
 }

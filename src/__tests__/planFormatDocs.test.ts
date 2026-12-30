@@ -56,6 +56,7 @@ const INTERFACES: Record<string, string> = {
   PlacedObject: '$defs/object/properties',
   FurnitureDesign: '$defs/object/properties/design/properties',
   StairConfig: '$defs/stairConfig/properties',
+  SwitchLink: '$defs/switchLink/properties',
   Roof: '$defs/roof/properties',
   RoofSolar: '$defs/roof/properties/solar/properties',
   SolarModule: '$defs/roof/properties/solar/properties/module/properties',
@@ -161,11 +162,11 @@ describe('example files for other AI assistants', () => {
     for (const field of [
       'designs', 'design', 'upper', 'top', 'handles', 'splash', 'profile', 'legs', 'padding', 'indirect', 'task', 'base', 'back', 'step', 'cove',
       'windowMode', 'frameOutside', 'materialLeftId', 'floorMaterialId', 'mirrored', 'openSides', 'folded', 'stair', 'railing', 'brightness',
-      'annexRoofs', 'solar', 'terrain',
+      'annexRoofs', 'solar', 'terrain', 'controls', 'lights', 'shades',
     ]) {
       expect(houseExample, field).toContain(`"${field}"`);
     }
-    for (const value of ['roof-window', 'dormer-gable', 'attic-ladder', 'garage', 'lift-slide', 'sliding', 'entrance', 'placeholder', 'kitchen-corner-carousel', 'panels', 'shade', 'corner', 'fixedBelow', 'gutter', 'passage', 'balcony', 'juliet-balcony', 'chimney', 'house-number', 'floor_kg']) expect(houseExample, value).toContain(`"${value}"`);
+    for (const value of ['roof-window', 'dormer-gable', 'attic-ladder', 'garage', 'lift-slide', 'sliding', 'entrance', 'placeholder', 'kitchen-corner-carousel', 'panels', 'shade', 'corner', 'fixedBelow', 'gutter', 'passage', 'balcony', 'juliet-balcony', 'chimney', 'house-number', 'floor_kg', 'light-switch', 'socket-double', 'room-thermostat', 'smoke-detector']) expect(houseExample, value).toContain(`"${value}"`);
   });
 });
 

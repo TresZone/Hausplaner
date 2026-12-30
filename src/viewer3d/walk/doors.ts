@@ -1,7 +1,7 @@
 import type { Ray } from 'three';
 import { DOOR_OPEN_ANGLE, type DoorLayout, doorLeafFootprint, doorMovesSlowly, doorStartsOpen, isMovingHolderStyle } from '../../catalog/doors';
-import { projectOnSegment } from '../../utils/geometry';
 import { type Vec2, add, scale } from '../../utils/vec2';
+import { type Aim, aimAtLine, aimScore, isMeant } from './aim';
 import { type Obstacle, PLAYER, type WalkDoor, doorObstacle } from './physics';
 
 /** Seconds a door needs to open or close completely. */
@@ -17,8 +17,6 @@ const ease = (x: number) => {
 const GARAGE_SECONDS = 3;
 /** How far away (m) a door can be reached to open or close it. */
 export const DOOR_REACH = 1.6;
-/** A door counts as "in view" within about ±60° of the viewing direction. */
-const VIEW_COS = 0.5;
 
 /**
  * How far each door is open. This is not part of the house model (it is not saved and not undone):
@@ -112,8 +110,8 @@ function doorSegments(door: WalkDoor, angle: number): Array<[Vec2, Vec2]> {
 }
 
 /**
- * The door the player means: within reach, on the player's floor and in front of them (or right next to
- * them). The nearest such door wins. `yaw` is the viewing direction (0 = towards −y in the plan).
+ * The door the player means: within reach, on the player's floor and in front of the eyes (see aim.ts). `yaw` is the
+ * viewing direction (0 = towards −y in the plan).
  */
 export function targetDoor(
   doors: readonly WalkDoor[],
@@ -122,21 +120,24 @@ export function targetDoor(
   feet: number,
   yaw: number,
 ): WalkDoor | null {
-  const forward = { x: -Math.sin(yaw), y: -Math.cos(yaw) };
-  let best: WalkDoor | null = null;
-  let bestDistance = Infinity;
+  return aimedDoor(doors, states, position, feet, yaw)?.door ?? null;
+}
+
+/** The same with how exactly it is looked at. */
+export function aimedDoor(
+  doors: readonly WalkDoor[],
+  states: DoorStates,
+  position: Vec2,
+  feet: number,
+  yaw: number,
+): { readonly door: WalkDoor; readonly aim: Aim } | null {
+  let best: { door: WalkDoor; aim: Aim } | null = null;
   for (const door of doors) {
     if (Math.abs(door.base - feet) > 1) continue;
     // Each part counts on its own: the open leaf next to you must not hide the doorway in front of you
     for (const [a, b] of doorSegments(door, states.angle(door.layout.openingId))) {
-      const { point, distance } = projectOnSegment(position, a, b);
-      if (distance > DOOR_REACH || distance >= bestDistance) continue;
-      if (distance > 0.45) {
-        const facing = (forward.x * (point.x - position.x) + forward.y * (point.y - position.y)) / distance;
-        if (facing < VIEW_COS) continue;
-      }
-      best = door;
-      bestDistance = distance;
+      const aim = aimAtLine(position, yaw, a, b);
+      if (isMeant(aim, DOOR_REACH) && (!best || aimScore(aim) < aimScore(best.aim))) best = { door, aim };
     }
   }
   return best;

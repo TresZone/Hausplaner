@@ -24,8 +24,18 @@ export interface WalkSeat {
 export const SEATED_EYE_HEIGHT = 0.75;
 /** Seats this far away (m, from the player's middle) can be chosen. */
 export const SEAT_REACH = 1.5;
-/** Seats must lie within this angle of the view (cosine of 55°) unless the player stands right in front of them. */
-const SEAT_VIEW_COS = Math.cos((55 * Math.PI) / 180);
+/** Seats must lie within this angle of the view (cosine of 36°, and 75° right in front of the player). */
+const SEAT_VIEW_COS = Math.cos((36 * Math.PI) / 180);
+const CLOSE_SEAT_VIEW_COS = Math.cos((75 * Math.PI) / 180);
+
+/** How far the view is away from a seat (radians): it is about half a meter wide. */
+export function seatAngle(seat: WalkSeat, position: Vec2, yaw: number): number {
+  const [dx, dy] = [seat.position.x - position.x, seat.position.y - position.y];
+  const distance = Math.hypot(dx, dy);
+  if (distance < 0.25) return 0;
+  const facing = (-Math.sin(yaw) * dx - Math.cos(yaw) * dy) / distance;
+  return Math.max(0, Math.acos(Math.min(1, Math.max(-1, facing))) - Math.asin(0.25 / distance));
+}
 
 /** All seats of the house. */
 export function buildSeats(project: Project): WalkSeat[] {
@@ -69,7 +79,7 @@ export function targetSeat(seats: readonly WalkSeat[], position: Vec2, feet: num
     const distance = Math.hypot(dx, dy);
     if (distance > SEAT_REACH) continue;
     const facing = distance > 1e-6 ? (forward.x * dx + forward.y * dy) / distance : 1;
-    if (distance > 0.5 && facing < SEAT_VIEW_COS) continue;
+    if (facing < (distance > 0.5 ? SEAT_VIEW_COS : CLOSE_SEAT_VIEW_COS)) continue;
     // Prefer what is straight ahead over what is merely close
     const score = distance * (2 - facing);
     if (score < bestScore) {

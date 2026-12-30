@@ -79,6 +79,7 @@ export const VR_HELP_LINES: readonly string[] = [
   'Rechter Stick zur Seite: drehen',
   'Rechter Stick nach vorn: zielen, loslassen: springen',
   'Trigger oder A / X: Tür öffnen / schließen, Klapptisch klappen',
+  'Auf einen Schalter zeigen + Trigger: Licht an / aus, Rollladen hoch / runter',
   'Auf Stuhl, Sofa, Bett zeigen + Trigger: hinsetzen',
   'Sitzend: Trigger oder Stick: aufstehen',
   'B / Y: Beschriftung der Tasten ein- und ausblenden',
@@ -120,10 +121,10 @@ export function createSwapHint(): THREE.Mesh {
 export const SWAP_HINT_TEXT = 'Blau mit L in die linke Hand, Orange mit R in die rechte.';
 
 /** What pressing the trigger (or A / X) would do now. */
-export type TriggerHint = 'open' | 'close' | 'openWindow' | 'closeWindow' | 'fold' | 'unfold' | 'foldLadder' | 'unfoldLadder' | 'sit' | 'stand';
+export type TriggerHint = 'open' | 'close' | 'openWindow' | 'closeWindow' | 'fold' | 'unfold' | 'foldLadder' | 'unfoldLadder' | 'sit' | 'stand' | `switch:${string}`;
 
 /** Text of the small hint low in the view (German, like the app). */
-export const TRIGGER_HINT_TEXT: Record<TriggerHint, string> = {
+export const TRIGGER_HINT_TEXT: Record<Exclude<TriggerHint, `switch:${string}`>, string> = {
   open: 'Trigger: Tür öffnen',
   close: 'Trigger: Tür schließen',
   openWindow: 'Trigger: Fenster öffnen',
@@ -138,7 +139,7 @@ export const TRIGGER_HINT_TEXT: Record<TriggerHint, string> = {
 
 /**
  * Small hint low in the field of view saying what the trigger would do right now (door, seat, getting
- * up). One texture per text, drawn once with the system font.
+ * up). One texture per text, drawn once with the system font (those of switches when they are first needed).
  */
 export class ActionHint {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -146,29 +147,7 @@ export class ActionHint {
   private shown: TriggerHint | null = null;
 
   constructor() {
-    for (const [hint, text] of Object.entries(TRIGGER_HINT_TEXT) as [TriggerHint, string][]) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 112;
-      const context = canvas.getContext('2d');
-      if (context) {
-        context.fillStyle = 'rgba(24, 28, 34, 0.82)';
-        context.beginPath();
-        context.roundRect(0, 0, canvas.width, canvas.height, 56);
-        context.fill();
-        context.fillStyle = '#4fa3ff';
-        context.beginPath();
-        context.arc(56, 56, 14, 0, Math.PI * 2);
-        context.fill();
-        context.fillStyle = '#f2f4f7';
-        context.font = '600 46px system-ui, sans-serif';
-        context.textBaseline = 'middle';
-        context.fillText(text, 92, 58, 520);
-      }
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      this.textures.set(hint, texture);
-    }
+    for (const [hint, text] of Object.entries(TRIGGER_HINT_TEXT) as [TriggerHint, string][]) this.textures.set(hint, hintTexture(text));
     const material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.0315), material);
     this.mesh.name = 'vr-action-hint';
@@ -185,7 +164,8 @@ export class ActionHint {
     this.shown = hint;
     this.mesh.visible = hint !== null;
     if (!hint) return;
-    const texture = this.textures.get(hint)!;
+    const texture = this.textures.get(hint) ?? hintTexture(`Trigger: ${hint.slice(hint.indexOf(':') + 1)}`);
+    this.textures.set(hint, texture);
     if (this.mesh.material.map !== texture) {
       this.mesh.material.map = texture;
       this.mesh.material.needsUpdate = true;
@@ -197,6 +177,30 @@ export class ActionHint {
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
   }
+}
+
+function hintTexture(text: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 112;
+  const context = canvas.getContext('2d');
+  if (context) {
+    context.fillStyle = 'rgba(24, 28, 34, 0.82)';
+    context.beginPath();
+    context.roundRect(0, 0, canvas.width, canvas.height, 56);
+    context.fill();
+    context.fillStyle = '#4fa3ff';
+    context.beginPath();
+    context.arc(56, 56, 14, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#f2f4f7';
+    context.font = '600 46px system-ui, sans-serif';
+    context.textBaseline = 'middle';
+    context.fillText(text, 92, 58, 520);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 /** Frees geometries, materials and textures of everything below `root`. */

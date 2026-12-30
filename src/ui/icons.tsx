@@ -60,6 +60,10 @@ const PATHS = {
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z M20 20l-4.8-4.8',
   photo: 'M3.5 8h4l1.8-2.5h5.4L16.5 8h4v11.5h-17z M12 10.5a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5z',
   lamp: 'M9 18h6 M10 21h4 M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z',
+  /** Roller shutter, half way down. */
+  shutter: 'M4 4.5h16 M5.5 4.5v15.5 M18.5 4.5v15.5 M5.5 7.5h13 M5.5 10.5h13 M5.5 13.5h13 M10.5 16.5l1.5 1.5 1.5-1.5',
+  /** Light switch. */
+  switch: 'M4.5 4.5h15v15h-15z M8.5 7.5h7v9h-7z M8.5 12h7',
   sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4',
   download: 'M12 4v11 M7.5 10.5L12 15l4.5-4.5 M5 19.5h14',
   /** Info ("i" in a circle): opens a short explanation. */

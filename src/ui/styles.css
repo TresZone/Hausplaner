@@ -393,23 +393,33 @@ details.help b { color: var(--text); }
   background: rgba(255, 255, 255, 0.85); border: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); touch-action: none;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-.walk-door-hint {
-  position: absolute; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); padding: 6px 12px; border-radius: 999px;
-  font-size: 13px; color: #fff; background: rgba(0, 0, 0, 0.5); white-space: nowrap; pointer-events: none;
-  animation: walk-door-in 0.15s ease-out;
+.walk-actions {
+  position: absolute; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); margin: 0; padding: 0; list-style: none;
+  display: grid; gap: 4px; justify-items: start; pointer-events: none;
 }
-.walk-door-hint kbd {
+.walk-actions li {
+  padding: 5px 12px 5px 6px; border-radius: 999px; font-size: 13px; color: rgba(255, 255, 255, 0.86); background: rgba(0, 0, 0, 0.42);
+  white-space: nowrap; animation: walk-door-in 0.15s ease-out;
+}
+.walk-actions li.first { color: #fff; font-weight: 600; background: rgba(0, 0, 0, 0.62); }
+.walk-actions kbd {
   display: inline-block; min-width: 20px; padding: 0 5px; margin-right: 4px; border-radius: 5px; text-align: center;
-  background: rgba(255, 255, 255, 0.9); color: #1f2023; font-weight: 600; font-size: 12px; line-height: 20px;
+  background: rgba(255, 255, 255, 0.72); color: #1f2023; font-weight: 600; font-size: 12px; line-height: 20px;
 }
-/* Touch: door button above the jump button */
-.walk-door {
-  position: absolute; right: 22px; bottom: 132px; min-width: 88px; min-height: var(--touch); padding: 0 14px;
+.walk-actions .first kbd { background: #fff; }
+/* Touch: a button for each thing in front of the player, the most obvious one next to the jump button */
+.walk-choices {
+  position: absolute; right: 22px; bottom: 132px; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px;
+  pointer-events: none;
+}
+.walk-choices button {
+  min-width: 88px; min-height: 46px; padding: 0 16px 0 12px; pointer-events: auto;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 999px; border: none;
-  font-size: 14px; font-weight: 600; color: #1f2023; background: rgba(255, 255, 255, 0.88);
+  font-size: 14px; font-weight: 500; color: #1f2023; background: rgba(255, 255, 255, 0.8); white-space: nowrap;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); touch-action: none; -webkit-user-select: none; user-select: none;
   -webkit-touch-callout: none; animation: walk-door-in 0.15s ease-out;
 }
+.walk-choices button:first-child { font-weight: 700; background: rgba(255, 255, 255, 0.94); }
 @keyframes walk-door-in { from { opacity: 0; } to { opacity: 1; } }
 .app.walking .sheet, .app.walking .zoom-controls { display: none; }
 /* Desktop: the walk gets the whole window below the top bar (the mouse is captured anyway) */
@@ -798,7 +808,11 @@ details.help b { color: var(--text); }
   .app.walking .toolrail { display: none; }
   .joystick { left: max(20px, env(safe-area-inset-left)); bottom: 16px; width: 120px; height: 120px; }
   .walk-jump { right: max(24px, env(safe-area-inset-right)); bottom: 24px; }
-  .walk-door { right: max(18px, env(safe-area-inset-right)); bottom: 112px; }
+  /* Little height: two next to each other */
+  .walk-choices {
+    right: max(18px, env(safe-area-inset-right)); bottom: 112px; max-width: 400px;
+    flex-flow: row-reverse wrap-reverse; align-items: center;
+  }
   .walk-exit, .walk-photo, .walk-gear { right: max(10px, env(safe-area-inset-right)); }
   .walk-photo { top: 10px; right: calc(max(10px, env(safe-area-inset-right)) + 54px); }
   .walk-gear { top: 10px; right: calc(max(10px, env(safe-area-inset-right)) + 108px); }
@@ -1785,6 +1799,17 @@ details.online-info ul.online-facts { display: flex; flex-direction: column; gap
 .decor-card { gap: 6px; }
 /* Phones held upright: the card leaves the lower half to the room it is about (DECOR_CARD_SHARE in Viewer3DView) */
 @media (max-width: 760px) and (orientation: portrait) { .light-card.decor-card, .viewing .light-card.decor-card { max-height: 40dvh; } }
+/* ------------------------------------------------------------------ what a switch operates */
+.switch-controls { margin-bottom: 12px; }
+.switch-key + .switch-key { border-top: 1px solid var(--border); }
+.switch-key .setting-row { gap: 8px; font-size: 14px; }
+.switch-key .note { margin: 0 0 8px; }
+.switch-empty { color: var(--danger); }
+.switch-list { margin-bottom: 8px; }
+.switch-list .led-switch { font-weight: 400; font-size: 14px; }
+.switch-list .led-switch input[type='checkbox'] { flex: none; width: 20px; height: 20px; }
+.switch-list .more { margin-top: 4px; }
+.switch-room { display: block; margin-top: 10px; font-size: 13px; color: var(--muted); }
 /* The mode switch and four buttons share one row, also on small phones */
 @media (max-width: 420px) {
   .viewer3d-topbar { gap: 6px; }

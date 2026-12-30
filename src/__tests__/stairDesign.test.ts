@@ -103,7 +103,7 @@ describe('stairs with a design in files (format 24)', () => {
   it('opens files of format 23 unchanged', () => {
     const old = { ...withStair(stair('stair-straight')), format: 'hausplaner', version: 23 };
     const read = parseProject(JSON.stringify(old));
-    expect(read.version).toBe(24);
+    expect(read.version).toBe(MODEL_VERSION);
     expect(read.floors[0]!.objects[0]).toEqual(old.floors[0]!.objects[0]);
   });
 

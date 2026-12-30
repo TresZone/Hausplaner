@@ -22,6 +22,8 @@ const CATEGORY_NOTES: Partial<Record<CategoryId, string>> = {
     'Alles, was an der Hauswand sitzt, hat den Rücken bei `rotation: 0` oben (−y): Für die Fassade unten im Plan passt also `rotation: 0`. Die Mitte liegt um T/2 vor der Außenseite der Wand (Wandachse + halbe Wanddicke). **Eingangsstufen**: Die oberste Fläche liegt auf Fußbodenhöhe, `elevation` = −Höhe der Stufen (34 cm: `-34`); dafür muss das Gelände vor dem Haus tiefer liegen, siehe `site.terrain`. **Hausnummer**: Text in `label`, höchstens 6 Zeichen aus Ziffern und kleinen Buchstaben, z. B. `"12a"`. **Zäune, Gartenmauer und Tor** wachsen beim Strecken mit (mehr Pfosten und Latten): ein 8 m langer Zaun ist ein Objekt mit `scale.x` = 4. **Balkone, Dachterrasse und französischer Balkon** gehören ins Obergeschoss, siehe Abschnitt 6.',
   lighting:
     'Einbaustrahler sitzen bündig in der Decke: `elevation` = Raumhöhe − Höhe des Strahlers. `downlight-row` ist eine ganze Reihe; beim Strecken kommen Strahler dazu (etwa alle 90 cm).',
+  switches:
+    'Ab Format 25. Rücken an die Wand wie bei jedem Wandmöbel, `elevation` und `scale` weglassen. Schalter schalten von selbst alles in ihrem Raum; wie man ihnen einzelne Lampen oder Rollläden zuweist (`controls`), steht in Abschnitt 6. Der Rauchmelder hängt in der Mitte der Decke.',
   garage:
     'Die Garage selbst besteht aus Wänden (ein Raum wie jeder andere) mit einer Tür im Design `garage`. Autos und Fahrräder zeigen mit der Front nach +y (bei `rotation: 0` nach unten im Plan).',
   stairs:

@@ -57,7 +57,7 @@ describe('door in front of a window', () => {
     states.step(5);
     walk.start(project, floor, true, { projectId: project.id, position: { x: 2.2, y }, feet: 0, yaw, pitch: 0, floorId: floor.id });
     walk.update(1 / 60);
-    walk.toggleDoor();
+    walk.act();
     states.step(5);
     disposeGroup(group);
     furniture.dispose();

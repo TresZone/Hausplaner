@@ -98,6 +98,8 @@ export interface WalkWorld {
   readonly foldables?: readonly WalkFoldable[];
   /** Attic ladders that lead somewhere (see walk/ladder.ts). */
   readonly ladders?: readonly WalkLadder[];
+  /** Shutters and blinds in front of doors: they block the way as far as they are lowered. */
+  readonly shades?: readonly WalkShade[];
   /** Under a sloped roof: its height (m above the ground) over a point for someone with their feet at `feet`. */
   readonly roof?: RoofHeight;
   /** Height of the sloped ground (m) at a point (m); missing: flat ground at 0 (format 12). */
@@ -118,11 +120,13 @@ export function buildWorld(project: Project): WalkWorld {
   const doors: WalkDoor[] = [];
   const foldables: WalkFoldable[] = [];
   const ladders: WalkLadder[] = [];
+  const shades: WalkShade[] = [];
   for (const floor of project.floors) {
     // The lamp under the ridge of a loft hangs in the way of everybody who climbs up there: one bends past it
     obstacles.push(...buildObstacles(isLoft(floor) ? { ...floor, objects: [] } : floor), ...slopeObstacles(floor));
     doors.push(...buildDoors(floor));
     foldables.push(...buildFoldables(floor));
+    shades.push(...buildShades(floor));
     const above = floorAbove(project, floor);
     for (const object of floor.objects.filter(isAtticLadder)) {
       const ladder = walkLadder(floor, object, above ? above.elevation / 100 : (floor.elevation + objectSize(object).height) / 100);
@@ -169,7 +173,7 @@ export function buildWorld(project: Project): WalkWorld {
   }
   obstacles.push(...siteObstacles(project.site.areas, ground));
   const roof = roofHeight(project);
-  const world: WalkWorld = { obstacles, surfaces, doors, foldables, ladders, ...(dug.length > 0 ? { dug } : {}), ...(roof ? { roof } : {}) };
+  const world: WalkWorld = { obstacles, surfaces, doors, foldables, ladders, shades, ...(dug.length > 0 ? { dug } : {}), ...(roof ? { roof } : {}) };
   if (!ground) return world;
   return { ...world, ground: (p) => ground.heightAt({ x: p.x * 100, y: p.y * 100 }) / 100 };
 }
@@ -424,6 +428,42 @@ export function doorObstacle(door: WalkDoor, angle: number): Obstacle {
   };
 }
 
+/** A shutter or blind in front of a door: lowered, it closes the way. */
+export interface WalkShade {
+  readonly openingId: string;
+  readonly polygon: Obstacle['polygon'];
+  /** Upper edge above the ground and height of the opening (m). */
+  readonly top: number;
+  readonly height: number;
+  /** Position stored in the plan (0 … 100). */
+  readonly stored: number;
+}
+
+export function buildShades(floor: Floor): WalkShade[] {
+  const base = floor.elevation / 100;
+  return floor.openings.flatMap((opening): WalkShade[] => {
+    const shade = shadeOf(opening);
+    const wall = shade && opening.kind === 'door' ? floor.walls.find((candidate) => candidate.id === opening.wallId) : undefined;
+    if (!shade || !wall) return [];
+    const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) || 1;
+    const [ux, uy] = [(wall.end.x - wall.start.x) / length, (wall.end.y - wall.start.y) / length];
+    const at = (u: number, d: number) => ({ x: (wall.start.x + ux * u - uy * d) / 100, y: (wall.start.y + uy * u + ux * d) / 100 });
+    const [from, to] = [opening.offset - opening.width / 2, opening.offset + opening.width / 2];
+    return [{
+      openingId: opening.id, polygon: [at(from, 4), at(to, 4), at(to, -4), at(from, -4)],
+      top: base + (opening.sillHeight + opening.height) / 100, height: opening.height / 100, stored: shade.closed,
+    }];
+  });
+}
+
+/** What the shutters block right now; without states: as stored in the plan. */
+export function shadeObstacles(shades: readonly WalkShade[], closed: (shade: WalkShade) => number = (shade) => shade.stored): Obstacle[] {
+  return shades.flatMap((shade) => {
+    const share = closed(shade) / 100;
+    return share > 0 ? [{ polygon: shade.polygon, bottom: shade.top - shade.height * share, top: shade.top }] : [];
+  });
+}
+
 /**
  * Collision shapes of a floor: all solid wall pieces (door holes stay open, window sills block)
  * and the furniture footprints. Very low objects such as rugs are ignored by the step height.
@@ -447,18 +487,6 @@ export function buildObstacles(floor: Floor): Obstacle[] {
       obstacles.push({ polygon: cap.map((p) => ({ x: p.x / 100, y: p.y / 100 })), bottom: base + (roofWall(wall)?.bottom ?? 0) / 100, top: base + wall.height / 100 });
     }
   }
-  // A lowered shutter in front of a terrace door closes the way
-  for (const opening of floor.openings) {
-    const shade = shadeOf(opening);
-    const wall = shade && opening.kind === 'door' && shade.closed > 0 ? floor.walls.find((candidate) => candidate.id === opening.wallId) : undefined;
-    if (!shade || !wall) continue;
-    const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) || 1;
-    const [ux, uy] = [(wall.end.x - wall.start.x) / length, (wall.end.y - wall.start.y) / length];
-    const at = (u: number, d: number) => ({ x: (wall.start.x + ux * u - uy * d) / 100, y: (wall.start.y + uy * u + ux * d) / 100 });
-    const [from, to] = [opening.offset - opening.width / 2, opening.offset + opening.width / 2];
-    const top = opening.sillHeight + opening.height;
-    obstacles.push({ polygon: [at(from, 4), at(to, 4), at(to, -4), at(from, -4)], bottom: base + (top - (opening.height * shade.closed) / 100) / 100, top: base + top / 100 });
-  }
   for (const object of floor.objects) {
     const item = objectItem(object);
     if (item.stair && !item.stair.hatch) {
@@ -474,7 +502,8 @@ export function buildObstacles(floor: Floor): Obstacle[] {
       }
       continue;
     }
-    if (item.platform?.kind === 'void') continue;
+    // One brushes past a light switch without getting caught on it
+    if (item.platform?.kind === 'void' || item.device) continue;
     // Folding tables block the way as they are at the moment (see buildFoldables)
     if (item.foldable) continue;
     if (item.collision === 'parts') {

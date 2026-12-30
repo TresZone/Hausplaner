@@ -38,9 +38,12 @@ export function ledMeshes(floor: Floor, on: boolean) {
   return meshes;
 }
 
+/** How bright the bars of a batch glow (`level` 0 = off, 1 = as planned). */
+export const ledGlow = (batch: readonly LightLine[], level: number): number => batch[0]!.intensity * 1.35 * level;
+
 function switchLed(mesh: THREE.Mesh, on: boolean): void {
   const batch = mesh.userData.ledBatch as LightLine[];
-  (mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = on ? batch[0]!.intensity * 1.35 : 0;
+  (mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = ledGlow(batch, on ? 1 : 0);
   mesh.userData.ledLines = on ? batch : undefined;
 }
 

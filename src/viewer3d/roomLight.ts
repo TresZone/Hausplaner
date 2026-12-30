@@ -8,7 +8,8 @@ import { boundsOf, pointInPolygon, polygonCentroid, projectOnSegment, segmentInt
 import { atticOf, roomTop, roomWindows, windowCentre, windowHeight } from '../model/attic';
 import { outerSide } from '../model/roofWall';
 import { SpecularWindows, windowHighlight, windowUniforms } from './specularWindows';
-import { bakeVolume, type RadiantSource } from './probeVolume';
+import { bakeVolume, type RadiantSource, volumeInSteps } from './probeVolume';
+import { LiveField, type LiveHouse, fieldPanels } from './liveField';
 import { padRoomLight } from './probeBorders';
 import { stairLight } from './stairLight';
 import { roomStrips, stripLightAt } from './stripLight';
@@ -55,7 +56,7 @@ function illuminate(out: Float32Array, s: Emitter, x: number, z: number, step: n
 }
 
 const cache = new WeakMap<Floor, Map<number, { key: string; field: Field }>>();
-interface Field {
+export interface Field {
   area: THREE.Vector4;
   pixels: Uint8Array;
   direction: Uint8Array;
@@ -64,6 +65,8 @@ interface Field {
   surface: Uint8Array;
   /** Light of the LED strips in their own colours, and how much of it comes from above. */
   strips: Uint8Array;
+  /** Room of each texel (index + 1, 0 = none). */
+  labels: Int32Array;
 }
 const byte = (n: number) => Math.round(255 * THREE.MathUtils.clamp(n, 0, 1));
 function lightKey(floor: Floor, shadowIds: readonly string[]) {
@@ -99,12 +102,30 @@ export function sameButDecor(a: Floor, b: Floor): boolean {
 export function bakeLight(floor: Floor, size: number, shadowIds: readonly string[] = []): Field {
   const prior = cachedLight(floor, size, shadowIds);
   if (prior) return prior;
+  const work = bakeInSteps(floor, size, shadowIds);
+  let step = work.next();
+  while (!step.done) step = work.next();
+  storeLight(floor, size, shadowIds, step.value);
+  return step.value;
+}
+
+export interface RoomPart {
+  /** Index of the room. */
+  readonly room: number;
+  readonly part: 'lamps' | 'sky';
+}
+
+/**
+ * The light field of a storey in small steps, or with `only` just the lamps or just the daylight of one room: a light
+ * switch or a moving shutter changes nothing else. All other texels and channels are without meaning then.
+ */
+export function* bakeInSteps(floor: Floor, size: number, shadowIds: readonly string[], only?: RoomPart): Generator<void, Field> {
   const shadowed = new Set(shadowIds);
   const pixels = new Uint8Array(size * size * 4);
   const bounds = boundsOf(floor.rooms.flatMap((r) => r.polygon));
   const direction = new Uint8Array(pixels.length);
   const direct = Array.from({ length: LEVELS }, () => new Uint8Array(pixels.length));
-  const result: Field = { area: new THREE.Vector4(), pixels, direction, direct, diffuse: [], surface: new Uint8Array(pixels.length), strips: new Uint8Array(pixels.length) };
+  const result: Field = { area: new THREE.Vector4(), pixels, direction, direct, diffuse: [], surface: new Uint8Array(pixels.length), strips: new Uint8Array(pixels.length), labels: new Int32Array(size * size) };
   const lighting = new Float32Array(LEVELS * 4);
   const step = heightOf(floor) / (LEVELS - 1);
   if (!bounds) return result;
@@ -124,12 +145,13 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
   });
   const attic = atticOf(floor);
   const slopeWindows = attic ? roomWindows(attic) : [];
-  const labels = new Int32Array(size * size);
+  const labels = result.labels;
   const strips = roomStrips(floor), stripLight = new Float32Array(4);
   const emitters: RadiantSource[][]=[];
   for (const [index, room] of floor.rooms.entries()) {
     const lights: RadiantSource[]=[];
     emitters.push(lights);
+    if (only && only.room !== index) continue;
     const box = boundsOf(room.polygon);
     if (!box) continue;
     const floorColor = new THREE.Color(findSurfaceMaterial(room.floorMaterialId, DEFAULT_MATERIALS.floor).color);
@@ -146,7 +168,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
         dy = wall.end.y - wall.start.y;
       const len = Math.hypot(dx, dy) || 1;
       for (const opening of floor.openings) {
-        if (opening.wallId !== wall.id) continue;
+        if (only?.part === 'lamps' || opening.wallId !== wall.id) continue;
         if (opening.kind !== 'window' && !['glass', 'terrace', 'lift-slide', 'passage'].includes(opening.doorStyle ?? '')) continue;
         // A long wall can border multiple rooms. Resolve the sides at each aperture.
         const outer = outerSide(wall);
@@ -179,7 +201,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
       }
     }
     // Windows in the slope of the roof: light from above, taken a little below the pane
-    for (const window of slopeWindows) {
+    if (only?.part !== 'lamps') for (const window of slopeWindows) {
       const c = windowCentre(window);
       const slant = Math.hypot(1, window.plane.a, window.plane.b);
       const p = { x: c.x + (window.plane.a / slant) * 14, y: c.y + (window.plane.b / slant) * 14 };
@@ -189,12 +211,12 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
       lights.push({ ...p, flux, altitude: (windowHeight(window) - 14 / slant) * 0.01 });
     }
     // A little daylight comes up the hatch and in under the tiles of a loft without windows
-    if (attic?.loft && sources.length === 0) {
+    if (only?.part !== 'lamps' && attic?.loft && sources.length === 0) {
       const p = polygonCentroid(room.polygon);
       sources.push({ ...p, flux: 0.9 });
       lights.push({ ...p, flux: 0.9, altitude: attic.ridge * 0.006 });
     }
-    for (const lamp of lamps) {
+    if (only?.part !== 'sky') for (const lamp of lamps) {
       const p = { x: lamp.position.x * 100, y: lamp.position.z * 100 };
       if (!pointInPolygon(p, room.polygon)) continue;
       const angle = lamp.beam === undefined ? undefined : THREE.MathUtils.degToRad(lamp.beam);
@@ -221,7 +243,8 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
     const furniture = occluders.filter(
       (o) => o.box.minX <= box.maxX && o.box.maxX >= box.minX && o.box.minY <= box.maxY && o.box.maxY >= box.minY,
     );
-    for (let v = startZ; v < endZ; v++)
+    for (let v = startZ; v < endZ; v++) {
+      if (v % 4 === 0) yield;
       for (let u = startX; u < endX; u++) {
         const p = { x: x + ((u + 0.5) * w) / size, y: z + ((v + 0.5) * h) / size };
         if (!pointInPolygon(p, room.polygon)) continue;
@@ -313,6 +336,7 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
           i * 4,
         );
       }
+    }
   }
   // Diffuse in several directions inside the same room only, also softening
   // floor contact. Never carry energy through a closed partition.
@@ -343,9 +367,13 @@ export function bakeLight(floor: Floor, size: number, shadowIds: readonly string
     if (!labels[i]) {
       for (const panel of direct) panel.fill(128, i * 4, i * 4 + 3);
     }
+  if (only) {
+    // The borders between rooms are drawn again once this room is back among the others
+    result.diffuse = yield* volumeInSteps(floor,result.area,size,LEVELS,heightOf(floor),labels,emitters);
+    return result;
+  }
   result.diffuse = bakeVolume(floor,result.area,size,LEVELS,heightOf(floor),labels,emitters);
   padRoomLight(floor, size, result.area, labels, pixels, direction, [...result.diffuse, result.strips]);
-  storeLight(floor, size, shadowIds, result);
   return result;
 }
 
@@ -519,6 +547,9 @@ export class RoomLight {
   private floors: Floor[] = [];
   private readonly accents = new AccentField();
   private useProbes = true;
+  private live: LiveField | null = null;
+  /** The light field is on the graphics card: from then on only changed rows follow. */
+  private uploaded = false;
   get hasLines() {
     return this.accents.active;
   }
@@ -572,6 +603,7 @@ export class RoomLight {
         if (baked && !cache.has(f)) cache.set(f, baked);
       });
       this.floors = ordered;
+      this.live?.replaceFloors(ordered);
       return;
     }
     this.texture?.dispose();
@@ -585,6 +617,7 @@ export class RoomLight {
     this.size = size;
     this.uniforms.hpSettings.value.z = ordered.length;
     this.texture = null;
+    this.live = null;
     if (!ordered.length) return;
     const data = new Uint8Array(size * size * ordered.length * PANELS * 4);
     const cols = Math.ceil(Math.sqrt(ordered.length));
@@ -600,7 +633,7 @@ export class RoomLight {
       const contact = floorContact(f, field.area, res);
       const tile = (Math.floor(i / cols) * cols * res + (i % cols)) * res;
       for (let y = 0; y < res; y++) atlas.set(contact.subarray(y * res, (y + 1) * res), tile + y * cols * res);
-      const panels = [field.pixels, field.direction, ...field.direct, ...field.diffuse, field.strips, field.surface, stair.mask];
+      const panels = [...fieldPanels(field), stair.mask];
       for (let row = 0; row < size; row++) {
         const offset = (i * size + row) * size * 4 * PANELS;
         const start = row * size * 4;
@@ -622,7 +655,57 @@ export class RoomLight {
     this.texture = new THREE.DataTexture(data, size * PANELS, size * ordered.length);
     this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
     this.texture.needsUpdate = true;
+    this.uploaded = false;
+    this.texture.onUpdate = () => {
+      this.uploaded = true;
+    };
     this.uniforms.hpField.value = this.texture;
+    this.live = new LiveField(bakeInSteps, (storey, field, first, last) => this.writeRows(storey, field, first, last));
+    this.live.prepare(ordered, fields, shadowIds);
+  }
+
+  /** Puts some rows of a storey's light into the texture. Only these are sent to the graphics card again. */
+  private writeRows(storey: number, field: Field, first: number, last: number): void {
+    const { texture, size } = this;
+    if (!texture) return;
+    const data = texture.image.data as Uint8Array;
+    const width = size * PANELS * 4;
+    const panels = fieldPanels(field);
+    for (let row = first; row <= last; row++) {
+      const offset = (storey * size + row) * width;
+      const start = row * size * 4;
+      panels.forEach((panel, j) => data.set(panel.subarray(start, start + size * 4), offset + j * size * 4));
+    }
+    // three.js sends each range as one row. Before the first upload everything has to go.
+    if (this.uploaded) for (let row = first; row <= last; row++) texture.addUpdateRange((storey * size + row) * width, width);
+    texture.needsUpdate = true;
+  }
+
+  /** Lets lamps and shutters look as they are now. Returns true if the picture changed at once. */
+  follow(house: LiveHouse): boolean {
+    this.accents.setLevels(house.lampsOn || house.lamps.anyExtra ? (ref) => house.lamps.level(ref) : () => 1);
+    this.highlights.prepare(this.floors.map((floor) => ({ ...floor, openings: floor.openings.map((opening) => house.shades.apply(opening)) })));
+    return this.live?.follow(house) ?? false;
+  }
+
+  /** Prepares the light a press on a switch in front of the viewer would bring. */
+  expect(house: LiveHouse): void {
+    this.live?.expect(house);
+  }
+
+  /** Rooms whose light is still being worked out after a switch was pressed. */
+  get pending(): boolean {
+    return this.live?.pending ?? false;
+  }
+
+  /** Works on them for at most `budget` milliseconds. Returns true if the picture changed. */
+  work(budget: number): boolean {
+    return this.live?.work(budget) ?? false;
+  }
+
+  /** All of them at once, for a photo. */
+  finish(): void {
+    this.live?.finish();
   }
 
   update(daylight: number, lamps: boolean): void {
@@ -703,6 +786,7 @@ export class RoomLight {
   dispose(): void {
     this.detach();
     this.accents.dispose();
+    this.live = null;
     this.texture?.dispose();
     this.footprints?.dispose();
     this.footprints = null;

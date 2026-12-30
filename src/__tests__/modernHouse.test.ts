@@ -43,7 +43,7 @@ import { SurfaceMaterials } from '../viewer3d/surfaceMaterials';
 import { TextureCache } from '../viewer3d/textureCache';
 import { trimGeometry } from '../viewer3d/trim';
 import { type WallFace, wallFaces } from '../viewer3d/wallPieces';
-import { buildDoors, buildObstacles, buildWorld, moveWithCollisions, worldGround } from '../viewer3d/walk/physics';
+import { buildDoors, buildObstacles, buildShades, buildWorld, moveWithCollisions, shadeObstacles, worldGround } from '../viewer3d/walk/physics';
 
 /** Things modern houses have (format 23): open passages, facade fields, balconies, blinds, cellars … */
 
@@ -334,7 +334,7 @@ describe('roller shutters and blinds', () => {
 
   it('close the way through a terrace door', () => {
     const door = (closed: number) => withOpenings((f) => ({ ...createOpening('door', f.walls[0]!.id, 150, { width: 100, height: 210, sillHeight: 0 }), doorStyle: 'terrace', shade: { kind: 'shutter', closed } }));
-    const walk = (closed: number) => moveWithCollisions({ x: 1.5, y: 1 }, { x: 0, y: -2 }, 0, buildObstacles(door(closed))).y;
+    const walk = (closed: number) => moveWithCollisions({ x: 1.5, y: 1 }, { x: 0, y: -2 }, 0, [...buildObstacles(door(closed)), ...shadeObstacles(buildShades(door(closed)))]).y;
     expect(walk(0)).toBeCloseTo(-1, 1);
     expect(walk(100)).toBeGreaterThan(0);
   });

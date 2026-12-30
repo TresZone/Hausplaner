@@ -12,6 +12,7 @@ import { OUTDOOR_ITEMS } from './items/outdoor';
 import { PLACEHOLDER_ITEMS } from './items/placeholder';
 import { ROOF_ITEMS } from './items/roof';
 import { SLEEPING_ITEMS } from './items/sleeping';
+import { SWITCH_ITEMS } from './items/switches';
 import { UTILITY_ITEMS } from './items/utility';
 import { C, box } from './parts';
 import { STAIR_ITEMS } from './stairs';
@@ -26,6 +27,7 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'bath', name: 'Bad' },
   { id: 'office', name: 'Büro' },
   { id: 'lighting', name: 'Beleuchtung' },
+  { id: 'switches', name: 'Schalter & Steckdosen' },
   { id: 'decor', name: 'Pflanzen & Deko' },
   { id: 'utility', name: 'Technik & Haushalt' },
   { id: 'exterior', name: 'Haus außen' },
@@ -47,6 +49,7 @@ export const CATALOG: readonly CatalogItem[] = [
   ...BATH_ITEMS,
   ...OFFICE_ITEMS,
   ...LIGHTING_ITEMS,
+  ...SWITCH_ITEMS,
   ...DECOR_ITEMS,
   ...UTILITY_ITEMS,
   ...EXTERIOR_ITEMS,

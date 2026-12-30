@@ -1,6 +1,6 @@
 {
   "format": "hausplaner",
-  "version": 24,
+  "version": 25,
   "id": "project_beispiel_haus",
   "name": "Beispiel: Haus mit Garage",
   "mode": "offline",
@@ -138,6 +138,14 @@
         {"id": "object_eg_heat_pump", "catalogId": "heat-pump", "position": {"x": 600, "y": -60}, "elevation": 0, "rotation": 180, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_eg_shrub", "catalogId": "shrub", "position": {"x": 1000, "y": -120}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_eg_vordach", "catalogId": "canopy-glass", "position": {"x": 530, "y": 865.75}, "rotation": 0},
+        {"id": "object_eg_schalter_eingang", "catalogId": "light-switch-double", "position": {"x": 606, "y": 781.05}, "rotation": 180, "controls": [{"lights": "main"}, {"lights": ["object_eg_aussenleuchte"]}]},
+        {"id": "object_eg_thermostat", "catalogId": "room-thermostat", "position": {"x": 624, "y": 780.85}, "rotation": 180},
+        {"id": "object_eg_schalter_wohnen", "catalogId": "light-switch-triple", "position": {"x": 789.45, "y": 618}, "rotation": 270},
+        {"id": "object_eg_schalter_terrasse", "catalogId": "light-shutter-switch", "position": {"x": 1381.05, "y": 598}, "rotation": 90, "controls": [{"lights": "accent"}, {"shades": ["door_eg_terrasse"]}]},
+        {"id": "object_eg_steckdose_tv", "catalogId": "socket-double", "position": {"x": 789.45, "y": 560}, "rotation": 270},
+        {"id": "object_eg_schalter_wc", "catalogId": "light-switch", "position": {"x": 556, "y": 293.55}, "rotation": 180},
+        {"id": "object_eg_schalter_garage", "catalogId": "switch-socket", "position": {"x": 381.05, "y": 626}, "rotation": 90},
+        {"id": "object_eg_rauchmelder", "catalogId": "smoke-detector", "position": {"x": 580, "y": 680}, "rotation": 0},
         {"id": "object_eg_stufen", "catalogId": "entrance-steps", "position": {"x": 530, "y": 878.25}, "rotation": 0},
         {"id": "object_eg_hausnummer", "catalogId": "house-number", "position": {"x": 620, "y": 819.45}, "rotation": 0, "label": "12a"},
         {"id": "object_eg_briefkasten", "catalogId": "mailbox-wall", "position": {"x": 640, "y": 824.75}, "rotation": 0},
@@ -211,6 +219,8 @@
         {"id": "object_og_ceiling_lamp_4", "catalogId": "ceiling-lamp", "position": {"x": 700, "y": 700}, "elevation": 243, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_og_plant_large", "catalogId": "plant-large", "position": {"x": 1030, "y": 740}, "elevation": 0, "rotation": 0, "scale": {"x": 1, "y": 1, "z": 1}},
         {"id": "object_og_treppe", "catalogId": "stair-custom", "position": {"x": 676.25, "y": 454.75}, "elevation": 0, "rotation": 0, "railing": "glass", "stair": {"shape": "u", "turn": "left", "width": 90, "risers": 16, "tread": 26, "landingAfter": 7, "landingDepth": 90, "gap": 10, "construction": "open"}},
+        {"id": "object_og_schalter_schlafen", "catalogId": "light-shutter-switch", "position": {"x": 996, "y": 593.55}, "rotation": 180},
+        {"id": "object_og_rauchmelder", "catalogId": "smoke-detector", "position": {"x": 930, "y": 440}, "rotation": 0},
         {"id": "object_og_balkon", "catalogId": "balcony", "position": {"x": 1493.25, "y": 230}, "rotation": 270, "railing": "glass"},
         {"id": "object_og_schornstein", "catalogId": "chimney", "position": {"x": 1340, "y": 750}, "rotation": 0}
       ]

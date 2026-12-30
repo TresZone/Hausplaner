@@ -1,13 +1,11 @@
-import { projectOnSegment } from '../../utils/geometry';
 import type { Vec2 } from '../../utils/vec2';
+import { type Aim, aimAtLine, aimScore, isMeant } from './aim';
 import { DOOR_REACH } from './doors';
 import type { Obstacle, WalkFoldable } from './physics';
 
 /** Seconds a folding table needs to fold up or down completely, and an attic ladder with its lid and three sections. */
 const FOLD_SECONDS = 1.2;
 export const LADDER_SECONDS = 3.6;
-/** A table counts as "in view" within about ±60° of the viewing direction (like doors). */
-const VIEW_COS = 0.5;
 
 /**
  * How far each folding table is folded (0 = open, 1 = folded). Tables start as stored in the plan
@@ -82,9 +80,8 @@ export function foldableObstacles(foldables: readonly WalkFoldable[], states: Fo
 }
 
 /**
- * The folding table the player means: within reach, on the player's floor and in front of them (or right
- * next to them), measured to the front edge of the table as it is now. The nearest one wins.
- * `yaw` is the viewing direction (0 = towards −y in the plan).
+ * The folding table the player means: within reach, on the player's floor and in front of the eyes (see aim.ts),
+ * measured to the front edge of the table as it is now. `yaw` is the viewing direction (0 = towards −y in the plan).
  */
 export function targetFoldable(
   foldables: readonly WalkFoldable[],
@@ -93,21 +90,24 @@ export function targetFoldable(
   feet: number,
   yaw: number,
 ): WalkFoldable | null {
-  const forward = { x: -Math.sin(yaw), y: -Math.cos(yaw) };
-  let best: WalkFoldable | null = null;
-  let bestDistance = Infinity;
+  return aimedFoldable(foldables, states, position, feet, yaw)?.table ?? null;
+}
+
+/** The same with how exactly it is looked at. */
+export function aimedFoldable(
+  foldables: readonly WalkFoldable[],
+  states: FoldStates,
+  position: Vec2,
+  feet: number,
+  yaw: number,
+): { readonly table: WalkFoldable; readonly aim: Aim } | null {
+  let best: { table: WalkFoldable; aim: Aim } | null = null;
   for (const table of foldables) {
     const upstairs = table.upper !== undefined && Math.abs(table.upper.base - feet) <= 0.6;
     if (!upstairs && Math.abs(table.base - feet) > 1) continue;
     const [a, b] = upstairs ? table.upper!.edge : states.isFolded(table.id) ? table.foldedEdge : table.openEdge;
-    const { point, distance } = projectOnSegment(position, a, b);
-    if (distance > DOOR_REACH || distance >= bestDistance) continue;
-    if (distance > 0.45) {
-      const facing = (forward.x * (point.x - position.x) + forward.y * (point.y - position.y)) / distance;
-      if (facing < VIEW_COS) continue;
-    }
-    best = table;
-    bestDistance = distance;
+    const aim = aimAtLine(position, yaw, a, b);
+    if (isMeant(aim, DOOR_REACH) && (!best || aimScore(aim) < aimScore(best.aim))) best = { table, aim };
   }
   return best;
 }

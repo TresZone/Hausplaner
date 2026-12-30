@@ -42,7 +42,7 @@ export function objectItem(object: ItemSource): CatalogItem {
   if (object.color && isPlaceholderId(object.catalogId)) item = recolored(item, object.color);
   // A mirrored number would be unreadable
   if (object.catalogId === HOUSE_NUMBER_ID) item = houseNumber(item, object.label);
-  else if (object.mirrored) item = mirroredItem(item);
+  else if (object.mirrored && !item.device) item = mirroredItem(item);
   if (object.shorterCord) item = withShorterCord(item, object.shorterCord);
   if (floating(object)) {
     const parts = item.parts

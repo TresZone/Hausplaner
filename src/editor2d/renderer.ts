@@ -23,6 +23,7 @@ import { panelRange } from '../model/wallPanels';
 import { wallLength } from '../model/queries';
 import { DEFAULT_MATERIALS, findSurfaceMaterial } from '../catalog/materials';
 import { computeJointCaps, computeWallOutlines, type JointCap, type WallOutline } from '../model/wallOutlines';
+import { type DeviceLinks, drawDeviceLinks, isDevice } from './deviceSymbols';
 import { type ObjectHandleId, type ObjectHandles, drawObject, drawObjectHandles } from './furnitureRenderer';
 
 export const DRAFT_WALL_ID = '__draft__';
@@ -52,6 +53,8 @@ export const PLAN_PALETTES = {
     openingInvalid: '#e0362f',
     glass: '#4d8fd1',
     objectStroke: '#5b564d',
+    /** Switches and sockets: the red-brown of electrical plans. */
+    deviceStroke: '#a8321f',
     plotLine: '#c8641e',
     plotFill: 'rgba(200, 100, 30, 0.05)',
     neighbourLine: '#a7a196',
@@ -81,6 +84,7 @@ export const PLAN_PALETTES = {
     openingInvalid: '#ff6b5e',
     glass: '#6fb0ef',
     objectStroke: '#d9d4ca',
+    deviceStroke: '#ff9a80',
     plotLine: '#f09a4f',
     plotFill: 'rgba(240, 154, 79, 0.06)',
     neighbourLine: '#5d626b',
@@ -184,6 +188,8 @@ export interface RenderInput {
   readonly chainPoint: Vec2 | null;
   /** Furniture that follows the mouse while placing an item from the catalog. */
   readonly objectPreview: PlacedObject | null;
+  /** The selected switch with everything it operates. */
+  readonly deviceLinks?: DeviceLinks | null;
   /** Rotate and resize handles of the selected piece of furniture. */
   readonly objectHandles: ObjectHandles | null;
   readonly hoverObjectHandle: ObjectHandleId | null;
@@ -278,7 +284,9 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
   // Balconies lie under what stands on them, their railings in between
   drawAll(input.objects.filter(isPlatform));
   drawRailings(ctx, view, input);
-  drawAll(input.objects.filter((object) => !isPlatform(object)));
+  // Switches and sockets come last: the furniture in front of them must not hide them
+  drawAll(input.objects.filter((object) => !isPlatform(object) && !isDevice(object)));
+  drawAll(input.objects.filter(isDevice));
   if (input.attic) drawAtticLines(ctx, view, input.attic, COLORS);
   if (input.objectPreview) drawObject(ctx, view, input.objectPreview, COLORS, 'preview');
   for (const item of placed) drawOpeningSymbol(ctx, view, item.wall, item.opening, item.color, COLORS, input.rooms);
@@ -311,6 +319,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
 
   drawSiteDraft(ctx, view, input);
   if (input.houseFrame) drawHouseFrame(ctx, view, input.houseFrame, input);
+  if (input.deviceLinks) drawDeviceLinks(ctx, view, input.deviceLinks, COLORS);
   if (input.objectHandles) drawObjectHandles(ctx, view, input.objectHandles, input.hoverObjectHandle, COLORS);
   drawHandles(ctx, view, input.chainPoint ? [...input.handles, input.chainPoint] : input.handles, input.hoverHandle, COLORS);
   if (input.snap) drawSnapIndicator(ctx, view, input.snap, COLORS);

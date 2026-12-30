@@ -1,3 +1,4 @@
+import { objectItem } from '../catalog/objectItem';
 import { isRoofElement } from '../model/attic';
 import { isVoid } from '../model/platforms';
 import type { Opening, Project, Roof, Wall } from '../model/types';
@@ -31,7 +32,7 @@ export function projectFileV17(project: Project): ExportFile {
     ...(roof ? { roof: plainRoof(roof) } : {}),
     ...(annexRoofs ? { annexRoofs: annexRoofs.map((annex) => ({ ...plainRoof(annex), at: annex.at })) } : {}),
     rooms: floor.rooms.map(({ cove: _cove, decor: _decor, ...room }) => room),
-    objects: floor.objects.filter((object) => !isRoofElement(object) && !isVoid(object)).map(({ design: _design, indirect: _indirect, decor: _decor, railing, ...object }) => ({ ...object, ...(railing ? { railing: railing === 'steel' ? ('rods' as const) : railing } : {}) })),
+    objects: floor.objects.filter((object) => !isRoofElement(object) && !isVoid(object) && !objectItem(object).device).map(({ design: _design, indirect: _indirect, decor: _decor, railing, ...object }) => ({ ...object, ...(railing ? { railing: railing === 'steel' ? ('rods' as const) : railing } : {}) })),
   }));
   const areas = project.site.areas.map(({ roof: _roof, heightFrom, ...area }) => ({
     ...area,

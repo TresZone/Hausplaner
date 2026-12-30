@@ -8,7 +8,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 24;
+export const MODEL_VERSION = 25;
 
 export type LedChannel = 'task' | 'base' | 'back' | 'step' | 'strip';
 export interface LedSetting {
@@ -458,6 +458,25 @@ export interface PlacedObject {
   readonly folded?: boolean;
   /** Decorated differently from its room (format 22), or outside of any room. Missing = like the room (outside: false). */
   readonly decor?: boolean;
+  /**
+   * Switches only (format 25): what each key operates, in the order of the keys. A missing entry (or list) means the
+   * usual: the lamps or shutters of the room the switch is in. Whether they are on or lowered right now belongs to the
+   * 3D view, like open doors.
+   */
+  readonly controls?: readonly SwitchLink[];
+}
+
+/**
+ * What one key of a switch operates. `all`: every lamp of its room, `main`: the lamps at the ceiling, `accent`: all
+ * others (indirect light, floor, table and wall lamps), `house`: every lamp of the house. Or single ones:
+ * the id of a lamp, `<object id>#led` for the light strips of a piece of furniture, `room:<room id>` for the
+ * light gap of a suspended ceiling. Shutters: `room`, `house` or the ids of windows and doors.
+ */
+export type LightGroup = 'all' | 'main' | 'accent' | 'house';
+export type ShadeGroup = 'room' | 'house';
+export interface SwitchLink {
+  readonly lights?: LightGroup | readonly string[];
+  readonly shades?: ShadeGroup | readonly Id[];
 }
 
 export type FurnitureStyle = 'nordic' | 'loft' | 'country' | 'atelier' | 'coast';

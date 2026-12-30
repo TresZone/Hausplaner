@@ -29,7 +29,7 @@ import { MIRROR_REFLECTOR } from './mirrors';
 import { cornerPartner } from '../model/cornerWindows';
 import { stackedPanes } from '../catalog/windows';
 import { shadeColor, shadeOf } from '../catalog/shades';
-import { shadeGeometries } from './shades';
+import { type ShadeCurtain, bindCurtains, floorCurtains, shadeModel } from './shades';
 import { type WallFace, type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
 import { buildDoorLeaf, buildGarageDoor, buildSlidingDoor, doorFrameGeometry, doorUVs } from './doors';
 import {
@@ -377,17 +377,26 @@ export function buildFloor(
     }
   }
   if (leaves.length) floorWindows.set(group, leaves);
-  // Roller shutters and blinds, merged per color
+  // Roller shutters and blinds, merged per color; the curtains move inside these meshes (see shades.ts)
   const shades = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const curtains = new Map<THREE.BufferGeometry, ShadeCurtain>();
   for (const opening of floor.openings) {
     const wall = wallById.get(opening.wallId);
     if (!wall || !shadeOf(opening)) continue;
     const sides = doorSides(wall, opening, floor.rooms);
-    if (!isOuterDoor(sides)) continue;
-    addTo(shades, frameMaterial(frameColorInfo(shadeColor(opening))), shadeGeometries(wall, opening, sides.left ? -1 : 1));
+    const model = isOuterDoor(sides) ? shadeModel(wall, opening, sides.left ? -1 : 1) : null;
+    if (!model) continue;
+    curtains.set(model.moving, model.curtain);
+    addTo(shades, frameMaterial(frameColorInfo(shadeColor(opening))), [...model.rails, model.moving]);
   }
   let shadeIndex = 0;
-  for (const [material, geometries] of shades) group.add(mergedMesh(geometries, material, `window-shades:${shadeIndex++}`));
+  for (const [material, geometries] of shades) {
+    const counts = geometries.map((geometry) => geometry.getAttribute('position').count);
+    const mesh = mergedMesh(geometries, material, `window-shades:${shadeIndex++}`);
+    bindCurtains(geometries, counts, mesh.geometry, curtains);
+    group.add(mesh);
+  }
+  if (curtains.size) floorCurtains.set(group, [...curtains.values()]);
   let windowFrameIndex = 0;
   for (const [material, geometries] of windowFrames) {
     const frames = mergedMesh(geometries, material, windowFrameIndex === 0 ? 'window-frames' : `window-frames:${windowFrameIndex}`);

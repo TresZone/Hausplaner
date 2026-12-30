@@ -38,12 +38,13 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | Möbeldesigns: Stil, Farben, Fronten, Griffe, Rückwand, Füße, Polster | `design`, `designs` | 6 |
 | Deko pro Raum oder Möbelstück: Gedecke, Vasen, Bücher, Handtücher | `decor` | 5, 6 |
 | Licht unter Schränken, am Sockel, hinter Spiegel und Fernseher, an Treppenstufen | `indirect` | 6 |
+| Lichtschalter, Dimmer, Rollladenschalter, Steckdosen, Raumthermostat, Rauchmelder und was ein Schalter schaltet | `objects`, `controls` | 6, 10 |
 | Treppen nach Maß mit Geländer, Holz und Farben der Treppe | `stair`, `railing`, `design` | 6 |
 | Dach, Dächer von Anbauten, Dachrinne, Schornstein, Solarmodule | `roof`, `annexRoofs`, `gutter`, `solar` | 7 |
 | Dachgeschoss mit Schrägen: Kniestock, offen bis zum First, Dachfenster, Gauben, Dachbodentreppe | `knee`, `open`, `objects` | 7 |
 | Garten, Straße, Nachbarhäuser, Hang, Grundstück | `site` | 8 |
 
-**Nicht in der Datei:** Uhrzeit, Datum und Sonnenstand, Lampen an oder aus, Detailgrad, Kamera und ob eine Tür gerade offen steht. Das stellt man in der App ein. Raumflächen, Decken, Treppenlöcher, durchgehende Arbeitsplatten und die Zahl der Solarmodule berechnet die App selbst.
+**Nicht in der Datei:** Uhrzeit, Datum und Sonnenstand, Lampen an oder aus, Detailgrad, Kamera, ob eine Tür gerade offen steht und was man beim Begehen an Schaltern und Rollläden verstellt hat. Das stellt man in der App ein. Raumflächen, Decken, Treppenlöcher, durchgehende Arbeitsplatten und die Zahl der Solarmodule berechnet die App selbst.
 
 ---
 
@@ -54,7 +55,7 @@ Wer die Seite als reinen Text braucht (viele KI-Assistenten lesen ihn zuverläss
 | **Einheit** | Alle Maße in **Zentimetern** (cm). |
 | **Koordinaten** | Grundriss von oben: **x nach rechts, y nach unten** (wie Pixel in einem Bild). Der Ursprung ist frei wählbar; üblich ist die linke obere Hausecke bei (0, 0). |
 | **ids** | Jedes Element hat eine `id` (Text), die **im ganzen Projekt eindeutig** ist, z. B. `"wall_eg_3"`. Türen und Fenster verweisen über `wallId` auf ihre Wand. |
-| **Version** | `"version": 24` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
+| **Version** | `"version": 25` (aktuelles Format). Ältere Versionen werden beim Öffnen automatisch umgewandelt. |
 | **Reines JSON** | Keine Kommentare, keine abschließenden Kommas. |
 | **Ausrichtung** | Den Plan **so übernehmen, wie er gezeichnet ist** (oben im Bild = kleines y), auch wenn Norden nicht oben liegt. Drehen geht später in der App mit einem Klick (Haus-Panel → Ausrichtung → Grundriss drehen). |
 
@@ -63,7 +64,7 @@ Grundgerüst:
 ```json
 {
   "format": "hausplaner",
-  "version": 24,
+  "version": 25,
   "id": "project_1",
   "name": "Mein Haus",
   "mode": "offline",
@@ -323,6 +324,31 @@ Lichtbänder an Möbeln und Treppen stehen in `indirect`, je Kanal ein Objekt mi
 | `strip` | die Leiste selbst | `led-cove`, `led-task` |
 
 Genau steht es in Abschnitt 10 in der Spalte `indirect`. Die Lichtbänder gehen mit den Lampen in der App an und aus. Licht in der Decke gehört zum Raum: `cove`, Abschnitt 5.
+
+### Schalter, Steckdosen und Raumthermostat (ab Format 25)
+
+Sie stehen in der Kategorie „Schalter & Steckdosen“ (Abschnitt 10) und hängen mit dem Rücken an der Wand wie jedes andere Wandmöbel: `rotation` 0 an der oberen Wand eines Raums, 90 an der rechten, 180 an der unteren, 270 an der linken. `elevation` und `scale` weglassen, die üblichen Höhen (Schalter 105 cm, Steckdosen 30 cm, jeweils Mitte) sind eingestellt; nur Steckdosen über der Arbeitsplatte brauchen `elevation`, etwa `105`. Ein Schalter gehört neben die Tür, auf die Seite der Klinke, 10 bis 20 cm vom Rahmen entfernt. Zwischen Schalter und Raum darf kein Schrank stehen.
+
+**Ein Schalter funktioniert sofort**: Er schaltet beim Begehen das Licht des Raums, in dem er hängt, ein Rollladenschalter fährt alle Rollläden und Raffstores (`shade`, Abschnitt 4) dieses Raums. Nur wenn etwas anderes gewünscht ist, bekommt er `controls`: eine Liste mit einem Eintrag je Taste, von links nach rechts. `{}` heißt „wie üblich“.
+
+```json
+{ "id": "object_schalter", "catalogId": "light-switch-double", "position": { "x": 545, "y": 780.3 }, "rotation": 180,
+  "controls": [{ "lights": "main" }, { "lights": ["object_stehlampe", "object_tv#led", "room:room_wohnen"] }] }
+```
+
+- `lights` (Lichttaste und Dimmer): `"all"` = alle Lampen im Raum, `"main"` = nur die Lampen an der Decke, `"accent"` = alle anderen (Lichtbänder, Lichtvoute, Steh-, Tisch- und Wandlampen), `"house"` = das ganze Haus. Oder eine Liste einzelner Lampen: die `id` der Lampe, `"<id>#led"` für die Lichtbänder eines Möbels (`indirect`), `"room:<id des Raums>"` für die Lichtvoute (`cove`). Die Lampen dürfen in anderen Räumen und Geschossen sein.
+- `shades` (Rollladentaste): `"room"` = alle im Raum, `"house"` = das ganze Haus, oder eine Liste mit den `id` der Fenster und Türen.
+
+| `catalogId` | Tasten, von links nach rechts | Ohne `controls` |
+|---|---|---|
+| `light-switch`, `light-dimmer`, `switch-socket` | Licht | `all` |
+| `light-switch-double` | Licht, Licht | `main`, `accent` |
+| `light-switch-triple` | Licht, Licht, Licht | `main`, `accent`, `all` |
+| `shutter-switch` | Rollladen | `room` |
+| `light-shutter-switch` | Licht, Rollladen | `all`, `room` |
+| `smart-panel` | Licht, Rollladen | `house`, `house` |
+
+Steckdosen, Thermostat, Sprechanlage, Klingel und Rauchmelder zeigen nur, wo etwas sitzt, und haben keine `controls`. Kamine und Öfen schaltet kein Schalter.
 
 ### Platzhalter (ab Format 7)
 
@@ -687,6 +713,31 @@ Einbaustrahler sitzen bündig in der Decke: `elevation` = Raumhöhe − Höhe de
 | `downlight` | Einbaustrahler | 9 × 9 × 1 (Höhe über Boden 249) | Spot, Deckenspot, Einbauspot, Downlight, Deckenstrahler | `trim` |  |
 | `downlight-row` | Einbaustrahler, Reihe | 270 × 9 × 1 (Höhe über Boden 249) | Spots, Deckenspots, Einbauspots, Downlights, Deckenstrahler | `trim` |  |
 | `globe-brass` | Pendelkugel, Opalglas | 32 × 32 × 76 (Höhe über Boden 174) |  | `trim` |  |
+
+### Schalter & Steckdosen (`switches`)
+
+Ab Format 25. Rücken an die Wand wie bei jedem Wandmöbel, `elevation` und `scale` weglassen. Schalter schalten von selbst alles in ihrem Raum; wie man ihnen einzelne Lampen oder Rollläden zuweist (`controls`), steht in Abschnitt 6. Der Rauchmelder hängt in der Mitte der Decke.
+
+| catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
+|---|---|---|---|---|---|
+| `light-switch` | Lichtschalter | 8.1 × 1.4 × 8.1 (Höhe über Boden 100.95) | Schalter, Wippschalter, Ausschalter, Wechselschalter, Taster, Licht | `body` |  |
+| `light-switch-double` | Doppelschalter | 8.1 × 1.4 × 8.1 (Höhe über Boden 100.95) | Serienschalter, Lichtschalter zweifach, Licht | `body` |  |
+| `light-switch-triple` | Lichtschalter, dreifach | 22.299999999999997 × 1.4 × 8.1 (Höhe über Boden 100.95) | Dreifachschalter, Schalterkombination, Licht | `body` |  |
+| `light-dimmer` | Dimmer | 8.1 × 2.2 × 8.1 (Höhe über Boden 100.95) | Drehdimmer, Lichtschalter, Helligkeit | `body` |  |
+| `shutter-switch` | Rollladenschalter | 8.1 × 1.4 × 8.1 (Höhe über Boden 100.95) | Jalousieschalter, Rolladenschalter, Rollo, Raffstore, Taster | `body` |  |
+| `light-shutter-switch` | Licht- und Rollladenschalter | 15.2 × 1.4 × 8.1 (Höhe über Boden 100.95) | Kombination, Jalousieschalter, Rolladenschalter, Lichtschalter | `body` |  |
+| `switch-socket` | Lichtschalter mit Steckdose | 8.1 × 1.4 × 15.2 (Höhe über Boden 93.85) | Kombination, Schalter-Steckdosen-Kombination, Schuko | `body` |  |
+| `smart-panel` | Smart-Home-Bedienfeld | 18 × 1.6 × 11.5 (Höhe über Boden 118) | Touchpanel, Zentralschalter, Alles aus, Zentral aus, KNX, Tablet, Haussteuerung, Szenen | `body` |  |
+| `socket` | Steckdose | 8.1 × 1.4 × 8.1 (Höhe über Boden 25.95) | Schuko, Steckdose einfach, Strom | `body` |  |
+| `socket-double` | Steckdose, zweifach | 15.2 × 1.4 × 8.1 (Höhe über Boden 25.95) | Doppelsteckdose, Schuko, Strom | `body` |  |
+| `socket-triple` | Steckdose, dreifach | 22.299999999999997 × 1.4 × 8.1 (Höhe über Boden 25.95) | Dreifachsteckdose, Schuko, Strom | `body` |  |
+| `socket-usb` | Steckdose mit USB-Lader | 15.2 × 1.4 × 8.1 (Höhe über Boden 25.95) | USB, USB-C, Ladegerät, Handy laden, Schuko | `body` |  |
+| `socket-outdoor` | Außensteckdose | 8.4 × 5.2 × 9.4 (Höhe über Boden 40) | Feuchtraumsteckdose, Klappdeckel, Garten, Terrasse, Schuko, Strom | `body` |  |
+| `data-socket` | Netzwerk- und TV-Dose | 15.2 × 1.4 × 8.1 (Höhe über Boden 25.95) | LAN, Internet, Antennendose, SAT, Fernsehen, RJ45 | `body` |  |
+| `room-thermostat` | Raumthermostat | 8.1 × 1.8 × 8.1 (Höhe über Boden 125.95) | Thermostat, Temperaturregler, Heizung, Fußbodenheizung, Klima | `body` |  |
+| `intercom` | Video-Sprechanlage | 14 × 2.2 × 21 (Höhe über Boden 140) | Gegensprechanlage, Türsprechanlage, Türöffner, Haustelefon, Klingel innen, Monitor | `body` |  |
+| `doorbell` | Klingel mit Kamera | 9 × 2 × 17 (Höhe über Boden 112) | Türklingel, Haustürklingel, Videoklingel, Gegensprechanlage, Eingang | `trim` |  |
+| `smoke-detector` | Rauchmelder | 11 × 11 × 4.2 (Höhe über Boden 245.8) | Rauchwarnmelder, Feuermelder, Brandmelder, Decke | `body` |  |
 
 ### Pflanzen & Deko (`decor`)
 

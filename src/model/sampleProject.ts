@@ -6,6 +6,7 @@ import { addCellarBelow, addFloorOnTop, createSiteArea, DEFAULT_ROOF } from './p
 import { newRoofElement } from './roofElements';
 import { DEFAULT_SOLAR, goodFaces } from './solar';
 import { gableRoof } from './neighbourRoof';
+import { withSwitches } from './sampleSwitches';
 import { splitSidewalks } from './surroundings';
 import { detectRooms, reconcileRooms } from './rooms';
 import { fitChimney } from './roofSurface';
@@ -34,6 +35,8 @@ import type { DesignEntry, DoorFinish, DoorStyle, Floor, Opening, OpenSides, Par
  * second car, path with a garden gate, terrace with a pergola, a garden rising gently to the back with a pond, raised
  * beds, garden shed, trees, hedges and a fence on a made-up plot with three neighbours.
  *
+ * Switches, sockets, thermostats and smoke detectors of all floors are in sampleSwitches.ts.
+ *
  * Plan: x to the right, y downwards (cm). The street is at the bottom (large y), the garden at the top and right.
  */
 export function createSampleProject(): Project {
@@ -45,7 +48,7 @@ export function createSampleProject(): Project {
   const withAttic: Project = { ...stacked, floors: [ground, createSampleAtticFloor(stacked.floors[1]!)] };
   const withCellar = addCellarBelow(withAttic).command.apply(withAttic);
   const [cellar, ...above] = withCellar.floors;
-  return {
+  return withSwitches({
     ...withCellar,
     floors: [createSampleCellar(cellar!), ...above].map(showLighting).map(showDecor),
     designs: [sampleKitchenDesign(showLighting(ground))],
@@ -54,7 +57,7 @@ export function createSampleProject(): Project {
       parcels: createSampleParcels(),
       terrain: createSampleTerrain(),
     },
-  };
+  });
 }
 
 // Fixtures are opt-in for existing plans. Only a fresh example demonstrates
@@ -390,11 +393,13 @@ function createGroundFurniture(): PlacedObject[] {
     place('ceiling-lamp', -165, 160),
     // Vorrat: the shelf runs on into the corner unit without a double side
     place('shelf-corner', 442, 68.25, 0, { openSides: 'left' }),
+    place('downlight', 545, 122),
     place('shelf-open', 409.5, 158.25, 270, { openSides: 'right' }),
     place('fridge', 620, 52.25),
     // Gäste-WC
     place('toilet-wall', 662.25, 315, 90),
     place('handbasin', 440, 251.75),
+    place('downlight-row', 542, 312),
     place('mirror-round', 440, 237.75),
     // Diele: open stair with glass railing, coat bench, mirror, plant
     sampleStair('open'),

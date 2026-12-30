@@ -179,6 +179,8 @@ export function snapshot(source: THREE.Scene, camera: THREE.Camera, fixtures?: r
         mesh.matrix.copy(o.matrixWorld);
         if (o instanceof THREE.InstancedMesh) {
           o.getMatrixAt(i, instance);
+          // A lamp that a switch turned on or off is shown by another mesh (see lampGlow.ts)
+          if (instance.determinant() === 0) continue;
           mesh.matrix.multiply(instance);
         }
         scene.add(mesh);

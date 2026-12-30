@@ -288,7 +288,7 @@ describe('attic ladder', () => {
       width: 1, height: 1, paintWait: 0, loading: null, mobileVisit: true, lowMemoryDevice: true, desktopVisit: false,
       viewDirty: false, lightDirty: false, shadowsDirty: false, lampShadowsDirty: false, pictureHeld: false, pendingQuality: null,
       camera, post, foldStates, foldRigs: [{ object: ladder, data: { seconds: LADDER_SECONDS } }],
-      doorStates: { step: () => false }, doorShadows: new DoorShadowWatch(), mobileFrames: new MobileFrames(),
+      doorStates: { step: () => false }, shadeStates: { step: () => false }, lampStates: { version: 0 }, shownLamps: 0, stepRoomLight: () => {}, doorShadows: new DoorShadowWatch(), mobileFrames: new MobileFrames(),
       timer: { update: () => ({ getDelta: () => 1 / 60 }) }, walk: { isActive: true, update: () => {} }, mirrors: { fading: false },
       applyFoldShares: () => {}, followLamps: () => {}, updateBusy: () => {}, applyPendingQuality: () => {}, refreshLampShadows: () => {}, stepDoors, drawParts, ladders,
       heldParts: [], movingScenery: () => fires, scenery,

@@ -201,9 +201,11 @@ export interface LampHalo {
   readonly position: THREE.Vector3;
   readonly size: number;
   readonly strength: number;
+  /** What a light switch calls the lamp (see model/switches.ts); a fire: undefined. */
+  readonly ref?: string;
 }
 
-/** Halos of all lamps that are switched on (brightness above 0), on all floors. */
+/** Halos of all lamps with a brightness above 0, on all floors. */
 export function lampHalos(project: Project): LampHalo[] {
   const halos: LampHalo[] = [];
   for (const floor of project.floors) {
@@ -215,6 +217,7 @@ export function lampHalos(project: Project): LampHalo[] {
         position: lamp.position.clone().setY(lamp.position.y + floor.elevation * CM),
         size: Math.min(1.4, 0.3 + 0.25 * relative),
         strength: Math.min(1, 0.35 + 0.25 * relative),
+        ...(lamp.fire ? {} : { ref: lamp.objectId }),
       });
     }
   }
@@ -241,7 +244,7 @@ function haloTexture(): THREE.CanvasTexture {
 }
 
 /** Everything VR draws in place of ambient occlusion and bloom (see the top of this file). */
-export function buildVRShading(project: Project, lampsOn: boolean): THREE.Group {
+export function buildVRShading(project: Project): THREE.Group {
   const group = new THREE.Group();
   group.name = 'vr-shading';
   for (const floor of project.floors) {
@@ -260,27 +263,37 @@ export function buildVRShading(project: Project, lampsOn: boolean): THREE.Group 
       group.add(shadePlane(area, drawShade(area, ceilingShadeShapes(floor), flat), base + ceiling * CM - 0.004, `vr-ceiling-shade:${floor.id}`));
     }
   }
-  if (lampsOn) {
-    const texture = haloTexture();
-    for (const halo of lampHalos(project)) {
-      const sprite = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: texture,
-          transparent: true,
-          opacity: halo.strength,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          toneMapped: false,
-        }),
-      );
-      sprite.name = 'vr-lamp-halo';
-      sprite.position.copy(halo.position);
-      sprite.scale.setScalar(halo.size);
-      sprite.renderOrder = 2;
-      group.add(sprite);
-    }
+  const texture = haloTexture();
+  for (const halo of lampHalos(project)) {
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        opacity: halo.strength,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    sprite.name = 'vr-lamp-halo';
+    sprite.userData.halo = halo;
+    sprite.position.copy(halo.position);
+    sprite.scale.setScalar(halo.size);
+    sprite.renderOrder = 2;
+    group.add(sprite);
   }
   return group;
+}
+
+/** Shows the glow only around lamps that shine: `level` says how bright each is (0 = off, 1 = as planned). */
+export function showHalos(group: THREE.Group, level: (ref: string) => number, fires: boolean): void {
+  for (const sprite of group.children) {
+    const halo = sprite.userData.halo as LampHalo | undefined;
+    if (!(sprite instanceof THREE.Sprite) || !halo) continue;
+    const share = halo.ref === undefined ? (fires ? 1 : 0) : level(halo.ref);
+    sprite.visible = share > 0;
+    sprite.material.opacity = halo.strength * share;
+  }
 }
 
 /** Frees the textures, materials and geometries of a group made by buildVRShading. */

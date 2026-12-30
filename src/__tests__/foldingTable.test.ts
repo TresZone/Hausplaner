@@ -287,14 +287,15 @@ describe('folding the table with F or the button while walking', () => {
     // Standing 1 m in front of the table, looking at it
     walk.start(withTable, floor, true, { projectId: withTable.id, floorId: floor.id, position: { x: 0, y: 1.6 }, feet: 0, yaw: 0, pitch: 0 });
     walk.update(1 / 60);
-    expect(status!.table).toBe('open');
+    const shown = () => status!.actions!.map((action) => action.label);
+    expect(shown()).toEqual(['Tisch zuklappen']);
     (listeners.get('keydown') ?? []).forEach((listener) => listener({ code: 'KeyF', key: 'f', repeat: false, target: null, preventDefault: vi.fn() }));
     expect(folds.isFolded('table')).toBe(true);
-    expect(status!.table).toBe('folded');
+    expect(shown()).toEqual(['Tisch aufklappen']);
     // The touch button does the same
-    walk.toggleTable();
+    walk.act(status!.actions![0]!.id);
     expect(folds.isFolded('table')).toBe(false);
     walk.stop();
-    expect(status!.table).toBeNull();
+    expect(shown()).toEqual([]);
   });
 });

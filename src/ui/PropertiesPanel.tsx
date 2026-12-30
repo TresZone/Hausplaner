@@ -54,6 +54,7 @@ import { isPlatform, isVoid } from '../model/platforms';
 import { roomAreaSquareMeters } from '../model/rooms';
 import { wallSideRooms } from '../model/surfaces';
 import { isPassage } from '../catalog/doors';
+import { SwitchControls } from './SwitchControls';
 import { ExteriorFields } from './ExteriorFields';
 import { DoorDesignPicker } from './DoorDesignPicker';
 import { WindowPicker } from './WindowPicker';
@@ -558,24 +559,27 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
   // Stairs made to measure get their width and depth from their dimensions (see StairConfigEditor)
   const custom = objects.some((object) => object.catalogId === CUSTOM_STAIR_ID);
   const placeholders = objects.every((object) => isPlaceholderId(object.catalogId));
+  // Switches and sockets have a fixed size and look the same from left and right
+  const devices = objects.every((object) => objectItem(object).device);
   // Folding tables: one button; it folds them all up unless all of them are folded already
   const foldable = objects.every((object) => findCatalogItem(object.catalogId).foldable);
   const allFolded = foldable && objects.every((object) => object.folded);
   return (
     <>
       <h2>{single ? (single.label && placeholders ? single.label : objectItem(single).name) : `${objects.length} Möbel`}</h2>
+      {single && <SwitchControls services={services} device={single} />}
       <FurnitureDesignPicker services={services} objects={objects} />
       <ObjectLights services={services} objects={objects} />
       <ObjectDecor services={services} objects={objects} />
       <ExteriorFields services={services} objects={objects} />
       {placeholders && <PlaceholderFields services={services} objects={objects} />}
-      {!custom && (
+      {!custom && !devices && (
         <>
           <NumberField label="Breite" value={commonSize((size) => round1(size.width))} unit="cm" min={1} onCommit={(width) => set({ width })} />
           <NumberField label="Tiefe" value={commonSize((size) => round1(size.depth))} unit="cm" min={1} onCommit={(depth) => set({ depth })} />
         </>
       )}
-      {!ladders && !voids && <NumberField label="Höhe" value={commonSize((size) => round1(size.height))} unit="cm" min={1} onCommit={(height) => set({ height })} />}
+      {!ladders && !voids && !devices && <NumberField label="Höhe" value={commonSize((size) => round1(size.height))} unit="cm" min={1} onCommit={(height) => set({ height })} />}
       <NumberField label="Drehung" value={common(objects, (object) => object.rotation)} unit="°" onCommit={(rotation) => set({ rotation })} />
       {!ladders && !voids && (
         <NumberField
@@ -640,19 +644,21 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
         </button>
       </div>
       <div className="button-row">
-        <button
-          onClick={() => mirrorObjects(services, ids)}
-          aria-pressed={objects.every((object) => object.mirrored)}
-          title="Links und rechts tauschen, z. B. beim Ecksofa die lange Seite auf die andere Seite (Taste X)"
-        >
-          <Icon name="mirror" />
-          Spiegeln
-        </button>
+        {!devices && (
+          <button
+            onClick={() => mirrorObjects(services, ids)}
+            aria-pressed={objects.every((object) => object.mirrored)}
+            title="Links und rechts tauschen, z. B. beim Ecksofa die lange Seite auf die andere Seite (Taste X)"
+          >
+            <Icon name="mirror" />
+            Spiegeln
+          </button>
+        )}
         <button onClick={() => duplicateObjects(services, ids)} title="Duplizieren (Strg+D)">
           <Icon name="duplicate" />
           Duplizieren
         </button>
-        {!custom && (
+        {!custom && !devices && (
           <button onClick={() => resetObjectSize(services, ids)} title="Größe aus dem Katalog wiederherstellen">
             <Icon name="resetSize" />
             Originalgröße

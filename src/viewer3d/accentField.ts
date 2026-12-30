@@ -41,12 +41,14 @@ export function packLines(floors: readonly Floor[]) {
     p.clone().sub(box.min).divideScalar(cell).floor().clampScalar(0, 2047).min(dims.clone().subScalar(1));
   const records = volume();
   const bytes: number[] = [];
+  const colors: LampColor[] = [];
   for (const { line, elevation, bounds } of entries) {
     const { a, b, range, axis, intensity, color, barrier } = line;
     const start = records + bytes.length / 4;
     // Precompute direction and radiance. The two freed channels store
     // vertical clipping planes, including for cells shared by two storeys.
     const tangent = b.clone().sub(a).normalize();
+    colors.push({ ref: line.ref, at: 4 * (start + 3), rgb: [color.r * intensity, color.g * intensity, color.b * intensity] });
     bytes.push(
       a.x,
       a.y + elevation,
@@ -109,11 +111,20 @@ export function packLines(floors: readonly Floor[]) {
   texture.magFilter = texture.minFilter = THREE.NearestFilter;
   texture.needsUpdate = true;
   const origin = new THREE.Vector4(box.min.x, box.min.y, box.min.z, 1 / cell);
-  return { texture, dims, origin };
+  return { texture, dims, origin, colors };
+}
+
+/** Where the colour of a strip is stored, so that a light switch can turn it off. */
+interface LampColor {
+  readonly ref: string;
+  readonly at: number;
+  readonly rgb: readonly [number, number, number];
 }
 
 export class AccentField {
   private floors: readonly Floor[] = [];
+  private colors: readonly LampColor[] = [];
+  private levels = '';
   readonly uniforms = {
     ledOn: { value: false },
     ledCells: { value: null as THREE.DataTexture | null },
@@ -129,11 +140,26 @@ export class AccentField {
     this.floors = floors;
     const built = packLines(floors);
     if (!built) return;
+    this.colors = built.colors;
+    this.levels = '';
     this.uniforms.ledCells.value = built.texture;
     this.uniforms.ledDims.value.copy(built.dims);
     this.uniforms.ledOrigin.value.copy(built.origin);
   }
+  /** Turns single strips on and off (0 … 1). */
+  setLevels(level: (ref: string) => number) {
+    const texture = this.uniforms.ledCells.value;
+    if (!texture) return;
+    const shares = this.colors.map(({ ref }) => level(ref));
+    const key = shares.every((share) => share === 1) ? '' : shares.join();
+    if (key === this.levels) return;
+    this.levels = key;
+    const data = texture.image.data as Float32Array;
+    this.colors.forEach(({ at, rgb }, i) => rgb.forEach((value, c) => (data[at + c] = value * shares[i]!)));
+    texture.needsUpdate = true;
+  }
   dispose() {
+    this.colors = [];
     this.uniforms.ledCells.value?.dispose();
     this.uniforms.ledCells.value = null;
     this.floors = [];

@@ -9,7 +9,8 @@ import { useServices } from './AppContext';
 import { Icon } from './icons';
 import { ItemSymbol } from './ItemSymbol';
 
-const size = (item: CatalogItem) => `${item.width} × ${item.depth} cm`;
+/** Switches and sockets are chosen by what one sees on the wall: width and height. */
+const size = (item: CatalogItem) => `${item.width} × ${item.device ? item.height : item.depth} cm`.replaceAll('.', ',');
 
 /** Furniture has its own categories; stairs have their own tool ("Treppe") with a short list. */
 const FURNITURE_CATEGORIES = CATEGORIES.filter((entry) => entry.id !== 'stairs');

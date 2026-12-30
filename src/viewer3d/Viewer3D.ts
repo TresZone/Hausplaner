@@ -25,9 +25,14 @@ import { Sightlines } from './sightlines';
 import { boundsOf, type Bounds } from '../utils/geometry';
 import { createMaterials, disposeMaterials, groundSurface, keepShadeBehindGlass, type Materials } from './materials';
 import { SPECIAL_MATERIALS } from '../catalog/materials';
+import { shadeOf } from '../catalog/shades';
 import { SceneLighting } from './lighting';
 import { lightTurn, programBatches, type LightTurn, type VisitProgress } from './lightTurn';
 import { switchLeds } from './ledMeshes';
+import { LampGlow } from './lampGlow';
+import { floorNow, type LiveHouse } from './liveField';
+import { type ShadeCurtain, floorCurtains } from './shades';
+import { LampStates, ShadeStates } from './switchStates';
 import { CM } from './meshBuilder';
 import { SolidSurfaces } from './solidFirst';
 import { MobileVisibility } from './mobileVisibility';
@@ -86,6 +91,7 @@ import { variationFor } from './antiTiling';
 import { type WalkStatus, WalkMode } from './walk/WalkMode';
 import { DoorStates, ensureDoorStart } from './walk/doors';
 import { FoldStates } from './walk/folding';
+import { lightAfter } from './walk/switches';
 import { DOOR_PIVOT, type DoorPivotData, GARAGE_DOOR, type GarageDoorData, applyMovingDoor } from './doors';
 import { DOOR_OPEN_ANGLE } from '../catalog/doors';
 import { VRMode } from './xr/VRMode';
@@ -116,7 +122,7 @@ import {
   withClassicLayer,
   xrBindingPrototype,
 } from './xr/vrSupport';
-import { buildVRShading, disposeVRShading } from './xr/vrShading';
+import { buildVRShading, disposeVRShading, showHalos } from './xr/vrShading';
 
 /** The project as the 3D view shows it: garden furniture on the slope, roof windows, dormers and the loft built in. */
 const shownHouse = (project: Project): Project => buildingProject(projectOnGround(project));
@@ -327,7 +333,7 @@ export class Viewer3D {
   /** Phones and tablets: little graphics memory for lamp shadows (see LOW_MEMORY_MAX_LAMPS). */
   private readonly lowMemoryDevice = isHandheld();
   /** The light of each chosen lamp (by lampKey) and the layer of its shade cap; kept while the lamp stays chosen. */
-  private lampHolders = new Map<string, { holder: THREE.Group; layer: number }>();
+  private lampHolders = new Map<string, { holder: THREE.Group; layer: number; objectId: string }>();
   private lampKey = '';
   /** How many point and spot lights the shader programs were built for (see lampSlots). */
   private lampSlotsKey = '';
@@ -426,6 +432,14 @@ export class Viewer3D {
   private garageDoors: Array<{ readonly object: THREE.Object3D; readonly data: GarageDoorData }> = [];
   /** Folding tables in the scene: how far each is folded lives in foldStates (view state, like doors). */
   private readonly foldStates = new FoldStates();
+  /** Lamps switched on or off and shutters driven up or down with the switches of the house (view state, too). */
+  private readonly lampStates = new LampStates();
+  private readonly shadeStates = new ShadeStates();
+  private readonly lampGlow: LampGlow;
+  /** Version of the lamp states in the picture, and the switches whose light was worked out ahead. */
+  private shownLamps = 0;
+  private expectedLight = '';
+  private curtains: Array<{ readonly curtain: ShadeCurtain; readonly group: THREE.Object3D }> = [];
   private foldRigs: Array<{ readonly object: THREE.Object3D; readonly data: FoldRigData }> = [];
   private lastDoorTap: { readonly id: string; readonly time: number } | null = null;
   private readonly timer = new THREE.Timer();
@@ -479,6 +493,7 @@ export class Viewer3D {
     this.textures = new TextureCache(() => { this.lightDirty = true; this.requestRender(); });
     this.surfaces = new SurfaceMaterials(this.textures);
     this.furniture = new FurnitureLibrary(this.textures);
+    this.lampGlow = new LampGlow(this.furniture);
     this.lighting = new SceneLighting(this.scene, this.renderer, this.materials.ground);
 
     const groundGeometry = new THREE.PlaneGeometry(GROUND_EXTENT, GROUND_EXTENT);
@@ -521,7 +536,7 @@ export class Viewer3D {
       if (spot && spot !== services.editor.get().walkSpot) services.editor.set({ walking: false, walkSpot: spot });
       else services.editor.set({ walking: status.active });
       onWalkStatus(status);
-    }, this.doorStates, this.foldStates, this.windows);
+    }, this.doorStates, this.foldStates, this.windows, this.lampStates, this.shadeStates);
 
     this.vr = new VRMode(
       this.renderer,
@@ -542,6 +557,8 @@ export class Viewer3D {
         return this.tableAt(this.raycaster, maxDistance);
       },
       this.windows,
+      this.lampStates,
+      this.shadeStates,
     );
 
     // Look speed while walking (settings); follows changes right away
@@ -896,7 +913,7 @@ export class Viewer3D {
   private updateVRShading(): void {
     const wanted = this.vr.isActive && this.mode === 'realistic';
     const project = this.services.project.project;
-    const key = wanted ? `${refId(project)}|${this.lampsOn}` : '';
+    const key = wanted ? `${refId(project)}` : '';
     if (key === this.vrShadingKey) return;
     this.vrShadingKey = key;
     if (this.vrShading) {
@@ -905,7 +922,8 @@ export class Viewer3D {
       this.vrShading = null;
     }
     if (!wanted) return;
-    this.vrShading = buildVRShading(project, this.lampsOn);
+    this.vrShading = buildVRShading(project);
+    showHalos(this.vrShading, (ref) => this.lampStates.level(ref), this.lampsOn);
     this.scene.add(this.vrShading);
   }
 
@@ -1077,8 +1095,12 @@ export class Viewer3D {
     if (doorMoved) this.applyDoorAngles();
     const tableMoved = this.foldStates.step(Math.min(dt, 0.1));
     if (tableMoved) this.applyFoldShares();
-    const ladder = this.lowMemoryDevice && slowly && tableMoved && !doorMoved;
-    const moved = doorMoved || tableMoved;
+    const shadeMoved = this.shadeStates.step(Math.min(dt, 0.1));
+    if (shadeMoved) this.applyShades();
+    if (this.lampStates.version !== this.shownLamps) this.applySwitches();
+    this.stepRoomLight();
+    const ladder = this.lowMemoryDevice && slowly && tableMoved && !doorMoved && !shadeMoved;
+    const moved = doorMoved || tableMoved || shadeMoved;
     const refresh = this.doorShadows.update(moved, ladder, this.mobileFrames.phase === 'still');
     if (this.desktopVisit) {
       this.followWithShadows(moved, dt);
@@ -1092,6 +1114,71 @@ export class Viewer3D {
       // On phones the ladder moves in front of a held picture (see drawParts): that one stays as it is
       this.requestRender(!ladder || !this.foldStates.slowlyMoving);
     }
+  }
+
+  /** How the switches of the house stand now. */
+  private get liveHouse(): LiveHouse {
+    return { lamps: this.lampStates, lampsOn: this.lampsOn, shades: this.shadeStates };
+  }
+
+  /** Lowers every curtain as far as it is now; the daylight in the rooms follows (see liveField.ts). */
+  private applyShades(): void {
+    for (const { curtain } of this.curtains) curtain.apply(this.shadeStates.closed(curtain.id));
+    if (this.presentation) this.roomLight.follow(this.liveHouse);
+    this.shadowsDirty = true;
+    this.requestRender();
+  }
+
+  /**
+   * Works out the changed light of rooms bit by bit, so that pictures keep coming meanwhile. Standing in front of a
+   * switch the light it would bring is worked out ahead: then the press shows at once.
+   */
+  private stepRoomLight(): void {
+    if (!this.presentation || this.loading) return;
+    if (!this.roomLight.pending) {
+      const keys = this.vr.isActive ? this.vr.keysInReach : this.walk.keysInReach;
+      const wanted = keys.length ? `${this.lampStates.version}|${keys.map((key) => key.id).join()}` : '';
+      if (wanted === this.expectedLight) return;
+      this.expectedLight = wanted;
+      const { shades, lampsOn } = this.liveHouse;
+      for (const key of keys) {
+        const level = lightAfter(key, this.lampStates);
+        if (level !== null) this.roomLight.expect({ lamps: this.lampStates.preview(key.lamps, level), lampsOn, shades });
+      }
+      if (!this.roomLight.pending) return;
+    }
+    // At rest the next picture may come a little later
+    const budget = this.vr.isActive ? 2 : this.lowMemoryDevice ? 4 : this.walk.isActive ? 5 : 12;
+    if (this.roomLight.work(budget)) this.requestRender();
+    else this.requestRender(false);
+  }
+
+  /** Light sources that are switched off stay in the scene: another number of them means other shaders. */
+  private dimLamps(): void {
+    for (const { holder, objectId } of this.lampHolders.values()) {
+      for (const light of holder.children) {
+        if (!(light instanceof THREE.PointLight || light instanceof THREE.SpotLight) || light.userData.fire) continue;
+        light.userData.full ??= light.intensity;
+        light.intensity = (light.userData.full as number) * this.lampStates.level(objectId);
+      }
+    }
+  }
+
+  /** Shows lamps and shutters as they are switched now. */
+  private applySwitches(): void {
+    const { lampsOn, lampStates } = this;
+    this.shownLamps = lampStates.version;
+    if (this.content && this.lampGlow.apply((ref) => lampStates.level(ref), lampsOn ? 1 : 0)) {
+      this.lightDirty = true;
+      this.furnitureMeshes = null;
+    }
+    this.dimLamps();
+    if (this.presentation) {
+      this.roomLight.update(this.lighting.current.daylight, lampsOn || lampStates.anyExtra);
+      this.roomLight.follow(this.liveHouse);
+    }
+    if (this.vrShading) showHalos(this.vrShading, (ref) => lampStates.level(ref), lampsOn);
+    this.requestRender();
   }
 
   /**
@@ -1145,6 +1232,10 @@ export class Viewer3D {
       ...this.garageDoors.map(({ object, data }) => mover(object, () => this.doorStates.angle(data.id))),
       ...this.foldRigs.map(({ object, data }) => mover(object, () => this.foldStates.share(data.id))),
       ...this.windows.movers(this.doorStates),
+      ...this.curtains.map(({ curtain, group }): Mover => ({
+        value: () => this.shadeStates.closed(curtain.id),
+        bounds: (box) => curtain.bounds(box).applyMatrix4(group.matrixWorld),
+      })),
     ];
   }
 
@@ -1176,19 +1267,9 @@ export class Viewer3D {
     this.walk.setJump(held);
   }
 
-  /** Door button while walking: opens or closes the door in front of the player. */
-  toggleDoor(): void {
-    if (this.walk.toggleDoor()) this.requestRender();
-  }
-
-  /** Table button while walking: folds the table in front of the player up or down. */
-  toggleTable(): void {
-    if (this.walk.toggleTable()) this.requestRender();
-  }
-
-  /** Seat button while walking: sits down on the seat in front of the player or gets up. */
-  toggleSeat(): void {
-    if (this.walk.toggleSeat()) this.requestRender();
+  /** One of the actions shown while walking: a door, a switch, a table or a seat (see WalkStatus.actions). */
+  act(id: string): void {
+    if (this.walk.act(id)) this.requestRender();
   }
 
   /** Turns every door leaf in the scene to its current angle. */
@@ -1521,6 +1602,16 @@ export class Viewer3D {
     return this.lampsOn ? this.fixtures : [];
   }
 
+  /** Lamps that shine now, as bright as their switches say (photo mode draws each of them). */
+  private get litLamps(): FloorLamp[] {
+    const { lampsOn, lampStates } = this;
+    if (!lampsOn && !lampStates.anyExtra) return [];
+    return this.fixtures.flatMap((entry) => {
+      const level = entry.lamp.fire ? (lampsOn ? 1 : 0) : lampStates.level(entry.lamp.objectId);
+      return level > 0 ? [{ ...entry, lamp: { ...entry.lamp, intensity: entry.lamp.intensity * level } }] : [];
+    });
+  }
+
   /** Applies look, quality, time of day, lamps and theme from the editor state. */
   private applyViewSettings(initial: boolean): void {
     this.shadowsDirty = true;
@@ -1557,9 +1648,12 @@ export class Viewer3D {
     this.lighting.configure(this.mode, this.sunPosition, state.theme);
     this.updateHorizon();
     const lampsOn = this.lampsOn;
-    this.roomLight.update(this.lighting.current.daylight, lampsOn);
+    // Another general setting counts for all lamps, whatever was switched before
+    this.lampStates.follow(lampsOn);
+    this.roomLight.update(this.lighting.current.daylight, lampsOn || this.lampStates.anyExtra);
     // Lamp shades glow brightly when on, so the bloom catches them; ceilings get less self-light at night
-    this.furniture.setGlow(this.mode === 'realistic' ? (lampsOn ? (this.presentation ? 4.65 : 6) : 0.08) : 0.55);
+    const glow = this.mode === 'realistic' ? { on: this.presentation ? 4.65 : 6, off: 0.08 } : { on: 1, off: 0.06 };
+    this.furniture.setGlow(this.mode === 'realistic' ? (lampsOn ? glow.on : glow.off) : 0.55, glow);
     this.surfaces.setCeilingGlow(this.mode === 'realistic' ? (this.presentation ? 0.028 : 0.2) + (this.presentation ? 0.18 : 0.8) * this.lighting.current.daylight : 0.55);
     const rebuildAll = this.applyQuality();
     const { elevation } = this.sunPosition;
@@ -1584,6 +1678,7 @@ export class Viewer3D {
       }
       // The sun's shadow takes a texture slot by day, which a lamp can have at night
       this.updateLamps();
+      if (this.content && !this.needsRebuild) this.applySwitches();
       this.mobileFrames.reset();
       if (!rebuild && !this.needsRebuild && this.presentation && !this.vr.isActive && (!this.loading || this.loading.turn)) {
         this.startTurn(turn);
@@ -1893,6 +1988,7 @@ export class Viewer3D {
     this.lampShadowsDirty = true;
     this.needsRebuild = false;
     this.modelStale = false;
+    this.lampGlow.release();
     if (this.content) this.scene.remove(this.content);
     // The project as shown: with everything under the roof, and garden furniture on the slope
     const model = this.services.project.project;
@@ -2101,12 +2197,26 @@ export class Viewer3D {
         this.garageDoors.push({ object, data: garage });
       }
     });
+    this.curtains = [];
+    for (const floor of project.floors) for (const opening of floor.openings) {
+      const shade = shadeOf(opening);
+      if (shade) this.shadeStates.sync(opening.id, shade.closed);
+    }
+    content.updateMatrixWorld(true);
+    for (const group of content.children) for (const curtain of floorCurtains.get(group) ?? []) {
+      this.curtains.push({ curtain, group });
+      curtain.apply(this.shadeStates.closed(curtain.id));
+    }
     this.applyDoorAngles();
     this.applyFoldShares();
     this.scenery.collect(content);
     this.liveShadows.collect(this.desktopVisit || this.mobileVisit ? this.movers() : [], this.sight);
+    this.lampGlow.collect(content, project.floors);
     this.roomLight.attach(content);
     this.updateLamps(this.lampsOn ? shadows : undefined);
+    this.applySwitches();
+    // A photo waits for the light of every room
+    if (this.photo) this.roomLight.finish();
     this.lighting.fitTo(this.planBounds(true));
     this.updateHorizon();
     if (this.walk.isActive) this.walk.updateWorld(project);
@@ -2293,7 +2403,7 @@ export class Viewer3D {
       }
       holder.add(...lights);
       group.add(holder);
-      this.lampHolders.set(holderKey, { holder, layer });
+      this.lampHolders.set(holderKey, { holder, layer, objectId: lamp.objectId });
       if (staggered) {
         // VR: each lamp draws the house six times for its shadow; one lamp per frame keeps the headset smooth
         holder.traverse((object) => {
@@ -2308,6 +2418,7 @@ export class Viewer3D {
     }
     // New lights draw their shadow maps once (they start with needsUpdate); the others keep theirs
     if (!staggered) this.shadowsDirty = true;
+    this.dimLamps();
     // Other kinds of lights mean other shader programs: in VR they compile behind the loading screen first
     if (this.vr.isActive && programsChange) this.vrProgramsDirty = true;
     this.requestRender();
@@ -2804,7 +2915,8 @@ export class Viewer3D {
     if (!this.presentation || this.lowMemoryDevice || this.vr.isActive) throw Error('Nur in der realistischen PC-Ansicht verfügbar.');
     const {renderArchitecture} = await import('./architecturePhoto');
     return renderArchitecture(this.scene, this.camera, options.width, options.height,
-      this.lighting.current.daylight, this.renderer.toneMappingExposure, signal, progress, 48, this.services.project.project.floors, this.lampCandidates);
+      this.lighting.current.daylight, this.renderer.toneMappingExposure, signal, progress, 48, 
+      this.services.project.project.floors.map((floor) => floorNow(floor, (ref) => this.lampStates.level(ref), this.shadeStates)), this.litLamps);
   }
 
   capturePhoto(options: PhotoOptions): string {

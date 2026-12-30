@@ -6,8 +6,11 @@ import type { Floor, LedSetting, PlacedObject, Room, Vec2 } from '../model/types
 import { offsetPolygon, signedArea, pointInPolygon, segmentIntersection } from '../utils/geometry';
 import { type Attic, atticOf, ceilingAt, hasFlatCeiling, LINING } from '../model/attic';
 import { stairCutouts } from '../model/stairs';
+import { coveRef, objectStripsRef } from '../model/switches';
 
 export interface LightLine {
+  /** What a light switch calls it (see model/switches.ts). */
+  ref: string;
   a: THREE.Vector3;
   b: THREE.Vector3;
   axis: THREE.Vector3;
@@ -109,6 +112,7 @@ export function accentLines(floor: Floor): LightLine[] {
   const cached = floorCache.get(floor);
   if (cached) return cached;
   const lines: LightLine[] = [];
+  let ref = '';
   const emit = (
     setting: LedSetting,
     a: THREE.Vector3,
@@ -121,6 +125,7 @@ export function accentLines(floor: Floor): LightLine[] {
   ) => {
     if (a.distanceToSquared(b) < 0.00001) return;
     lines.push({
+      ref,
       a,
       b,
       axis,
@@ -135,6 +140,7 @@ export function accentLines(floor: Floor): LightLine[] {
   const holes = floor.rooms.some((r) => r.cove) ? stairCutouts(floor) : [];
   for (const room of floor.rooms) {
     if (!room.cove || !height || !hasFlatCeiling(atticOf(floor), room)) continue;
+    ref = coveRef(room.id);
     const poly = ceilingInset(room),
       h = height - room.cove.drop + 3;
     const direction = Math.sign(signedArea(poly));
@@ -161,6 +167,7 @@ export function accentLines(floor: Floor): LightLine[] {
   for (const obj of floor.objects) {
     const lights = obj.indirect;
     if (!lights) continue;
+    ref = objectStripsRef(obj);
     const item = objectItem(obj),
       id = obj.catalogId,
       w = item.width,

@@ -15,6 +15,7 @@ export type CategoryId =
   | 'bath'
   | 'office'
   | 'lighting'
+  | 'switches'
   | 'decor'
   | 'utility'
   | 'exterior'
@@ -204,6 +205,26 @@ export interface Seat {
 /** Part of the roof placed in the plan (format 20): a window in the slope or a dormer, by the shape of its roof. */
 export type RoofElementKind = 'window' | 'shed' | 'gable' | 'flat';
 
+/** One key of a switch: where it is on the front (cm, middle, like parts) and what it does unless told otherwise. */
+export interface DeviceKey {
+  /** dimmer: every press takes the next brightness. shade: up and down for shutters and blinds. */
+  readonly kind: 'light' | 'dimmer' | 'shade';
+  readonly x: number;
+  readonly z: number;
+  readonly w: number;
+  readonly h: number;
+  /** What a new switch operates. Missing: everything in its room. */
+  readonly lights?: 'main' | 'accent' | 'house';
+  readonly shades?: 'house';
+}
+
+export interface WallDevice {
+  /** Sign in the plan, after the usual signs of electrical drawings. */
+  readonly symbol: 'switch' | 'shade' | 'socket' | 'data' | 'climate' | 'bell' | 'sensor';
+  /** Keys that do something in the 3D view, from left to right. */
+  readonly keys: readonly DeviceKey[];
+}
+
 export interface CatalogItem {
   /** Resolved by objectItem. Keep raw part colors intact for detail generators. */
   readonly design?: import('../model/types').FurnitureDesign;
@@ -261,6 +282,8 @@ export interface CatalogItem {
   readonly foldable?: boolean;
   /** Roof windows and dormers: they become part of the house (model/attic.ts) instead of a piece of furniture. */
   readonly roofElement?: RoofElementKind;
+  /** Switches, sockets and other controls on the wall or ceiling (format 25). */
+  readonly device?: WallDevice;
   readonly parts: readonly Part[];
 }
 

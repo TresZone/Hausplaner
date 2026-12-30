@@ -13,16 +13,20 @@ import {
   type RoofHeight,
   type WalkDoor,
   type WalkFoldable,
+  type WalkShade,
   buildWorld,
   eyeHeight,
   flatGround,
   isFree,
   moveWithCollisions,
   pushOut,
+  shadeObstacles,
   worldGround,
 } from '../walk/physics';
 import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, sameSeat, seatOfObject } from '../walk/seats';
+import { type KeyAction, type WalkKey, buildKeys, keyActions, keyAt } from '../walk/switches';
 import { physicsSteps, walkStartPoint } from '../walk/WalkMode';
+import { LampStates, ShadeStates } from '../switchStates';
 import {
   type RigPose,
   type Vec3,
@@ -46,6 +50,8 @@ import { ActionHint, TeleportVisual, type TriggerHint, createPointerRay, createS
 const TRACKING_JUMP = 1.2;
 /** How far (m) a door can be pointed at with a controller. */
 const DOOR_POINT_REACH = 3;
+/** How far (m) a switch can be pointed at: like with a remote control, but not through half the house. */
+const KEY_POINT_REACH = 3;
 /** How far (m) a chair, sofa or bed can be pointed at to sit down on it. */
 const SEAT_POINT_REACH = 3;
 /** Sitting: the head moved this far (m) away from the seat for real, so the player got up and walks. */
@@ -67,6 +73,7 @@ export type FurniturePicker = (
 
 /** What the trigger (or A / X) does right now, and with which hand's ray it was found. */
 type TriggerAction =
+  | { readonly kind: 'key'; readonly key: WalkKey; readonly action: KeyAction; readonly hand: XRHandedness }
   | { readonly kind: 'door'; readonly id: string; readonly hand: XRHandedness | null }
   | { readonly kind: 'table'; readonly id: string; readonly hand: XRHandedness | null }
   | { readonly kind: 'stand' }
@@ -97,6 +104,10 @@ export class VRMode {
   private roof: RoofHeight | undefined;
   private ground: GroundHeight = flatGround;
   private seats: readonly WalkSeat[] = [];
+  private keysOfHouse: readonly WalkKey[] = [];
+  /** The light switch pointed at (see keysInReach). */
+  private pointedKey: WalkKey | null = null;
+  private shades: readonly WalkShade[] = [];
   /** Sitting: the seat and where the player stood before (they get up there again). */
   private sitting: { readonly seat: WalkSeat; readonly standing: BodyState } | null = null;
   /** Head in the play area in the last frame (m): getting up puts it back above the standing place. */
@@ -133,6 +144,8 @@ export class VRMode {
     /** Finds the folding table a controller ray points at (its object id). */
     private readonly pickTable: DoorPicker = () => null,
     private readonly windows?: WindowMotion,
+    private readonly lampStates: LampStates = new LampStates(),
+    private readonly shadeStates: ShadeStates = new ShadeStates(),
   ) {
     this.rig.name = 'vr-rig';
     for (let i = 0; i < 2; i++) {
@@ -169,6 +182,11 @@ export class VRMode {
   /** True once the headset has sent a head position (until then it shows nothing of the house). */
   get hasTracking(): boolean {
     return this.tracked;
+  }
+
+  /** The light switch a controller points at: its light can be worked out ahead (see liveField.ts). */
+  get keysInReach(): readonly WalkKey[] {
+    return this.pointedKey ? [this.pointedKey] : [];
   }
 
   /** True while the player sits on a chair, sofa or bed. */
@@ -252,6 +270,8 @@ export class VRMode {
     for (const door of this.doors) ensureDoorStart(this.doorStates, door.layout);
     this.ground = hatchGround(worldGround(world), this.ladders, this.foldStates);
     this.seats = buildSeats(project);
+    this.keysOfHouse = buildKeys(project);
+    this.shades = world.shades ?? [];
     // The seat was moved or removed while sitting (e.g. in the plan on the PC): get up
     if (this.sitting && !this.seats.some((seat) => sameSeat(seat, this.sitting!.seat))) this.standUp(this.lastHead);
     if (this.active && !this.onLadder()) this.body = { ...this.body, position: pushOut(this.body.position, PLAYER.radius, this.blocking()) };
@@ -321,6 +341,8 @@ export class VRMode {
       const action = this.triggerAction(frame, orientation);
       const hint: TriggerHint | null = !action
         ? null
+        : action.kind === 'key'
+        ? `switch:${action.action.label}`
         : action.kind === 'door'
           ? isSash(action.id)
             ? this.doorStates.isOpen(action.id) ? 'closeWindow' : 'openWindow'
@@ -331,6 +353,7 @@ export class VRMode {
               : this.foldStates.isFolded(action.id) ? 'unfold' : 'fold'
             : action.kind;
       this.actionHint.show(hint);
+      this.pointedKey = action?.kind === 'key' ? action.key : null;
       const pointing = action && action.kind !== 'stand' ? action.hand : null;
       for (const hand of this.hands) {
         const ray = hand.ray.getObjectByName('vr-pointer') as THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial> | undefined;
@@ -459,7 +482,7 @@ export class VRMode {
   }
 
   /**
-   * What the trigger or A / X does now: the door a controller points at opens or closes. Else, sitting,
+   * What the trigger or A / X does now: the switch a controller points at is pressed, the door opens or closes. Else, sitting,
    * the player gets up; standing, they sit down on the chair, sofa or bed they point at, or open the door
    * in front of them. The hint in the view uses the same answer, so it always tells the truth.
    */
@@ -471,6 +494,12 @@ export class VRMode {
       const direction = new THREE.Vector3(hand.direction.x, hand.direction.y, hand.direction.z).normalize();
       return [{ handedness, origin, direction }];
     });
+    // A switch is small: whoever hits one means it, even with an open door behind it
+    for (const { handedness, origin, direction } of rays) {
+      const hit = keyAt(this.keysOfHouse, { origin, direction }, KEY_POINT_REACH, this.obstacles);
+      const action = hit && keyActions(hit.key, this.lampStates, this.shadeStates, hit.upper)[0];
+      if (action) return { kind: 'key', key: hit.key, action, hand: handedness };
+    }
     for (const { handedness, origin, direction } of rays) {
       const id = this.pickDoor(origin, direction, DOOR_POINT_REACH);
       if (id) return { kind: 'door', id, hand: handedness };
@@ -498,7 +527,8 @@ export class VRMode {
   private interact(frame: XRFrame, head: Vec3, orientation: DOMPointReadOnly): void {
     const action = this.triggerAction(frame, orientation);
     if (!action) return;
-    if (action.kind === 'door') this.doorStates.toggle(action.id);
+    if (action.kind === 'key') action.action.run();
+    else if (action.kind === 'door') this.doorStates.toggle(action.id);
     else if (action.kind === 'table') this.foldStates.toggle(action.id);
     else if (action.kind === 'stand') this.standUp(head);
     else this.sitDown(action.seat, head, orientation);
@@ -566,6 +596,7 @@ export class VRMode {
       ...this.obstacles, ...glass,
       ...nearbyDoorObstacles(this.doors, this.doorStates, this.body.position),
       ...foldableObstacles(this.foldables, this.foldStates),
+      ...shadeObstacles(this.shades, (shade) => this.shadeStates.position(shade.openingId) ?? shade.stored),
     ];
   }
 

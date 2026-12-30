@@ -187,6 +187,10 @@ export class FurnitureLibrary {
   private water: THREE.MeshStandardMaterial | null = null;
   private options: LibraryOptions = { mode: 'planning', textureSize: 256, detailed: false };
   private glow = 0.55;
+  /** Glow of lamps that a light switch turned on or off (see lampGlow.ts). */
+  private switched = { on: 1, off: 0.06 };
+  /** What the glowing materials were made of. */
+  private readonly glowing = new WeakMap<THREE.Material, { readonly key: string; readonly part: Part; readonly power: number }>();
 
   constructor(private readonly textures?: TextureCache) {}
 
@@ -207,12 +211,28 @@ export class FurnitureLibrary {
   }
 
   /** Brightness of lamp shades (bright when the lamps are on, so they bloom in the realistic view). */
-  setGlow(value: number): void {
+  setGlow(value: number, switched = this.switched): void {
     this.glow = value;
+    this.switched = switched;
     for (const material of this.materials.values()) {
-      if (material.userData.glow) material.emissiveIntensity = value * material.userData.power;
+      if (material.userData.glow) material.emissiveIntensity = this.glowOf(material.userData.level as number | undefined) * material.userData.power;
     }
     this.applyFireGlow();
+  }
+
+  /** Glow of a lamp a switch set to `level` (0 … 1); without: as all lamps. */
+  private glowOf(level?: number): number {
+    return level === undefined ? this.glow : this.switched.off + (this.switched.on - this.switched.off) * level;
+  }
+
+  /** The same surface for lamps that a switch set to `level`, whatever the general setting is. */
+  glowVariant(material: THREE.MeshStandardMaterial, level: number): THREE.MeshStandardMaterial {
+    const made = this.glowing.get(material);
+    if (!made) return material;
+    const variant = this.material(`${made.key}|level=${level}`, made.part, made.power);
+    variant.userData.level = level;
+    variant.emissiveIntensity = this.glowOf(level) * made.power;
+    return variant;
   }
 
   private applyFireGlow(): void {
@@ -655,6 +675,7 @@ export class FurnitureLibrary {
   }
 
   private material(key: string, part: Part, power = 1): THREE.MeshStandardMaterial {
+    const plainKey = key;
     if (part.glow && power !== 1) key += '|light=' + power;
     let material = this.materials.get(key);
     if (!material) {
@@ -677,6 +698,7 @@ export class FurnitureLibrary {
         material.emissiveIntensity = this.glow * power;
         material.userData.power = power;
         material.userData.glow = true;
+        this.glowing.set(material, { key: plainKey, part, power });
       }
       if (key.startsWith(PALETTE_KEY)) material.vertexColors = true;
       this.materials.set(key, material);

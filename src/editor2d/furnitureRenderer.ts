@@ -9,6 +9,7 @@ import type { CatalogItem } from '../catalog/types';
 import type { PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import type { Vec2 } from '../utils/vec2';
+import { drawDevice } from './deviceSymbols';
 import type { PlanPalette } from './renderer';
 import { type ViewState, viewRotation, worldToScreen } from './viewport';
 
@@ -37,6 +38,7 @@ export function drawObject(
   decor?: CatalogItem,
 ): void {
   const item = objectItem(object);
+  if (item.device) return drawDevice(ctx, view, object, palette, look);
   const center = worldToScreen(view, object.position);
   const sx = view.scale * object.scale.x;
   const sy = view.scale * object.scale.y;
@@ -135,7 +137,8 @@ const ROTATE_HANDLE_OFFSET_PX = 28;
 
 export function objectHandles(object: PlacedObject, view: ViewState): ObjectHandles {
   // A stair made to measure is sized by its dimensions in the panel, so it has no corner handles
-  const corners = object.catalogId === CUSTOM_STAIR_ID ? [] : objectCorners(object);
+  // and a switch has the size it has
+  const corners = object.catalogId === CUSTOM_STAIR_ID || objectItem(object).device ? [] : objectCorners(object);
   const { depth } = objectSize(object);
   const angle = degToRad(object.rotation);
   const front = { x: -Math.sin(angle), y: Math.cos(angle) };
@@ -143,7 +146,8 @@ export function objectHandles(object: PlacedObject, view: ViewState): ObjectHand
     x: object.position.x + front.x * (depth / 2),
     y: object.position.y + front.y * (depth / 2),
   };
-  const offset = ROTATE_HANDLE_OFFSET_PX / view.scale;
+  // In front of the symbol of a switch, which is larger than the switch
+  const offset = (ROTATE_HANDLE_OFFSET_PX + (objectItem(object).device ? 16 : 0)) / view.scale;
   if (objectItem(object).roofElement) return { corners, anchor, rotate: null };
   return { corners, anchor, rotate: { x: anchor.x + front.x * offset, y: anchor.y + front.y * offset } };
 }

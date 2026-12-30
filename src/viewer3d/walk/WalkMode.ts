@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import type { PaneSide } from '../../catalog/windows';
 import type { WindowMotion } from '../windowMotion';
 import { PointerLockControls } from 'three/examples/jsm/controls/PointerLockControls.js';
 import type { Floor, Project } from '../../model/types';
 import { labelPoint, pointInPolygon, polygonArea } from '../../utils/geometry';
 import type { Vec2 } from '../../utils/vec2';
-import { DoorStates, doorAhead, ensureDoorStart, nearbyDoorObstacles, targetDoor } from './doors';
-import { FoldStates, foldableObstacles, targetFoldable } from './folding';
+import { LampStates, ShadeStates } from '../switchStates';
+import { type Candidate, type WalkAction, openingLabel, sortActions, targetKeys } from './actions';
+import { DoorStates, aimedDoor, doorAhead, ensureDoorStart, nearbyDoorObstacles } from './doors';
+import { FoldStates, aimedFoldable, foldableObstacles } from './folding';
 import {
   type BodyState,
   type GroundHeight,
@@ -15,15 +16,18 @@ import {
   type RoofHeight,
   type WalkDoor,
   type WalkFoldable,
+  type WalkShade,
   buildWorld,
   eyeHeight,
   flatGround,
   isFree,
   pushOut,
+  shadeObstacles,
   worldGround,
 } from './physics';
 import { type WalkLadder, hatchGround, ladderUnder, openLadders, standsOnHatch, walkStep } from './ladder';
-import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, sameSeat, targetSeat } from './seats';
+import { SEATED_EYE_HEIGHT, type WalkSeat, buildSeats, sameSeat, seatAngle, targetSeat } from './seats';
+import { type WalkKey, buildKeys } from './switches';
 import { isTypingTarget } from '../../utils/typing';
 
 /** What the UI needs to know to show the right overlay. */
@@ -33,15 +37,8 @@ export interface WalkStatus {
   readonly locked: boolean;
   /** Touch device: show joystick and buttons instead of keyboard help. */
   readonly touch: boolean;
-  /** A door is within reach in front of the player: is it open (so the action closes it) or closed? */
-  readonly door?: 'open' | 'closed' | null;
-  readonly windowSide?: PaneSide | null;
-  /** A folding table is within reach in front of the player (when no door is): open or folded? */
-  readonly table?: 'open' | 'folded' | null;
-  /** What `table` is: a folding table or an attic ladder. */
-  readonly foldable?: 'table' | 'ladder';
-  /** A seat within reach ('free': the action sits down) or the player sits ('sitting': the action gets up). */
-  readonly seat?: 'free' | 'sitting' | null;
+  /** What can be done here: doors, switches, tables and seats in front of the player. F and a click do the first. */
+  readonly actions?: readonly WalkAction[];
 }
 
 const LOOK_SPEED_TOUCH = 0.005; // radians per pixel
@@ -115,21 +112,16 @@ export class WalkMode {
   private body: BodyState = { position: { x: 0, y: 0 }, feet: 0, velocityY: 0, onGround: true };
   private obstacles: readonly Obstacle[] = [];
   private doors: readonly WalkDoor[] = [];
-  /** Door within reach in front of the player (shown in the UI, opened with F, a click or the button). */
-  private targetedDoor: string | null = null;
-  private windowSide: PaneSide | null = null;
-  private doorStatus: WalkStatus['door'] = null;
+  /** What the player can do right now, the most obvious first (shown in the UI). */
+  private actions: readonly Candidate[] = [];
+  /** Light keys the player could press next. */
+  private lightKeys: readonly WalkKey[] = [];
+  private keysOfHouse: readonly WalkKey[] = [];
+  private shades: readonly WalkShade[] = [];
   private foldables: readonly WalkFoldable[] = [];
-  /** Folding table within reach in front of the player (when no door is). */
-  private targetedTable: WalkFoldable | null = null;
-  private tableStatus: WalkStatus['table'] = null;
-  private tableKind: NonNullable<WalkStatus['foldable']> = 'table';
   private seats: readonly WalkSeat[] = [];
-  /** Seat within reach in front of the player (when no door is). */
-  private targetedSeat: WalkSeat | null = null;
   /** Sitting: the seat and where the player stood before (they get up there again). */
   private sitting: { readonly seat: WalkSeat; readonly standing: BodyState } | null = null;
-  private seatStatus: WalkStatus['seat'] = null;
   private ladders: readonly WalkLadder[] = [];
   private roof: RoofHeight | undefined;
   private ground: GroundHeight = flatGround;
@@ -144,6 +136,7 @@ export class WalkMode {
   private lookPointer: { id: number; last: Vec2 } | null = null;
   private lookSensitivity = 1;
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly viewDirection = new THREE.Vector3();
   private savedCamera: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number } | null = null;
   /** Project and floor of the current walk (stored with the spot where it ends). */
   private started: { projectId: string; floorId: string } | null = null;
@@ -156,6 +149,8 @@ export class WalkMode {
     private readonly doorStates: DoorStates = new DoorStates(),
     private readonly foldStates: FoldStates = new FoldStates(),
     private readonly windows?: WindowMotion,
+    private readonly lampStates: LampStates = new LampStates(),
+    private readonly shadeStates: ShadeStates = new ShadeStates(),
   ) {
     this.lockControls = new PointerLockControls(camera, element);
     this.lockControls.pointerSpeed = POINTER_SPEED;
@@ -188,8 +183,12 @@ export class WalkMode {
         event.preventDefault();
       }
       if (event.code === 'Escape') this.stop();
-      // F opens and closes doors, folds tables, sits down and gets up (E already turns right, see walkInput)
-      if (event.code === 'KeyF' && !event.repeat) this.interact();
+      // F does the first of the actions shown, the numbers each of them (E already turns right, see walkInput)
+      if (event.repeat) return;
+      if (event.code === 'KeyF') this.act();
+      const number = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1];
+      const chosen = number ? this.actions[Number(number) - 1] : undefined;
+      if (chosen) this.act(chosen.id);
     };
     const onKeyUp = (event: KeyboardEvent) => this.keys.delete(event.code);
     // Window or tab lost the focus (Alt+Tab, notification …): no keyup arrives, so forget all keys
@@ -225,11 +224,11 @@ export class WalkMode {
     const onPointerUp = (event: PointerEvent) => {
       if (this.lookPointer?.id === event.pointerId) this.lookPointer = null;
     };
-    // Desktop: a click on the view captures the mouse; once captured, a click opens or closes a door
+    // Desktop: a click on the view captures the mouse; once captured, a click does what F does
     const onClick = () => {
       if (!this.active || this.touch) return;
       if (!this.lockControls.isLocked) this.lockControls.lock();
-      else this.interact();
+      else this.act();
     };
     element.addEventListener('pointerdown', onPointerDown);
     element.addEventListener('pointermove', onPointerMove);
@@ -310,14 +309,9 @@ export class WalkMode {
     this.stick = { x: 0, y: 0 };
     this.jumpHeld = false;
     this.lookPointer = null;
-    this.targetedDoor = null;
-    this.windowSide = null;
-    this.doorStatus = null;
-    this.targetedTable = null;
-    this.tableStatus = null;
-    this.targetedSeat = null;
+    this.actions = [];
+    this.lightKeys = [];
     this.sitting = null;
-    this.seatStatus = null;
     if (this.lockControls.isLocked) this.lockControls.unlock();
     if (this.savedCamera) {
       this.camera.position.copy(this.savedCamera.position);
@@ -347,6 +341,8 @@ export class WalkMode {
     this.doors = world.doors;
     this.foldables = world.foldables ?? [];
     this.ladders = world.ladders ?? [];
+    this.shades = world.shades ?? [];
+    this.keysOfHouse = buildKeys(project);
     this.roof = world.roof;
     // Garage doors start closed and move slowly
     for (const door of this.doors) ensureDoorStart(this.doorStates, door.layout);
@@ -363,42 +359,18 @@ export class WalkMode {
     this.lockControls.pointerSpeed = POINTER_SPEED * sensitivity;
   }
 
-  /** Opens or closes the door in front of the player (key F, a click, or the door button on touch screens). */
-  toggleDoor(): boolean {
-    if (!this.active || !this.targetedDoor || this.sitting) return false;
-    this.doorStates.toggle(this.targetedDoor);
-    this.updateDoorStatus();
+  /** Does one of the actions shown (a button or a number key), without `id` the first one (F or a click). */
+  act(id?: string): boolean {
+    const action = id === undefined ? this.actions[0] : this.actions.find((entry) => entry.id === id);
+    if (!this.active || !action) return false;
+    action.run();
+    this.updateActions();
     return true;
   }
 
-  /** Folds the table in front of the player up or down (key F, a click, or the table button on touch screens). */
-  toggleTable(): boolean {
-    if (!this.active || !this.targetedTable || this.sitting) return false;
-    this.foldStates.toggle(this.targetedTable.id);
-    this.updateDoorStatus();
-    return true;
-  }
-
-  /** Sits down on the seat in front of the player, or gets up again (seat button on touch screens). */
-  toggleSeat(): boolean {
-    if (!this.active) return false;
-    if (this.sitting) {
-      this.standUp();
-      return true;
-    }
-    if (!this.targetedSeat) return false;
-    this.sitDown(this.targetedSeat);
-    return true;
-  }
-
-  /**
-   * Key F or a click: get up, else open or close the door in front, else fold the table in front, else sit
-   * down on the seat in front.
-   */
-  interact(): boolean {
-    if (!this.sitting && this.targetedDoor) return this.toggleDoor();
-    if (!this.sitting && this.targetedTable) return this.toggleTable();
-    return this.toggleSeat();
+  /** Light keys in front of the player: the light after a press can be worked out ahead (see liveField.ts). */
+  get keysInReach(): readonly WalkKey[] {
+    return this.lightKeys;
   }
 
   get isSitting(): boolean {
@@ -407,15 +379,10 @@ export class WalkMode {
 
   private sitDown(seat: WalkSeat): void {
     this.sitting = { seat, standing: { ...this.body, velocityY: 0, onGround: true } };
-    this.targetedDoor = null;
-    this.windowSide = null;
-    this.doorStatus = null;
-    this.targetedTable = null;
-    this.tableStatus = null;
     this.euler.set(-0.08, seat.yaw, 0);
     this.camera.quaternion.setFromEuler(this.euler);
     this.placeCamera();
-    this.updateDoorStatus();
+    this.updateActions();
   }
 
   private standUp(): void {
@@ -424,7 +391,7 @@ export class WalkMode {
     this.sitting = null;
     this.jumpBuffer = 0;
     this.placeCamera();
-    this.updateDoorStatus();
+    this.updateActions();
   }
 
   /** Obstacles of the door leaves near the player, at their current angle. */
@@ -436,7 +403,10 @@ export class WalkMode {
   private currentObstacles(): readonly Obstacle[] {
     const glass = this.windows?.obstacles() ?? [];
     if (!glass.length && !this.doors.length && !this.foldables.length) return this.obstacles;
-    return [...this.obstacles, ...glass, ...this.doorObstacles(), ...foldableObstacles(this.foldables, this.foldStates)];
+    return [
+      ...this.obstacles, ...glass, ...this.doorObstacles(), ...foldableObstacles(this.foldables, this.foldStates),
+      ...shadeObstacles(this.shades, (shade) => this.shadeStates.position(shade.openingId) ?? shade.stored),
+    ];
   }
 
   private onLadder(): boolean {
@@ -444,33 +414,55 @@ export class WalkMode {
   }
 
   /** The folding table or attic ladder in front of the player; a ladder one stands on is left as it is. */
-  private foldableAhead(yaw: number): WalkFoldable | null {
+  private foldableAhead(yaw: number): Candidate[] {
     const { position, feet } = this.body;
-    if (this.onLadder() || this.ladders.some((ladder) => standsOnHatch(ladder, position, feet))) return null;
-    return targetFoldable(this.foldables, this.foldStates, position, feet, yaw);
+    if (this.onLadder() || this.ladders.some((ladder) => standsOnHatch(ladder, position, feet))) return [];
+    const found = aimedFoldable(this.foldables, this.foldStates, position, feet, yaw);
+    if (!found) return [];
+    const { id, kind } = found.table;
+    const folded = this.foldStates.isFolded(id);
+    const name = kind === 'ladder' ? 'Dachbodentreppe' : 'Tisch';
+    const verb = !folded ? 'zuklappen' : kind === 'ladder' ? 'ausklappen' : 'aufklappen';
+    return [{ id: `fold:${id}`, icon: 'fold', label: `${name} ${verb}`, short: `${name === 'Tisch' ? name : 'Treppe'} ${verb}`, angle: found.aim.angle, run: () => this.foldStates.toggle(id) }];
   }
 
-  /** What the action (F, click, buttons) would do now: door in front, table in front, seat in front, or getting up. */
-  private updateDoorStatus(): void {
-    const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
+  private doorAhead(yaw: number): Candidate[] {
     const { position, feet } = this.body;
-    const pane = this.sitting ? null : this.windows?.target(this.camera, (ray) => doorAhead(this.doors, this.doorStates, ray));
-    const side = pane?.side ?? null;
-    this.targetedDoor = this.sitting ? null : pane?.id ?? targetDoor(this.doors, this.doorStates, position, feet, yaw)?.layout.openingId ?? null;
-    this.targetedTable = this.sitting || this.targetedDoor ? null : this.foldableAhead(yaw);
-    this.targetedSeat = this.sitting || this.targetedDoor || this.targetedTable ? null : targetSeat(this.seats, position, feet, yaw);
-    const status = this.targetedDoor ? (this.doorStates.isOpen(this.targetedDoor) ? 'open' : 'closed') : null;
-    const table = this.targetedTable ? (this.foldStates.isFolded(this.targetedTable.id) ? 'folded' : 'open') : null;
-    const seat = this.sitting ? 'sitting' : this.targetedSeat ? 'free' : null;
-    const kind = this.targetedTable?.kind ?? 'table';
-    if (side !== this.windowSide || status !== this.doorStatus || table !== this.tableStatus || kind !== this.tableKind || seat !== this.seatStatus) {
-      this.windowSide = side;
-      this.doorStatus = status;
-      this.tableStatus = table;
-      this.tableKind = kind;
-      this.seatStatus = seat;
-      this.emit();
-    }
+    const found = aimedDoor(this.doors, this.doorStates, position, feet, yaw);
+    if (!found) return [];
+    const id = found.door.layout.openingId;
+    return [{ id: `door:${id}`, ...openingLabel(this.doorStates.isOpen(id), null), angle: found.aim.angle, run: () => this.doorStates.toggle(id) }];
+  }
+
+  /** The casement the view rests on. */
+  private windowAhead(): Candidate[] {
+    const pane = this.windows?.target(this.camera, (ray) => doorAhead(this.doors, this.doorStates, ray));
+    if (!pane?.id) return [];
+    const { id, side } = pane;
+    return [{ id: `door:${id}`, ...openingLabel(this.doorStates.isOpen(id), side), angle: -0.5, run: () => this.doorStates.toggle(id) }];
+  }
+
+  private seatAhead(yaw: number): Candidate[] {
+    const { position, feet } = this.body;
+    const seat = targetSeat(this.seats, position, feet, yaw);
+    // Between a chair and what stands behind it the chair is rarely meant
+    return seat ? [{ id: 'seat', icon: 'sofa', label: 'Hinsetzen', short: 'Hinsetzen', angle: seatAngle(seat, position, yaw) + 0.05, run: () => this.sitDown(seat) }] : [];
+  }
+
+  /** What can be done from here, seen from the eyes of the player. */
+  private updateActions(): void {
+    const yaw = this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ').y;
+    const direction = this.camera.getWorldDirection(this.viewDirection);
+    const { candidates, keys } = targetKeys(this.keysOfHouse, { origin: this.camera.position, direction, yaw }, this.obstacles, this.lampStates, this.shadeStates);
+    this.lightKeys = keys;
+    const other: Candidate[] = this.sitting
+      ? [{ id: 'stand', icon: 'sofa', label: 'Aufstehen (oder einfach loslaufen)', short: 'Aufstehen', angle: 0, run: () => this.standUp() }]
+      : [...this.windowAhead(), ...this.doorAhead(yaw), ...this.foldableAhead(yaw), ...this.seatAhead(yaw)];
+    const actions = sortActions([...candidates, ...other]);
+    const shown = (list: readonly Candidate[]) => list.map(({ id, label }) => `${id}|${label}`).join('\n');
+    const changed = shown(actions) !== shown(this.actions);
+    this.actions = actions;
+    if (changed) this.emit();
   }
 
   setStick(stick: Vec2): void {
@@ -494,6 +486,7 @@ export class WalkMode {
       const moving = Math.abs(input.forward) > 0.2 || Math.abs(input.right) > 0.2 || this.jumpBuffer > 0 || this.jumpHeld || this.keys.has('Space');
       if (!moving) {
         this.placeCamera();
+        this.updateActions();
         return;
       }
       this.standUp();
@@ -522,7 +515,7 @@ export class WalkMode {
       this.jumpBuffer = jump && wasOnGround && this.body.velocityY > 0 ? 0 : Math.max(0, this.jumpBuffer - step);
     }
     this.placeCamera();
-    this.updateDoorStatus();
+    this.updateActions();
   }
 
   private look(dYaw: number, dPitch: number): void {
@@ -552,11 +545,7 @@ export class WalkMode {
       active: this.active,
       locked: locked && this.active,
       touch: this.touch,
-      door: this.active ? this.doorStatus : null,
-      windowSide: this.active ? this.windowSide : null,
-      table: this.active ? this.tableStatus : null,
-      foldable: this.tableKind,
-      seat: this.active ? this.seatStatus : null,
+      actions: this.active ? this.actions.map(({ id, icon, label, short }) => ({ id, icon, label, short })) : [],
     });
   }
 }

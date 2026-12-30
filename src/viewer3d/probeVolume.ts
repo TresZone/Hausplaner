@@ -29,6 +29,18 @@ function albedo(color:string){
 export function bakeVolume(floor:Floor,area:Vector4,n:number,layers:number,height:number,rooms:Int32Array,sources:RadiantSource[][]){
   const cached=cache.get(floor)?.get(n);
   if(cached && cached.length===layers)return cached;
+  const work=volumeInSteps(floor,area,n,layers,height,rooms,sources);
+  let step=work.next();
+  while(!step.done)step=work.next();
+  const entries=cache.get(floor)??new Map<number,Uint8Array[]>();
+  entries.set(n,step.value);
+  cache.set(floor,entries);
+  return step.value;
+}
+
+/** The same in small steps. With `rooms` naming only some of the rooms, only their light is worked out:
+ * that is how a light switch gets along without baking the whole storey again (see bakeRoom). */
+export function* volumeInSteps(floor:Floor,area:Vector4,n:number,layers:number,height:number,rooms:Int32Array,sources:RadiantSource[][]):Generator<void,Uint8Array[]>{
   const stride=n*n, length=stride*layers;
   const cellX=1/(n*area.z), cellZ=1/(n*area.w), cellY=height/layers;
   const solid=new Uint8Array(length);
@@ -92,9 +104,12 @@ export function bakeVolume(floor:Floor,area:Vector4,n:number,layers:number,heigh
   const ids=new Int32Array(length);
   const nearest=new Float32Array(length);
   const open:number[]=[];
+  yield;
+  let traced=0;
   for(let i=0;i<stride;i++){
     const id=rooms[i]!;
     if(!id)continue;
+    if(++traced%40===0)yield;
     const x=i%n+.5,z=Math.floor(i/n)+.5;
     for(let l=0;l<layers;l++){
       const idx=l*stride+i;
@@ -170,6 +185,7 @@ export function bakeVolume(floor:Floor,area:Vector4,n:number,layers:number,heigh
         nextSky[i]=nextSky[i]!+runSky[i]!/directions.length;
         nextLamp[i]=nextLamp[i]!+runLamp[i]!/directions.length;
       }
+      yield;
     }
     for(const i of open){
       sumSky[i]=sumSky[i]!+nextSky[i]!;
@@ -202,8 +218,5 @@ export function bakeVolume(floor:Floor,area:Vector4,n:number,layers:number,heigh
     row[k+2]=byte(w?c/w:.7);
     row[k+3]=byte(w?d/w:0);
   }
-  const entries=cache.get(floor)??new Map<number,Uint8Array[]>();
-  entries.set(n,panels);
-  cache.set(floor,entries);
   return panels;
 }

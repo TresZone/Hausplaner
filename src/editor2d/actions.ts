@@ -1,5 +1,6 @@
 import { replaceProjectCommand } from '../io/claudeExchange';
 import type { FurnitureDesign } from '../model/types';
+import { trimControls } from '../model/switches';
 import { isKitchenUnit, readDesign } from '../catalog/design';
 import { findCatalogItem } from '../catalog/catalog';
 import { hasLabel, lineItem } from '../catalog/items/exterior';
@@ -71,7 +72,7 @@ import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
 import { wallSideRooms, type WallSide } from '../model/surfaces';
 import { roomAreaSquareMeters } from '../model/rooms';
-import type { Floor, Id, OpenSides, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, TerrainPoint, Wall, WallPanel, WindowShade } from '../model/types';
+import type { Floor, Id, OpenSides, Opening, PlacedObject, Project, ProjectMode, Roof, Room, Site, SiteArea, SiteAreaKind, StairConfig, StairRailingStyle, SwitchLink, TerrainPoint, Wall, WallPanel, WindowShade } from '../model/types';
 import { groundHeightAt } from '../model/terrain';
 import { boundsOf, pointInPolygon, projectOnSegment } from '../utils/geometry';
 import { type Vec2, add, normalize, scale, sub } from '../utils/vec2';
@@ -757,6 +758,16 @@ export function setLampBrightness(services: EditorServices, ids: readonly Id[], 
   const value = Math.max(0, Math.min(3, Math.round(brightness * 100) / 100));
   const changes = new Map<Id, Partial<ObjectProps>>(ids.map((id) => [id, { brightness: value }]));
   services.project.execute(updateObjects(activeFloor(services), changes, 'Helligkeit ändern'), { mergeKey });
+}
+
+/** What one key of a switch operates; an empty link means the usual of this switch (see model/switches.ts). */
+export function setSwitchLink(services: EditorServices, id: Id, index: number, link: SwitchLink): void {
+  const floor = activeFloor(services);
+  const device = floor.objects.find((object) => object.id === id);
+  const keys = device && objectItem(device).device?.keys;
+  if (!device || !keys?.[index]) return;
+  const controls = trimControls(keys.map((_, i) => (i === index ? link : (device.controls?.[i] ?? {}))));
+  services.project.execute(updateObjects(floor, new Map([[id, { controls }]]), 'Schalter zuweisen'));
 }
 
 /** Railing style of the selected stairs ('none' removes it, as in files without one). */

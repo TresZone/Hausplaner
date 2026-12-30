@@ -37,12 +37,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
   const [loading, setLoading] = useState<VisitProgress | null>(null);
   const closeLoading = useCallback(() => setLoading((current) => current?.percent === 100 ? null : current), []);
   const [walk, setWalk] = useState<WalkStatus>(IDLE);
-  const leaf = walk.windowSide === 'left' ? 'Fenster links' : walk.windowSide === 'right' ? 'Fenster rechts' : walk.windowSide ? 'Fenster' : 'Tür';
-  const verb = walk.door === 'open' ? 'schließen' : 'öffnen';
-  const action = leaf + ' ' + verb;
-  const foldAction = (walk.foldable === 'ladder' ? 'Dachbodentreppe ' : 'Tisch ') + (walk.table === 'folded' ? (walk.foldable === 'ladder' ? 'ausklappen' : 'aufklappen') : 'zuklappen');
-  const touchAction = walk.windowSide === 'left' ? 'Links ' + verb : walk.windowSide === 'right' ? 'Rechts ' + verb
-    : walk.door === 'open' ? 'Schließen' : 'Öffnen';
+  const actions = walk.actions ?? [];
   const [vrSupported, setVRSupported] = useState(false);
   const [vrActive, setVRActive] = useState(false);
   const [vrStarting, setVRStarting] = useState(false);
@@ -368,7 +363,8 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
             <li><kbd>Maus</kbd> oder <kbd>←</kbd><kbd>→</kbd> / <kbd>Q</kbd><kbd>E</kbd> umsehen</li>
             <li><kbd>Shift</kbd> rennen</li>
             <li><kbd>Leertaste</kbd> springen</li>
-            <li><kbd>F</kbd> oder <kbd>Klick</kbd> Tür öffnen/schließen</li>
+            <li><kbd>F</kbd> oder <kbd>Klick</kbd> Tür, Lichtschalter, Rollladen …</li>
+            <li><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> was sonst noch angezeigt wird</li>
             <li><kbd>Esc</kbd> beenden</li>
           </ul>
           <div className="walk-card-actions">
@@ -390,20 +386,16 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
       {walk.active && !walk.touch && walk.locked && (
         <>
           <div className="crosshair" aria-hidden="true" />
-          {walk.door ? (
-            <div className="walk-door-hint" role="status">
-              <kbd>F</kbd> {action}
-            </div>
-          ) : walk.table ? (
-            <div className="walk-door-hint" role="status">
-              <kbd>F</kbd> {foldAction}
-            </div>
-          ) : walk.seat ? (
-            <div className="walk-door-hint" role="status">
-              <kbd>F</kbd> {walk.seat === 'sitting' ? 'Aufstehen (oder einfach loslaufen)' : 'Hinsetzen'}
-            </div>
-          ) : null}
-          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F Tür, Fenster, Klapptisch, Dachbodentreppe oder Hinsetzen · Esc beenden</div>
+          {actions.length > 0 && (
+            <ul className="walk-actions" role="status">
+              {actions.map((action, i) => (
+                <li key={action.id} className={i === 0 ? 'first' : undefined}>
+                  <kbd>{i === 0 ? 'F' : i + 1}</kbd> {action.label}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="walk-legend">WASD laufen · ← → oder Q E drehen · Shift rennen · Leertaste springen · F oder Klick: Tür, Schalter, Rollladen, Hinsetzen … · 2 bis 4 weitere Auswahl · Esc beenden</div>
         </>
       )}
 
@@ -426,49 +418,25 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
             <Icon name="gear" />
           </button>
           <Joystick onChange={(x, y) => viewerRef.current?.setJoystick(x, y)} />
-          {walk.door && (
-            <button
-              className="walk-door"
-              onPointerDown={(event) => {
-                // Pointer events instead of click, like the jump button (the other thumb may be on the joystick)
-                event.preventDefault();
-                viewerRef.current?.toggleDoor();
-              }}
-              onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.toggleDoor()}
-              aria-label={action}
-              title={action}
-            >
-              <Icon name={walk.windowSide ? "window" : "door"} size={22} />
-              {touchAction}
-            </button>
-          )}
-          {!walk.door && walk.table && (
-            <button
-              className="walk-door"
-              onPointerDown={(event) => {
-                event.preventDefault();
-                viewerRef.current?.toggleTable();
-              }}
-              onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.toggleTable()}
-              title={foldAction}
-            >
-              <Icon name="fold" size={22} />
-              {walk.table === 'folded' ? (walk.foldable === 'ladder' ? 'Ausklappen' : 'Aufklappen') : 'Zuklappen'}
-            </button>
-          )}
-          {!walk.door && !walk.table && walk.seat && (
-            <button
-              className="walk-door"
-              onPointerDown={(event) => {
-                event.preventDefault();
-                viewerRef.current?.toggleSeat();
-              }}
-              onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.toggleSeat()}
-              title={walk.seat === 'sitting' ? 'Aufstehen' : 'Hinsetzen'}
-            >
-              <Icon name="sofa" size={22} />
-              {walk.seat === 'sitting' ? 'Aufstehen' : 'Hinsetzen'}
-            </button>
+          {actions.length > 0 && (
+            <div className="walk-choices">
+              {actions.map((action) => (
+                <button
+                  key={action.id}
+                  onPointerDown={(event) => {
+                    // Pointer events instead of click, like the jump button (the other thumb may be on the joystick)
+                    event.preventDefault();
+                    viewerRef.current?.act(action.id);
+                  }}
+                  onKeyDown={(event) => event.key === 'Enter' && viewerRef.current?.act(action.id)}
+                  aria-label={action.label}
+                  title={action.label}
+                >
+                  <Icon name={action.icon} size={22} />
+                  {action.short}
+                </button>
+              ))}
+            </div>
           )}
           {/* Pointer events instead of click: iOS drops clicks while the other thumb is on the joystick */}
           <button
