@@ -14,7 +14,7 @@ import { createEmptyProject } from '../model/factory';
 
 function rendered(id: string, fine: boolean) {
   const item = findCatalogItem(id);
-  return modelParts(item, tailoredParts(item, visitParts(item), false), fine);
+  return modelParts(item, tailoredParts(item, visitParts(item)), fine);
 }
 
 describe('Visit models', () => {

@@ -8,7 +8,7 @@ export type Id = string;
  * Version of the JSON format. Increase it whenever the structure changes and add a
  * migration step in io/projectJson.ts so that older files can still be opened.
  */
-export const MODEL_VERSION = 21;
+export const MODEL_VERSION = 22;
 
 export type LedChannel = 'task' | 'base' | 'back' | 'step' | 'strip';
 export interface LedSetting {
@@ -370,6 +370,11 @@ export interface Room {
   readonly polygon: readonly Vec2[];
   readonly floorMaterialId?: Id;
   readonly ceilingMaterialId?: Id;
+  /**
+   * The furniture in this room is decorated (format 22): plates on the dining table, books on the sideboard …
+   * What stands where follows from the furniture (catalog/decoration.ts). Missing = false.
+   */
+  readonly decor?: boolean;
 }
 
 /** Piece of furniture or decoration: an instance of a catalog item (see catalog/catalog.ts). */
@@ -409,6 +414,8 @@ export interface PlacedObject {
    * and down for a try without changing this (like doors). Missing = open.
    */
   readonly folded?: boolean;
+  /** Decorated differently from its room (format 22), or outside of any room. Missing = like the room (outside: false). */
+  readonly decor?: boolean;
 }
 
 export type FurnitureStyle = 'nordic' | 'loft' | 'country' | 'atelier' | 'coast';

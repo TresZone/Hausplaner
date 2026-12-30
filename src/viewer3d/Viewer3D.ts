@@ -10,7 +10,7 @@ import { QuietTime } from '../utils/quiet';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { type EditorServices, activeFloor, snapObjectTo } from '../editor2d/actions';
 import { updateObjects } from '../model/commands';
-import { type Floor, type Id, type Project, SURROUNDING_KINDS } from '../model/types';
+import { type Floor, type Id, type PlacedObject, type Project, SURROUNDING_KINDS } from '../model/types';
 import type { Vec2 } from '../utils/vec2';
 import { FOLD_RIG, type FoldRigData, FurnitureLibrary, JOINED_OBJECT_IDS, OBJECT_IDS, applyFold } from './furniture';
 import { objectContains } from '../catalog/placement';
@@ -1270,6 +1270,35 @@ export class Viewer3D {
     this.requestRender();
   }
 
+  /**
+   * Turns the orbit camera to these pieces of furniture on the active floor, seen from above into the open house.
+   * `covered` is the part of the view's height, from the top, that lies behind a card.
+   */
+  showFurniture(objects: readonly PlacedObject[], covered = 0): void {
+    const bounds = boundsOf(objects.map((object) => object.position));
+    if (!bounds || this.walk.isActive || this.vr.isActive) return;
+    // Under the roof there would be nothing to see
+    if (this.services.editor.get().wholeHouse) this.services.editor.set({ wholeHouse: false });
+    const floor = activeFloor(this.services);
+    const center = new THREE.Vector3(((bounds.minX + bounds.maxX) / 2) * CM, (floor.elevation + 70) * CM, ((bounds.minY + bounds.maxY) / 2) * CM);
+    const radius = Math.max(1.3, Math.hypot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * CM * 0.5 + 0.8);
+    const vertical = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const narrow = Math.atan(Math.tan(vertical) * Math.min(1 - covered, this.camera.aspect));
+    // Same side as before, but steep enough to look over the walls
+    const direction = this.camera.position.clone().sub(this.controls.target).setY(0);
+    if (direction.lengthSq() < 0.01) direction.set(-0.5, 0, 0.8);
+    direction.normalize().multiplyScalar(0.5).setY(0.87);
+    const distance = (radius / Math.sin(narrow)) * 1.1;
+    // Aiming behind the room moves the room itself down, out from under the card
+    const behind = direction.clone().setY(0).normalize().multiplyScalar((-covered * distance * Math.tan(vertical)) / 0.87);
+    this.controls.target.copy(center).add(behind);
+    this.camera.position.copy(this.controls.target).addScaledVector(direction, distance);
+    this.controls.update();
+    this.cameraTouched = true;
+    this.publishViewCenter();
+    this.requestRender();
+  }
+
   /** Tells the editor where the camera looks, so new furniture appears in the middle of the 3D view. */
   private publishViewCenter(): void {
     const target = this.controls.target;
@@ -1438,9 +1467,9 @@ export class Viewer3D {
   }
 
   private settingsKey(): string {
-    const { theme, renderMode, renderQuality, lampMode, viewMode, furnished, landscape, ultra } = this.services.editor.get();
+    const { theme, renderMode, renderQuality, lampMode, viewMode, landscape, ultra } = this.services.editor.get();
     const { bearing, elevation } = this.sunPosition;
-    return `${viewMode}|${furnished}|${landscape}|${ultra}|${theme}|${renderMode}|${renderQuality}|${bearing.toFixed(2)}|${elevation.toFixed(2)}|${lampMode}`;
+    return `${viewMode}|${landscape}|${ultra}|${theme}|${renderMode}|${renderQuality}|${bearing.toFixed(2)}|${elevation.toFixed(2)}|${lampMode}`;
   }
 
   /** The sun over the plan at the chosen date and time, for the place and the north of the plot. */
@@ -1624,8 +1653,8 @@ export class Viewer3D {
     this.shadowsDirty = true;
     // Materials and furniture detail depend on look, quality and photo: when one of them changes, build every
     // floor again. The time of day and the lamps only change the light.
-    const { viewMode, furnished, ultra } = this.services.editor.get();
-    const buildKey = `${viewMode}|${furnished}|${ultra}|${this.premium}|${this.mode}|${this.qualityLevel}|${this.photo}|${this.services.editor.get().theme}`;
+    const { viewMode, ultra } = this.services.editor.get();
+    const buildKey = `${viewMode}|${ultra}|${this.premium}|${this.mode}|${this.qualityLevel}|${this.photo}|${this.services.editor.get().theme}`;
     const rebuildAll = buildKey !== this.buildKey;
     if (rebuildAll) {
       this.mobileFrames.reset();
@@ -1669,7 +1698,6 @@ export class Viewer3D {
       mode: this.mode,
       textureSize: profile.textureSize,
       finishSize,
-      furnished: this.presentation && furnished,
       detailed: realistic && profile.detailedFurniture,
       reflections: realistic,
     });

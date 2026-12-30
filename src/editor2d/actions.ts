@@ -24,6 +24,7 @@ import {
   type OpeningProps,
   type WallProps,
 } from '../model/commands';
+import { setHouseDecor, setObjectDecor, setPlaceDecor } from '../model/decor';
 import { createEmptyProject } from '../model/factory';
 import { moveRoof, scaleRoof } from '../model/neighbourRoof';
 import { mainParcel } from '../model/parcels';
@@ -763,6 +764,21 @@ export function setFolded(services: EditorServices, ids: readonly Id[], folded: 
       .map((object) => [object.id, { folded: value }]),
   );
   if (changes.size > 0) services.project.execute(updateObjects(floor, changes, folded ? 'Zuklappen' : 'Aufklappen'));
+}
+
+/** Decorates a room (null: everything outside) or clears it. */
+export function decoratePlace(services: EditorServices, placeId: Id | null, on: boolean): void {
+  services.project.execute(setPlaceDecor(activeFloor(services), placeId, on));
+}
+
+/** Decorates single pieces of furniture, or clears them. */
+export function decorateObjects(services: EditorServices, ids: readonly Id[], on: boolean): void {
+  services.project.execute(setObjectDecor(activeFloor(services), ids, on));
+}
+
+/** Decorates the whole house, or clears it. */
+export function decorateHouse(services: EditorServices, on: boolean): void {
+  services.project.execute(setHouseDecor(services.project.project, on));
 }
 
 // A second kitchen or a fridge in the pantry should keep its own look.

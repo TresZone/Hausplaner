@@ -4,6 +4,7 @@ import { isAtticLadder, ladderTarget, landingHeadroom, loftHeight, openingRoom }
 import { RoofElementProperties } from './RoofElementProperties';
 import { useEffect, useMemo, useState } from 'react';
 import { ObjectLights, RoomLights } from './IndirectLighting';
+import { DecorSection, decorSummary, houseHosts, ObjectDecor, RoomDecor } from './DecorSection';
 import { FurnitureDesignPicker } from './FurnitureDesignPicker';
 import { findCatalogItem } from '../catalog/catalog';
 import { objectItem } from '../catalog/objectItem';
@@ -262,6 +263,11 @@ function FloorSummary({ services }: { services: EditorServices }) {
       <p className="note">Noch keine Räume: Sie entstehen aus geschlossenen Wänden.</p>
     );
 
+  const decorGroup = houseHosts(project).length > 0 && (
+    <PanelGroup id="decor" icon="decor" title="Deko" summary={decorSummary(floor)}>
+      <DecorSection services={services} />
+    </PanelGroup>
+  );
   const plotGroups = (
     <PanelGroup id="plot" icon="plot" title="Grundstück" summary={plotSummary(site)} defaultOpen={!plotLoaded} tour="plot">
       <PlotSection services={services} />
@@ -331,6 +337,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
           </More>
         </PanelGroup>
       )}
+      {area === null && decorGroup}
       {show('build') && isTop && (
         <PanelGroup id="roof" icon="roof" title="Dach" summary={roofSummary(floor.roof)} tour="roof">
           <RoofSettings services={services} floor={floor} />
@@ -352,6 +359,7 @@ function FloorSummary({ services }: { services: EditorServices }) {
         <>
           {rooms}
           <p className="note">Raum antippen, um Boden, Wände und Decke zu ändern.</p>
+          {decorGroup}
         </>
       )}
       {area === 'garden' &&
@@ -547,6 +555,7 @@ function ObjectProperties({ services, objects }: { services: EditorServices; obj
       <h2>{single ? (single.label ? `${single.label}` : objectItem(single).name) : `${objects.length} Möbel`}</h2>
       <FurnitureDesignPicker services={services} objects={objects} />
       <ObjectLights services={services} objects={objects} />
+      <ObjectDecor services={services} objects={objects} />
       {placeholders && <PlaceholderFields services={services} objects={objects} />}
       {!custom && (
         <>
@@ -797,6 +806,7 @@ function RoomProperties({ services, room }: { services: EditorServices; room: Ro
         <dt>Umfang</dt>
         <dd>{formatMeters(polygonPerimeter(room.polygon))}</dd>
       </dl>
+      <RoomDecor services={services} room={room} />
       <RoomLights services={services} room={room} />
       <RoomMaterials services={services} room={room} />
     </>

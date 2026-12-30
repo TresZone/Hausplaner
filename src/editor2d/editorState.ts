@@ -125,7 +125,6 @@ export interface EditorState {
   readonly lampMode: LampMode;
   /** 3D view shows the whole house with roof instead of cutting it above the active floor. */
   readonly wholeHouse: boolean;
-  readonly furnished: boolean;
   /** Hills on the horizon of the visit. */
   readonly landscape: boolean;
   readonly ultra: boolean;
@@ -183,7 +182,6 @@ export interface EditorStoreOptions {
   readonly startTool?: ToolId;
   readonly layout?: UiLayout;
   readonly lookSensitivity?: number;
-  readonly furnished?: boolean;
   readonly landscape?: boolean;
   readonly theme?: Theme;
   readonly viewMode?: ViewMode;
@@ -236,7 +234,6 @@ export class EditorStore extends Store<EditorState> {
       sunDay: options.sunDay ?? null,
       lampMode: options.lampMode ?? 'auto',
       wholeHouse: false,
-      furnished: options.furnished ?? false,
       landscape: options.landscape ?? true,
       ultra: false,
       siteKind: 'lawn',

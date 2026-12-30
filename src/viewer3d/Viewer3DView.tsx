@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useServices } from '../ui/AppContext';
 import { useStore } from '../utils/store';
 import { FloorBar } from '../ui/FloorBar';
+import { DecorCard } from '../ui/DecorSection';
+import type { DecorPlace } from '../model/decor';
 import { Icon } from '../ui/icons';
 import { COMPACT_QUERY } from '../ui/preferences';
 import { LightSettingsCard, PhotoDialog, type PhotoFormat, photoSize, RenderModeSwitch } from '../ui/ViewControls';
@@ -18,6 +20,9 @@ import { isStandaloneHeadset, isVRSupported } from './xr/vrSupport';
 import { loadVRMirror, saveVRMirror } from '../ui/preferences';
 import { VR_HELP_LINES } from './xr/vrScenery';
 import { type VRInfo, VR_INFO_IDLE } from './xr/vrLoading';
+
+/** On phones held upright the decoration card may cover this much of the view, see .decor-card in styles.css. */
+const DECOR_CARD_SHARE = 0.5;
 
 const IDLE: WalkStatus = { active: false, locked: false, touch: false };
 
@@ -45,6 +50,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
   const [vrMirror, setVRMirror] = useState(loadVRMirror);
   const [lightOpen, setLightOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [decorOpen, setDecorOpen] = useState(false);
   const [activeQuality, setActiveQuality] = useState<QualityLevel>('high');
   const wholeHouse = useStore(services.editor, (s) => s.wholeHouse);
   const photoPending = useStore(services.editor, (s) => s.photoPending);
@@ -95,6 +101,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
     else if (active) setAttempt((count) => count + 1);
     if (active) return;
     setLightOpen(false);
+    setDecorOpen(false);
     setPhotoOpen(false);
   }, [active]);
 
@@ -165,6 +172,10 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
     return viewer.tracePhoto(photoSize(format,container.clientWidth,container.clientHeight,false), signal, progress);
   }, []);
   const closePhoto = useCallback(() => setPhotoOpen(false), []);
+  const showDecorPlace = (place: DecorPlace) => {
+    const narrow = window.matchMedia('(max-width: 760px) and (orientation: portrait)').matches;
+    viewerRef.current?.showFurniture(place.hosts.map((host) => host.object), narrow ? DECOR_CARD_SHARE : 0);
+  };
 
   const startWalk = (pointerType: string) => {
     const touch = pointerType === 'touch' || pointerType === 'pen' || window.matchMedia('(pointer: coarse)').matches;
@@ -252,9 +263,27 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
             >
               <Icon name="roof" />
             </button>
+            {/* In the split view the panel beside it has the decoration */}
+            {viewMode === '3d' && (
+              <button
+                className={`icon-button floating${decorOpen ? ' on' : ''}`}
+                onClick={() => {
+                  setLightOpen(false);
+                  setDecorOpen((open) => !open);
+                }}
+                title="Deko: Räume dekorieren"
+                aria-label="Deko"
+                aria-expanded={decorOpen}
+              >
+                <Icon name="decor" />
+              </button>
+            )}
             <button
               className={`icon-button floating${lightOpen ? ' on' : ''}`}
-              onClick={() => setLightOpen((open) => !open)}
+              onClick={() => {
+                setDecorOpen(false);
+                setLightOpen((open) => !open);
+              }}
               title="Einstellungen: Datum, Tageszeit, Lampen, Detailgrad"
               aria-label="Einstellungen der 3D-Ansicht"
               aria-expanded={lightOpen}
@@ -265,6 +294,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
               className="icon-button floating"
               onClick={() => {
                 setLightOpen(false);
+                setDecorOpen(false);
                 setPhotoOpen(true);
               }}
               title="Foto der aktuellen Ansicht"
@@ -275,6 +305,7 @@ export function Viewer3DView({ role }: { role?: ViewRole }) {
             </button>
           </div>
           {lightOpen && <LightSettingsCard activeQuality={activeQuality} onClose={() => setLightOpen(false)} />}
+          {decorOpen && viewMode === '3d' && <DecorCard onClose={() => setDecorOpen(false)} onShow={showDecorPlace} />}
         </div>
       )}
 
