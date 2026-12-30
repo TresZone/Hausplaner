@@ -15,6 +15,9 @@ export interface RailingMaterials {
   readonly glass: THREE.Material;
 }
 
+/** Pieces of the railings, collected per material. */
+export type RailingParts = Record<keyof RailingMaterials, THREE.BufferGeometry[]>;
+
 type Style = Exclude<StairRailingStyle, 'none'>;
 
 /** Largest gap between two bars of the wooden railing (cm, building codes ask for at most 12). */
@@ -33,13 +36,13 @@ const POST_SPACING = 100;
  * - steel: anthracite steel, upright flat bars between two rails,
  * - rods: stainless steel posts, handrail and four horizontal rods following the slope,
  * - glass: clear glass panels with a stainless steel handrail.
- * Along a wall a side only gets a handrail. Lines run in plan cm; z is the height above the floor.
+ * Along a wall a side only gets a handrail. The visit passes `add` to build them in more detail (railingModels.ts). Lines run in plan cm; z is the height above the floor.
  */
-export function buildRailings(runs: readonly RailingRun[], materials: RailingMaterials): THREE.Group {
+export function buildRailings(runs: readonly RailingRun[], materials: RailingMaterials, add: typeof addRun = addRun): THREE.Group {
   const group = new THREE.Group();
   group.name = 'stair-railings';
-  const parts: Record<keyof RailingMaterials, THREE.BufferGeometry[]> = { wood: [], white: [], steel: [], dark: [], glass: [] };
-  for (const run of runs) addRun(run, parts);
+  const parts: RailingParts = { wood: [], white: [], steel: [], dark: [], glass: [] };
+  for (const run of runs) add(run, parts);
   for (const key of Object.keys(parts) as Array<keyof RailingMaterials>) {
     const geometries = parts[key];
     if (geometries.length === 0) continue;
@@ -82,7 +85,14 @@ export function railingRuns(sides: readonly StairSideRailing[], stairwell: reado
   return runs;
 }
 
-function addRun(run: RailingRun, parts: Record<keyof RailingMaterials, THREE.BufferGeometry[]>): void {
+/**
+ * Lower edge of a glass panel at a point of the line. The panels are fixed to the side of the stair (or of the
+ * stairwell's edge) and reach below the line of the step edges, so they cover the steps' side instead of floating
+ * above the treads. On a stair they stop at the floor; around a stairwell they cover the edge of the floor slab.
+ */
+export const glassBottom = (run: RailingRun, p: StairPlanPoint): number => (run.steps ? Math.max(-GLASS_STAIR_DROP, 1 - p.z) : -GLASS_EDGE_DROP);
+
+function addRun(run: RailingRun, parts: RailingParts): void {
   const height = run.height ?? HANDRAIL_HEIGHT;
   const points = run.points;
   if (points.length < 2) return;
@@ -127,11 +137,7 @@ function addRun(run: RailingRun, parts: Record<keyof RailingMaterials, THREE.Buf
       break;
     }
     case 'glass': {
-      // The panels are fixed to the side of the stair (or of the stairwell's edge) and reach below the line
-      // of the step edges, so they cover the steps' side instead of floating above the treads. On a stair
-      // they stop at the floor; around a stairwell they cover the edge of the floor slab.
-      const drop = run.steps ? GLASS_STAIR_DROP : GLASS_EDGE_DROP;
-      const bottom = (p: StairPlanPoint) => (run.steps ? Math.max(-drop, 1 - p.z) : -drop);
+      const bottom = (p: StairPlanPoint) => glassBottom(run, p);
       for (let i = 0; i + 1 < points.length; i++) {
         const a = points[i]!;
         const b = points[i + 1]!;

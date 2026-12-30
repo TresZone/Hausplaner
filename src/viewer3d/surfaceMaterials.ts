@@ -56,6 +56,11 @@ export class SurfaceMaterials {
     return this.mode === 'realistic' ? this.ceilingGlow * 0.35 : this.ceilingGlow;
   }
 
+  /** The visit on a device that can show finer models (not a phone or tablet). */
+  get visitingFine() {
+    return (this.visitSize ?? 0) > 512;
+  }
+
   get visiting() {
     return this.visitSize !== undefined;
   }

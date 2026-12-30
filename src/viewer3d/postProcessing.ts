@@ -97,6 +97,13 @@ const OCCLUSION_RADIUS = 0.45;
 /** Reach on the screen (pixels) from which on it counts fully, and below which it is only noise. */
 const OCCLUSION_CLEAR = 8;
 const OCCLUSION_NOISE = 3;
+/**
+ * A surface shades a point fully up to this distance and not at all beyond the second one, both relative to the
+ * reach. The depth of the picture only shows the front of things: without the limit the bars of a railing or an open
+ * door darkened everything up to a meter behind them, as if they were solid blocks.
+ */
+const OCCLUDER_NEAR = 0.5;
+const OCCLUDER_FAR = 1.25;
 /** Below this reach (pixels) single dark dots are removed; grass blades close by keep their shade. */
 const OCCLUSION_DOTS = 30;
 
@@ -162,6 +169,14 @@ void main() {
 
 const fullScreenVertex = 'varying vec2 uv0; void main() { uv0 = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 
+/** Adds the limit above to the shader of three.js. */
+export function limitOccluders(fragmentShader: string): string {
+  return fragmentShader.replaceAll(
+    'mix(1., 2. / float(j + 2), distanceFallOff)',
+    `(1. - smoothstep(${OCCLUDER_NEAR.toFixed(2)} * radiusToUse, ${OCCLUDER_FAR.toFixed(2)} * radiusToUse, length(viewDelta))) * mix(1., 2. / float(j + 2), distanceFallOff)`,
+  );
+}
+
 /**
  * Ambient occlusion from the depth of the picture itself. three.js would draw the whole house a second time
  * just to get depth and surface directions. It can also work at a lower resolution than the image (it is
@@ -182,6 +197,7 @@ class DepthAmbientOcclusionPass extends GTAOPass {
     super(scene, camera, 1, 1, { depthTexture: depth, normalTexture: normals.texture });
     this.normals = normals;
     this.output = GTAOPass.OUTPUT.Off;
+    this.gtaoMaterial.fragmentShader = limitOccluders(this.gtaoMaterial.fragmentShader);
     const depthMap = { value: depth };
     this.blend = { picture: { value: null }, occlusion: { value: this.pdRenderTarget.texture }, strength: { value: 1 } };
     this.normalQuad = this.createQuad(normalsFromDepth, { depthMap });

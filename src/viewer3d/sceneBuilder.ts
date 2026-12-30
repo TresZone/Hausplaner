@@ -12,6 +12,7 @@ import type { Floor, Opening, Room, Wall } from '../model/types';
 import { pointInPolygon, subtractConvexAll } from '../utils/geometry';
 import { BALCONY_POST, balconyPosts } from '../model/platforms';
 import { RAILING_HEIGHT, type StairwellRailing, stairSideRailings } from '../model/stairs';
+import { detailedRun, joinRuns } from './railingModels';
 import { buildRailings, type RailingRun, railingRuns } from './railings';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
 import { type FurnitureLibrary, type LampPosition, SHARED_GEOMETRY, applyBoxUVs, lampPositions, mergeNearbyLamps } from './furniture';
@@ -248,7 +249,8 @@ export function buildFloor(
   // chosen style there and along the free sides of this floor's stairs
   const plainRailings = (layout.railings ?? []).filter((railing) => railing.style === 'none').map((railing) => railing.segment);
   if (plainRailings.length > 0) group.add(railingMesh(plainRailings, materials.railing));
-  const runs = railingRuns(stairSideRailings(floor), layout.railings ?? []);
+  const edges = railingRuns(stairSideRailings(floor), layout.railings ?? []);
+  const runs = surfaces.visiting ? joinRuns(edges) : edges;
   // A wooden railing takes the wood chosen for the treads of its stair; the other styles have none
   const woodOf = (run: RailingRun) => (run.style === 'bars' ? run.wood : undefined);
   for (const wood of new Set(runs.map(woodOf))) {
@@ -259,7 +261,7 @@ export function buildFloor(
           ? surfaces.door({id:`handrail${wood ?? ''}`, color, roughness:.49, wood:true}) : materials.railingWood,
         white: materials.railingWhite, steel: materials.railingSteel, dark: materials.railing,
         glass: surfaces.visiting ? materials.visitGlass : materials.railingGlass,
-      }),
+      }, surfaces.visiting ? (run, parts) => detailedRun(run, parts, surfaces.visitingFine) : undefined),
     );
   }
 
