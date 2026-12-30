@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { groundFloor } from '../model/cellar';
 import { CATALOG, findCatalogItem } from '../catalog/catalog';
 import {
   collections,
@@ -63,7 +64,7 @@ describe('kitchen fronts', () => {
   });
 
   it('equips the example house with matching explicit designs', () => {
-    const kitchen = createSampleProject().floors[0]!.objects.filter((o) => {
+    const kitchen = groundFloor(createSampleProject())!.objects.filter((o) => {
       const item = objectItem(o);
       return isKitchenUnit(item) && item.parts.some((part) => isFront(item, part));
     });

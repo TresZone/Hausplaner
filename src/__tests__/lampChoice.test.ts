@@ -38,7 +38,7 @@ describe('which lamps get a light', () => {
   });
 
   it('finds the floor the viewer is on', () => {
-    const [ground, upper] = floorsBottomUp(createSampleProject());
+    const [ground, upper] = floorsBottomUp(createSampleProject()).slice(-2);
     expect(floorAtHeight([ground!, upper!], 1.65)?.id).toBe(ground!.id);
     expect(floorAtHeight([ground!, upper!], 2.75 + 1.65)?.id).toBe(upper!.id);
     expect(floorAtHeight([ground!, upper!], -1)?.id).toBe(ground!.id);
@@ -47,7 +47,7 @@ describe('which lamps get a light', () => {
   it('lights the rooms upstairs when you walk there (the ground floor has more lamps than the budget)', () => {
     const project = createSampleProject();
     const floors = floorsBottomUp(project);
-    const [ground, upper] = floors;
+    const [, ground, upper] = floors;
     const lamps = floorLamps(floors);
     const budget = QUALITY_PROFILES.medium.maxLamps;
     expect(lamps.filter((entry) => entry.floorId === ground!.id).length).toBeGreaterThan(budget);
@@ -78,7 +78,7 @@ describe('how many lamps give light (wish: a whole floor on "Hoch")', () => {
   const windows = { maxTextures: 16, maxVaryings: 31 };
 
   it('lights a whole floor of the sample house on "Hoch" where the chip allows it', () => {
-    const floors = floorsBottomUp(createSampleProject());
+    const floors = floorsBottomUp(createSampleProject()).slice(-2);
     const perFloor = floors.map((floor) => floorLamps([floor]).length);
     expect(QUALITY_PROFILES.high.maxLamps).toBeGreaterThanOrEqual(Math.max(...perFloor));
     expect(lampBudget(QUALITY_PROFILES.high.maxLamps, { maxTextures: 32, maxVaryings: 31, sunShadow: false }).lamps).toBeGreaterThanOrEqual(

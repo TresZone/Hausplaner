@@ -6,6 +6,7 @@ import { newPlanMessage, watchFreshStart } from '../editor2d/startTool';
 import { EditorStore } from '../editor2d/editorState';
 import { backupAutosave, hasContent, loadAutosave, startAutosave } from '../io/autosave';
 import type { UpdateService } from '../pwa/updates';
+import { groundFloor } from '../model/cellar';
 import { createEmptyProject } from '../model/factory';
 import { ProjectStore } from '../model/projectStore';
 import { useStore } from '../utils/store';
@@ -75,7 +76,7 @@ function createStartup(): Startup {
   if (hasSavedPlan) markWelcomeSeen();
   const services: EditorServices = {
     project: new ProjectStore(project),
-    editor: new EditorStore(project.floors[0]?.id ?? '', {
+    editor: new EditorStore(groundFloor(project)?.id ?? '', {
       theme: loadTheme(),
       viewMode: resolveStartView(settings.startView, compact),
       startTool: settings.startTool,

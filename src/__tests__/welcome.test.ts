@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { groundFloor } from '../model/cellar';
 import { newNamedProject, renameProject, type EditorServices } from '../editor2d/actions';
 import { EditorStore, type ToolId } from '../editor2d/editorState';
 import { hasContent } from '../io/autosave';
@@ -35,7 +36,7 @@ import { planSummary, WelcomeDialog } from '../ui/WelcomeDialog';
 import { UpdateBanner } from '../ui/UpdateBanner';
 
 function services(project = createEmptyProject()): EditorServices {
-  return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
+  return { project: new ProjectStore(project), editor: new EditorStore(groundFloor(project)!.id) };
 }
 
 const step = (id: string): TourStep => {
@@ -124,7 +125,7 @@ describe('welcome screen', () => {
 
   it('describes the plan in a few words', () => {
     expect(planSummary(createEmptyProject())).toBe('1 Geschoss');
-    expect(planSummary(createSampleProject())).toMatch(/^2 Geschosse · \d+ Räume · [\d,]+ m²$/);
+    expect(planSummary(createSampleProject())).toMatch(/^3 Geschosse · \d+ Räume · [\d,]+ m²$/);
   });
 
   it('starts a new drawing with the chosen name, and the name can be changed later (with undo)', () => {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { groundFloor } from '../model/cellar';
 import { DOOR_OPEN_ANGLE, doorLayout, doorLeafFootprint } from '../catalog/doors';
 import { parseProject, serializeProject } from '../io/projectJson';
 import { createEmptyProject, createOpening, createSampleFloor, createWall } from '../model/factory';
@@ -33,13 +34,13 @@ const walkThrough = (floor: Floor, angle: number) => {
 describe('door designs in the project file (format version 3)', () => {
   it('saves and loads design and surface', () => {
     const project = createSampleProject();
-    const floor = project.floors[0]!;
+    const floor = groundFloor(project)!;
     const door = floor.openings.find((opening) => opening.kind === 'door')!;
     const changed: Project = {
       ...project,
-      floors: [{ ...floor, openings: floor.openings.map((o) => (o.id === door.id ? { ...o, doorStyle: 'glass', doorFinish: 'walnut' } : o)) }, ...project.floors.slice(1)],
+      floors: project.floors.map((other) => (other === floor ? { ...floor, openings: floor.openings.map((o) => (o.id === door.id ? { ...o, doorStyle: 'glass', doorFinish: 'walnut' } : o)) } : other)),
     };
-    const loaded = parseProject(serializeProject(changed)).floors[0]!.openings.find((o) => o.id === door.id)!;
+    const loaded = parseProject(serializeProject(changed)).floors[1]!.openings.find((o) => o.id === door.id)!;
     expect(loaded.doorStyle).toBe('glass');
     expect(loaded.doorFinish).toBe('walnut');
   });
@@ -180,7 +181,7 @@ describe('opening and closing doors while walking', () => {
   });
 
   it('the open leaf beside the player does not hide the doorway in front (front door of the example house)', () => {
-    const world = buildDoors(createSampleProject().floors[0]!);
+    const world = buildDoors(groundFloor(createSampleProject())!);
     const front = world.find((door) => door.layout.style === 'entrance')!;
     const center = { x: front.layout.center.x / 100, y: front.layout.center.y / 100 - 1.3 };
     // Looking at the front door from 1.3 m inside the house (towards +y = yaw π)

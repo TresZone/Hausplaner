@@ -140,6 +140,8 @@ export const RAILING_HEIGHT = 95;
 const WALL_PROBE = 6;
 /** Shorter gaps than this are left without a railing (cm): nobody fits through. */
 const MIN_RAILING = 8;
+/** The next flight closes the edge of a stairwell itself where its steps are at most this high (cm); a railing would block it. */
+const LOW_STEPS = 120;
 
 /** Height of the handrail on stair sides above the step edges (cm). */
 export const HANDRAIL_HEIGHT = 90;
@@ -147,7 +149,7 @@ export const HANDRAIL_HEIGHT = 90;
 /**
  * Railings around the stairwells in `upper` (the floor the stairs of `below` lead to), as line segments
  * in plan cm. Left open: the side where the stair arrives (next to its top step), edges inside an
- * L-shaped stairwell and edges along walls of the upper floor.
+ * L-shaped stairwell, edges along walls of the upper floor and where its next flight starts right above.
  */
 export function stairRailings(below: Floor | undefined, upper: Floor | undefined): Array<[Vec2, Vec2]> {
   return stairwellRailings(below, upper).map((railing) => railing.segment);
@@ -167,6 +169,7 @@ export interface StairwellRailing {
 export function stairwellRailings(below: Floor | undefined, upper: Floor | undefined): StairwellRailing[] {
   if (!below || !upper) return [];
   const outlines = [...computeWallOutlines(upper.walls).values()];
+  const nextFlight = lowSteps(upper);
   const segments: StairwellRailing[] = [];
   for (const object of below.objects) {
     const item = objectItem(object);
@@ -206,6 +209,7 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
           return localToPlan(object, { x: p.x + normal.x * WALL_PROBE, y: p.y + normal.y * WALL_PROBE });
         };
         cuts.push(...outlines.flatMap((outline) => crossings(beside(0), beside(1), outline)));
+        cuts.push(...nextFlight.flatMap((step) => crossings(localToPlan(object, a), localToPlan(object, b), step)));
         cuts.sort((x, y) => x - y);
         let open: number | null = null;
         const close = (end: number) => {
@@ -223,6 +227,8 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
           const free =
             // Not an edge between two pieces of the same stairwell
             !others.some((other) => pointInConvex(outside, other) || pointInConvex(inside, other)) &&
+            // Not across the first steps of the flight above
+            !(nextFlight.some((step) => pointInPolygon(localToPlan(object, inside), step)) && nextFlight.some((step) => pointInPolygon(localToPlan(object, outside), step))) &&
             // Not along a wall of the upper floor
             !outlines.some((outline) => pointInPolygon(planOutside, outline));
           if (free && open === null) open = t0;
@@ -234,6 +240,16 @@ export function stairwellRailings(below: Floor | undefined, upper: Floor | undef
   }
   return segments;
 }
+
+/** Footprints of the first steps of the stairs on `floor` (plan cm). */
+const lowSteps = (floor: Floor): Vec2[][] =>
+  floor.objects.flatMap((object) => {
+    const item = objectItem(object);
+    if (!item.stair || item.stair.hatch) return [];
+    return item.parts
+      .filter((part) => part.shape === 'box' && object.elevation + (part.z + part.h) * object.scale.z <= LOW_STEPS)
+      .map((part) => partCorners(part).map((corner) => localToPlan(object, corner)));
+  });
 
 /** Where the line from a to b crosses the edges of a polygon (0 = a, 1 = b). */
 function crossings(a: Vec2, b: Vec2, polygon: readonly Vec2[]): number[] {

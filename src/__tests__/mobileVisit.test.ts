@@ -13,13 +13,13 @@ import { Viewer3D } from '../viewer3d/Viewer3D';
 
 describe('Indirect light across rooms', () => {
   it('keeps the bedroom strip and avoids overlapping the ceiling reveal and the illuminated bathroom cabinet', () => {
-    const [ground, upper] = createSampleProject().floors;
+    const [ground, upper] = createSampleProject().floors.slice(-2);
     expect(ground!.objects.filter((o) => o.catalogId === 'led-cove')).toHaveLength(0);
     expect(upper!.objects.filter((o) => o.catalogId === 'led-cove').map((o) => o.position.x)).toEqual([1150]);
     expect(upper!.objects.some((o) => o.catalogId === 'mirror-cabinet')).toBe(true);
   });
   it('clips cove light to its storey even inside a grid cell that touches the next floor', () => {
-    const floors = createSampleProject().floors;
+    const floors = createSampleProject().floors.slice(-2);
     const field = packLines(floors)!;
     const size = field.dims;
     let index = size.x * size.y * size.z * 4;

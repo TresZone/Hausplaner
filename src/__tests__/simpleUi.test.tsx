@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { groundFloor } from '../model/cellar';
 import type { EditorServices } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { ONLINE_SERVERS } from '../io/online/onlineFetch';
@@ -50,7 +51,7 @@ const fs = (await import(/* @vite-ignore */ `node:${'fs'}`)) as { readdirSync(pa
 const real = await vi.importActual<typeof InfoModule>('../ui/Info');
 
 function services(project: Project = createEmptyProject()): EditorServices {
-  return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
+  return { project: new ProjectStore(project), editor: new EditorStore(groundFloor(project)!.id) };
 }
 const withoutExplanations = (html: string) => html.replace(/<aside>[\s\S]*?<\/aside>/g, '');
 const dialog = (project: Project) =>

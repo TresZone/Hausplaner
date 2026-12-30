@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { groundFloor } from '../model/cellar';
 import { CATALOG, findCatalogItem } from '../catalog/catalog';
 import {
   availableZones,
@@ -37,7 +38,7 @@ import { tailoredParts } from '../viewer3d/textiles';
 
 const services = (project = createEmptyProject()): EditorServices => ({
   project: new ProjectStore(project),
-  editor: new EditorStore(project.floors[0]!.id),
+  editor: new EditorStore(groundFloor(project)!.id),
 });
 const placed = (id: string, x = 0) => createPlacedObject(findCatalogItem(id), { x, y: 0 });
 const cabinet = findCatalogItem('kitchen-base');
@@ -153,7 +154,7 @@ describe('Design & Farben', () => {
     lib.dispose();
   });
   it('selects only the kitchen in the example room, excluding separate appliances and seats', () => {
-    const floor = createSampleProject().floors[0]!;
+    const floor = groundFloor(createSampleProject())!;
     const island = floor.objects.find((o) => o.catalogId === 'kitchen-island')!;
     const scope = kitchenSelection(floor, [island])!;
     expect(scope.inRoom).toBe(true);

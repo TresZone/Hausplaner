@@ -87,7 +87,7 @@ export interface EditorServices {
 
 export function activeFloor(services: EditorServices): Floor {
   const project = services.project.project;
-  const floor = findFloor(project, services.editor.get().activeFloorId) ?? project.floors[0];
+  const floor = findFloor(project, services.editor.get().activeFloorId) ?? groundFloor(project);
   if (!floor) throw new Error('Project has no floors');
   return floor;
 }
@@ -368,7 +368,7 @@ export function loadProject(services: EditorServices, project: Project): void {
   services.project.load(project);
   services.editor.set({
     tool: services.editor.get().startTool,
-    activeFloorId: project.floors[0]?.id ?? '',
+    activeFloorId: groundFloor(project)?.id ?? '',
     selectedIds: [],
     placingItemId: null,
   });
@@ -394,7 +394,7 @@ export function replaceProjectUndoable(services: EditorServices, pasted: Project
   services.project.execute(replaceProjectCommand(current, project));
   const activeFloorId = services.editor.get().activeFloorId;
   services.editor.set({
-    activeFloorId: project.floors.some((floor) => floor.id === activeFloorId) ? activeFloorId : (project.floors[0]?.id ?? ''),
+    activeFloorId: project.floors.some((floor) => floor.id === activeFloorId) ? activeFloorId : (groundFloor(project)?.id ?? ''),
     selectedIds: [],
     placingItemId: null,
   });

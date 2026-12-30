@@ -85,7 +85,7 @@ describe('sheet layout', () => {
 
   it('includes garden areas and furniture only when asked', () => {
     const project = createSampleProject();
-    const ground = floorsBottomUp(project)[0]!;
+    const ground = floorsBottomUp(project)[1]!;
     const walls = exportBounds(project, [ground], { furniture: false, dimensions: true, garden: false })!;
     const garden = exportBounds(project, [ground], { furniture: true, dimensions: true, garden: true })!;
     expect(walls.minX).toBeCloseTo(-348.25, 6); // annex on the west side
@@ -108,7 +108,7 @@ describe('3D model export', () => {
     expect([...types].some((type) => type.endsWith('Light'))).toBe(false);
     expect(meshes).toBeGreaterThan(100);
     const house = scene.children[0]!;
-    expect(house.children.map((child) => child.name)).toEqual(['Erdgeschoss', 'Dachgeschoss', 'Dachboden', 'Garten']);
+    expect(house.children.map((child) => child.name)).toEqual(['Kellergeschoss', 'Erdgeschoss', 'Dachgeschoss', 'Dachboden', 'Lichtschächte', 'Garten']);
     expect(house.getObjectByName('Dach')).toBeDefined();
     expect(house.getObjectByName('shadow-hull')).toBeUndefined();
     dispose();

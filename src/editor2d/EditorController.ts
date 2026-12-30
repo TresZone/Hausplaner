@@ -315,8 +315,9 @@ export class EditorController {
   private onProjectChanged(): void {
     // Undo of "Geschoss hinzufügen" can remove the active floor
     const project = this.services.project.project;
-    if (!project.floors.some((candidate) => candidate.id === this.state.activeFloorId) && project.floors[0]) {
-      this.services.editor.set({ activeFloorId: project.floors[0].id, selectedIds: [] });
+    const ground = groundFloor(project);
+    if (ground && !project.floors.some((candidate) => candidate.id === this.state.activeFloorId)) {
+      this.services.editor.set({ activeFloorId: ground.id, selectedIds: [] });
     }
     const floor = activeFloor(this.services);
     const existing = new Set([

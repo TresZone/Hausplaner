@@ -31,7 +31,7 @@ function withStair(id: string, rotation: number): Floor {
 
 describe('light through open stairwells', () => {
   it.each([96, 128, 192])('keeps the light inside the example stair hall at size %i', size => {
-    const { floors } = createSampleProject();
+    const floors = createSampleProject().floors.slice(-2);
     const grid = new Vector4(-.2, -.2, 1 / 15.4, 1 / 10.4);
     const [eg, og] = stairLight(floors, [grid, grid], size);
     expect(eg!.above).toBe(1);

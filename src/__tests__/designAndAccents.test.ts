@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, it, expect } from 'vitest';
+import { groundFloor } from '../model/cellar';
 import { catalogBase, readDesign, designPart, zoneOf, samples } from '../catalog/design';
 import { channelsFor, defaultCove, defaultLed, readCove, readIndirect } from '../catalog/accents';
 import { captureDesign, matchDesigns, readLibrary } from '../catalog/designLibrary';
@@ -34,7 +35,7 @@ const floorOf = (...objects: PlacedObject[]) => ({ ...createEmptyProject().floor
 const setup = (): EditorServices => {
   // Without the template the example house brings along
   const { designs: _designs, ...project } = createSampleProject();
-  return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
+  return { project: new ProjectStore(project), editor: new EditorStore(groundFloor(project)!.id) };
 };
 const geometry = (id: string, design: FurnitureDesign) => {
   const c = objectItem(piece(id, { design }));
@@ -123,7 +124,7 @@ describe('Reusable designs and independent details', () => {
     }
   });
   it('fits splashbacks under window sills and returns them around mirrored corners', () => {
-    const f = createSampleProject().floors[0]!;
+    const f = groundFloor(createSampleProject())!;
     const sink = f.objects.find((o) => o.catalogId === 'kitchen-sink')!;
     const tiles = withSplash(objectItem(sink), { ...sink, design: { splash: 'tile' } }, f).parts.filter(
       (p) => p.zone === 'fixed',
@@ -233,7 +234,7 @@ describe('Linear lighting', () => {
       expect(inset).toHaveLength(6);
       expect(inset.every((point) => pointInPolygon(point, room.polygon))).toBe(true);
     }
-    const f = createSampleProject().floors[0]!;
+    const f = groundFloor(createSampleProject())!;
     const adjusted = mountedLights(f);
     expect(adjusted.objects.some((o, i) => o.elevation < f.objects[i]!.elevation)).toBe(true);
     expect(mountedLights(f)).toBe(adjusted);
@@ -350,11 +351,11 @@ describe('Linear lighting', () => {
       f.objects.filter((o) => o.catalogId === 'kitchen-base'),
     );
     const imported = parseProject(serializeProject(s.project.project));
-    expect(imported.floors[0]!.objects.find((o) => o.catalogId === 'kitchen-base')!.indirect?.base?.color).toBe('#bead09');
-    expect(imported.floors[0]!.rooms.find((r) => r.cove)?.cove).toEqual(room.cove);
+    expect(groundFloor(imported)!.objects.find((o) => o.catalogId === 'kitchen-base')!.indirect?.base?.color).toBe('#bead09');
+    expect(groundFloor(imported)!.rooms.find((r) => r.cove)?.cove).toEqual(room.cove);
     const legacy = await projectFileV17(s.project.project).blob.text();
     expect(legacy).not.toMatch(/"(cove|design|indirect|designs)":/);
-    expect(parseProject(legacy).floors).toHaveLength(2);
+    expect(parseProject(legacy).floors).toHaveLength(3);
     expect(readIndirect('chair', { step: defaultLed })).toBeUndefined();
     expect(readCove({ color: 'bad', power: 1 })).toBeUndefined();
     expect(readCove({ ...defaultLed, power: 5, drop: 60, gap: 1 })).toEqual({ ...defaultLed, power: 2, drop: 35, gap: 8 });

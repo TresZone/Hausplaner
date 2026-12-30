@@ -229,7 +229,7 @@ describe('terrain in 3D', () => {
       const expected = grid.heightAt({ x: position.getX(i) * 100, y: position.getZ(i) * 100 }) / 100;
       expect(position.getY(i)).toBeCloseTo(expected, 5);
     }
-    const plinth = plinthGeometry(ground.footprints[0]!, ground);
+    const plinth = plinthGeometry(ground.footprints.find(({ floor }) => floor.elevation === 0)!, ground);
     expect(plinth).not.toBeNull();
     const ys = Array.from({ length: plinth!.getAttribute('position').count }, (_, i) => plinth!.getAttribute('position').getY(i));
     expect(Math.max(...ys)).toBeCloseTo(0);

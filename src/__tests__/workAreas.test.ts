@@ -34,7 +34,7 @@ import { TerrainSection } from '../ui/TerrainSection';
 import { HINTS } from '../ui/ToolHint';
 
 function services(project = createSampleProject(), layout: 'classic' | 'areas' = 'areas'): EditorServices {
-  return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id, { layout }) };
+  return { project: new ProjectStore(project), editor: new EditorStore(groundFloor(project)!.id, { layout }) };
 }
 
 describe('layouts "Klassisch" and "Arbeitsbereiche"', () => {

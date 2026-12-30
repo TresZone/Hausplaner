@@ -1,32 +1,38 @@
 import { findCatalogItem } from '../catalog/catalog';
+import { cornerOffset } from './cornerWindows';
 import { createEmptyProject, createOpening, createWall, type OpeningSize } from './factory';
 import { createId } from './ids';
-import { addFloorOnTop, createSiteArea, DEFAULT_ROOF } from './projectCommands';
+import { addCellarBelow, addFloorOnTop, createSiteArea, DEFAULT_ROOF } from './projectCommands';
 import { newRoofElement } from './roofElements';
 import { DEFAULT_SOLAR, goodFaces } from './solar';
 import { gableRoof } from './neighbourRoof';
 import { splitSidewalks } from './surroundings';
 import { detectRooms, reconcileRooms } from './rooms';
 import { fitChimney } from './roofSurface';
-import { roomWallSpans, withStrip } from './wallPanels';
+import { facadeSpans, roomWallSpans, withStrip } from './wallPanels';
 import { pointInPolygon } from '../utils/geometry';
-import type { DesignEntry, DoorFinish, DoorStyle, Floor, Opening, OpenSides, Parcel, PlacedObject, Project, Roof, Room, SavedDesign, SiteArea, StairRailingStyle, Terrain, Vec2, Wall, WindowMode } from './types';
+import type { DesignEntry, DoorFinish, DoorStyle, Floor, Opening, OpenSides, Parcel, PlacedObject, Project, Roof, Room, SavedDesign, SiteArea, StairConfig, StairRailingStyle, Terrain, Vec2, Wall, WindowMode } from './types';
 
 /**
- * The example house ("Beispielhaus"): a family house of 15 × 10 m with a ground floor, an attic floor under a
- * gable roof and a loft one climbs into on an attic ladder. It is meant to show what the app can do, so new
+ * The example house ("Beispielhaus"): a family house of 15 × 10 m with a cellar, a ground floor, an attic floor
+ * under a gable roof and a loft one climbs into on an attic ladder. It is meant to show what the app can do, so new
  * features belong in here.
  *
+ * Cellar: below the hallway and the living area, with light wells in front of its windows. Hobby room with a stove,
+ * guest room, bathroom, wine cellar and a hall with the network cabinet.
+ *
  * Ground floor: integrated garage with an SUV and a sectional door, utility room, pantry with a corner shelf and
- * a sliding door, guest WC, hallway with a straight stair (glass railing) and a large open living, dining and
- * kitchen area with a lift-and-slide door. A single-storey annex with its own shed roof holds the technical
- * equipment (heat pump, battery, inverter). The entrance has a canopy, a lamp, the house number and a letter box
- * on a strip of larch boards; an open passage leads from the hallway to the living area.
+ * a sliding door, guest WC, hallway with an open straight stair (glass railing, the cellar stair runs below it) and
+ * a large open living, dining and kitchen area with a built-in fireplace, a lift-and-slide door and an awning. The
+ * dining area opens into a garden room with a corner window; its flat roof carries the parents' roof terrace. A
+ * single-storey annex with its own shed roof holds the technical equipment (heat pump, battery, inverter). The
+ * entrance has a canopy, a lamp, the house number and a letter box on a strip of larch boards; an open passage
+ * leads from the hallway to the living area.
  * Attic floor ("Dachgeschoss"): sloped ceilings over a knee wall, one dormer of each kind and roof windows;
- * parents' bedroom, two children's rooms, study, guest room, a big bathroom and an L-shaped landing around the
- * stairwell, with the ladder to the loft ("Dachboden"). Outside: driveway with a second car, path, terrace with a
- * pergola, a garden rising gently to the back with a pond, raised beds, garden shed, trees and hedges on a
- * made-up plot with three neighbours.
+ * parents' bedroom, two children's rooms, study with a balcony, a gallery open to the living area, a big bathroom
+ * and an L-shaped landing around the stairwell, with the ladder to the loft ("Dachboden"). Outside: driveway with a
+ * second car, path with a garden gate, terrace with a pergola, a garden rising gently to the back with a pond, raised
+ * beds, garden shed, trees, hedges and a fence on a made-up plot with three neighbours.
  *
  * Plan: x to the right, y downwards (cm). The street is at the bottom (large y), the garden at the top and right.
  */
@@ -36,12 +42,13 @@ export function createSampleProject(): Project {
   const withGround: Project = { ...empty, floors: [ground] };
   const { command } = addFloorOnTop(withGround);
   const stacked = command.apply(withGround);
-  const upper = createSampleAtticFloor(stacked.floors[1]!);
-  const floors = [showLighting(stacked.floors[0]!), showLighting(upper)].map(showDecor);
+  const withAttic: Project = { ...stacked, floors: [ground, createSampleAtticFloor(stacked.floors[1]!)] };
+  const withCellar = addCellarBelow(withAttic).command.apply(withAttic);
+  const [cellar, ...above] = withCellar.floors;
   return {
-    ...stacked,
-    floors,
-    designs: [sampleKitchenDesign(floors[0]!)],
+    ...withCellar,
+    floors: [createSampleCellar(cellar!), ...above].map(showLighting).map(showDecor),
+    designs: [sampleKitchenDesign(showLighting(ground))],
     site: {
       areas: [...createSampleSurroundings(), ...createSampleGarden()],
       parcels: createSampleParcels(),
@@ -81,7 +88,7 @@ function showLighting(floor: Floor): Floor {
           return { ...o, indirect: { back: neutral } };
         case 'tv-board':
           return { ...o, indirect: { back: { color: '#95caff', power: 0.88 }, base: warm } };
-        case 'stair-straight':
+        case 'stair-custom':
           return { ...o, indirect: { step: warm } };
         default:
           return o;
@@ -126,6 +133,11 @@ const PASSAGE: OpeningSize = { width: 120, height: 210, sillHeight: 0 };
 /** Down to the floor, with a railing in front of it upstairs. */
 const TALL_WINDOW: OpeningSize = { width: 126, height: 213.5, sillHeight: 0 };
 const LIFT_SLIDE_DOOR: OpeningSize = { width: 240, height: 215, sillHeight: 0 };
+const TERRACE_DOOR: OpeningSize = { width: 126, height: 213.5, sillHeight: 0 };
+const WIDE_PASSAGE: OpeningSize = { width: 230, height: 225, sillHeight: 0 };
+/** Low sill, so one looks into the garden sitting down. */
+const CORNER_WINDOW = { height: 183.5, sillHeight: 45 } as const;
+const CELLAR_WINDOW: OpeningSize = { width: 100, height: 50, sillHeight: 190 };
 
 /** A window with white frames inside and anthracite ones outside, like all windows of the house. */
 const windowAt = (wall: Wall, offset: number, size: OpeningSize = WINDOW, windowMode?: WindowMode): Opening => ({
@@ -133,6 +145,12 @@ const windowAt = (wall: Wall, offset: number, size: OpeningSize = WINDOW, window
   frameOutside: 'anthracite',
   ...(windowMode ? { windowMode } : {}),
 });
+
+/** Both halves of a window that goes round the corner where wall `a` ends and wall `b` starts. */
+const cornerWindow = (a: Wall, widthA: number, b: Wall, widthB: number): Opening[] => [
+  { ...windowAt(a, cornerOffset(a, widthA, 'end'), { ...CORNER_WINDOW, width: widthA }, 'fixed'), corner: 'end' },
+  { ...windowAt(b, cornerOffset(b, widthB, 'start'), { ...CORNER_WINDOW, width: widthB }, 'fixed'), corner: 'start' },
+];
 
 /**
  * A door whose leaf swings towards `into` (a point in the room it opens into). `hingeAtEnd` puts the hinge at
@@ -151,7 +169,7 @@ function door(wall: Wall, offset: number, into: Vec2, size: OpeningSize = DOOR, 
   return {
     ...opening,
     ...(extra.style ? { doorStyle: extra.style } : {}),
-    ...(extra.style === 'lift-slide' ? { frameOutside: 'anthracite' as const } : {}),
+    ...(extra.style === 'lift-slide' || extra.style === 'terrace' ? { frameOutside: 'anthracite' as const } : {}),
     ...(extra.finish ? { doorFinish: extra.finish } : {}),
   };
 }
@@ -177,6 +195,20 @@ function place(catalogId: string, x: number, y: number, rotation = 0, options: P
     ...(options.openSides ? { openSides: options.openSides } : {}),
   };
 }
+
+/** Stretched to a real size (cm) instead of the one in the catalog. */
+function sized(object: PlacedObject, size: { readonly width?: number; readonly depth?: number }): PlacedObject {
+  const item = findCatalogItem(object.catalogId);
+  const share = (value: number | undefined, own: number) => (value === undefined ? 1 : Math.round((value / own) * 1e4) / 1e4);
+  return { ...object, scale: { ...object.scale, x: share(size.width, item.width), y: share(size.depth, item.depth) } };
+}
+
+/** Both stairs of the house: the same straight flight one above the other, 100 cm wide with 15 steps. */
+const SAMPLE_STAIR: StairConfig = { shape: 'straight', turn: 'left', width: 100, risers: 15, tread: 25, landingAfter: 0, landingDepth: 50, gap: 0 };
+const sampleStair = (construction: 'open' | 'storage'): PlacedObject => ({
+  ...place('stair-custom', SAMPLE_STAIR_CENTER.x, SAMPLE_STAIR_CENTER.y, 180, { railing: 'glass' }),
+  stair: { ...SAMPLE_STAIR, construction },
+});
 
 interface RoomStyle {
   readonly name: string;
@@ -210,6 +242,12 @@ function tileHalfway(floor: Floor, name: string, materialId: string): Wall[] {
   return floor.walls.map((wall) => (panels.has(wall.id) ? { ...wall, panels: panels.get(wall.id)! } : wall));
 }
 
+/** Grey plinth around the house. */
+function withPlinth(floor: Floor): Wall[] {
+  const panels = withStrip(facadeSpans(floor), { materialId: 'plaster-grey', height: 30 });
+  return floor.walls.map((wall) => (panels.has(wall.id) ? { ...wall, panels: panels.get(wall.id)! } : wall));
+}
+
 /** The room on one side of a wall (1 = left, −1 = right) if it is the same along the whole wall, else null. */
 function roomAlong(wall: Wall, rooms: readonly Room[], side: 1 | -1): Room | null {
   const dx = wall.end.x - wall.start.x;
@@ -238,12 +276,15 @@ function roomAlong(wall: Wall, rooms: readonly Room[], side: 1 | -1): Room | nul
 /**
  * Center of the straight stair in the hallway, along the hallway's east wall. It starts at the back of the
  * hallway (bottom step in the north, with room in front of it) and arrives upstairs above the entrance,
- * where the landing leads on to every room.
+ * where the landing leads on to every room. The stair to the cellar runs right below it, so the one in the
+ * hallway has open treads.
  */
 export const SAMPLE_STAIR_CENTER: Vec2 = p(641.25, 697.5);
 
 /** Middle of the annex' west wall. */
 const ANNEX_WEST = -330;
+/** Middles of the garden room's outer walls: east and south. */
+const GARDEN_ROOM = { east: 1860, south: 420 } as const;
 
 function createSampleGroundFloor(base: Floor): Floor {
   const top = createWall(p(0, 0), p(1500, 0), OUTER);
@@ -259,7 +300,11 @@ function createSampleGroundFloor(base: Floor): Floor {
   const annexNorth = createWall(p(ANNEX_WEST, 0), p(0, 0), OUTER);
   const annexWest = createWall(p(ANNEX_WEST, 300), p(ANNEX_WEST, 0), OUTER);
   const annexSouth = createWall(p(0, 300), p(ANNEX_WEST, 300), OUTER);
-  const raw = [top, right, bottom, left, garageWall, hallWall, utilityWall, pantryWall, hallNorth, annexNorth, annexWest, annexSouth];
+  // Garden room beside the dining area, one storey with a flat roof
+  const gardenNorth = createWall(p(1500, 0), p(GARDEN_ROOM.east, 0), OUTER);
+  const gardenEast = createWall(p(GARDEN_ROOM.east, 0), p(GARDEN_ROOM.east, GARDEN_ROOM.south), OUTER);
+  const gardenSouth = createWall(p(GARDEN_ROOM.east, GARDEN_ROOM.south), p(1500, GARDEN_ROOM.south), OUTER);
+  const raw = [top, right, bottom, left, garageWall, hallWall, utilityWall, pantryWall, hallNorth, annexNorth, annexWest, annexSouth, gardenNorth, gardenEast, gardenSouth];
 
   const openings: Opening[] = [
     // Street side: garage door, front door, living room windows
@@ -267,15 +312,19 @@ function createSampleGroundFloor(base: Floor): Floor {
     door(bottom, 1030, p(470, 900), OUTER_DOOR, { style: 'entrance', finish: 'anthracite' }),
     windowAt(bottom, 600),
     { ...windowAt(bottom, 250, WIDE_WINDOW, 'left'), shade: { kind: 'raffstore', closed: 25 } },
-    // Garden side (east): dining window, wide lift-and-slide door to the terrace, living room window
-    { ...windowAt(right, 250, WIDE_WINDOW), shade: { kind: 'raffstore', closed: 0 } },
-    door(right, 640, p(1400, 640), LIFT_SLIDE_DOOR, { style: 'lift-slide' }),
-    windowAt(right, 860),
+    // Garden side (east): open to the garden room, wide lift-and-slide door to the terrace, tall living room
+    // window with a fixed pane below
+    door(right, 210, p(1400, 210), WIDE_PASSAGE, { style: 'passage' }),
+    { ...door(right, 640, p(1400, 640), LIFT_SLIDE_DOOR, { style: 'lift-slide' }), shade: { kind: 'raffstore', closed: 0 } },
+    { ...windowAt(right, 845, TALL_WINDOW), fixedBelow: 90 },
+    // Garden room: window round the corner towards the terrace
+    ...cornerWindow(gardenEast, 260, gardenSouth, 220),
+    windowAt(gardenNorth, 185),
     // North: utility room, pantry, kitchen (above the worktop), dining
-    windowAt(top, 190, HIGH_WINDOW),
+    { ...windowAt(top, 190, HIGH_WINDOW), shade: { kind: 'shutter', closed: 0 } },
     windowAt(top, 540, { width: 76, height: 101, sillHeight: 110 }),
     windowAt(top, 940, { width: 151, height: 101, sillHeight: 110 }, 'fixed'),
-    windowAt(top, 1300),
+    windowAt(top, 1270),
     // Small garage window in the west wall
     windowAt(left, 350, { width: 101, height: 63.5, sillHeight: 150 }),
     // Inside
@@ -299,12 +348,14 @@ function createSampleGroundFloor(base: Floor): Floor {
     { name: 'Hauswirtschaft', at: p(190, 150), floor: 'tiles-grey' },
     { name: 'Garage', at: p(190, 650), floor: 'concrete', walls: 'plaster-grey' },
     { name: 'Technik', at: p(-150, 150), floor: 'concrete' },
+    { name: 'Wintergarten', at: p(1680, 210), floor: 'tiles-sand' },
   ]);
   // Larch boards beside the front door (the outside is on the right of this wall)
   const clad = walls.map((wall) => (wall.id === bottom.id ? { ...wall, panels: [{ side: 'right' as const, materialId: 'larch-cladding', bottom: 0, top: wall.height, from: 895, to: 1105 }] } : wall));
+  const plain: Floor = { ...base, walls: clad, openings, rooms };
   return {
     ...base,
-    walls: tileHalfway({ ...base, walls: clad, openings, rooms }, 'Gäste-WC', 'tiles-white'),
+    walls: withPlinth({ ...plain, walls: tileHalfway(plain, 'Gäste-WC', 'tiles-white') }),
     openings,
     rooms,
     objects: [...createGroundFurniture(), ...createOutdoorObjects()],
@@ -345,11 +396,11 @@ function createGroundFurniture(): PlacedObject[] {
     place('toilet-wall', 662.25, 315, 90),
     place('handbasin', 440, 251.75),
     place('mirror-round', 440, 237.75),
-    // Diele: stair with glass railing, coat bench, mirror, plant
-    place('stair-straight', SAMPLE_STAIR_CENTER.x, SAMPLE_STAIR_CENTER.y, 180, { railing: 'glass' }),
+    // Diele: open stair with glass railing, coat bench, mirror, plant
+    sampleStair('open'),
     place('bench', 412, 530, 270),
     place('mirror', 394, 860, 270),
-    place('plant-small', 650, 950),
+    place('plant-small', 415, 780),
     place('downlight-row', 490, 820, 90),
     place('downlight-row', 490, 545, 90),
     // Küche: tall units, worktop with sink under the window, island with bar stools
@@ -371,34 +422,138 @@ function createGroundFurniture(): PlacedObject[] {
     place('pendant-lamp', 1010, 230),
     place('fruit-bowl', 950, 230, 0, { elevation: 92 }),
     // Essen
-    place('dining-table', 1300, 230),
-    place('eucalyptus-vase', 1300, 230),
-    ...[1220,1380].map(x=>({...place('curtain',x,25),scale:{x:.36,y:1,z:.996}})),
-    place('chair', 1260, 160),
-    place('chair', 1340, 160),
-    place('chair', 1260, 300, 180),
-    place('chair', 1340, 300, 180),
-    place('chair', 1195, 230, 270),
-    place('chair', 1405, 230, 90),
-    place('pendant-lamp', 1300, 230),
-    place('sideboard', 1459.25, 410, 90),
-    // Wohnen: corner sofa facing the TV, stove, reading corner
+    place('dining-table', 1270, 230),
+    place('eucalyptus-vase', 1270, 230),
+    ...[1190,1350].map(x=>({...place('curtain',x,25),scale:{x:.36,y:1,z:.996}})),
+    place('chair', 1230, 160),
+    place('chair', 1310, 160),
+    place('chair', 1230, 300, 180),
+    place('chair', 1310, 300, 180),
+    place('chair', 1165, 230, 270),
+    place('chair', 1375, 230, 90),
+    place('pendant-lamp', 1270, 230),
+    place('sideboard', 1459.25, 425, 90),
+    // Wintergarten: two armchairs at the corner window, plants
+    place('rug-round', 1690, 215),
+    place('chair-wrap', 1625, 270, 235),
+    place('chair-wrap', 1765, 170, 55),
+    place('coffee-table-round', 1700, 225),
+    place('plant-large', 1800, 65),
+    place('plant-monstera', 1575, 345),
+    place('vase-branches', 1550, 50),
+    place('globe-brass', 1690, 215),
+    // Wohnen: corner sofa facing the TV below the gallery, built-in fireplace, reading corner
     place('tv-board', 731.25, 740, 270),
     place('corner-sofa', 1060, 735, 90),
     {...place('rug', 904, 727, 90),scale:{x:1.55,y:1.52,z:1.55}},
     place('coffee-table', 880, 735, 90),
-    place('fireplace-stove', 1451, 959.25, 180),
+    sized(place('fireplace-corner', 1427.75, 951.75, 180), { width: 108 }),
     place('armchair', 1300, 880, 200),
     place('floor-lamp', 1220, 940),
     place('bookshelf', 780, 964.25, 180),
     place('plant-monstera', 1434, 830),
     place('plant-large', 760, 560),
-    place('ceiling-lamp', 950, 735),
+    place('ceiling-lamp', 780, 735),
     place('ceiling-lamp', 1300, 780),
     place('coffee-tray', 880, 735, 98),
     ...[1015,1075,1135].map(x=>place('acoustic-oak',x,980,180)),
     place('picture', 1075, 976.8, 180),
     ...[827,972,1185,1352].map(x=>({...place('curtain',x,975,180),scale:{x:.23,y:1,z:.996}})),
+  ];
+}
+
+// ------------------------------------------------------------------ cellar
+
+/** Below the hallway and the living area only: under the garage, the annex and the garden room there is none. */
+function createSampleCellar(base: Floor): Floor {
+  // Every room has its own piece of the outer wall, so its paint goes all around
+  const wineTop = createWall(p(380, 0), p(700, 0), OUTER);
+  const guestTop = createWall(p(700, 0), p(1100, 0), OUTER);
+  const bathTop = createWall(p(1100, 0), p(1500, 0), OUTER);
+  const bathRight = createWall(p(1500, 0), p(1500, 420), OUTER);
+  const hobbyRight = createWall(p(1500, 420), p(1500, 1000), OUTER);
+  const hobbyBottom = createWall(p(1500, 1000), p(700, 1000), OUTER);
+  const hallBottom = createWall(p(700, 1000), p(380, 1000), OUTER);
+  const hallLeft = createWall(p(380, 1000), p(380, 420), OUTER);
+  const wineLeft = createWall(p(380, 420), p(380, 0), OUTER);
+  const hallWall = createWall(p(700, 420), p(700, 1000), BEARING);
+  const guestWest = createWall(p(700, 0), p(700, 420), BEARING);
+  const wineWall = createWall(p(380, 420), p(700, 420), BEARING);
+  const guestSouth = createWall(p(700, 420), p(1100, 420), BEARING);
+  const bathSouth = createWall(p(1100, 420), p(1500, 420), BEARING);
+  const guestBath = createWall(p(1100, 0), p(1100, 420), PARTITION);
+  const openings: Opening[] = [
+    // High and small, each with a light well: in the gravel strip in the north, beside the front garden bed
+    windowAt(wineTop, 165, { ...CELLAR_WINDOW, width: 76 }),
+    windowAt(guestTop, 200, CELLAR_WINDOW),
+    windowAt(bathTop, 200, CELLAR_WINDOW),
+    windowAt(hobbyBottom, 350, CELLAR_WINDOW),
+    windowAt(hobbyBottom, 650, CELLAR_WINDOW),
+    door(wineWall, 100, p(480, 200), DOOR, { style: 'country', finish: 'oak' }),
+    door(hallWall, 62, p(800, 482), DOOR, { style: 'glass' }),
+    door(guestSouth, 150, p(850, 200)),
+    door(bathSouth, 80, p(1180, 200)),
+  ];
+  const { walls, rooms } = furnishRooms(
+    [wineTop, guestTop, bathTop, bathRight, hobbyRight, hobbyBottom, hallBottom, hallLeft, wineLeft, hallWall, guestWest, wineWall, guestSouth, bathSouth, guestBath],
+    [
+      { name: 'Kellerflur', at: p(500, 700), floor: 'tiles-grey' },
+      { name: 'Weinkeller', at: p(545, 200), floor: 'tiles-anthracite', walls: 'stone-wall' },
+      { name: 'Gäste', at: p(900, 200), floor: 'oak-light', walls: 'paint-sand' },
+      { name: 'Kellerbad', at: p(1300, 200), floor: 'tiles-anthracite', walls: 'tiles-white' },
+      { name: 'Hobbyraum', at: p(1100, 700), floor: 'oak-herringbone', walls: 'paint-warm-grey' },
+    ],
+  );
+  return { ...base, walls, rooms, openings, objects: createCellarFurniture() };
+}
+
+function createCellarFurniture(): PlacedObject[] {
+  return [
+    // Kellerflur: stair with green sides and a cupboard below it, network cabinet, garden tools
+    { ...sampleStair('storage'), design: { top: 'oak', body: 'sage' } },
+    place('rack-19', 428.25, 880, 270),
+    place('distribution-box', 404.25, 800, 270),
+    place('garden-tools', 409.25, 640, 270),
+    place('ceiling-lamp', 490, 700),
+    // Weinkeller: two wine fridges, shelves, a table to taste
+    place('kitchen-wine', 661.25, 48.25, 90),
+    place('kitchen-wine', 661.25, 108.25, 90),
+    place('shelf-open-oak', 415.75, 79, 270, { openSides: 'left' }),
+    place('shelf-open-oak', 415.75, 199, 270, { openSides: 'right' }),
+    place('round-table', 555, 190),
+    place('chair', 555, 115),
+    place('chair', 555, 265, 180),
+    place('downlight-row', 550, 190),
+    // Gäste
+    place('double-bed', 900, 120.75),
+    place('nightstand', 780, 38.25),
+    place('nightstand', 1020, 38.25),
+    place('wardrobe-open-white', 1066.75, 320, 90),
+    place('ceiling-lamp', 900, 240),
+    // Kellerbad
+    place('shower', 1150.75, 63.25),
+    place('toilet', 1240, 49.25),
+    place('washbasin-vanity', 1410, 42.25),
+    place('bathtub', 1444.25, 320, 90),
+    place('ceiling-lamp', 1290, 220),
+    // Hobbyraum: sofa in front of the TV, piano, games table, stove on the same chimney as the fireplace above
+    place('tv-wall', 711.25, 740, 270),
+    place('console-slats', 730.75, 740, 270),
+    place('rug', 880, 740, 90),
+    place('table-pair', 870, 740, 90),
+    place('sofa-lounge', 1020, 740, 90),
+    place('piano', 990, 458.75),
+    place('pouf', 990, 515),
+    place('table-oval', 1320, 580),
+    place('chair', 1275, 510),
+    place('chair', 1365, 510),
+    place('chair', 1275, 650, 180),
+    place('chair', 1365, 650, 180),
+    place('fireplace-stove', 1451, 959.25, 180),
+    place('chair-wrap', 1340, 860, 220),
+    place('wall-clock', 1300, 430.75),
+    place('ceiling-lamp', 870, 740),
+    place('spot-rail', 1320, 580),
   ];
 }
 
@@ -418,7 +573,7 @@ const ROOF_ELEMENTS: readonly (readonly [catalogId: string, x: number, y: number
   ['roof-window', 1090, 90, 78],
   ['roof-window', 1210, 90, 78],
   ['dormer-gable', 1375, 0, 185],
-  // Street side (south): study, landing (headroom where one steps off the stair), guest room, child 1
+  // Street side (south): study, landing (headroom where one steps off the stair), gallery, child 1
   ['roof-window', 130, 910, 94],
   ['roof-window', 260, 910, 94],
   ['dormer-flat', 540, 1000, 336],
@@ -438,22 +593,23 @@ function createSampleAtticFloor(base: Floor): Floor {
   const landingNorth = createWall(p(380, 420), p(1500, 420), BEARING);
   const bathParents = createWall(p(800, 0), p(800, 420), PARTITION);
   const childWall = createWall(p(1100, 420), p(1100, 1000), PARTITION);
-  const guestNorth = createWall(p(700, 650), p(1100, 650), PARTITION);
-  const guestWest = createWall(p(700, 650), p(700, 1000), BEARING);
-  const raw = [top, right, bottom, left, west, childStudy, landingNorth, bathParents, childWall, guestNorth, guestWest];
+  const galleryNorth = createWall(p(700, 650), p(1100, 650), PARTITION);
+  const galleryWest = createWall(p(700, 650), p(700, 1000), BEARING);
+  const raw = [top, right, bottom, left, west, childStudy, landingNorth, bathParents, childWall, galleryNorth, galleryWest];
 
   const openings: Opening[] = [
     // Windows stand in the gables; the eave sides get their light through the roof
-    windowAt(right, 300, TALL_WINDOW),
-    windowAt(right, 710),
-    windowAt(left, 240),
-    windowAt(left, 600),
+    // Parents: out onto the roof terrace; child 1: down to the floor with a railing in front; study: onto the balcony
+    { ...door(right, 300, p(1400, 300), TERRACE_DOOR, { style: 'terrace' }), shade: { kind: 'shutter', closed: 0 } },
+    { ...windowAt(right, 710, TALL_WINDOW), shade: { kind: 'shutter', closed: 0 } },
+    door(left, 240, p(100, 760), { ...TERRACE_DOOR, width: 101 }, { style: 'terrace' }),
+    { ...windowAt(left, 600), shade: { kind: 'shutter', closed: 35 } },
     // Doors keep away from the eaves, where the slope is too low for them
     door(landingNorth, 120, p(500, 300), NARROW_DOOR),
-    door(landingNorth, 620, p(1000, 300)),
-    door(childWall, 115, p(1300, 535)),
-    door(guestNorth, 200, p(900, 800)),
-    door(west, 480, p(200, 480), DOOR, { hingeAtEnd: true }),
+    door(landingNorth, 620, p(1000, 300), DOOR, { style: 'panels' }),
+    door(childWall, 115, p(1300, 535), DOOR, { style: 'panels' }),
+    door(galleryNorth, 77, p(777, 800), { width: 100, height: 210, sillHeight: 0 }, { style: 'passage' }),
+    door(west, 480, p(200, 480), DOOR, { style: 'panels', hingeAtEnd: true }),
     door(west, 700, p(200, 700), DOOR, { style: 'glass' }),
   ];
 
@@ -462,7 +618,7 @@ function createSampleAtticFloor(base: Floor): Floor {
     { name: 'Bad', at: p(600, 200), floor: 'tiles-sand', walls: 'tiles-white' },
     { name: 'Eltern', at: p(1150, 200), floor: 'carpet-beige', walls: 'paint-sage' },
     { name: 'Kind 1', at: p(1300, 700), floor: 'oak-light', walls: 'paint-blue' },
-    { name: 'Gäste', at: p(900, 820), floor: 'oak-parquet', walls: 'paint-sand' },
+    { name: 'Galerie', at: p(780, 820), floor: 'oak-parquet', walls: 'paint-sand' },
     { name: 'Kind 2', at: p(190, 280), floor: 'oak-light', walls: 'paint-terracotta' },
     { name: 'Arbeiten', at: p(190, 780), floor: 'carpet-grey', walls: 'paint-warm-grey' },
   ]);
@@ -480,6 +636,9 @@ function createRoofElements(floor: Floor): PlacedObject[] {
     return [{ ...element, scale: { ...element.scale, x: scale } }];
   });
 }
+
+/** Opening in the floor of the gallery: along its north and east wall, above the sofa. */
+const GALLERY_VOID = { x: 972.125, y: 767.875, width: 244.25, depth: 224.25 } as const;
 
 /** Furniture under the slopes: high pieces stand towards the middle of the house, beds and desks at the eaves. */
 function createAtticFurniture(): PlacedObject[] {
@@ -519,12 +678,12 @@ function createAtticFurniture(): PlacedObject[] {
     place('rug-round', 1290, 700),
     place('bookshelf', 1464.25, 828, 90),
     place('ceiling-lamp', 1290, 700),
-    // Gäste: sofa bed, shelf and reading lamp
-    place('sofa-2', 1049.25, 830, 90),
-    place('office-shelf', 728.75, 820, 270),
-    place('floor-lamp', 1060, 700),
-    place('plant-large', 745, 700),
-    place('ceiling-lamp', 900, 770),
+    // Galerie: the floor is open to the living area, books and a reading chair around the opening
+    sized(place('open-void', GALLERY_VOID.x, GALLERY_VOID.y, 0, { railing: 'glass' }), GALLERY_VOID),
+    place('shelf-open-oak', 727.25, 790, 270),
+    place('armchair', 770, 915, 215),
+    place('plant-small', 1055, 930),
+    place('ceiling-lamp', 780, 760),
     // Kind 2
     place('bunk-bed', 68.25, 190),
     place('desk', 53.25, 400, 270),
@@ -532,16 +691,21 @@ function createAtticFurniture(): PlacedObject[] {
     place('wardrobe', 341.25, 250, 90),
     place('rug-round', 210, 300),
     place('ceiling-lamp', 195, 287),
-    // Arbeiten
-    place('standing-desk', 58.25, 760, 270),
-    place('monitor', 40, 760, 270),
-    place('office-chair', 135, 760, 90),
-    place('office-shelf', 200, 585.75),
+    // Arbeiten: the desk stands beside the way to the balcony
+    place('standing-desk', 150, 606),
+    place('monitor', 150, 588),
+    place('office-chair', 150, 680, 180),
+    place('office-shelf', 300, 585.75),
     place('file-cabinet', 47.25, 880, 270),
     place('plant-monstera', 320, 890),
     place('ceiling-lamp', 195, 720),
-    // Railing in front of the tall window of the parents, chimney of the stove below
-    place('juliet-balcony', 1523.25, 300, 270),
+    // Roof terrace of the parents on the garden room, balcony of the study above the way along the garage
+    sized(place('roof-terrace', 1680, 210, 270, { railing: 'glass' }), { width: 383, depth: 323 }),
+    place('balcony', -93.25, 760, 90),
+    place('lounger', 1760, 290, 180, { elevation: 8 }),
+    place('planter', 1800, 45, 0, { elevation: 8 }),
+    // Railing in front of the tall window of child 1, chimney of the fireplace below
+    place('juliet-balcony', 1523.25, 710, 270),
     place('chimney', 1451, 951),
     // Flur: the ladder to the loft hangs open, so the way up is seen at once
     place('attic-ladder', 830, 536, 270),
@@ -558,13 +722,13 @@ function createSampleGarden(): SiteArea[] {
   return [
     // Driveway in front of the garage with the path to the front door
     createSiteArea('paving', [p(10, 1018), p(530, 1018), p(530, 1150), p(370, 1150), p(370, 1830), p(10, 1830)]),
-    // Terrace in front of the terrace door, wrapping round to the north
-    createSiteArea('terrace', [p(1518, 280), p(1940, 280), p(1940, 920), p(1518, 920)]),
-    // Gravel strip along the north wall and a flower bed in front of the living room
-    createSiteArea('gravel', [p(-350, -80), p(1518, -80), p(1518, -18), p(-350, -18)]),
+    // Terrace in front of the lift-and-slide door, up to the garden room
+    createSiteArea('terrace', [p(1518, 438), p(2130, 438), p(2130, 960), p(1518, 960)]),
+    // Gravel strip along the north wall, with the light wells of the cellar, and a flower bed on the street side
+    createSiteArea('gravel', [p(-350, -80), p(1880, -80), p(1880, -18), p(-350, -18)]),
     // Way along the garage to the door of the annex
     createSiteArea('paving', [p(-150, 320), p(-30, 320), p(-30, 1150), p(10, 1150), p(10, 1270), p(-150, 1270)]),
-    createSiteArea('bed', [p(800, 1060), p(1460, 1060), p(1460, 1160), p(800, 1160)]),
+    createSiteArea('bed', [p(780, 1085), p(1460, 1085), p(1460, 1175), p(780, 1175)]),
     // Pond and vegetable beds in the back garden
     createSiteArea('water', [p(900, -620), p(1080, -680), p(1260, -620), p(1300, -470), p(1150, -380), p(950, -420)]),
     createSiteArea('bed', [p(120, -560), p(620, -560), p(620, -420), p(120, -420)]),
@@ -589,18 +753,26 @@ function createOutdoorObjects(): PlacedObject[] {
     place('bins', 700, 1062),
     // Outdoor unit of the heat pump beside the annex
     place('heat-pump', -410, 150, 90),
-    // Terrace: dining set under the slatted pergola, grill, lounge and lounger
-    place('pergola-slat', 1730, 500, 0, deck),
-    place('garden-table', 1730, 520, 90, deck),
-    place('garden-chair', 1650, 470, 270, deck),
-    place('garden-chair', 1650, 570, 270, deck),
-    place('garden-chair', 1810, 470, 90, deck),
-    place('garden-chair', 1810, 570, 90, deck),
-    place('grill', 1900, 320, 90, deck),
-    place('lounger', 1870, 780, 0, deck),
-    place('garden-lounge', 1690, 860, 180, deck),
-    place('planter', 1555, 885, 0, deck),
-    ...[1620, 1800].map((x) => place('privacy-screen', x, 912, 0, deck)),
+    // Terrace: awning over the door, lounge below it, dining set under the slatted pergola, grill
+    place('awning', 1643.25, 650, 270),
+    place('garden-lounge', 1660, 880, 180, deck),
+    ...[1620, 1800].map((x) => place('privacy-screen', x, 950, 0, deck)),
+    place('planter', 1555, 925, 0, deck),
+    place('pergola-slat', 1950, 700, 90, deck),
+    place('garden-table', 1950, 700, 90, deck),
+    place('garden-chair', 1870, 650, 270, deck),
+    place('garden-chair', 1870, 750, 270, deck),
+    place('garden-chair', 2030, 650, 90, deck),
+    place('garden-chair', 2030, 750, 90, deck),
+    place('grill', 2090, 480, 90, deck),
+    // Lawn beside the garden room
+    place('lounger', 2040, 230),
+    place('parasol', 2130, 170),
+    // Fence and gate between front garden and back garden, wire fence along the west boundary
+    sized(place('garden-gate', -84, 1000), { width: 130 }),
+    sized(place('fence-boards', -374, 1000), { width: 448 }),
+    ...[0, 1, 2, 3, 4, 5, 6].map((i) => place('fence-mesh', -600, -628 + i * 250, 90)),
+    ...[-520, -370, -220, -70].map((x) => place('hedge-low', x, 1795)),
     // Garden
     place('tree', -300, -400),
     place('tree', 2000, -250),
@@ -608,7 +780,7 @@ function createOutdoorObjects(): PlacedObject[] {
     place('garden-shed', 1950, -680, 180),
     // Not in the catalog: a placeholder with its own size, color and label
     { ...place('placeholder', 1690, -730), label: 'Brennholz', color: '#9a7448', scale: { x: 2, y: 0.6, z: 1.3 } },
-    place('robot-mower', 1640, 120, 90),
+    place('robot-mower', 1905, 60, 270),
     place('raised-bed', 200, -700),
     place('raised-bed', 420, -700),
     place('fire-bowl', 1600, -300),

@@ -18,7 +18,7 @@ function sample(field: Field, x: number, z: number, channel = 3) {
 
 describe('filtered room light at floor, wall and ceiling junctions', () => {
   it.each([96, 128, 192])('keeps the sample landing and its thresholds indoors at grid size %i', size => {
-    const floor = createSampleProject().floors[1]!;
+    const floor = createSampleProject().floors.at(-1)!;
     const field = bakeLight(floor, size);
     const hall = floor.rooms.find(room => room.name === 'Flur')!;
     let coverage = Infinity;

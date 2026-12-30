@@ -6,7 +6,7 @@ import { daylightPart } from '../catalog/shades';
 import { stackedPanes } from '../catalog/windows';
 import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject, objectSize } from '../catalog/placement';
-import { addCellar, addFloor, addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, endCornerWindow, makeCornerWindow, placeCatalogItem, placeFromCatalog, setObjectProperties, setOpeningProperties, setPlinth, setRoomStrip, setFloorHeight, setShade, shiftFloor, removeFloor, toggleRoomSpots } from '../editor2d/actions';
+import { addCellar, addFloor, addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, endCornerWindow, loadProject, makeCornerWindow, placeCatalogItem, placeFromCatalog, setObjectProperties, setOpeningProperties, setPlinth, setRoomStrip, setFloorHeight, setShade, shiftFloor, removeFloor, toggleRoomSpots } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { fitEntranceSteps, houseAboveGround, setHouseAboveGround } from '../editor2d/plotActions';
 import { projectFileV17 } from '../io/projectFile';
@@ -26,7 +26,7 @@ import { balconyPosts, ceilingHoles, floorHoles, floorRailings } from '../model/
 import { ProjectStore } from '../model/projectStore';
 import { spotsInRoom } from '../model/roomSpots';
 import { detectRooms, reconcileRooms, roomAreaSquareMeters } from '../model/rooms';
-import { ceilingUnderside } from '../model/stairs';
+import { ceilingUnderside, stairwellRailings } from '../model/stairs';
 import { MODEL_VERSION } from '../model/types';
 import type { Floor, Opening, PlacedObject, Project, Roof, Vec2, Wall } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
@@ -548,6 +548,32 @@ describe('cellars', () => {
     expect(cutHoles(whole, [])).toBe(whole);
   });
 
+  it('opens a house with a cellar on the ground floor', () => {
+    const services = servicesFor(createEmptyProject().floors[0]!);
+    const sample = createSampleProject();
+    loadProject(services, sample);
+    expect(sample.floors[0]!.name).toBe('Kellergeschoss');
+    expect(services.editor.get().activeFloorId).toBe(sample.floors[1]!.id);
+  });
+
+  it('puts a light well in front of every cellar window, also where one wall runs along several rooms', () => {
+    const base = withCellar({});
+    const cellar = base.floors[0]!;
+    const walls = [...square(1200, 600), createWall({ x: 400, y: 0 }, { x: 400, y: 600 }), createWall({ x: 800, y: 0 }, { x: 800, y: 600 })];
+    const openings = [150, 600, 1050].map((offset) => createOpening('window', walls[0]!.id, offset, { width: 100, height: 50, sillHeight: 170 }));
+    const project = { ...base, floors: [{ ...cellar, walls, rooms: reconcileRooms([], detectRooms(walls)), openings }, ...base.floors.slice(1)] };
+    expect(project.floors[0]!.rooms).toHaveLength(3);
+    expect(lightWells(project)).toHaveLength(3);
+  });
+
+  it('leaves out the railing across the first steps of the next flight', () => {
+    const flight = (id: string) => ({ ...createPlacedObject(findCatalogItem(id), { x: 300, y: 300 }), railing: 'glass' as const });
+    const floor = (objects: PlacedObject[]) => ({ ...createEmptyProject().floors[0]!, walls: [], rooms: [], openings: [], objects });
+    const across = (objects: PlacedObject[]) => stairwellRailings({ ...floor([flight('stair-straight')]), walls: square(600, 600) }, floor(objects)).filter(({ segment: [a, b] }) => Math.abs(a.y - b.y) < 1);
+    expect(across([])).toHaveLength(1);
+    expect(across([flight('stair-straight')])).toHaveLength(0);
+  });
+
   it('puts a light well in front of a cellar window, unless the ground is lower there', () => {
     const project = withCellar({});
     const [well] = lightWells(project);
@@ -583,13 +609,13 @@ describe('cellars', () => {
 describe('files with the features of format 23', () => {
   it('writes a copy for the main version without what it does not know', async () => {
     const sample = createSampleProject();
-    const [ground, upper] = sample.floors as [Floor, Floor];
+    const [ground, upper] = sample.floors.slice(-2) as [Floor, Floor];
     const house: Project = {
       ...sample,
       floors: [ground, { ...upper, roof: { ...upper.roof!, kind: 'hip' }, objects: [...upper.objects, { ...createPlacedObject(findCatalogItem('open-void'), { x: 900, y: 500 }) }, { ...createPlacedObject(findCatalogItem('balcony'), { x: 1590, y: 700 }), railing: 'steel' }] }],
     };
     const text = await projectFileV17(house).blob.text();
-    for (const word of ['"panels"', '"shade"', '"corner"', '"fixedBelow"', '"gutter"', '"passage"', '"hip"', '"steel"', 'open-void']) expect(text, word).not.toContain(word);
+    for (const word of ['"panels":', '"shade"', '"corner"', '"fixedBelow"', '"gutter"', '"passage"', '"hip"', '"steel"', 'open-void']) expect(text, word).not.toContain(word);
     const copy = JSON.parse(text) as Project;
     expect(copy.version).toBe(17);
     expect(copy.floors[1]!.roof!.kind).toBe('gable');

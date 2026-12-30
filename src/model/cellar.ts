@@ -1,6 +1,5 @@
 import { pointInPolygon, signedArea } from '../utils/geometry';
 import { coveredPieces, outsideOf } from './buildingParts';
-import { wallSideRooms } from './surfaces';
 import { groundHeightAt } from './terrain';
 import type { Floor, Id, Project, Vec2 } from './types';
 
@@ -93,15 +92,13 @@ export function lightWells(project: Project): LightWell[] {
     for (const opening of floor.openings) {
       const wall = floor.walls.find((candidate) => candidate.id === opening.wallId);
       if (opening.kind !== 'window' || !wall) continue;
-      const sides = wallSideRooms(wall, floor.rooms);
-      if (!sides.left === !sides.right) continue;
       const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) || 1;
       const u = { x: (wall.end.x - wall.start.x) / length, y: (wall.end.y - wall.start.y) / length };
       const at = (along: number, across: number): Vec2 => ({ x: wall.start.x + u.x * along - u.y * across, y: wall.start.y + u.y * along + u.x * across });
-      // Outside is where there is no room
-      const inner = at(opening.offset, wall.thickness / 2 + 10);
-      const room = sides.left ?? sides.right!;
-      const out = pointInPolygon(inner, room.polygon) ? -1 : 1;
+      // Outside is where there is no room behind this window (a wall may run along several rooms)
+      const [left, right] = [1, -1].map((side) => floor.rooms.some((room) => pointInPolygon(at(opening.offset, (wall.thickness / 2 + 10) * side), room.polygon)));
+      if (left === right) continue;
+      const out = left ? -1 : 1;
       const face = (wall.thickness / 2) * out;
       const [from, to] = [opening.offset - opening.width / 2 - WELL_ASIDE, opening.offset + opening.width / 2 + WELL_ASIDE];
       const polygon = [at(from, face), at(to, face), at(to, face + WELL_DEPTH * out), at(from, face + WELL_DEPTH * out)];

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { findCatalogItem } from '../catalog/catalog';
+import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject, localToPlan } from '../catalog/placement';
 import { addObjects } from '../model/commands';
 import { createEmptyProject, createWall } from '../model/factory';
@@ -118,17 +119,17 @@ describe('floors', () => {
 
   it('keeps stairs as high as the floor', () => {
     const project = createSampleProject();
-    const ground = floorsBottomUp(project)[0]!;
+    const ground = floorsBottomUp(project)[1]!;
     const changed = setFloorHeight(project, ground.id, 300).apply(project);
-    const stair = floorsBottomUp(changed)[0]!.objects.find((object) => object.catalogId === 'stair-straight')!;
-    expect(findCatalogItem(stair.catalogId).height * stair.scale.z).toBeCloseTo(300, 6);
+    const stair = floorsBottomUp(changed)[1]!.objects.find((object) => object.catalogId === 'stair-custom')!;
+    expect(objectItem(stair).height * stair.scale.z).toBeCloseTo(300, 6);
   });
 });
 
 describe('stairs', () => {
   it('cuts a stairwell into the floor above', () => {
     const project = createSampleProject();
-    const [ground] = floorsBottomUp(project);
+    const [, ground] = floorsBottomUp(project);
     const holes = stairCutouts(ground);
     expect(holes).toHaveLength(1);
     // Only as long as headroom needs it: over the lowest steps the upper floor stays closed
@@ -139,9 +140,9 @@ describe('stairs', () => {
 
   it('leaves the upper floor closed where 2 m headroom remain above a step', () => {
     const project = createSampleProject();
-    const [ground] = floorsBottomUp(project);
-    const stair = ground!.objects.find((object) => object.catalogId === 'stair-straight')!;
-    const item = findCatalogItem(stair.catalogId);
+    const [, ground] = floorsBottomUp(project);
+    const stair = ground!.objects.find((object) => object.catalogId === 'stair-custom')!;
+    const item = objectItem(stair);
     const hole = stairCutouts(ground)[0]!;
     const underside = ceilingUnderside(ground!);
     for (const step of item.parts.filter((part) => part.shape === 'box')) {
@@ -153,7 +154,7 @@ describe('stairs', () => {
 
   it('keeps the whole stairwell when the ceiling is low everywhere', () => {
     const project = createSampleProject();
-    const [ground] = floorsBottomUp(project);
+    const [, ground] = floorsBottomUp(project);
     const low = { ...ground!, walls: ground!.walls.map((wall) => ({ ...wall, height: 150 })) };
     expect(polygonArea(stairCutouts(low)[0]!)).toBeCloseTo(100 * 375, 3);
   });
@@ -177,14 +178,14 @@ describe('stairs', () => {
     for (let i = 0; i < 400; i++) {
       body = stepBody(body, { direction: { x: 0, y: 1 }, run: false, jump: false }, world.obstacles, 1 / 60, ground);
     }
-    const upper = floorsBottomUp(project)[1]!;
+    const upper = floorsBottomUp(project)[2]!;
     expect(body.feet).toBeCloseTo(upper.elevation / 100, 2);
     expect(body.position.y).toBeGreaterThan(8.85);
   });
 
   it('puts railings around the stairwell, open where the stair arrives and along walls', () => {
     const project = createSampleProject();
-    const [ground, upper] = floorsBottomUp(project);
+    const [, ground, upper] = floorsBottomUp(project);
     const railings = stairRailings(ground, upper);
     // Straight stair along the middle wall: railing on the open long side, across the bottom end and on the
     // stretch of the other side in front of the wall, which begins 90 cm further back
@@ -235,7 +236,7 @@ describe('roof and garden', () => {
 
   it('builds the floors of the sample house with stairwell holes', () => {
     const project = createSampleProject();
-    const [ground, upper] = floorsBottomUp(project);
+    const [, ground, upper] = floorsBottomUp(project);
     const context = {
       materials: createMaterials(),
       surfaces: new SurfaceMaterials(new TextureCache(() => undefined)),

@@ -133,7 +133,7 @@ describe('dormers', () => {
 
 describe('stairwell', () => {
   it('has a railing on the stretch of a side where the wall beside it has not begun yet', () => {
-    const [ground, upper] = floorsBottomUp(createSampleProject());
+    const [ground, upper] = floorsBottomUp(createSampleProject()).slice(-2);
     const east = stairwellRailings(ground, upper).map(({ segment }) => segment).filter(([a, b]) => a.x > 680 && b.x > 680);
     expect(east).toHaveLength(1);
     const ys = east[0]!.map((p) => p.y).sort((a, b) => a - b);

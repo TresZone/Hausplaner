@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { groundFloor } from '../model/cellar';
 import { findCatalogItem } from '../catalog/catalog';
 import { objectItem } from '../catalog/objectItem';
 import { C } from '../catalog/parts';
@@ -18,7 +19,7 @@ import { TextureCache } from '../viewer3d/textureCache';
 
 describe('details in a visit', () => {
   it('cuts the sample splashback from one slab below the window and continues the veins onto the worktop', () => {
-    const floor = createSampleProject().floors[0]!;
+    const floor = groundFloor(createSampleProject())!;
     const row = floor.objects.filter(o => o.design?.splash === 'marble');
     const lib = new FurnitureLibrary();
     lib.configure({ mode: 'realistic', detailed: true, textureSize: 64, finishSize: 512 });

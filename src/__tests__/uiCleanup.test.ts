@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { groundFloor } from '../model/cellar';
 import type { EditorServices } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { boxesOverlap, keepApart, rotatedLabelBox } from '../editor2d/textLayout';
@@ -18,7 +19,7 @@ import { terrainSummary } from '../ui/TerrainSection';
 import { SnapMenu, ToolOptions } from '../ui/ToolOptions';
 
 function services(project: Project = createEmptyProject()): EditorServices {
-  return { project: new ProjectStore(project), editor: new EditorStore(project.floors[0]!.id) };
+  return { project: new ProjectStore(project), editor: new EditorStore(groundFloor(project)!.id) };
 }
 
 /** A tiny localStorage for the open state of the panel groups. */
@@ -71,7 +72,7 @@ describe('panel in groups (UI variant A)', () => {
 
   it('sums up each group in one line', () => {
     const sample = createSampleProject();
-    const ground = sample.floors[0]!;
+    const ground = groundFloor(sample)!;
     expect(floorSummaryLine(ground)).toMatch(/hoch · \d+ Räume · .*m²/);
     expect(floorSummaryLine(createEmptyProject().floors[0]!)).toMatch(/noch leer$/);
     expect(roofSummary(undefined)).toBe('Kein Dach');
