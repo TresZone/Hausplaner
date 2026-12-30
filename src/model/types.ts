@@ -78,7 +78,12 @@ export interface Floor {
   readonly annexRoofs?: readonly AnnexRoof[];
 }
 
-export type RoofKind = 'gable' | 'shed' | 'flat';
+/** 'hip' (format 23): four faces of the same slope, two at the sides and one at each end. */
+export type RoofKind = 'gable' | 'shed' | 'flat' | 'hip';
+
+/** Color of gutters and downpipes (format 23). */
+export const GUTTER_COLORS = ['zinc', 'anthracite', 'white', 'copper'] as const;
+export type GutterColor = (typeof GUTTER_COLORS)[number];
 
 /**
  * Roof over the rectangle around a floor's outer walls (Phase 7).
@@ -110,6 +115,8 @@ export interface Roof {
   readonly knee?: number;
   /** Attic floor (format 20): no flat ceiling, the rooms are open up to the ridge. Missing = flat ceiling at wall height. */
   readonly open?: boolean;
+  /** Gutters along the eaves and downpipes to the ground (format 23), not on flat roofs. Missing: none. */
+  readonly gutter?: GutterColor;
 }
 
 /**

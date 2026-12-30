@@ -8,11 +8,11 @@ import { northRotation } from '../model/parcels';
 import { DEFAULT_ROOF, MAX_KNEE } from '../model/projectCommands';
 import { floorAbove, floorsBottomUp } from '../model/stairs';
 import { compassAzimuth, compassName } from '../model/solar';
-import type { AnnexRoof, Floor, Project, Roof, RoofKind } from '../model/types';
+import type { AnnexRoof, Floor, GutterColor, Project, Roof, RoofKind } from '../model/types';
 import { boundsOf } from '../utils/geometry';
 import { useStore } from '../utils/store';
 import { Icon } from './icons';
-import { Heading, Info } from './Info';
+import { Heading, Info, SelectRow } from './Info';
 import { MaterialPicker } from './MaterialPicker';
 import { NumberField } from './NumberField';
 import { SolarSettings } from './SolarSettings';
@@ -25,14 +25,28 @@ import { SolarSettings } from './SolarSettings';
 const ROOF_KINDS: ReadonlyArray<{ value: RoofKind | 'none'; label: string; title: string }> = [
   { value: 'none', label: 'Keins', title: 'Kein Dach' },
   { value: 'gable', label: 'Sattel', title: 'Satteldach: zwei Dachflächen, die sich am First treffen' },
+  { value: 'hip', label: 'Walm', title: 'Walmdach: vier Dachflächen, die alle zum First ansteigen; über einem quadratischen Haus ein Zeltdach' },
   { value: 'shed', label: 'Pult', title: 'Pultdach: eine schräge Dachfläche' },
   { value: 'flat', label: 'Flach', title: 'Flachdach mit Kies' },
+];
+
+export const ROOF_NAMES: Readonly<Record<RoofKind, string>> = { gable: 'Satteldach', hip: 'Walmdach', shed: 'Pultdach', flat: 'Flachdach' };
+
+const GUTTER_OPTIONS: ReadonlyArray<{ value: GutterColor | 'none'; label: string }> = [
+  { value: 'none', label: 'Ohne' },
+  { value: 'zinc', label: 'Zink' },
+  { value: 'anthracite', label: 'Anthrazit' },
+  { value: 'white', label: 'Weiß' },
+  { value: 'copper', label: 'Kupfer' },
 ];
 
 const ROOF_GROUPS = ['roof'] as const;
 
 /** Shed roofs on a part lean against the house: a low slope keeps the windows above free. */
 const ANNEX_SHED_PITCH = 10;
+
+/** Hip roofs of modern houses are low. */
+const HIP_PITCH = 25;
 
 /** One roof to edit: the roof of the top floor or the own roof of a part. */
 interface RoofTarget {
@@ -62,7 +76,7 @@ function RoofEditor({ services, floor, target }: { services: EditorServices; flo
     const base = roof ?? template ?? DEFAULT_ROOF;
     const changed = base.kind !== kind || !roof;
     const pitch =
-      kind === 'shed' && changed ? (annex ? ANNEX_SHED_PITCH : 15) : kind === 'gable' && changed ? DEFAULT_ROOF.pitch : base.pitch;
+      kind === 'shed' && changed ? (annex ? ANNEX_SHED_PITCH : 15) : kind === 'hip' && changed ? HIP_PITCH : kind === 'gable' && changed ? DEFAULT_ROOF.pitch : base.pitch;
     // A new or changed roof on a part leans against the house (high side of a shed roof, gable towards the wall)
     const placement = annex && changed ? annexRoofDefaults(site ?? null, kind) : {};
     const { flipped: _flipped, ...plain } = base;
@@ -78,7 +92,7 @@ function RoofEditor({ services, floor, target }: { services: EditorServices; flo
   return (
     <>
       <div className="roof-kinds segmented-grid" role="radiogroup" aria-label="Dachform">
-        {ROOF_KINDS.map((option) => {
+        {ROOF_KINDS.filter((option) => !annex || option.value !== 'hip').map((option) => {
           const active = (roof?.kind ?? 'none') === option.value;
           const label = annex && option.value === 'none' ? 'Schlicht' : option.label;
           const title = annex && option.value === 'none' ? 'Schlichtes Flachdach mit Attika, ohne eigene Einstellungen' : option.title;
@@ -102,7 +116,7 @@ function RoofEditor({ services, floor, target }: { services: EditorServices; flo
             <NumberField label="Neigung" value={roof.pitch} unit="°" onCommit={(pitch) => update({ pitch: Math.min(pitch, 60) })} />
           )}
           <NumberField label="Überstand" value={roof.overhang} unit="cm" onCommit={(overhang) => update({ overhang: Math.min(overhang, 150) })} />
-          {roof.kind !== 'flat' && (
+          {roof.kind !== 'flat' && roof.kind !== 'hip' && (
             <div className="button-pair">
               <button
                 className={roof.ridge === 'x' ? 'active' : undefined}
@@ -139,6 +153,21 @@ function RoofEditor({ services, floor, target }: { services: EditorServices; flo
               set(material ? { ...rest, materialId: material } : rest, mergeKey);
             }}
           />
+          {roof.kind !== 'flat' && (
+            <SelectRow
+              title="Dachrinne"
+              info="Rinne an der Traufe und Fallrohre an den Hausecken bis zum Boden."
+              value={roof.gutter ?? 'none'}
+              options={GUTTER_OPTIONS}
+              onChange={(gutter) => update({ gutter: gutter === 'none' ? undefined : gutter })}
+            />
+          )}
+          {!annex && (
+            <button className="wide-action" onClick={() => placeFromCatalog(services, 'chimney')} title="Schornstein einsetzen; danach im Plan an die richtige Stelle ziehen. Er wächst von selbst bis über das Dach.">
+              <Icon name="plus" />
+              Schornstein einsetzen
+            </button>
+          )}
           <SolarSettings services={services} floor={floor} roof={roof} roofSite={site} onSet={(next) => set(next)} />
         </>
       )}
@@ -148,7 +177,7 @@ function RoofEditor({ services, floor, target }: { services: EditorServices; flo
 
 /** Knee wall of a roof that newly comes down into the rooms (cm). */
 const DEFAULT_KNEE = 100;
-const ROOF_ELEMENTS = ROOF_ITEMS.map((item) => ({ id: item.id, name: item.name }));
+const ROOF_ELEMENTS = ROOF_ITEMS.filter((item) => item.roofElement).map((item) => ({ id: item.id, name: item.name }));
 
 /** Rooms right under the roof (format 20): knee wall, open up to the ridge, roof windows and dormers. */
 function AtticSettings({ services, roof, update }: { services: EditorServices; roof: Roof; update: (values: Partial<Roof>) => void }) {
@@ -235,7 +264,7 @@ export function namedParts(project: Project): NamedPart[] {
 /** Short state of a part's roof, e.g. "Pultdach, 10°" or "schlichtes Flachdach". */
 export function annexRoofSummary(roof: Roof | undefined): string {
   if (!roof) return 'schlichtes Flachdach';
-  const kind = roof.kind === 'flat' ? 'Flachdach' : `${roof.kind === 'gable' ? 'Satteldach' : 'Pultdach'}, ${String(roof.pitch).replace('.', ',')}°`;
+  const kind = roof.kind === 'flat' ? 'Flachdach' : `${ROOF_NAMES[roof.kind]}, ${String(roof.pitch).replace('.', ',')}°`;
   return roof.solar ? `${kind}, mit Solar` : kind;
 }
 

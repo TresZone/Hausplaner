@@ -67,6 +67,7 @@ import {
 import { DoorShadowWatch } from './doorShadows';
 import { PAINT_FRAMES } from '../utils/busy';
 import { buildFloorRoof, roofBounds, roofRise } from './roofBuilder';
+import { buildGutters } from './gutters';
 import { buildSite } from './siteBuilder';
 import { AerialGround } from './aerialGround';
 import { buildingProject } from '../model/building';
@@ -1951,6 +1952,8 @@ export class Viewer3D {
         isActive ? selectionKey : '',
         // Roofs over the parts the floor above leaves free follow that floor's walls
         withRoof && above ? refId(above.walls) : '',
+        // Downpipes run past the floors below
+        withRoof && (floor.roof?.gutter || floor.annexRoofs?.some((roof) => roof.gutter)) ? project.floors.filter((other) => other.elevation < floor.elevation).map((other) => refId(other.walls)).join() + floor.elevation : '',
         // Racks on a flat roof face south: they turn with the north of the plot
         withRoof && (floor.roof?.solar?.mount || floor.annexRoofs?.some((roof) => roof.solar?.mount)) ? (northRotation(project.site) ?? 0) : '',
       ].join('|');
@@ -2010,6 +2013,8 @@ export class Viewer3D {
             this.surfaces.visiting ? this.materials.visitGlass : this.mode === 'realistic' ? this.materials.glassRealistic : this.materials.glass,
           );
           if (roof) built.add(roof);
+          const gutters = buildGutters(floor, above, project.floors.filter((other) => other.elevation < floor.elevation), this.materials);
+          if (gutters) built.add(gutters);
         }
         return built;
       });

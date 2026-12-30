@@ -1,6 +1,7 @@
 import { objectItem } from '../catalog/objectItem';
 import { objectSize } from '../catalog/placement';
 import { add, rotate, scale } from '../utils/vec2';
+import { fitChimney } from './roofSurface';
 import { ceilingUnderside } from './stairs';
 import type { Floor, PlacedObject } from './types';
 
@@ -10,6 +11,7 @@ import type { Floor, PlacedObject } from './types';
  */
 export function mountToCeiling(floor: Floor, object: PlacedObject): PlacedObject {
   const item = objectItem(object);
+  if (item.mount === 'chimney') return fitChimney(floor, object);
   if (!item.mount || floor.walls.length === 0) return object;
   const ceiling = ceilingUnderside(floor);
   if (item.mount === 'full') {

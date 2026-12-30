@@ -136,7 +136,8 @@ export interface Slope {
 /** Slopes with less than this pitch have no room for windows and dormers (degrees). */
 export const MIN_ATTIC_PITCH = 10;
 
-export const isPitched = (roof: Roof | undefined): roof is Roof => roof !== undefined && roof.kind !== 'flat' && roof.pitch >= MIN_ATTIC_PITCH;
+/** Roofs that can have rooms with slopes, roof windows and dormers. A hip roof always sits on top of full-height walls. */
+export const isPitched = (roof: Roof | undefined): roof is Roof => roof !== undefined && roof.kind !== 'flat' && roof.kind !== 'hip' && roof.pitch >= MIN_ATTIC_PITCH;
 
 /** The slopes of a floor's own roof; empty without a pitched roof. */
 export function roofSlopes(floor: Floor, roof: Roof | undefined = floor.roof): Slope[] {

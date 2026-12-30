@@ -18,7 +18,7 @@ import { wallSideRooms } from '../model/surfaces';
 import { facadeMaterialId, isLoft } from '../model/building';
 import type { Floor, Roof } from '../model/types';
 import { computeJointCaps, computeWallOutlines } from '../model/wallOutlines';
-import { FLAT_THICKNESS, PARAPET_HEIGHT, PARAPET_WIDTH, ROOF_THICKNESS, roofBase, roofBounds, roofRise, roofTurn } from '../model/roofShape';
+import { FLAT_THICKNESS, PARAPET_HEIGHT, PARAPET_WIDTH, ridgeDirection, ROOF_THICKNESS, roofBase, roofBounds, roofRise, roofTurn } from '../model/roofShape';
 import { offsetPolygon, polygonArea } from '../utils/geometry';
 import type { Vec2 } from '../utils/vec2';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
@@ -253,7 +253,7 @@ export function buildRoof(
     }
   }
   const { bounds, base } = site;
-  const alongX = roof.ridge === 'x';
+  const alongX = ridgeDirection(roof, bounds) === 'x';
   const l0 = alongX ? bounds.minX : bounds.minY;
   const l1 = alongX ? bounds.maxX : bounds.maxY;
   const a0 = alongX ? bounds.minY : bounds.minX;
@@ -311,7 +311,30 @@ export function buildRoof(
     face(far);
   };
 
-  if (roof.kind === 'gable') {
+  if (roof.kind === 'hip') {
+    // Four faces of the same slope: two trapezoids that meet at the ridge and a triangle at each end
+    const run = (a1 - a0) / 2;
+    const mid = (a0 + a1) / 2;
+    const [e0, e1] = [l0 - oL0, l1 + oL1];
+    const [c0, c1] = [a0 - oA0, a1 + oA1];
+    const top = base + run * slope;
+    const low = (over: number) => base - over * slope;
+    const [r0, r1] = [point(l0 + run, mid, top), point(l1 - run, mid, top)];
+    const [p00, p10, p11, p01] = [point(e0, c0, low(oA0)), point(e1, c0, low(oA0)), point(e1, c1, low(oA1)), point(e0, c1, low(oA1))];
+    const lift = new THREE.Vector3(0, thickness * CM, 0);
+    const middle = new THREE.Vector3().add(r0).add(r1).add(p00).add(p11).multiplyScalar(0.25);
+    const faces = [[p00, p10, r1, r0], [p01, p11, r1, r0], [p00, p01, r0, r0], [p10, p11, r1, r1]];
+    for (const face of faces) {
+      cover.addQuad(face.map((p) => p.clone().add(lift)), middle, 0);
+      // The underside looks down into the roof space
+      cover.addQuad(face, middle.clone().setY(middle.y + 100), 1);
+    }
+    const eave = [p00, p10, p11, p01];
+    eave.forEach((p, i) => {
+      const q = eave[(i + 1) % 4]!;
+      cover.addQuad([p, q, q.clone().add(lift), p.clone().add(lift)], middle, 1);
+    });
+  } else if (roof.kind === 'gable') {
     const mid = (a0 + a1) / 2;
     slab(a0 - oA0, mid, (c) => base + (c - a0) * slope);
     slab(mid, a1 + oA1, (c) => base + (a1 - c) * slope);

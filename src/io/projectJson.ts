@@ -15,6 +15,8 @@ import { reversedPanels } from '../model/wallPanels';
 import { type NeighbourRoof, roofTop } from '../model/neighbourRoof';
 import { DEFAULT_SOLAR } from '../model/solar';
 import {
+  GUTTER_COLORS,
+  type GutterColor,
   MODEL_VERSION,
   STAIR_RAILING_STYLES,
   type StairConfig,
@@ -442,11 +444,11 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
   return refitRoofElements(floor, floor);
 }
 
-/** Own roofs of single-storey parts (format 15): a roof with a point inside its part; unusable ones are left out. */
+/** A hip roof only covers the whole house. Own roofs of single-storey parts (format 15): a roof with a point inside its part; unusable ones are left out. */
 function readAnnexRoofs(value: unknown): { annexRoofs?: AnnexRoof[] } {
   if (!Array.isArray(value)) return {};
   const roofs = value.flatMap((entry): AnnexRoof[] =>
-    isObject(entry) && isPoint(entry.at) ? [{ ...withoutAttic(readRoof(entry)), at: toPoint(entry.at) }] : [],
+    isObject(entry) && isPoint(entry.at) ? [{ ...withoutAttic(readRoof(entry)), ...(entry.kind === 'hip' ? { kind: 'gable' as const } : {}), at: toPoint(entry.at) }] : [],
   );
   return roofs.length > 0 ? { annexRoofs: roofs } : {};
 }
@@ -487,7 +489,7 @@ function duplicateWalls(walls: readonly Wall[]): DuplicateWall[] {
 
 /** Highest knee wall (cm); more than the walls of the storey has no effect. */
 const MAX_KNEE = 400;
-const ROOF_KINDS: readonly Roof['kind'][] = ['gable', 'shed', 'flat'];
+const ROOF_KINDS: readonly Roof['kind'][] = ['gable', 'shed', 'flat', 'hip'];
 const SITE_KINDS: readonly SiteAreaKind[] = ['lawn', 'terrace', 'paving', 'gravel', 'bed', 'water', 'road', 'sidewalk', 'neighbour'];
 /** Height of a neighbouring house (cm): from a garden shed to a high-rise. */
 const NEIGHBOUR_HEIGHT_RANGE = [100, 10000] as const;
@@ -510,6 +512,8 @@ function wallPanels(value: unknown): { panels?: readonly WallPanel[] } {
 
 function readRoof(value: Json): Roof {
   const kind = ROOF_KINDS.includes(value.kind as Roof['kind']) ? (value.kind as Roof['kind']) : 'gable';
+  // Only these roofs can come down into the rooms
+  const sloped = kind === 'gable' || kind === 'shed';
   return {
     kind,
     pitch: Math.min(Math.max(num(value.pitch, 35), 0), 60),
@@ -519,8 +523,9 @@ function readRoof(value: Json): Roof {
     ...(typeof value.materialId === 'string' ? { materialId: value.materialId } : {}),
     ...(isFiniteNumber(value.angle) && normalizeAngle(value.angle) !== 0 ? { angle: normalizeAngle(value.angle) } : {}),
     ...readSolar(value.solar),
-    ...(kind !== 'flat' && isFiniteNumber(value.knee) ? { knee: Math.min(Math.max(value.knee, 0), MAX_KNEE) } : {}),
-    ...(kind !== 'flat' && value.open === true ? { open: true } : {}),
+    ...(kind !== 'flat' && GUTTER_COLORS.includes(value.gutter as GutterColor) ? { gutter: value.gutter as GutterColor } : {}),
+    ...(sloped && isFiniteNumber(value.knee) ? { knee: Math.min(Math.max(value.knee, 0), MAX_KNEE) } : {}),
+    ...(sloped && value.open === true ? { open: true } : {}),
   };
 }
 

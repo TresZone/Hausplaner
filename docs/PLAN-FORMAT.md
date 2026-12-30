@@ -751,7 +751,7 @@ Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, son
 
 ### Dachfenster & Gauben (`roof`)
 
-Dachfenster und Gauben liegen in der Dachschräge des obersten Geschosses (ab Format 20). B × T ist die Fläche im Plan, die Höhe ergibt sich aus der Schräge. Wie man sie setzt, steht in Abschnitt 7.
+Dachfenster und Gauben liegen in der Dachschräge des obersten Geschosses (ab Format 20). B × T ist die Fläche im Plan, die Höhe ergibt sich aus der Schräge. Wie man sie setzt, steht in Abschnitt 7. Der **Schornstein** (`chimney`, ab Format 23) gehört ins oberste Geschoss; seine Höhe setzt die App selbst (über das Dach hinaus), `scale.z` weglassen.
 
 | catalogId | Name | B × T × H (cm) | Auch gesucht als / Hinweise | `design` | `indirect` |
 |---|---|---|---|---|---|
@@ -759,6 +759,7 @@ Dachfenster und Gauben liegen in der Dachschräge des obersten Geschosses (ab Fo
 | `dormer-gable` | Giebelgaube | 200 × 200 × 100 | Gaube, Dachgaube, Satteldachgaube, Spitzgaube, Dach |  |  |
 | `dormer-shed` | Schleppgaube | 260 × 200 × 100 | Gaube, Dachgaube, Schleppdachgaube, Dach |  |  |
 | `dormer-flat` | Flachdachgaube | 260 × 200 × 100 | Gaube, Dachgaube, Kastengaube, Dach |  |  |
+| `chimney` | Schornstein | 60 × 60 × 400 | Kamin, Schlot, Abzug, Ofen, Rauchabzug, Esse, Dach | `body` `top` `trim` |  |
 
 ### Platzhalter (`placeholder`, ab Format 7)
 

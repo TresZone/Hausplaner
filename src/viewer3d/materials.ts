@@ -1,3 +1,4 @@
+import { gutterMaterials } from './gutters';
 import * as THREE from 'three';
 import { shoreMaterial } from './pond';
 import { waterMaterial } from './water';
@@ -69,6 +70,8 @@ export function createMaterials() {
     solarFrame: new THREE.MeshStandardMaterial({ color: '#b9bec4', roughness: 0.35, metalness: 0.8 }),
     /** Edges and underside of the roof (painted wood). */
     fascia: outdoor(new THREE.MeshStandardMaterial({ color: '#ebe7df', roughness: 0.8 })),
+    /** Gutters and downpipes by color (see gutters.ts). */
+    ...gutterMaterials(),
     /** Stair railings (dark steel). */
     railing: new THREE.MeshStandardMaterial({ color: '#4d5257', roughness: 0.45, metalness: 0.6 }),
     /** Railing styles of stairs (see railings.ts): oiled oak handrail and posts … */

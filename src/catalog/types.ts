@@ -220,7 +220,7 @@ export interface CatalogItem {
    * Belongs to the ceiling of the room, whatever its height: 'ceiling' hangs right below it (lamps, recessed
    * spots), 'full' stands on the floor and reaches up to it (a built-in fireplace). Worked out when it is placed.
    */
-  readonly mount?: 'ceiling' | 'full';
+  readonly mount?: 'ceiling' | 'full' | 'chimney';
   /** Placed with its back against a wall when moved close to one (sofa, bed, wardrobe …). */
   readonly againstWall?: boolean;
   /** Lines up along the plot boundary when moved close to it, on the inner side (hedges, privacy screens). */

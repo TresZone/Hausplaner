@@ -592,8 +592,8 @@ details.help b { color: var(--text); }
 .window-styles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .door-finishes { margin-bottom: 8px; }
 .railing-styles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.roof-kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 10px; }
-.roof-kinds button { min-height: var(--touch); padding: 0 4px; font-size: 13px; }
+.roof-kinds { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin-bottom: 10px; }
+.roof-kinds button { min-height: var(--touch); padding: 0 2px; font-size: 13px; min-width: 0; }
 .roof-kinds button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .stair-shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 10px; }
 .stair-shapes button { min-height: var(--touch); padding: 0 4px; font-size: 13px; }

@@ -38,14 +38,19 @@ export const roofTan = (roof: Roof): number => (roof.kind === 'flat' ? 0 : Math.
  */
 export function eaveHeight(floor: Floor, roof: Roof): number {
   const walls = roofBase(floor);
-  if (roof.kind === 'flat' || roof.knee === undefined) return walls;
+  if (roof.kind === 'flat' || roof.kind === 'hip' || roof.knee === undefined) return walls;
   return Math.min(walls, Math.max(0, roof.knee - outerWallThickness(floor) * roofTan(roof)));
 }
+
+/** Direction of the ridge: all four faces of a hip roof are equally steep, so its ridge follows the longer side. */
+export const ridgeDirection = (roof: Roof, bounds: Bounds): Roof['ridge'] =>
+  roof.kind === 'hip' ? (bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY ? 'x' : 'y') : roof.ridge;
 
 /** Height from the wall tops to the ridge (cm); 0 for flat roofs. */
 export function roofRise(roof: Roof, bounds: Bounds): number {
   if (roof.kind === 'flat') return 0;
   const span = roof.ridge === 'x' ? bounds.maxY - bounds.minY : bounds.maxX - bounds.minX;
+  if (roof.kind === 'hip') return (Math.min(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) / 2) * roofTan(roof);
   const run = roof.kind === 'gable' ? span / 2 : span;
   return run * roofTan(roof);
 }

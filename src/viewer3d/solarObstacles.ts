@@ -8,7 +8,7 @@ import type { NeighbourRoof } from '../model/neighbourRoof';
 import { type Plane, planeAt } from '../model/roofWall';
 import { eaveHeight, PARAPET_HEIGHT, PARAPET_WIDTH, ROOF_THICKNESS, roofBase } from '../model/roofShape';
 import { detectOutlines } from '../model/rooms';
-import { compassAzimuth, compassName, facePoint, roofFaces } from '../model/solar';
+import { compassAzimuth, compassName, faceAxes, facePoint, roofFaces } from '../model/solar';
 import { solidPart, type ShadePart, type ShadeSource } from '../model/solarYield';
 import { floorsBottomUp } from '../model/stairs';
 import type { Floor, PlacedObject, Project, Roof, Vec2 } from '../model/types';
@@ -112,10 +112,12 @@ function roofParts(floor: Floor, roof: Roof, site: RoofSite): { body: ShadePart[
   const bottom = Math.min(base, ...faces.map((face) => floor.elevation + face.hLow));
   const tops = faces.flatMap((face) => {
     const high = face.hLow + face.slopeLength * Math.sin((face.tilt * Math.PI) / 180);
+    // The ridge of a hip roof is shorter than its eaves
+    const inset = roof.kind === 'hip' ? Math.abs(face.cHigh - face.cLow) : 0;
     return [
       { ...facePoint(face, face.l0, 0), z: floor.elevation + face.hLow },
-      { ...facePoint(face, face.l0, face.slopeLength), z: floor.elevation + high },
-      { ...facePoint(face, face.l1, face.slopeLength), z: floor.elevation + high },
+      { ...facePoint(face, face.l0 + inset, face.slopeLength), z: floor.elevation + high },
+      { ...facePoint(face, face.l1 - inset, face.slopeLength), z: floor.elevation + high },
     ];
   });
   const planes = faces.map((face) => {
@@ -124,6 +126,16 @@ function roofParts(floor: Floor, roof: Roof, site: RoofSite): { body: ShadePart[
     const low = facePoint(face, face.l0, 0);
     return { normal, offset: normal.x * low.x + normal.y * low.y + normal.z * (floor.elevation + face.hLow) };
   });
+  if (roof.kind === 'hip') {
+    // The two faces at the ends, as steep as the long ones
+    const tilt = (first.tilt * Math.PI) / 180;
+    const { along } = faceAxes(first);
+    for (const [sign, at] of [[-1, first.l0], [1, first.l1]] as const) {
+      const normal = { x: sign * along.x * Math.sin(tilt), y: sign * along.y * Math.sin(tilt), z: Math.cos(tilt) };
+      const low = facePoint(first, at, 0);
+      planes.push({ normal, offset: normal.x * low.x + normal.y * low.y + normal.z * (floor.elevation + first.hLow) });
+    }
+  }
   const corners = [...footprint.map((p) => ({ ...p, z: bottom })), ...tops];
   return { body: [solidPart(corners, [...planes, ...sidePlanes(footprint), { normal: { x: 0, y: 0, z: -1 }, offset: -bottom }])], parapet: [] };
 }

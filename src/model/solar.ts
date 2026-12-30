@@ -2,7 +2,7 @@ import { pointInPolygon, polygonArea } from '../utils/geometry';
 import { type Vec2, cross, dot, rotate } from '../utils/vec2';
 import { intersectConvex } from './attic';
 import { floorRoofSite, sideOverhangs, type RoofSite } from './buildingParts';
-import { FLAT_THICKNESS, PARAPET_WIDTH, ROOF_THICKNESS, roofTurn } from './roofShape';
+import { FLAT_THICKNESS, PARAPET_WIDTH, ROOF_THICKNESS, ridgeDirection, roofTurn } from './roofShape';
 import type { Floor, Roof, RoofFaceId, RoofSolar, SolarModule, SolarMount } from './types';
 
 /**
@@ -62,7 +62,7 @@ export interface RoofFace {
 export function roofFaces(floor: Floor, roof: Roof, site: RoofSite | null = floorRoofSite(floor, roof)): RoofFace[] {
   if (!site) return [];
   const { bounds, base } = site;
-  const alongX = roof.ridge === 'x';
+  const alongX = ridgeDirection(roof, bounds) === 'x';
   const turn = roofTurn(roof);
   const overhangs = sideOverhangs(roof, site);
   const oA0 = alongX ? overhangs.minY : overhangs.minX;
@@ -111,6 +111,19 @@ export function roofFaces(floor: Floor, roof: Roof, site: RoofSite | null = floo
   if (roof.kind === 'gable') {
     const mid = (a0 + a1) / 2;
     return [face('a', a0 - oA0, mid, base - oA0 * slope, flip(acrossPlan)), face('b', a1 + oA1, mid, base - oA1 * slope, acrossPlan)];
+  }
+  if (roof.kind === 'hip') {
+    // The two long faces are trapezoids: from the full eave up to the shorter ridge
+    const mid = (a0 + a1) / 2;
+    const trapezoid = (whole: RoofFace): RoofFace => {
+      const run = Math.abs(whole.cHigh - whole.cLow);
+      const corner = (along: number, across: number) => rotate(alongX ? { x: along, y: across } : { x: across, y: along }, turn);
+      return { ...whole, outlines: [[corner(l0, whole.cLow), corner(l1, whole.cLow), corner(l1 - run, whole.cHigh), corner(l0 + run, whole.cHigh)]] };
+    };
+    return [
+      trapezoid(face('a', a0 - oA0, mid, base - oA0 * slope, flip(acrossPlan))),
+      trapezoid(face('b', a1 + oA1, mid, base - oA1 * slope, acrossPlan)),
+    ];
   }
   // Shed: high side at the smaller across coordinate unless flipped
   return roof.flipped
@@ -289,6 +302,7 @@ function layoutRacks(face: RoofFace, solar: RoofSolar, north: number, mount: Exc
       const c = firstColumn + column * (rowSize + MODULE_GAP);
       const module = axis === 'up' ? { along: c, up: slot.at, facing: slot.facing } : { along: slot.at, up: c, facing: slot.facing };
       if (face.outlines && !insideOutlines(face, module, plainAlong, plainUp, margin)) continue;
+      if (face.keepOut && hitsRoofElement(face, module, plainAlong, plainUp)) continue;
       modules.push(module);
       yearlyKwh += (solar.module.watts / 1000) * BASE_YIELD * factor;
     }
@@ -340,7 +354,7 @@ function insideOutlines(face: RoofFace, module: PlacedModule, sizeAlong: number,
 /** Room left around roof windows and dormers (their overhang and flashing, cm). */
 const KEEP_OUT_GAP = 22;
 
-/** Pitched roofs: the module would lie on a roof window or a dormer. */
+/** The module would lie on a roof window, a dormer or the chimney. */
 function hitsRoofElement(face: RoofFace, module: PlacedModule, sizeAlong: number, sizeUp: number): boolean {
   const halfAlong = sizeAlong / 2 + KEEP_OUT_GAP;
   const halfUp = sizeUp / 2 + KEEP_OUT_GAP;

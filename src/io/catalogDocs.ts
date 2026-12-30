@@ -27,7 +27,7 @@ const CATEGORY_NOTES: Partial<Record<CategoryId, string>> = {
   stairs:
     'Die **Dachbodentreppe** (`attic-ladder`) führt nicht ins nächste Geschoss, sondern auf den Dachboden unter dem Dach. Sie gehört unter die flache Decke des obersten Geschosses, siehe Abschnitt 7.',
   roof:
-    'Dachfenster und Gauben liegen in der Dachschräge des obersten Geschosses (ab Format 20). B × T ist die Fläche im Plan, die Höhe ergibt sich aus der Schräge. Wie man sie setzt, steht in Abschnitt 7.',
+    'Dachfenster und Gauben liegen in der Dachschräge des obersten Geschosses (ab Format 20). B × T ist die Fläche im Plan, die Höhe ergibt sich aus der Schräge. Wie man sie setzt, steht in Abschnitt 7. Der **Schornstein** (`chimney`, ab Format 23) gehört ins oberste Geschoss; seine Höhe setzt die App selbst (über das Dach hinaus), `scale.z` weglassen.',
 };
 
 const CATEGORY_TITLES: Partial<Record<CategoryId, string>> = { placeholder: 'Platzhalter (`placeholder`, ab Format 7)' };

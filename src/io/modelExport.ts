@@ -5,6 +5,7 @@ import type { Project } from '../model/types';
 import { FurnitureLibrary, SOLID_STAND_IN, type SolidStandIn } from '../viewer3d/furniture';
 import { createMaterials, disposeMaterials } from '../viewer3d/materials';
 import { buildingProject } from '../model/building';
+import { buildGutters } from '../viewer3d/gutters';
 import { buildFloorRoof } from '../viewer3d/roofBuilder';
 import { buildFloor, disposeGroup } from '../viewer3d/sceneBuilder';
 import { buildSite } from '../viewer3d/siteBuilder';
@@ -62,6 +63,8 @@ export function buildExportScene(stored: Project, options: ModelExportOptions): 
         roof.name = 'Dach';
         group.add(roof);
       }
+      const gutters = buildGutters(floor, floorAbove(project, floor), project.floors.filter((other) => other.elevation < floor.elevation), materials);
+      if (gutters) group.add(gutters);
     }
     house.add(group);
   }

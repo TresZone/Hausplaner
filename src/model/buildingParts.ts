@@ -132,7 +132,12 @@ export function floorRoofSite(floor: Floor, roof: Roof): RoofSite | null {
   if (built) return built.site;
   const bounds = roofBounds(floor, roof);
   if (!bounds) return null;
-  const keepOut = roof.kind === 'flat' ? [] : floor.objects.filter((object) => findCatalogItem(object.catalogId).roofElement).map((object) => objectCorners(object));
+  const keepOut = floor.objects
+    .filter((object) => {
+      const item = findCatalogItem(object.catalogId);
+      return item.mount === 'chimney' || (item.roofElement !== undefined && roof.kind !== 'flat');
+    })
+    .map((object) => objectCorners(object));
   return { bounds, base: eaveHeight(floor, roof), outlines: detectOutlines(floor.walls), attached: [], ...(keepOut.length > 0 ? { keepOut } : {}) };
 }
 

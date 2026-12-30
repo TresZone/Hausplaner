@@ -20,6 +20,7 @@ import {
   slopeHeight,
   upAtHeight,
 } from './attic';
+import { fitChimney } from './roofSurface';
 import { loftHeight, MIN_LOFT_HEIGHT } from './building';
 import { ceilingUnderside } from './stairs';
 import type { Floor, Id, PlacedObject } from './types';
@@ -164,6 +165,15 @@ export function freeRoofElement(floor: Floor, catalogId: string, at: Vec2): Plac
  * and everything on the roof is moved to where it fits. What no longer fits stays as it is and is not built.
  */
 export function refitRoofElements(before: Floor, after: Floor): Floor {
+  return withFittedChimneys(refitOnSlopes(before, after));
+}
+
+function withFittedChimneys(floor: Floor): Floor {
+  const objects = floor.objects.map((object) => fitChimney(floor, object));
+  return objects.some((object, i) => object !== floor.objects[i]) ? { ...floor, objects } : floor;
+}
+
+function refitOnSlopes(before: Floor, after: Floor): Floor {
   if (!after.objects.some(isRoofElement)) return after;
   const oldTan = roofSlopes(before)[0]?.tan;
   const newTan = roofSlopes(after)[0]?.tan;

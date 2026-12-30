@@ -216,12 +216,18 @@ export function setFloorHeight(project: Project, floorId: Id, height: number): P
 
 // ------------------------------------------------------------ roof
 
-export const DEFAULT_ROOF: Roof = { kind: 'gable', pitch: 35, overhang: 50, ridge: 'x' };
+export const DEFAULT_ROOF: Roof = { kind: 'gable', pitch: 35, overhang: 50, ridge: 'x', gutter: 'zinc' };
 
 /** The roof without fields that were switched off, as in files that never had them. */
 function cleanRoof(roof: Roof): Roof {
-  const { knee, open, ...rest } = roof;
-  return { ...rest, ...(knee !== undefined ? { knee } : {}), ...(open ? { open: true } : {}) };
+  const { knee, open, gutter, ...rest } = roof;
+  const sloped = roof.kind === 'gable' || roof.kind === 'shed';
+  return {
+    ...rest,
+    ...(knee !== undefined && sloped ? { knee } : {}),
+    ...(open && sloped ? { open: true } : {}),
+    ...(gutter && roof.kind !== 'flat' ? { gutter } : {}),
+  };
 }
 
 /** Highest knee wall (Roof.knee, cm). */

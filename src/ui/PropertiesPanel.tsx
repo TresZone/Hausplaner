@@ -78,7 +78,7 @@ import { plotSummary, PlotSection, SurroundingsSection, surroundingsSummary } fr
 import { TerrainSection, terrainSummary } from './TerrainSection';
 import { mainParcel } from '../model/parcels';
 import { HousePlinth, RoomStrip, WallPanelsGroup } from './WallPanels';
-import { AnnexRoofLinks, AnnexRoofSettings, annexRoofSummary, namedParts, RoofSettings } from './RoofSettings';
+import { AnnexRoofLinks, AnnexRoofSettings, annexRoofSummary, namedParts, ROOF_NAMES, RoofSettings } from './RoofSettings';
 
 /** Same value for all items -> that value, otherwise null ("mixed"). */
 /** The shared material id of several surfaces, or "mixed" when they differ. */
@@ -217,7 +217,7 @@ export function roofSummary(roof: Roof | null | undefined): string {
   if (!roof) return 'Kein Dach';
   if (roof.kind === 'flat') return 'Flachdach';
   const knee = roof.knee !== undefined ? `, Kniestock ${String(Math.round(roof.knee * 10) / 10).replace('.', ',')} cm` : '';
-  return `${roof.kind === 'gable' ? 'Satteldach' : 'Pultdach'}, ${String(roof.pitch).replace('.', ',')}°${knee}`;
+  return `${ROOF_NAMES[roof.kind]}, ${String(roof.pitch).replace('.', ',')}°${knee}`;
 }
 
 function FloorSummary({ services }: { services: EditorServices }) {

@@ -647,7 +647,7 @@ function placeRoofElement(services: EditorServices, item: CatalogItem, position?
         ? `${item.name}: bitte zuerst zum obersten Geschoss „${top.name}“ wechseln`
         : isPitched(floor.roof)
           ? `${item.name}: Auf dieser Dachfläche ist nicht genug Platz`
-          : `${item.name}: Dafür braucht das Haus ein Sattel- oder Pultdach mit mindestens ${MIN_ATTIC_PITCH}° (Eigenschaften, „Dach“)`,
+          : `${item.name}: Dafür braucht das Haus ein Sattel- oder Pultdach mit mindestens ${MIN_ATTIC_PITCH}°, keinen Walm (Eigenschaften, „Dach“)`,
       'error',
     );
     return null;

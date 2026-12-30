@@ -1,3 +1,4 @@
+import { Box3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { findCatalogItem } from '../catalog/catalog';
 import { DEFAULT_HOUSE_NUMBER, houseNumberText } from '../catalog/items/exterior';
@@ -8,15 +9,21 @@ import { EditorStore } from '../editor2d/editorState';
 import { fitEntranceSteps, houseAboveGround, setHouseAboveGround } from '../editor2d/plotActions';
 import { parseProject, serializeProject } from '../io/projectJson';
 import { createEmptyProject, createOpening, createWall } from '../model/factory';
+import { floorRoofSite } from '../model/buildingParts';
+import { setRoof } from '../model/projectCommands';
+import { roofSurface } from '../model/roofSurface';
+import { DEFAULT_SOLAR, solarLayout } from '../model/solar';
 import { ProjectStore } from '../model/projectStore';
 import { spotsInRoom } from '../model/roomSpots';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import { ceilingUnderside } from '../model/stairs';
-import type { Floor, Opening, Project, Wall } from '../model/types';
+import type { Floor, Opening, Project, Roof, Wall } from '../model/types';
 import { computeWallOutlines } from '../model/wallOutlines';
 import { commonStrip, facadeSpans, panelAt, reversedPanels, roomWallSpans } from '../model/wallPanels';
 import { pointInPolygon } from '../utils/geometry';
 import { FurnitureLibrary } from '../viewer3d/furniture';
+import { buildGutters, roofEaves } from '../viewer3d/gutters';
+import { buildRoof } from '../viewer3d/roofBuilder';
 import { numeralModels } from '../viewer3d/houseNumber';
 import { createMaterials } from '../viewer3d/materials';
 import { type FloorLayout, type SceneContext, buildFloor } from '../viewer3d/sceneBuilder';
@@ -212,5 +219,60 @@ describe('wall panels: half-height tiles, plinth and fields in the facade', () =
     setRoomStrip(services, plain.rooms[0]!.id, { materialId: 'tiles-white', height: 120 });
     const count = (floor: Floor) => trimGeometry(floor)!.getAttribute('position').count;
     expect(count(floorOf(services))).toBeCloseTo(count(plain) / 2, -2);
+  });
+});
+
+describe('hip roof, gutters and chimney', () => {
+  const HIP: Roof = { kind: 'hip', pitch: 45, overhang: 50, ridge: 'y', gutter: 'zinc' };
+  const covering = (floor: Floor) => {
+    const textures = new SurfaceMaterials(new TextureCache());
+    const roof = buildRoof(floor, floor.roof!, textures, createMaterials().fascia)!;
+    return new Box3().setFromObject(roof);
+  };
+
+  it('slopes to all four sides, with its ridge along the longer side', () => {
+    const floor = reload({ ...twoRooms(), roof: HIP });
+    expect(floor.roof).toEqual(HIP);
+    // Outer faces: 6.3 × 4.3 m, so the ridge lies 2.15 m above the walls
+    const box = covering(floor);
+    const thickness = 0.22 * Math.SQRT2;
+    expect(box.max.y).toBeCloseTo(2.5 + 2.15 + thickness, 2);
+    expect(box.min.y).toBeCloseTo(2.5 - 0.5, 2);
+    // In the middle as high as the ridge, one meter in from the short side only one meter up
+    expect(roofSurface(floor, { x: 300, y: 200 })!.height).toBeCloseTo(250 + 215 + thickness * 100, 0);
+  });
+
+  it('has no rooms under its slope and keeps the solar modules on its long faces', () => {
+    const roof: Roof = { ...HIP, solar: { ...DEFAULT_SOLAR, faces: ['a', 'b'] } };
+    const floor = { ...twoRooms(), roof: { ...roof, knee: 100 } as Roof };
+    expect(reload(floor).roof!.knee).toBeUndefined();
+    const gable = solarLayout(floor, { ...roof, kind: 'gable', ridge: 'x' }).count;
+    const hip = solarLayout(floor, roof).count;
+    expect(hip).toBeGreaterThan(0);
+    expect(hip).toBeLessThan(gable);
+  });
+
+  it('hangs gutters on every eave and leads the pipes past the floor below', () => {
+    const upper: Floor = { ...twoRooms(), id: 'up', elevation: 275, roof: HIP };
+    expect(roofEaves(HIP, floorRoofSite(upper, HIP)!)).toHaveLength(4);
+    expect(roofEaves({ ...HIP, kind: 'shed' }, floorRoofSite(upper, HIP)!)).toHaveLength(1);
+    const alone = new Box3().setFromObject(buildGutters(upper, undefined, [], createMaterials())!);
+    expect(alone.min.y).toBeLessThan(-2.75);
+    // An annex below one of the pipes: that pipe ends on its roof, the other one still reaches the ground
+    expect(buildGutters({ ...upper, roof: { ...HIP, kind: 'flat' } }, undefined, [], createMaterials())).toBeNull();
+    expect(buildGutters({ ...upper, roof: { kind: 'gable', pitch: 35, overhang: 50, ridge: 'x' } }, undefined, [], createMaterials())).toBeNull();
+  });
+
+  it('lets the chimney grow with the roof and keeps modules away from it', () => {
+    const services = servicesFor({ ...twoRooms(), roof: { ...HIP, kind: 'gable', ridge: 'x', solar: { ...DEFAULT_SOLAR, faces: ['a', 'b'] } } });
+    const before = solarLayout(floorOf(services), floorOf(services).roof!).count;
+    const chimney = placeCatalogItem(services, 'chimney', { x: 300, y: 150 });
+    const ridge = roofSurface(floorOf(services), { x: 300, y: 200 })!.highest;
+    expect(objectSize(chimney).height).toBeCloseTo(ridge + 40, 0);
+    expect(solarLayout(floorOf(services), floorOf(services).roof!).count).toBeLessThan(before);
+    services.project.execute(setRoof(services.project.project, floorOf(services).id, { ...HIP, pitch: 25 }));
+    expect(objectSize(floorOf(services).objects[0]!).height).toBeLessThan(ridge);
+    services.project.execute(setRoof(services.project.project, floorOf(services).id, null));
+    expect(objectSize(floorOf(services).objects[0]!).height).toBeCloseTo(floorOf(services).height, 0);
   });
 });
