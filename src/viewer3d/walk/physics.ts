@@ -385,7 +385,7 @@ function frontEdge(object: PlacedObject, item: CatalogItem): [Vec2, Vec2] {
 /** Obstacles of the single parts (collision 'parts'): only what stands in the way, not what is overhead. */
 function partObstacles(object: PlacedObject, item: CatalogItem, base: number): Obstacle[] {
   const obstacles: Obstacle[] = [];
-  for (const part of item.parts) {
+  for (const part of item.parts.flatMap(uprightPieces)) {
     const bottom = (object.elevation + part.z * object.scale.z) / 100;
     if (bottom >= OVERHEAD || part.passable) continue;
     obstacles.push({
@@ -396,6 +396,32 @@ function partObstacles(object: PlacedObject, item: CatalogItem, base: number): O
     });
   }
   return obstacles;
+}
+
+/** Longest piece of a tilted part that becomes one upright obstacle (cm). */
+const TILTED_PIECE = 30;
+
+/**
+ * Obstacles stand upright, but some parts lean (Part.pitch): the cloth of an awning, the rods of a canopy. They
+ * are cut along their length into short upright pieces, each where that bit of the part really is. Taken as if
+ * it stood upright, the cloth overhead would be a wall across the terrace that nobody can see.
+ */
+function uprightPieces(part: Part): Part[] {
+  if (!part.pitch) return [part];
+  const { pitch: _pitch, ...upright } = part;
+  const angle = (part.pitch * Math.PI) / 180;
+  const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+  const turn = ((part.rotation ?? 0) * Math.PI) / 180;
+  const count = Math.max(1, Math.ceil(part.h / TILTED_PIECE));
+  const length = part.h / count;
+  const d = Math.abs(cos) * part.d + Math.abs(sin) * length;
+  const h = Math.abs(cos) * length + Math.abs(sin) * part.d;
+  return Array.from({ length: count }, (_, i) => {
+    // A positive pitch leans the top backwards (−y in the part's own axes)
+    const along = (i + 0.5) * length - part.h / 2;
+    const y = -sin * along;
+    return { ...upright, d, h, x: part.x - y * Math.sin(turn), y: part.y + y * Math.cos(turn), z: part.z + part.h / 2 + cos * along - h / 2 };
+  });
 }
 
 /** The doors of a floor with their leaf layout. */

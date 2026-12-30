@@ -31,7 +31,7 @@ import { stackedPanes } from '../catalog/windows';
 import { shadeColor, shadeOf } from '../catalog/shades';
 import { type ShadeCurtain, bindCurtains, floorCurtains, shadeModel } from './shades';
 import { type WallFace, type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
-import { buildDoorLeaf, buildGarageDoor, buildSlidingDoor, doorFrameGeometry, doorUVs } from './doors';
+import { buildDoorLeaf, buildGarageDoor, buildSlidingDoor, doorFrameGeometry, doorSeals, doorUVs } from './doors';
 import {
   TERRACE_FRAME_DEPTH,
   TERRACE_FRAME_WIDTH,
@@ -325,6 +325,14 @@ export function buildFloor(
       return;
     }
     const halves = windowFrame(wall, opening, door);
+    const layout = door ? doorLayout(wall, opening, floor.rooms) : null;
+    if (layout) {
+      const { stops, seal } = doorSeals(layout);
+      const normal = perp(layout.direction);
+      const swingsLeft = normal.x * layout.swing.x + normal.y * layout.swing.y > 0;
+      halves[swingsLeft ? 'right' : 'left'].push(...stops);
+      halves[swingsLeft ? 'left' : 'right'].push(seal);
+    }
     if (isSelected) {
       addWindowFrames(materials.openingSelected, [...halves.left, ...halves.right]);
       return;

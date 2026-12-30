@@ -136,6 +136,7 @@ export function applianceReflection(item: CatalogItem): Reflector | undefined {
     texture.minFilter = THREE.LinearMipmapLinearFilter;
   }
   const material = surface.material as THREE.ShaderMaterial;
+  material.uniforms['drawn'] = { value: new THREE.Vector4(0, 0, 1, 1) };
   material.transparent = true;
   material.depthWrite = false;
   material.blending = THREE.AdditiveBlending;
@@ -144,9 +145,10 @@ export function applianceReflection(item: CatalogItem): Reflector | undefined {
   const spread = metal ? '9.' : '1.15';
   material.fragmentShader = `
     uniform sampler2D tDiffuse;
+    uniform vec4 drawn;
     varying vec4 vUv;
     vec3 room(vec2 at) {
-      vec3 light = textureLod(tDiffuse, at, ${metal ? '3.2' : '0.'}).rgb;
+      vec3 light = textureLod(tDiffuse, clamp(at, drawn.xy, drawn.zw), ${metal ? '3.2' : '0.'}).rgb;
       return light * min(1., 2. / max(max(light.r, light.g), max(light.b, .001))); // dimmer, but the same colour
     }
     void main() {
@@ -180,6 +182,11 @@ export interface MirrorSettings {
    * below as a few pixels, but its reflection costs a whole second picture.
    */
   readonly sameStorey?: boolean;
+  /**
+   * How many reflections are drawn again per picture; the others show the one they have. Left out: all of them.
+   * Each one costs about as much as the picture itself.
+   */
+  readonly perPicture?: number;
   /** Size of the picture in pixels. */
   readonly width: number;
   readonly height: number;
@@ -193,9 +200,15 @@ export interface MirrorSettings {
  */
 export function clipReflection(reflector: Reflector, projectionView: THREE.Matrix4) {
   const target = reflector.getRenderTarget();
-  target.scissorTest = false;
   const { width, height } = target;
-  target.scissor.set(0, 0, width, height);
+  reflectionOutline(reflector, projectionView, width, height, target.scissor);
+  const { z, w } = target.scissor;
+  target.scissorTest = z > 0 && w > 0 && (z < width || w < height);
+}
+
+/** The part of a reflection of this size that the surface shows (x, y, width, height); empty: none of it. */
+function reflectionOutline(reflector: Reflector, projectionView: THREE.Matrix4, width: number, height: number, outline: THREE.Vector4): THREE.Vector4 {
+  outline.set(0, 0, width, height);
   const transform = projectionWorld.multiplyMatrices(projectionView, reflector.matrixWorld);
   const pad = reflector.userData.reflectionPadding ?? 3;
   let left = width, right = 0, bottom = height, top = 0;
@@ -225,7 +238,7 @@ export function clipReflection(reflector: Reflector, projectionView: THREE.Matri
     const position = reflector.geometry.getAttribute('position');
     for (let i = 0; i < position.count; i++) {
       vertex.set(position.getX(i), position.getY(i), position.getZ(i), 1).applyMatrix4(transform);
-      if (!(vertex.w > .001)) return;
+      if (!(vertex.w > .001)) return outline;
       include(vertex);
     }
   }
@@ -233,18 +246,50 @@ export function clipReflection(reflector: Reflector, projectionView: THREE.Matri
   bottom = Math.max(0, Math.floor(bottom) - pad);
   right = Math.min(width, Math.ceil(right) + pad);
   top = Math.min(height, Math.ceil(top) + pad);
-  if (right <= left || top <= bottom) {
-    if (reflector.userData.glazing) target.scissor.set(0, 0, 0, 0);
-    return;
-  }
-  target.scissor.set(left, bottom, right - left, top - bottom);
-  target.scissorTest = right - left < width || top - bottom < height;
+  if (right <= left || top <= bottom) return reflector.userData.glazing ? outline.set(0, 0, 0, 0) : outline;
+  return outline.set(left, bottom, right - left, top - bottom);
 }
+
+/**
+ * Whether a reflection drawn a moment ago still reaches everywhere the surface can be seen now. `drawn` is the part
+ * of its texture that was drawn (min x, min y, max x, max y). Seen from the same place it stays exact however the
+ * head turns, but at the border of the picture more of the surface may have come into view.
+ */
+export function reflectionCovers(reflector: Reflector, projectionView: THREE.Matrix4, drawn: THREE.Vector4): boolean {
+  const { geometry } = reflector;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox!;
+  const transform = projectionWorld.multiplyMatrices(projectionView, reflector.matrixWorld);
+  let visible = CORNERS.map(([x, y]) => new THREE.Vector3(x < 0 ? min.x : max.x, y < 0 ? min.y : max.y, 0));
+  // Cut the surface off at each side of the picture; what remains must lie in the old reflection
+  for (const side of PICTURE_SIDES) {
+    const inside = visible.map((point) => vertex.set(point.x, point.y, point.z, 1).applyMatrix4(transform).dot(side));
+    visible = visible.flatMap((point, i) => {
+      const j = (i + 1) % visible.length;
+      const here = inside[i]!, next = inside[j]!;
+      const kept = here >= 0 ? [point] : [];
+      if (here >= 0 !== next >= 0) kept.push(point.clone().lerp(visible[j]!, here / (here - next)));
+      return kept;
+    });
+    if (!visible.length) return true;
+  }
+  const matrix = (reflector.material as THREE.ShaderMaterial).uniforms['textureMatrix']!.value as THREE.Matrix4;
+  const slack = 1e-3;
+  return visible.every((point) => {
+    vertex.set(point.x, point.y, point.z, 1).applyMatrix4(matrix);
+    if (vertex.w <= 1e-6) return false;
+    const x = vertex.x / vertex.w, y = vertex.y / vertex.w;
+    return x >= drawn.x - slack && y >= drawn.y - slack && x <= drawn.z + slack && y <= drawn.w + slack;
+  });
+}
+/** Left, right, lower and upper border of the picture in clip coordinates. */
+const PICTURE_SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => new THREE.Vector4(x, y, 0, 1));
 const vertex = new THREE.Vector4();
 const EYE_PLANE = 0.01;
 const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
 const corners = CORNERS.map(() => new THREE.Vector4());
 const projectionWorld = new THREE.Matrix4();
+const outline = new THREE.Vector4();
 
 /** Mirrors farther away than this (m) are not worth a reflection. */
 const MAX_DISTANCE = 25;
@@ -260,6 +305,8 @@ const GLASS_FADE_SECONDS = 0.35;
 const MAX_GLASS_PIXELS = 2560;
 /** Glass that already reflects counts as this much nearer, so two walls never take turns. */
 const KEEP_BONUS = 0.75;
+/** A reflection waits at most this many pictures for its turn, whatever else is urgent. */
+const LONGEST_WAIT = 6;
 /** Longest side of the reflection in the glass of an oven (px). Only the part behind the glass is drawn. */
 const MAX_OVEN_PIXELS = 1920;
 /** Smallest size of an appliance front that reflects, relative to the height of the picture. */
@@ -311,8 +358,21 @@ export class MirrorReflections {
   private readonly toCamera = new THREE.Vector3();
   private readonly cameraPosition = new THREE.Vector3();
 
+  /** Part of each reflection's texture that holds its last drawing (min x, min y, max x, max y). */
+  private readonly drawn = new WeakMap<Reflector, THREE.Vector4>();
+  /** The picture in which each reflection last had its turn, and the size it should have. */
+  private readonly turns = new WeakMap<Reflector, number>();
+  private readonly sizes = new WeakMap<Reflector, THREE.Vector2>();
+  /** Whose turn it is in this picture (null: all of them). */
+  private due: Set<Reflector> | null = null;
+  /** The first picture that shows what is to be seen now, and where the eye was then. */
+  private changed = 0;
+  private readonly lastView = new THREE.Matrix4();
+
   /** A reflection is still appearing or disappearing: draw another picture. */
   fading = false;
+  /** Some reflections still show the view from before the last change: draw another picture. */
+  pending = false;
 
   constructor(private readonly sight = new Sightlines()) {}
 
@@ -325,6 +385,11 @@ export class MirrorReflections {
     });
     for (const reflector of found) this.wrap(reflector);
     this.reflectors = found;
+  }
+
+  /** Something in the scene has changed: every reflection has to be drawn again. */
+  invalidate(): void {
+    this.changed = this.frame + 1;
   }
 
   get count(): number {
@@ -401,7 +466,8 @@ export class MirrorReflections {
   /** Switches the reflections on for the nearest mirrors in view (call once before each frame). */
   update(camera: THREE.Camera, settings: MirrorSettings): void {
     this.frame += 1;
-    this.fading = false;
+    this.fading = this.pending = false;
+    this.due = settings.perPicture === undefined ? null : new Set();
     if ((settings.count <= 0 && !settings.glazing) || this.reflectors.length === 0) {
       this.disable();
       return;
@@ -450,21 +516,62 @@ export class MirrorReflections {
       else this.activate(reflector, width, height, 1);
     }
     this.updateGlass(glass, settings);
+    if (settings.perPicture !== undefined) this.takeTurns(settings.perPicture);
     // A house can have dozens of windows. Reclaim inactive targets after a
     // short grace period instead of retaining a full-size buffer per pane.
     for (const reflector of this.reflectors) {
       if (!reflector.visible && this.frame - (this.lastUpdate.get(reflector) ?? 0) > 45) {
         const target = reflector.getRenderTarget();
         if (target.width > 1 || target.height > 1) target.setSize(1, 1);
+        this.drawn.delete(reflector);
       }
     }
   }
 
   private activate(reflector: Reflector, width: number, height: number, scale: number): void {
-    const target = reflector.getRenderTarget();
-    target.setSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
-    clipReflection(reflector, this.matrix);
+    const size = this.sizes.get(reflector) ?? new THREE.Vector2();
+    this.sizes.set(reflector, size.set(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))));
+    if (!this.due) this.fit(reflector);
     reflector.visible = true;
+  }
+
+  /** Prepares the texture for drawing. Another size loses what it holds, so it waits for the reflection's turn. */
+  private fit(reflector: Reflector): void {
+    const size = this.sizes.get(reflector)!;
+    reflector.getRenderTarget().setSize(size.x, size.y);
+    clipReflection(reflector, this.matrix);
+  }
+
+  /**
+   * Draws only `count` of the reflections again, the ones that have waited longest. In between, the last drawing lies
+   * on the surface where it belongs: turning the head it is exact, walking it lags by a few centimetres.
+   */
+  private takeTurns(count: number): void {
+    const due = this.due!;
+    if (!this.lastView.equals(this.matrix)) {
+      this.lastView.copy(this.matrix);
+      this.changed = this.frame;
+    }
+    const isMirror = ({ userData }: Reflector) => !userData.glazing && !userData.appliance;
+    const waiting = this.active
+      .map((reflector) => {
+        const drawn = this.drawn.get(reflector);
+        // A real mirror must not show an empty strip at the border of the picture; faint ones stretch theirs
+        const urgent = !drawn || (isMirror(reflector) && !reflectionCovers(reflector, this.matrix, drawn));
+        return { reflector, urgent, empty: !drawn, waited: this.frame - (this.turns.get(reflector) ?? -Infinity) };
+      })
+      .sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.waited - a.waited);
+    for (const { reflector, urgent, empty, waited } of waiting) {
+      if (due.size < count || (urgent && isMirror(reflector)) || (!empty && waited >= LONGEST_WAIT)) {
+        due.add(reflector);
+        this.turns.set(reflector, this.frame);
+        this.fit(reflector);
+      } else if (empty) {
+        // Nothing to show yet: it appears with the next picture
+        reflector.visible = false;
+        this.pending = true;
+      } else if ((this.turns.get(reflector) ?? 0) < this.changed) this.pending = true;
+    }
   }
 
   /**
@@ -491,22 +598,18 @@ export class MirrorReflections {
         state.inView = true;
         continue;
       }
-      this.activate(reflector, width, height, scale);
-      reflector.visible = false;
-      const { scissor } = reflector.getRenderTarget();
-      if (Math.min(scissor.z, scissor.w) < MIN_GLASS_PIXELS) continue;
+      const { z: across, w: up } = reflectionOutline(reflector, this.matrix, Math.round(width * scale), Math.round(height * scale), outline);
+      if (Math.min(across, up) < MIN_GLASS_PIXELS) continue;
       const wanted = remaining > 0;
       remaining--;
       state.fade = !state.inView && wanted ? 1 : THREE.MathUtils.clamp(state.fade + (wanted ? step : -step), 0, 1);
       state.inView = true;
       if (state.fade !== (wanted ? 1 : 0)) this.fading = true;
       if (state.fade <= 0) continue;
-      reflector.visible = true;
+      this.activate(reflector, width, height, scale);
       const { uniforms } = reflector.material as THREE.ShaderMaterial;
       uniforms['daylight']!.value = settings.daylight ?? 0;
       uniforms['strength']!.value = state.fade * (1 - THREE.MathUtils.smoothstep(distance, GLASS_FADE_START, GLASS_FADE_END));
-      const target = reflector.getRenderTarget();
-      (uniforms['texel']!.value as THREE.Vector2).set(1 / target.width, 1 / target.height);
     }
     for (const { userData } of this.reflectors) {
       const state = userData.glass as GlassState | undefined;
@@ -528,6 +631,20 @@ export class MirrorReflections {
     });
   }
 
+  /** Notes which part of the texture is drawn now; the shaders of glass read nothing beyond it. */
+  private remember(reflector: Reflector): void {
+    const { width, height, scissor, scissorTest } = reflector.getRenderTarget();
+    const drawn = this.drawn.get(reflector) ?? new THREE.Vector4();
+    if (scissorTest) drawn.set(scissor.x / width, scissor.y / height, (scissor.x + scissor.z) / width, (scissor.y + scissor.w) / height);
+    else drawn.set(0, 0, 1, 1);
+    this.drawn.set(reflector, drawn);
+    const { uniforms } = reflector.material as THREE.ShaderMaterial;
+    (uniforms['texel']?.value as THREE.Vector2 | undefined)?.set(1 / width, 1 / height);
+    // Up to the middle of the outermost pixels
+    (uniforms['drawn']?.value as THREE.Vector4 | undefined)?.set(
+      drawn.x + 0.5 / width, drawn.y + 0.5 / height, drawn.z - 0.5 / width, drawn.w - 0.5 / height);
+  }
+
   private wrap(reflector: Reflector): void {
     if (this.wrapped.has(reflector)) return;
     this.wrapped.add(reflector);
@@ -535,7 +652,9 @@ export class MirrorReflections {
     reflector.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
       // Once per frame, and never inside another mirror's reflection (that one shows last frame's picture)
       if (this.busy || this.lastUpdate.get(reflector) === this.frame) return;
+      if (this.due && !this.due.has(reflector)) return;
       this.lastUpdate.set(reflector, this.frame);
+      this.remember(reflector);
       this.busy = true;
       // Seen in another reflection, window glass would show its own one from the wrong place
       const hidden = this.reflectors.filter((other) => other !== reflector && other.visible && other.userData.glazing);
