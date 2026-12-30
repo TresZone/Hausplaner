@@ -13,6 +13,7 @@ import {
   type Command,
   type MaterialChange,
   type RoomMaterialChange,
+  setOpenings,
   setSurfaceMaterials,
   setWallPanels,
   type WallMaterialChange,
@@ -60,6 +61,7 @@ import { canHaveShade } from '../catalog/shades';
 import { facadeSpans, roomWallSpans, type WallStrip, withStrip } from '../model/wallPanels';
 import { spotRowsFor, spotsInRoom } from '../model/roomSpots';
 import { keepBack, mountToCeiling } from '../model/mounting';
+import { aroundCorner, cornerOffset, cornerPartner, cornersFor } from '../model/cornerWindows';
 import { canPlaceOpening, clampOffset } from '../model/openings';
 import type { ProjectStore } from '../model/projectStore';
 import { findFloor } from '../model/queries';
@@ -212,14 +214,20 @@ export function setOpeningProperties(
     const wall = opening && floor.walls.find((candidate) => candidate.id === opening.wallId);
     if (!opening || !wall) continue;
     const next = { ...opening, ...values };
-    if (values.width !== undefined && values.offset === undefined) {
+    if (opening.corner) {
+      // Grows and shrinks away from the corner; the other half takes over height and colors
+      next.offset = cornerOffset(wall, next.width, opening.corner);
+      const partner = cornerPartner(opening, floor.walls, floor.openings);
+      const { width: _width, offset: _offset, wallId: _wallId, ...both } = values;
+      if (partner && !openingIds.includes(partner.id) && Object.keys(both).length > 0) changes.set(partner.id, { ...changes.get(partner.id), ...both });
+    } else if (values.width !== undefined && values.offset === undefined) {
       // Grow/shrink around the center, but stay inside the wall
       const offset = clampOffset(wall, next.width, next.offset);
       if (offset === null) return false;
       next.offset = offset;
     }
     if (!canPlaceOpening(wall, openings, next, id, floor.walls)) return false;
-    changes.set(id, values.width !== undefined ? { ...values, offset: next.offset } : values);
+    changes.set(id, values.width !== undefined || opening.corner ? { ...values, offset: next.offset } : values);
     openings = openings.map((candidate) => (candidate.id === id ? next : candidate));
   }
   if (changes.size > 0) services.project.execute(updateOpenings(floor, changes));
@@ -227,6 +235,25 @@ export function setOpeningProperties(
 }
 
 /** Distance from the wall start to the opening's left edge (cm). */
+/** Leads a window round the nearest corner of the house, with a second half in the next wall. */
+export function makeCornerWindow(services: EditorServices, openingId: Id): boolean {
+  const floor = activeFloor(services);
+  const opening = floor.openings.find((candidate) => candidate.id === openingId);
+  const corner = opening && cornersFor(opening, floor.walls, floor.openings)[0];
+  if (!opening || !corner) return false;
+  const [first, second] = aroundCorner(opening, corner, floor.walls, floor.openings);
+  services.project.execute(setOpenings(floor, [...floor.openings.map((other) => (other.id === first.id ? first : other)), second], 'Fenster über Eck'));
+  return true;
+}
+
+/** Ends a corner window: the other half goes, this one becomes an ordinary window beside the corner. */
+export function endCornerWindow(services: EditorServices, openingId: Id): void {
+  const floor = activeFloor(services);
+  const opening = floor.openings.find((candidate) => candidate.id === openingId);
+  const partner = opening && cornerPartner(opening, floor.walls, floor.openings);
+  services.project.execute(setOpenings(floor, floor.openings.filter((other) => other.id !== partner?.id), 'Eckfenster auflösen'));
+}
+
 /** Changes the sun protection of windows; null takes it away. New ones hang half-way, so one sees them at once. */
 export function setShade(services: EditorServices, ids: readonly Id[], values: Partial<WindowShade> | null, mergeKey?: string): void {
   const floor = activeFloor(services);

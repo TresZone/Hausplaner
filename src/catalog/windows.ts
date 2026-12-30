@@ -14,3 +14,16 @@ export function windowPanes(o: Pick<Opening, 'width' | 'windowMode'>) {
   return [{ side: 'left', opens: mode !== 'right' }, { side: 'right', opens: mode !== 'left' }] as const;
 }
 export type PaneSide = ReturnType<typeof windowPanes>[number]['side'];
+
+/** Lowest sashes and panes (cm). */
+const MIN_PANE = 30;
+
+/** A window with a fixed pane at the bottom as two windows on top of each other, from below; otherwise just itself. */
+export function stackedPanes(o: Opening): readonly Opening[] {
+  const below = o.fixedBelow ?? 0;
+  if (below < MIN_PANE || o.height - below < MIN_PANE) return [o];
+  return [
+    { ...o, id: `${o.id}:below`, height: below, windowMode: 'fixed' },
+    { ...o, sillHeight: o.sillHeight + below, height: o.height - below },
+  ];
+}

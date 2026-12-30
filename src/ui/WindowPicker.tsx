@@ -1,6 +1,9 @@
-import { Heading } from './Info';
-import { SINGLE_SASH_WIDTH, windowMode, windowPanes } from '../catalog/windows';
-import { type EditorServices, setOpeningProperties } from '../editor2d/actions';
+import { cornersFor } from '../model/cornerWindows';
+import { Icon } from './icons';
+import { Heading, Info, SwitchRow } from './Info';
+import { NumberField } from './NumberField';
+import { SINGLE_SASH_WIDTH, stackedPanes, windowMode, windowPanes } from '../catalog/windows';
+import { activeFloor, type EditorServices, endCornerWindow, makeCornerWindow, setOpeningProperties } from '../editor2d/actions';
 import type { Opening, WindowMode } from '../model/types';
 
 function Diagram({ mode, wide }: { mode: WindowMode; wide: boolean }) {
@@ -48,6 +51,48 @@ export function WindowPicker({ services, openings }: { services: EditorServices;
           );
         })}
       </div>
+      <SwitchRow
+        title="Unten fest verglast"
+        info="Eine feste Scheibe unter den Flügeln, zum Beispiel bei bodentiefen Fenstern im Obergeschoss."
+        on={openings.some((o) => stackedPanes(o).length > 1)}
+        onChange={(on) => setOpeningProperties(services, ids, { fixedBelow: on ? Math.round(Math.min(90, Math.min(...openings.map((o) => o.height)) * 0.4)) : undefined })}
+      />
+      {openings.some((o) => stackedPanes(o).length > 1) && (
+        <NumberField
+          label="Höhe unten"
+          value={openings.every((o) => o.fixedBelow === openings[0]!.fixedBelow) ? (openings[0]!.fixedBelow ?? null) : null}
+          unit="cm"
+          min={30}
+          onCommit={(fixedBelow) => setOpeningProperties(services, ids, { fixedBelow })}
+        />
+      )}
+      {openings.length === 1 && <CornerButton services={services} opening={openings[0]!} />}
     </>
+  );
+}
+
+/** Leads the window round the corner of the house, or ends that again. */
+function CornerButton({ services, opening }: { services: EditorServices; opening: Opening }) {
+  const floor = activeFloor(services);
+  if (opening.corner) {
+    return (
+      <button className="wide-action" onClick={() => endCornerWindow(services, opening.id)} title="Die andere Hälfte entfällt, dieses Fenster rückt neben die Ecke">
+        <Icon name="resetSize" />
+        Von der Ecke lösen
+      </button>
+    );
+  }
+  if (cornersFor(opening, floor.walls, floor.openings).length === 0) return null;
+  return (
+    <div className="heading-row">
+      <button className="wide-action" onClick={() => makeCornerWindow(services, opening.id)}>
+        <Icon name="duplicate" />
+        Über Eck weiterführen
+      </button>
+      <Info label="Eckfenster">
+        Das Fenster reicht dann bis zur nächsten Hausecke und geht in der anderen Wand weiter. Beide Hälften haben immer dieselbe Höhe und Farbe, die
+        Breite stellst du für jede Hälfte ein.
+      </Info>
+    </div>
   );
 }

@@ -49,14 +49,17 @@ export function blockedIntervals(wall: Wall, walls: readonly Wall[]): Array<[num
 export function canPlaceOpening(
   wall: Wall,
   openings: readonly Opening[],
-  candidate: Pick<Opening, 'offset' | 'width'>,
+  candidate: Pick<Opening, 'offset' | 'width' | 'corner'>,
   ignoreId?: string,
   walls: readonly Wall[] = [],
 ): boolean {
   const [from, to] = openingInterval(candidate);
   if (from < -0.01 || to > wallLength(wall) + 0.01) return false;
   const overlaps = ([a, b]: [number, number]) => to > a + 0.01 && from < b - 0.01;
-  if (blockedIntervals(wall, walls).some(overlaps)) return false;
+  // A corner window goes round the wall at its end
+  const { corner } = candidate;
+  const passes = ([a, b]: [number, number]) => (corner === 'start' ? a < 0.5 : corner === 'end' && b > wallLength(wall) - 0.5);
+  if (blockedIntervals(wall, walls).some((interval) => overlaps(interval) && !passes(interval))) return false;
   return openings.every((other) => {
     if (other.wallId !== wall.id || other.id === ignoreId) return true;
     const [otherFrom, otherTo] = openingInterval(other);

@@ -37,17 +37,20 @@ export function shadeGeometries(wall: Wall, opening: Opening, outside: 1 | -1): 
     if (tilt) geometry.rotateX(tilt);
     pieces.push(geometry.translate(x * CM, y * CM, z * CM).applyMatrix4(place));
   };
-  const inner = width - 2 * RAIL;
-  for (const side of [-1, 1]) box(RAIL, height, shade.kind === 'shutter' ? 4 : 3, side * (width / 2 - RAIL / 2), sillHeight + height / 2, depth);
+  // At the corner of the house the slats of both halves meet in front of it
+  const more = opening.corner ? depth : 0;
+  const middle = (more / 2) * (opening.corner === 'end' ? -outside : outside);
+  const inner = width - 2 * RAIL + more;
+  for (const side of [-1, 1]) box(RAIL, height, shade.kind === 'shutter' ? 4 : 3, middle + side * ((width + more) / 2 - RAIL / 2), sillHeight + height / 2, depth);
   const lowered = Math.max(closed * height, STACK);
   const edge = top - lowered;
-  box(inner, 4, shade.kind === 'shutter' ? 2.2 : SLAT.width, 0, edge + 2, depth);
+  box(inner, 4, shade.kind === 'shutter' ? 2.2 : SLAT.width, middle, edge + 2, depth);
   if (shade.kind === 'shutter') {
-    if (closed > 0.01) pieces.push(profiles(inner, edge + 4, top, depth).applyMatrix4(place));
+    if (closed > 0.01) pieces.push(profiles(inner, edge + 4, top, depth).translate(middle * CM, 0, 0).applyMatrix4(place));
   } else {
     // Fully lowered blinds are turned further shut
     const tilt = closed >= 0.995 ? 1.15 : 0.6;
-    if (closed > 0.01) for (let y = edge + 4 + SLAT.distance / 2; y < top - 1; y += SLAT.distance) box(inner, SLAT.thickness, SLAT.width, 0, y, depth, tilt);
+    if (closed > 0.01) for (let y = edge + 4 + SLAT.distance / 2; y < top - 1; y += SLAT.distance) box(inner, SLAT.thickness, SLAT.width, middle, y, depth, tilt);
   }
   return pieces;
 }

@@ -380,6 +380,13 @@ export interface Opening {
   readonly frameOutside?: FrameColor;
   /** Windows only. Left/right are viewed from the room. Absent = all casements openable. */
   readonly windowMode?: WindowMode;
+  /**
+   * Corner windows (format 23): this window goes round the corner at this end of its wall, where the window of the
+   * other wall meets it. Its offset follows from its width; both halves have the same height.
+   */
+  readonly corner?: 'start' | 'end';
+  /** Windows only (format 23): height of a fixed pane below the sashes (cm), e.g. under a floor-to-ceiling window. */
+  readonly fixedBelow?: number;
   /** Sun protection outside windows, terrace doors and lift-and-slide doors (format 23). Missing: none. */
   readonly shade?: WindowShade;
 }

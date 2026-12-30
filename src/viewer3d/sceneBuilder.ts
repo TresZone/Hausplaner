@@ -24,6 +24,8 @@ import { atticWalls, cellsForWall, clipFace, clippedPrism, slopedBottoms, sloped
 import { addCeilingSlab, atticCeiling, dormerSills, roomCeilingPieces } from './atticScene';
 import { CM, MeshBuilder, toWorld } from './meshBuilder';
 import { MIRROR_REFLECTOR } from './mirrors';
+import { cornerPartner } from '../model/cornerWindows';
+import { stackedPanes } from '../catalog/windows';
 import { shadeColor, shadeOf } from '../catalog/shades';
 import { shadeGeometries } from './shades';
 import { type WallFace, type WallFaceKind, wallFaces, wallPieces } from './wallPieces';
@@ -275,8 +277,24 @@ export function buildFloor(
   const addFrames = (material: THREE.Material, geometries: readonly THREE.BufferGeometry[]) => addTo(doorFrames, material, geometries);
   const addWindowFrames = (material: THREE.Material, geometries: readonly THREE.BufferGeometry[]) => addTo(windowFrames, material, geometries);
   const frameMaterial = (info: FrameColorInfo) => surfaces.door({ ...info, id: `frame-${info.id}` });
+  /** A fixed pane below the sashes makes two windows on top of each other, only the lower one with an outer sill. */
+  const addWindow = (wall: Wall, opening: Opening, isSelected: boolean) => {
+    const parts = stackedPanes(opening);
+    for (const part of parts) {
+      addColoredFrame(wall, part, isSelected, false, part === parts[0]);
+      if (!surfaces.visiting) group.add(windowGlass(wall, part, clearPane));
+    }
+    // One post for both halves of a corner window
+    const partner = cornerPartner(opening, floor.walls, floor.openings);
+    if (opening.corner && partner && opening.id < partner.id) {
+      const a = axes(wall, opening);
+      const along = (opening.corner === 'start' ? -opening.width : opening.width) / 2;
+      const post = doorUVs(localBox(a, { along: FRAME_DEPTH, height: opening.height, across: FRAME_DEPTH }, { along, bottom: opening.sillHeight }));
+      addWindowFrames(isSelected ? materials.openingSelected : frameMaterial(frameColorInfo(opening.frameOutside)), [post]);
+    }
+  };
   /** Window-like frame of a window or terrace door, each side of the wall in its own color. */
-  const addColoredFrame = (wall: Wall, opening: Opening, isSelected: boolean, door: boolean) => {
+  const addColoredFrame = (wall: Wall, opening: Opening, isSelected: boolean, door: boolean, sill = true) => {
     if (surfaces.visiting && !door) {
       const sides = doorSides(wall, opening, floor.rooms);
       const outer = isOuterDoor(sides);
@@ -284,7 +302,7 @@ export function buildFloor(
       const angle = Math.atan2(-a.direction.y, a.direction.x) + (outer && sides.right ? Math.PI : 0);
       const transform = new THREE.Matrix4().makeRotationY(angle)
         .setPosition(toWorld(a.center, opening.sillHeight + opening.height / 2));
-      const parts = windowProfiles(opening, wall.thickness, transform, outer, floor.elevation);
+      const parts = windowProfiles(opening, wall.thickness, transform, outer && sill, floor.elevation, outer && opening.corner ? cornerSide(opening, sides.right) : 0);
       leaves.push(...parts.leaves);
       const glass = mergedMesh(parts.glass, clearPane, `window-glass:${opening.id}`);
       glass.castShadow = false;
@@ -311,8 +329,7 @@ export function buildFloor(
     if (!wall) continue;
     const isSelected = selected.has(opening.id);
     if (opening.kind === 'window') {
-      addColoredFrame(wall, opening, isSelected, false);
-      if (!surfaces.visiting) group.add(windowGlass(wall, opening, clearPane));
+      addWindow(wall, opening, isSelected);
       // Floor-to-ceiling windows have no sill block: without a floor strip the ground (lawn) shows through
       // the wall's thickness below the frame
       if (opening.sillHeight <= FLOOR_LEVEL_SILL) {
@@ -925,6 +942,9 @@ function windowFrame(wall: Wall, opening: Opening, door = false): { left: THREE.
     );
   return { left: half(1), right: half(-1) };
 }
+/** On which side of a window seen from inside its corner lies: −1 left, 1 right (local x of windowProfiles). */
+const cornerSide = (opening: Opening, turned: boolean): -1 | 1 => ((opening.corner === 'end') !== turned ? 1 : -1);
+
 /** Threshold of a terrace door's frame (cm): low, so one can step over it. */
 const DOOR_THRESHOLD = TERRACE_THRESHOLD;
 

@@ -54,7 +54,8 @@ function lever() {
 
 /** Common surround with a permanent mullion only between two separate fields.
  * A fixed field is glazed directly into the frame, without a second sash. */
-export function windowProfiles(o: Opening, wallDepth: number, toWorld: THREE.Matrix4, external: boolean, elevation: number) {
+export function windowProfiles(o: Opening, wallDepth: number, toWorld: THREE.Matrix4, external: boolean, elevation: number,
+  /** Corner windows: the side (local x) where the outer sill goes on round the corner. */ corner: -1 | 0 | 1 = 0) {
   const inside: Geometry[] = [], outside: Geometry[] = [], seals: Geometry[] = [], fittings: Geometry[] = [];
   const glass: Geometry[] = [], leaves: WindowLeaf[] = [];
   const w = o.width, h = o.height;
@@ -123,8 +124,9 @@ export function windowProfiles(o: Opening, wallDepth: number, toWorld: THREE.Mat
   }
   if (external && o.sillHeight > 10) {
     const length = wallDepth / 2 + 4 - depth;
-    outside.push(place(box(w - .3, .48, length).rotateX(-.045), 0, -h / 2 + .38, -depth - length / 2));
-    outside.push(place(box(w - .3, 2, .5), 0, -h / 2 - .53 - length * .0225, -depth - length + .13));
+    const more = corner ? depth + length : 0, mid = corner * more / 2;
+    outside.push(place(box(w - .3 + more, .48, length).rotateX(-.045), mid, -h / 2 + .38, -depth - length / 2));
+    outside.push(place(box(w - .3 + more, 2, .5), mid, -h / 2 - .53 - length * .0225, -depth - length + .13));
   }
   return { inside, outside, seals, fittings, glass, leaves };
 }

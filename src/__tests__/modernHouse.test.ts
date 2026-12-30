@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { findCatalogItem } from '../catalog/catalog';
 import { DEFAULT_HOUSE_NUMBER, houseNumberText } from '../catalog/items/exterior';
 import { daylightPart } from '../catalog/shades';
+import { stackedPanes } from '../catalog/windows';
 import { objectItem } from '../catalog/objectItem';
 import { createPlacedObject, objectSize } from '../catalog/placement';
-import { addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, placeCatalogItem, setObjectProperties, setPlinth, setRoomStrip, setShade, toggleRoomSpots } from '../editor2d/actions';
+import { addLineObjects, applyShadeEverywhere, changeWallPanels, type EditorServices, endCornerWindow, makeCornerWindow, placeCatalogItem, setObjectProperties, setOpeningProperties, setPlinth, setRoomStrip, setShade, toggleRoomSpots } from '../editor2d/actions';
 import { EditorStore } from '../editor2d/editorState';
 import { fitEntranceSteps, houseAboveGround, setHouseAboveGround } from '../editor2d/plotActions';
 import { parseProject, serializeProject } from '../io/projectJson';
@@ -14,6 +15,8 @@ import { floorRoofSite } from '../model/buildingParts';
 import { setRoof } from '../model/projectCommands';
 import { roofSurface } from '../model/roofSurface';
 import { DEFAULT_SOLAR, solarLayout } from '../model/solar';
+import { movePoints } from '../model/commands';
+import { canPlaceOpening } from '../model/openings';
 import { ProjectStore } from '../model/projectStore';
 import { spotsInRoom } from '../model/roomSpots';
 import { detectRooms, reconcileRooms } from '../model/rooms';
@@ -326,5 +329,55 @@ describe('roller shutters and blinds', () => {
     const walk = (closed: number) => moveWithCollisions({ x: 1.5, y: 1 }, { x: 0, y: -2 }, 0, buildObstacles(door(closed))).y;
     expect(walk(0)).toBeCloseTo(-1, 1);
     expect(walk(100)).toBeGreaterThan(0);
+  });
+});
+
+describe('corner windows and fixed lower panes', () => {
+  const start = (): EditorServices => {
+    const floor = twoRooms();
+    return servicesFor({ ...floor, openings: [{ ...createOpening('window', floor.walls[1]!.id, 300, { width: 120, height: 140, sillHeight: 80 }), frameOutside: 'black' }] });
+  };
+
+  it('go round the corner with one tap and leave no wall there', () => {
+    const services = start();
+    expect(makeCornerWindow(services, floorOf(services).openings[0]!.id)).toBe(true);
+    const floor = reload(floorOf(services));
+    const [first, second] = floor.openings;
+    // From its far edge (2.4 m) to the corner at 4 m
+    expect(first).toMatchObject({ corner: 'end', width: 160, offset: 320 });
+    expect(second).toMatchObject({ corner: 'start', wallId: floor.walls[2]!.id, height: 140, sillHeight: 80, frameOutside: 'black' });
+    expect(canPlaceOpening(floor.walls[1]!, floor.openings, first!, first!.id, floor.walls)).toBe(true);
+    expect(canPlaceOpening(floor.walls[1]!, [], { width: 160, offset: 320 }, undefined, floor.walls)).toBe(false);
+    // Nothing of the wall stands between the two at window height
+    const faces = wallFaces(floor.walls[1]!, computeWallOutlines(floor.walls).get(floor.walls[1]!.id)!, floor.openings);
+    const beside = faces.filter((face) => face.kind === 'left' && face.inside.y > 245 && face.inside.z > 80 && face.inside.z < 220);
+    expect(beside).toEqual([]);
+  });
+
+  it('stay together: height, place and end of the pair', () => {
+    const services = start();
+    const id = floorOf(services).openings[0]!.id;
+    makeCornerWindow(services, id);
+    setOpeningProperties(services, [id], { height: 120, width: 200 });
+    let [first, second] = floorOf(services).openings;
+    expect(first).toMatchObject({ width: 200, offset: 300, height: 120 });
+    expect(second!.height).toBe(120);
+    // A wall that is moved takes them along
+    services.project.execute(movePoints(floorOf(services), [{ from: { x: 600, y: 400 }, to: { x: 600, y: 500 } }, { from: { x: 0, y: 400 }, to: { x: 0, y: 500 } }]));
+    [first, second] = floorOf(services).openings;
+    expect(first!.offset).toBe(400);
+    endCornerWindow(services, id);
+    expect(floorOf(services).openings).toHaveLength(1);
+    [first] = floorOf(services).openings;
+    expect(first!.corner).toBeUndefined();
+    expect(canPlaceOpening(floorOf(services).walls[1]!, [], first!, undefined, floorOf(services).walls)).toBe(true);
+  });
+
+  it('split a window into a fixed pane and the sashes above', () => {
+    const opening = { ...createOpening('window', 'w', 100, { width: 120, height: 215, sillHeight: 0 }), fixedBelow: 90 };
+    const [below, above] = stackedPanes(opening);
+    expect(below).toMatchObject({ sillHeight: 0, height: 90, windowMode: 'fixed' });
+    expect(above).toMatchObject({ id: opening.id, sillHeight: 90, height: 125 });
+    expect(stackedPanes({ ...opening, fixedBelow: 200 })).toHaveLength(1);
   });
 });

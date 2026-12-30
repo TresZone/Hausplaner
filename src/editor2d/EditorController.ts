@@ -1033,6 +1033,10 @@ export class EditorController {
       if (!opening || !wall) return;
       this.services.editor.set({ selectedIds: [opening.id] });
       const direction = normalize(sub(wall.end, wall.start));
+      if (opening.corner) {
+        this.services.editor.notify('Eckfenster bleibt an der Ecke. Größe rechts ändern oder „Von der Ecke lösen“.');
+        return;
+      }
       const grabOffset = dot(sub(this.toWorld(press.start), wall.start), direction) - opening.offset;
       this.interaction = { kind: 'dragOpening', mergeKey, openingId: opening.id, grabOffset, floor };
     } else if (target.type === 'wall') {

@@ -264,7 +264,7 @@ export function renderPlan(ctx: CanvasRenderingContext2D, input: RenderInput): v
       color: preview.valid ? COLORS.wallSelected : COLORS.openingInvalid,
     });
   }
-  for (const item of placed) cutOpening(ctx, view, openingFrame(item.wall, item.opening), COLORS);
+  for (const item of placed) cutOpening(ctx, view, openingFrame(item.wall, item.opening), COLORS, item.opening.corner);
   drawRooms(ctx, view, input);
   drawStairwells(ctx, view, input);
   const decor = floorDecor(input);
@@ -1224,13 +1224,16 @@ function drawDimension(
 // ---------------------------------------------------------------- openings
 
 /** Erases the wall where the opening is (slightly wider than the wall to also remove its outline). */
-function cutOpening(ctx: CanvasRenderingContext2D, view: ViewState, frame: OpeningFrame, COLORS: PlanPalette): void {
+function cutOpening(ctx: CanvasRenderingContext2D, view: ViewState, frame: OpeningFrame, COLORS: PlanPalette, corner?: Opening['corner']): void {
   const across = frame.halfThickness + 2 / view.scale;
+  // A corner window leaves nothing of the corner itself
+  const a = corner === 'start' ? add(frame.a, scale(frame.direction, -across)) : frame.a;
+  const b = corner === 'end' ? add(frame.b, scale(frame.direction, across)) : frame.b;
   const corners = [
-    add(frame.a, scale(frame.normal, across)),
-    add(frame.b, scale(frame.normal, across)),
-    add(frame.b, scale(frame.normal, -across)),
-    add(frame.a, scale(frame.normal, -across)),
+    add(a, scale(frame.normal, across)),
+    add(b, scale(frame.normal, across)),
+    add(b, scale(frame.normal, -across)),
+    add(a, scale(frame.normal, -across)),
   ].map((p) => worldToScreen(view, p));
   ctx.beginPath();
   corners.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
@@ -1258,6 +1261,7 @@ function drawOpeningSymbol(
   ctx.beginPath();
   // Jambs (the wall's end faces next to the opening)
   for (const jamb of [frame.a, frame.b]) {
+    if (opening.corner === (jamb === frame.a ? 'start' : 'end')) continue;
     const p = across(jamb, t);
     const q = across(jamb, -t);
     ctx.moveTo(p.x, p.y);

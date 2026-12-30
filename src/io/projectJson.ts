@@ -11,6 +11,7 @@ import { createId } from '../model/ids';
 import { createFloor } from '../model/factory';
 import { detectRooms, reconcileRooms } from '../model/rooms';
 import { refitRoofElements } from '../model/roofElements';
+import { fitCornerWindows } from '../model/cornerWindows';
 import { reversedPanels } from '../model/wallPanels';
 import { type NeighbourRoof, roofTop } from '../model/neighbourRoof';
 import { DEFAULT_SOLAR } from '../model/solar';
@@ -366,6 +367,8 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
         ...(isFrameColor(opening.frameInside) ? { frameInside: opening.frameInside } : {}),
         ...(isFrameColor(opening.frameOutside) ? { frameOutside: opening.frameOutside } : {}),
         ...readShade(opening.shade),
+        ...(window && (opening.corner === 'start' || opening.corner === 'end') ? { corner: opening.corner } : {}),
+        ...(window && isFiniteNumber(opening.fixedBelow) && opening.fixedBelow > 0 ? { fixedBelow: opening.fixedBelow } : {}),
       },
     ];
   });
@@ -436,7 +439,7 @@ function readFloor(value: unknown, index: number, stackedElevation: number, ids:
     elevation: num(value.elevation, stackedElevation),
     height,
     walls,
-    openings: fixedOpenings,
+    openings: fitCornerWindows(walls, fixedOpenings),
     rooms,
     objects,
     ...(isObject(value.roof) ? { roof: readRoof(value.roof) } : {}),

@@ -1,3 +1,4 @@
+import { fitCornerWindows } from './cornerWindows';
 import { fitOpenings } from './openings';
 import { samePoint } from './queries';
 import { refitRoofElements } from './roofElements';
@@ -80,7 +81,7 @@ export function editFloor(
   },
 ): FloorEditCommand {
   const walls = changes.walls ?? floor.walls;
-  const openings = fitOpenings(walls, changes.openings ?? floor.openings);
+  const openings = fitCornerWindows(walls, fitOpenings(walls, changes.openings ?? floor.openings));
   const rooms =
     changes.rooms ?? (walls !== floor.walls ? reconcileRooms(floor.rooms, detectRooms(walls)) : floor.rooms);
   // Roof windows and dormers stay on the roof, wherever they are moved and however the walls change
@@ -177,6 +178,9 @@ export function updateOpenings(
     }),
   });
 }
+
+/** All doors and windows of a floor at once. */
+export const setOpenings = (floor: Floor, openings: readonly Opening[], label: string): FloorEditCommand => editFloor(floor, label, { openings });
 
 // ------------------------------------------------------------ rooms
 
