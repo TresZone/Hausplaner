@@ -130,9 +130,9 @@ export function shadeModel(wall: Wall, opening: Opening, outside: 1 | -1): { rai
   const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) || 1;
   const direction = { x: (wall.end.x - wall.start.x) / length, y: (wall.end.y - wall.start.y) / length };
   const center = { x: wall.start.x + direction.x * opening.offset, y: wall.start.y + direction.y * opening.offset };
-  // Local axes: x along the wall, y up, z out of the house
+  // Local axes: x along the wall, y up, z out of the house. They must not be mirrored, or every part is built inside out
   const place = new THREE.Matrix4().makeBasis(
-    new THREE.Vector3(direction.x * -outside, 0, direction.y * -outside),
+    new THREE.Vector3(direction.x * outside, 0, direction.y * outside),
     new THREE.Vector3(0, 1, 0),
     new THREE.Vector3(-direction.y * outside, 0, direction.x * outside),
   ).setPosition(center.x * CM, 0, center.y * CM);
@@ -140,7 +140,7 @@ export function shadeModel(wall: Wall, opening: Opening, outside: 1 | -1): { rai
   const depth = Math.max(TERRACE_FRAME_DEPTH / 2 + room, wall.thickness / 2 - room - 3);
   // At the corner of the house the slats of both halves meet in front of it
   const more = opening.corner ? depth : 0;
-  const middle = (more / 2) * (opening.corner === 'end' ? -outside : outside);
+  const middle = (more / 2) * (opening.corner === 'end' ? outside : -outside);
   const inner = width - 2 * RAIL + more;
   const rails = [-1, 1].map((side) =>
     new THREE.BoxGeometry(RAIL * CM, height * CM, (shade.kind === 'shutter' ? 4 : 3) * CM)
