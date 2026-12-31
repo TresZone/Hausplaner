@@ -27,6 +27,7 @@ import type { DetailPattern } from '../catalog/texturePixels';
 import { ARC_SEGMENTS, CUSHION_ROUNDNESS, hollowRings, prismCorners, rimBevel, roundedOutline, signedPow } from '../catalog/shapes';
 import type { CatalogItem, Finish, Part, PartFold } from '../catalog/types';
 import { floorDecor } from '../model/decor';
+import { shownStair } from '../model/stairs';
 import type { Floor, Id, PlacedObject } from '../model/types';
 import { degToRad } from '../utils/math';
 import { CM } from './meshBuilder';
@@ -271,7 +272,7 @@ export class FurnitureLibrary {
         continue;
       }
       if (catalog.leaves) group.add(...this.gateLeaves(object, catalog));
-      let item = withSplash(joins.items.get(object.id) ?? objectItem(object), object, floor, backs);
+      let item = shownStair(withSplash(joins.items.get(object.id) ?? objectItem(object), object, floor, backs), object, floor);
       if (object.indirect?.strip && this.options.mode === 'realistic')
         item = { ...item, id: item.id + '|tunable', parts: item.parts.filter((p) => !p.glow) };
       // What swings open was built above; the posts stay

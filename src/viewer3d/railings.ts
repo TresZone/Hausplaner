@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { StairPlanPoint, StairSideRailing, StairStep, StairwellRailing } from '../model/stairs';
 import { HANDRAIL_HEIGHT, RAILING_HEIGHT, stepTopAt } from '../model/stairs';
 import type { StairRailingStyle } from '../model/types';
+import { pointInPolygon } from '../utils/geometry';
 import { CM } from './meshBuilder';
 
 /** Materials of the railing styles (from materials.ts). */
@@ -92,6 +93,33 @@ export function railingRuns(sides: readonly StairSideRailing[], stairwell: reado
  */
 export const glassBottom = (run: RailingRun, p: StairPlanPoint): number => (run.steps ? Math.max(-GLASS_STAIR_DROP, 1 - p.z) : -GLASS_EDGE_DROP);
 
+/** One flat stretch of glass; `stands`: on a landing instead of beside the steps. */
+export interface GlassStretch { readonly a: StairPlanPoint; readonly b: StairPlanPoint; readonly stands: boolean }
+
+/**
+ * The stretches of the line that get glass. At an inner corner of the stair the line crosses the corner of the
+ * landing: the panels end before it, so no step goes through the glass.
+ */
+export function glassStretches(points: readonly StairPlanPoint[], steps: readonly StairStep[] = []): GlassStretch[] {
+  return points.slice(1).flatMap((b, i): GlassStretch[] => {
+    const a = points[i]!;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length < 1) return [];
+    const at = (cm: number): StairPlanPoint => {
+      const t = cm / length;
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+    };
+    const crossed = (cm: number) => steps.some((step) => pointInPolygon(at(cm), step.polygon));
+    let from = 0, to = length;
+    while (from < to && crossed(from)) from += 0.5;
+    while (to > from && crossed(to)) to -= 0.5;
+    if (from >= to) return Math.abs(b.z - a.z) < 0.1 ? [{ a, b, stands: true }] : [{ a, b, stands: false }];
+    if (from > 0) from += 1;
+    if (to < length) to -= 1;
+    return to - from < 1 ? [] : [{ a: at(from), b: at(to), stands: false }];
+  });
+}
+
 function addRun(run: RailingRun, parts: RailingParts): void {
   const height = run.height ?? HANDRAIL_HEIGHT;
   const points = run.points;
@@ -138,11 +166,7 @@ function addRun(run: RailingRun, parts: RailingParts): void {
     }
     case 'glass': {
       const bottom = (p: StairPlanPoint) => glassBottom(run, p);
-      for (let i = 0; i + 1 < points.length; i++) {
-        const a = points[i]!;
-        const b = points[i + 1]!;
-        parts.glass.push(sloped(a, b, [bottom(a), bottom(b)], height - 6, 1.2));
-      }
+      for (const { a, b, stands } of glassStretches(points, run.steps)) parts.glass.push(sloped(a, b, stands ? 1 : [bottom(a), bottom(b)], height - 6, 1.2));
       // Steel clamps holding the panels at their lower edge
       for (const p of spaced(points, POST_SPACING)) parts.steel.push(post(p, bottom(p) + 3, bottom(p) + 11, 3));
       break;

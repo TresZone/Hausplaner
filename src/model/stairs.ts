@@ -5,6 +5,7 @@ import type { CatalogItem, Part, StairRailPoint } from '../catalog/types';
 import type { Floor, PlacedObject, Project, StairRailingStyle } from './types';
 import type { Vec2 } from '../utils/vec2';
 import { pointInPolygon, projectOnSegment } from '../utils/geometry';
+import { besideGlass } from './glassStairs';
 import { computeWallOutlines } from './wallOutlines';
 
 /** Clear height (cm) needed above a step: where there is that much, the floor above stays closed. */
@@ -308,7 +309,7 @@ export interface StairSideRailing {
   readonly points: readonly StairPlanPoint[];
   /** See StairwellRailing.wood. */
   readonly wood?: string;
-  /** The steps of the stair (plan footprint, top in cm above the floor): what the bars stand on. */
+  /** The steps of the stair as they are shown (plan footprint, top in cm above the floor): what the bars stand on. */
   readonly steps: readonly StairStep[];
 }
 
@@ -355,8 +356,8 @@ export function stairSideRailings(floor: Floor): StairSideRailing[] {
     const item = objectItem(object);
     if (style === 'none' || !item.stair) continue;
     const wood = stairWood(item);
-    const steps = item.parts.filter((part) => part.shape === 'box');
-    const stepsInPlan: StairStep[] = steps.map((part) => ({
+    const sides = sideRuns(object, item, outlines);
+    const steps: StairStep[] = shownParts(item.parts, style, sides).filter((part) => part.shape === 'box').map((part) => ({
       polygon: partCorners(part).map((corner) => localToPlan(object, corner)),
       top: object.elevation + (part.z + part.h) * object.scale.z,
     }));
@@ -364,30 +365,50 @@ export function stairSideRailings(floor: Floor): StairSideRailing[] {
       const plan = localToPlan(object, p);
       return { x: plan.x, y: plan.y, z: object.elevation + p.z * object.scale.z };
     };
-    for (const side of item.stair.railingSides) {
-      let run: StairRailPoint[] = [];
-      let runKind: 'railing' | 'wall' | null = null;
-      const flush = () => {
-        if (runKind && run.length >= 2) result.push({ stairId: object.id, style, kind: runKind, points: run.map(toPlan), steps: stepsInPlan, ...(wood ? { wood } : {}) });
-        run = [];
-        runKind = null;
-      };
-      for (let i = 0; i + 1 < side.length; i++) {
-        const a = side[i]!;
-        const b = side[i + 1]!;
-        if (Math.hypot(b.x - a.x, b.y - a.y) < 0.5) continue;
-        const kind = alongWall(object, steps, a, b, outlines) ? 'wall' : 'railing';
-        if (kind !== runKind) {
-          flush();
-          runKind = kind;
-          run = [a];
-        }
-        run.push(b);
-      }
-      flush();
+    for (const { kind, points } of sides) result.push({ stairId: object.id, style, kind, points: points.map(toPlan), steps, ...(wood ? { wood } : {}) });
+  }
+  return result;
+}
+
+/** A stretch of a stair side in the axes of the stair (catalog cm). */
+interface SideRun {
+  readonly kind: 'railing' | 'wall';
+  readonly points: readonly StairRailPoint[];
+}
+
+/** The sides of a stair, split where they meet a wall. */
+function sideRuns(object: PlacedObject, item: CatalogItem, outlines: readonly (readonly Vec2[])[]): SideRun[] {
+  const steps = item.parts.filter((part) => part.shape === 'box');
+  const result: SideRun[] = [];
+  for (const side of item.stair?.railingSides ?? []) {
+    let run: { kind: 'railing' | 'wall'; points: StairRailPoint[] } | undefined;
+    for (let i = 0; i + 1 < side.length; i++) {
+      const a = side[i]!;
+      const b = side[i + 1]!;
+      if (Math.hypot(b.x - a.x, b.y - a.y) < 0.5) continue;
+      const kind = alongWall(object, steps, a, b, outlines) ? 'wall' : 'railing';
+      if (kind !== run?.kind) result.push((run = { kind, points: [a] }));
+      run.points.push(b);
     }
   }
   return result;
+}
+
+const shownParts = (parts: readonly Part[], style: StairRailingStyle, sides: readonly SideRun[]): readonly Part[] =>
+  style === 'glass' ? besideGlass(parts, sides.filter(({ kind }) => kind === 'railing').map(({ points }) => points)) : parts;
+
+/**
+ * The stair as it is shown on `floor`: with glass on a free side its steps end in front of the panels. Only for the 3D
+ * model; the plan symbol and walking keep the item itself.
+ */
+export function shownStair(item: CatalogItem, object: PlacedObject, floor: Floor | undefined): CatalogItem {
+  if (!floor || object.railing !== 'glass' || !item.stair) return item;
+  const sides = sideRuns(object, item, [...computeWallOutlines(floor.walls).values()]);
+  const parts = shownParts(item.parts, 'glass', sides);
+  if (parts === item.parts) return item;
+  // Stairs with glass on the same sides share one model
+  const key = sides.filter(({ kind }) => kind === 'railing').map(({ points }) => [points[0]!, points[points.length - 1]!].map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join('-')).join(';');
+  return { ...item, id: `${item.id}|glass=${key}`, parts };
 }
 
 /** True when the outside of the stair side a–b (away from the steps) lies in a wall. */

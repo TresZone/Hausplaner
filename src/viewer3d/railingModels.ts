@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { HANDRAIL_HEIGHT, type StairPlanPoint, stepTopAt } from '../model/stairs';
+import { HANDRAIL_HEIGHT, type StairPlanPoint, type StairStep, stepTopAt } from '../model/stairs';
 import { pointInPolygon } from '../utils/geometry';
 import { CM } from './meshBuilder';
 import { pipe } from './profiles';
-import { glassBottom, type RailingParts, type RailingRun, sloped } from './railings';
+import { glassBottom, glassStretches, type RailingParts, type RailingRun, sloped } from './railings';
 
 /**
  * Railings of the realistic visit: rounded handrails that run around corners in one piece, chamfered newel posts
@@ -278,11 +278,26 @@ export function joinRuns(runs: readonly RailingRun[]): RailingRun[] {
   return result;
 }
 
-/** Disc through a glass panel that holds it, across the walk. */
-function holder({ p, ux, uy }: Station, up: number, sides: number): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(2.4 * CM, 2.4 * CM, 3.6 * CM, sides).toNonIndexed();
-  g.rotateX(Math.PI / 2).rotateY(-Math.atan2(uy, ux));
+/** Disc through a glass panel that holds it, across the walk. It reaches `to` cm to the side where the steps end. */
+function holder({ p, ux, uy }: Station, up: number, sides: number, to = 0): THREE.BufferGeometry {
+  const outside = 1.8, inner = Math.max(outside, Math.abs(to));
+  const g = new THREE.CylinderGeometry(2.4 * CM, 2.4 * CM, (outside + inner) * CM, sides).toNonIndexed();
+  g.rotateX(Math.PI / 2).translate(0, 0, ((Math.sign(to) * (inner - outside)) / 2) * CM).rotateY(-Math.atan2(uy, ux));
   return g.translate(p.x * CM, (p.z + up) * CM, p.y * CM);
+}
+
+/** Where a holder near `at` meets the end of a tread: close to its front edge, where the glass reaches down far enough. */
+function treadBeside(treads: readonly StairStep[], between: (cm: number) => Station, at: number, length: number) {
+  for (let off = 0; off < 30; off++) for (const cm of [at + off, at - off]) {
+    if (cm < 4 || cm > length - 4) continue;
+    const station = between(cm), { p, ux, uy } = station;
+    for (const side of [1, -1]) {
+      const beside = { x: p.x - uy * side * 8, y: p.y + ux * side * 8 };
+      const top = Math.max(...treads.filter((step) => pointInPolygon(beside, step.polygon)).map((step) => step.top));
+      const up = top - p.z;
+      if (up <= 0.1 && up > -9) return { station, up: up - 2.5, side };
+    }
+  }
 }
 
 /** Adds one railing (see buildRailings). `fine`: rounder pieces, for PCs. */
@@ -352,8 +367,9 @@ export function detailedRun(run: RailingRun, parts: RailingParts, fine: boolean)
     case 'glass': {
       parts.steel.push(rail(line, tube, reach));
       // Glass is flat: a panel ends at every corner, also of a round opening
-      const edges = stations(line, POST_SPACING);
-      for (let i = 0; i + 1 < edges.length; i++) {
+      for (const stretch of glassStretches(line, treads)) {
+        const edges = stations([stretch.a, stretch.b], POST_SPACING);
+        for (let i = 0; i + 1 < edges.length; i++) {
         const a = edges[i]!.p, b = edges[i + 1]!.p;
         const length = Math.hypot(b.x - a.x, b.y - a.y);
         if (length < 1) continue;
@@ -363,11 +379,14 @@ export function detailedRun(run: RailingRun, parts: RailingParts, fine: boolean)
         };
         const gap = Math.min(1.1, length * 0.1);
         const from = between(gap).p, to = between(length - gap).p;
-        parts.glass.push(sloped(from, to, [glassBottom(run, from), glassBottom(run, to)], height - 3, 1.2));
+        parts.glass.push(sloped(from, to, stretch.stands ? 1 : [glassBottom(run, from), glassBottom(run, to)], height - 3, 1.2));
         for (const at of length > 45 ? [12, length - 12] : [length / 2]) {
           const station = between(at);
-          parts.steel.push(holder(station, glassBottom(run, station.p) + 6, sides));
+          const fixed = treads && !stretch.stands ? treadBeside(treads, between, at, length) : undefined;
+          if (fixed) parts.steel.push(holder(fixed.station, fixed.up, sides, fixed.side * 3));
+          else parts.steel.push(holder(station, (stretch.stands ? 1 : glassBottom(run, station.p)) + 6, sides));
         }
+       }
       }
       break;
     }
