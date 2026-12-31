@@ -1,4 +1,5 @@
 import { toilet } from './sanitary';
+import { inRealSize } from './outside';
 import { renewed } from './renewed';
 import { accentCushion } from './upholstery';
 import { botanical } from './botanicals';
@@ -8,6 +9,7 @@ import { C, box, cyl, disc, rbox } from '../catalog/parts';
 import type { CatalogItem, Part } from '../catalog/types';
 import { seating, type ModelPart } from './seating';
 import { fittings } from './fittings';
+import { flatScreen } from './fixtures';
 import { splitLeaf } from './organic';
 import { curtain, hangingCloth } from './textiles';
 import { pipe, seatPad, sheet } from './profiles';
@@ -105,6 +107,15 @@ function details(id: string, p: Part, fine: boolean, side: number): ModelPart[] 
       ),
     ];
   }
+  if (id === 'tv-board') {
+    if (p.color === C.screen) return [];
+    if (w === 122) return flatScreen(y, z, w, h);
+    // Sound bar: cloth front between closed ends, buttons on top
+    if (w === 90) return [
+      p, rbox(x, y + d / 2 - 0.5, z + 0.9, w - 5, 1.4, h - 1.9, '#3a3e43', 0.6, { finish: 'fabric', zone: 'fixed' }),
+      ...[-3, -1, 1, 3].map((dx) => cyl(x + dx * 1.2, y, z + h - 0.02, 1.3, 1.3, 0.12, C.darkGrey, { zone: 'fixed' })),
+    ];
+  }
   if (id === 'laptop' && p.color === C.black) {
     const keys: Part[] = [p, rbox(0, 8.6, 1.5, 11, 5, 0.06, C.grey, 0.02)];
     if (fine)
@@ -182,7 +193,7 @@ export function modelParts(item: CatalogItem, parts: readonly Part[], fine: bool
   const side = item.id.includes('|mirrored') ? -1 : 1;
   const id = item.id.split(/[|+@]/)[0]!;
   if (id === 'toilet-wall' || id === 'toilet') return toilet(id === 'toilet-wall', fine);
-  const customItem = renewed(id,parts,fine,side < 0,!!sampleFor(item.design,'body',item)) ?? botanical(id,parts,fine) ?? joinery(id,parts,fine,!!item.design?.style);
+  const customItem = inRealSize(item,parts,(real) => renewed(id,real,fine,side < 0,!!sampleFor(item.design,'body',item))) ?? botanical(id,parts,fine) ?? joinery(id,parts,fine,!!item.design?.style);
   if (customItem) return customItem;
   if (id === 'boxspring-bed' || id === 'double-bed') {
     // Keep the existing runner, quilt and tailored sleeping pillows.

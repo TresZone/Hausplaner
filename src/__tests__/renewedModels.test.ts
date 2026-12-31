@@ -42,8 +42,8 @@ function drawn(id: string, detailed: boolean, mirrored = false) {
 describe('renewed catalog models', () => {
   it('covers every group of the catalog that looked plain', () => {
     const ids = RENEWED.map((item) => item.id);
-    expect(ids.length).toBeGreaterThanOrEqual(53);
-    for (const id of ['car-suv', 'carport-double', 'heat-pump', 'washing-machine', 'tree', 'garden-shed', 'piano', 'wall-clock', 'ceiling-lamp', 'wall-cabinet-glass'])
+    expect(ids.length).toBeGreaterThanOrEqual(80);
+    for (const id of ['car-suv', 'carport-double', 'heat-pump', 'washing-machine', 'tree', 'garden-shed', 'piano', 'wall-clock', 'ceiling-lamp', 'wall-cabinet-glass', 'balcony', 'fence-picket', 'mailbox-stand', 'bathtub', 'monitor', 'spot-rail'])
       expect(ids).toContain(id);
   });
 
@@ -54,7 +54,8 @@ describe('renewed catalog models', () => {
     const twigs = fine.materials.some((material) => material.name === 'garden-spray') ? 16 : 0;
     for (const { min, max } of [fine, low]) {
       // Plan symbol, collisions and wall distance use the catalog size: the model may not stick out of it
-      expect(max.x - min.x).toBeGreaterThan(item.width * 0.86);
+      // A row of recessed spots leaves the ends of its length free
+      expect(max.x - min.x).toBeGreaterThan(item.width * (id === 'downlight-row' ? 0.65 : 0.86));
       expect(Math.max(max.x, -min.x)).toBeLessThan(item.width / 2 + 3 + twigs);
       expect(Math.max(max.z, -min.z)).toBeLessThan(item.depth / 2 + 4 + twigs);
       expect(max.y).toBeGreaterThan(item.height * 0.86);

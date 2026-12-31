@@ -2,9 +2,11 @@ import type * as THREE from 'three';
 import type { Part } from '../catalog/types';
 import type { ModelPart } from './seating';
 import { greenery } from './crowns';
+import { fixture } from './fixtures';
 import { gardenGear } from './gardenGear';
 import { gardenHouse } from './gardenHouses';
 import { household } from './household';
+import { outside } from './outside';
 import { service } from './services';
 import { staircase } from './staircases';
 import { vehicle } from './vehicles';
@@ -19,7 +21,7 @@ export function renewed(id: string, parts: readonly Part[], fine: boolean, mirro
   if (stair) return stair;
   const model = vehicle(id, fine) ?? service(id, parts, fine) ?? greenery(id, parts, fine)
     ?? gardenGear(id, parts, fine) ?? gardenHouse(id, parts, fine)
-    ?? household(id, parts, fine);
+    ?? household(id, parts, fine) ?? outside(id, parts, fine) ?? fixture(id, parts, fine);
   return model && mirrored ? model.map(mirror) : model;
 }
 
