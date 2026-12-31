@@ -1,4 +1,4 @@
-import { Box3, type BufferGeometry, Vector3 } from 'three';
+import { Box3, type BufferGeometry, Mesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { findCatalogItem } from '../catalog/catalog';
 import { DEFAULT_HOUSE_NUMBER, houseNumberText } from '../catalog/items/exterior';
@@ -273,6 +273,27 @@ describe('hip roof, gutters and chimney', () => {
     // An annex below one of the pipes: that pipe ends on its roof, the other one still reaches the ground
     expect(buildGutters({ ...upper, roof: { ...HIP, kind: 'flat' } }, undefined, [], createMaterials())).toBeNull();
     expect(buildGutters({ ...upper, roof: { kind: 'gable', pitch: 35, overhang: 50, ridge: 'x' } }, undefined, [], createMaterials())).toBeNull();
+  });
+
+  it.each(['gable', 'shed', 'hip'] as const)('leads the pipes of a %s roof below its edge, never through it', (kind) => {
+    for (const pitch of [8, 25, 38, 60]) for (const overhang of [0, 8, 30, 50, 90]) {
+      const roof: Roof = { kind, pitch, overhang, ridge: 'x', gutter: 'zinc' };
+      const floor: Floor = { ...twoRooms(), elevation: 275, roof };
+      const { bounds, base } = floorRoofSite(floor, roof)!;
+      const fall = Math.tan((pitch * Math.PI) / 180);
+      const position = (buildGutters(floor, undefined, [], createMaterials())!.children[0] as Mesh).geometry.getAttribute('position');
+      let deepest = -Infinity;
+      for (let i = 0; i < position.count; i++) {
+        const [a, b] = [i, i % 3 === 2 ? i - 2 : i + 1].map((k) => new Vector3().fromBufferAttribute(position, k).multiplyScalar(100));
+        for (let t = 0; t < 1; t += 0.05) {
+          const p = a!.clone().lerp(b!, t);
+          const out = Math.max(bounds.minY - p.z, p.z - bounds.maxY);
+          // Below the overhang: compare with the underside of the roof there
+          if (out > 0 && out < overhang && p.x > bounds.minX && p.x < bounds.maxX) deepest = Math.max(deepest, p.y - (base - out * fall));
+        }
+      }
+      expect(deepest, `${pitch}° ${overhang} cm`).toBeLessThan(0);
+    }
   });
 
   it('lets the chimney grow with the roof and keeps modules away from it', () => {

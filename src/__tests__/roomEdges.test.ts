@@ -1,7 +1,8 @@
+import { BoxGeometry, Mesh, MeshStandardMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createEmptyProject, createOpening, createWall } from '../model/factory';
 import { createSampleProject } from '../model/sampleProject';
-import { bakeLight } from '../viewer3d/roomLight';
+import { bakeLight, RoomLight } from '../viewer3d/roomLight';
 
 type Field = ReturnType<typeof bakeLight>;
 
@@ -59,5 +60,41 @@ describe('filtered room light at floor, wall and ceiling junctions', () => {
     expect(at(-35, 200, 0)).toBeGreaterThan(at(0, 200, 0));
     expect(at(0, 200, 0)).toBeGreaterThan(0);
     expect(at(35, 200, 0)).toBe(0);
+  });
+
+  // Where the shader reads the field for a wall (hpInFront in roomLight.ts)
+  const reach = (field: Field, nx: number, nz: number) => {
+    const size = Math.sqrt(field.pixels.length / 4);
+    const cells = Math.abs(nx) / (field.area.z * size) + Math.abs(nz) / (field.area.w * size);
+    return 100 * Math.min(.5, Math.max(.105, cells / Math.hypot(nx, nz)));
+  };
+
+  it.each([96, 128, 192])('keeps the light of the rooms behind out of the living room wall at grid size %i', size => {
+    const floor = createSampleProject().floors.find(entry => entry.rooms.some(room => room.name === 'Diele'))!;
+    const field = bakeLight(floor, size);
+    // Living room side of the wall to pantry, guest WC and hallway: 17.5 cm thick, its middle at x = 700
+    const face = 708.75;
+    const daylight = (z: number, ahead: number) => sample(field, face + ahead, z, 0);
+    let step = 0;
+    for (let z = 190; z < 640; z += 2) {
+      const lit = daylight(z, reach(field, 1, 0));
+      step = Math.max(step, Math.abs(lit - daylight(z + 2, reach(field, 1, 0))));
+      // As bright as the room in front of it, not mixed with the dark one behind
+      expect(lit, `z = ${z}`).toBeGreaterThan(.8 * daylight(z, 60));
+    }
+    expect(step).toBeLessThan(5);
+  });
+
+  it('lets the shader read the field at least one texel in front of a wall', () => {
+    const light = new RoomLight();
+    light.prepare(createSampleProject().floors.slice(0, 1), 32);
+    const material = new MeshStandardMaterial();
+    light.attach(new Mesh(new BoxGeometry(), material));
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <aomap_fragment>' };
+    material.onBeforeCompile(shader as never, undefined as never);
+    expect(shader.fragmentShader).toContain('vec2 cells = abs(norm.xz)/(region.zw*grid);');
+    expect(shader.fragmentShader).toContain('clamp((cells.x+cells.y)/max(length(norm.xz),.001),.105,.5)');
+    expect(shader.fragmentShader).toContain('vec2 coord = hpInFront(hpWorld,hpNormal,region,hpGrid);');
+    light.dispose();
   });
 });

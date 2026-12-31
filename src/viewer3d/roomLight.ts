@@ -385,10 +385,19 @@ uniform vec4 hpArea[${LIMIT}];
 uniform vec4 hpRange[${LIMIT}];
 uniform vec4 hpStairs[${LIMIT}];
 uniform vec3 hpSettings;
+// Point of the light field that belongs to a surface. The field is coarser than a partition is thick, and
+// its sampler mixes neighbouring texels: read it at least one texel in front of a wall, or the light of the
+// room behind shows through as dark and bright stripes.
+vec2 hpInFront(vec3 pos, vec3 norm, vec4 region, float grid){
+  vec2 cells = abs(norm.xz)/(region.zw*grid);
+  float reach = clamp((cells.x+cells.y)/max(length(norm.xz),.001),.105,.5);
+  return (pos.xz + norm.xz*reach - region.xy)*region.zw;
+}
 `;
 const shade = `
 vec3 hpWorld = cameraPosition - vViewPosition * mat3(viewMatrix);
 vec3 hpNormal = normal * mat3(viewMatrix);
+float hpGrid = float(textureSize(hpField,0).y)/hpSettings.z;
 for(int layer=0; layer<${LIMIT}; layer++) {
   if(float(layer)>=hpSettings.z) break;
   vec4 storey = hpRange[layer];
@@ -397,7 +406,7 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   // a few millimetres beyond the ceiling. Keep it on its own storey.
   if(hpWorld.y < limits.x - .001 || hpWorld.y > storey.z) continue;
   vec4 region = hpArea[layer];
-  vec2 coord = (hpWorld.xz + hpNormal.xz*.105 - region.xy)*region.zw;
+  vec2 coord = hpInFront(hpWorld,hpNormal,region,hpGrid);
   if(any(lessThanEqual(coord,vec2(0.))) || any(greaterThanEqual(coord,vec2(1.)))) continue;
   vec2 panel = vec2(1./${PANELS}.,0.);
   vec2 uvField = vec2(coord.x*panel.x,(coord.y+float(layer))/hpSettings.z);
@@ -419,7 +428,7 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   if(shaft.x>0. && storey.w>0.){
     int aboveLayer = int(storey.w)-1;
     vec4 area = hpArea[aboveLayer];
-    vec2 upper = (hpWorld.xz + hpNormal.xz*.105 - area.xy)*area.zw;
+    vec2 upper = hpInFront(hpWorld,hpNormal,area,hpGrid);
     if(all(greaterThan(upper,vec2(0.))) && all(lessThan(upper,vec2(1.)))){
       landingUV = vec2(upper.x*panel.x,(upper.y+float(aboveLayer))/hpSettings.z);
       vec4 landing = texture2D(hpField,landingUV);
@@ -434,7 +443,9 @@ for(int layer=0; layer<${LIMIT}; layer++) {
   float facing = dot(hpNormal.xz,toWindow);
   float daylight = hpSettings.x;
   vec4 surfaceInfo=texture2D(hpField,uvField+panel*${PANELS-2}.);
-  float wallEdge = 1.-smoothstep(.0,.82,dir.b);
+  // The distance to the wall is meant from 10 cm in front of the surface, wherever the field was read
+  float ahead = max(0.,length(coord/region.zw+region.xy-hpWorld.xz)-.105*length(hpNormal.xz));
+  float wallEdge = 1.-smoothstep(.0,.82,dir.b-ahead*2.);
 
   float nearFloor = (1.-shaft.y)*(1.-smoothstep(.01,.32,hpWorld.y-limits.x));
   float nearCeiling = (1.-shaft.x)*(1.-smoothstep(.01,.36,limits.y-hpWorld.y));

@@ -16,6 +16,10 @@ const PIPE = 4;
 /** A pipe runs this far in front of the wall, and this far from the corner of the house (cm). */
 const PIPE_GAP = 3;
 const FROM_CORNER = 22;
+/** Air between a pipe and the edge of the roof it passes below (cm). */
+const UNDER_EDGE = 2;
+/** Real bends: a pipe led back to the wall falls this much per cm. */
+const FALL = 0.6;
 /** Longer eaves have a pipe at both ends (cm). */
 const TWO_PIPES = 1000;
 /** Pipes end below the ground, however it slopes there (cm). */
@@ -44,6 +48,8 @@ export interface Eave {
   readonly wall: readonly [number, number];
   /** Upper edge of the gutter. */
   readonly height: number;
+  /** Lower edge of the roof above it: pipes to the wall pass below. */
+  readonly under: number;
 }
 
 /** The edges of a roof where the rain runs off. */
@@ -75,6 +81,7 @@ export function roofEaves(roof: Roof, site: RoofSite): Eave[] {
       wall: [ends[0], length - ends[1]] as const,
       // A little below the edge of the covering
       height: base - over[side] * tan + thickness - 3,
+      under: base - over[side] * tan,
     };
   });
 }
@@ -178,10 +185,11 @@ function pipePieces(eave: Eave, along: number, bottomAt: (p: Vec2) => number): T
   const outlet = on(eave, along, GUTTER + 0.5);
   const foot = on(eave, along, Math.min(wallOut, GUTTER + 0.5));
   const top = eave.height - GUTTER + 1;
-  const bend = top - 10;
-  // As steep as real bends: 30° against the horizontal at least
+  // Straight down first until the slanted piece passes clear below the edge of the roof
   const back = Math.hypot(outlet.x - foot.x, outlet.y - foot.y);
-  const low = bend - Math.max(back * 0.6, 1);
+  const clear = eave.under - (PIPE + UNDER_EDGE) * Math.hypot(1, FALL) + (GUTTER + 0.5) * FALL;
+  const bend = back > 1 ? Math.min(top - 10, clear) : top - 10;
+  const low = bend - Math.max(back * FALL, 1);
   const bottom = bottomAt(foot);
   if (low - bottom < 20) return [];
   const points = [world(outlet, top), world(outlet, bend), world(foot, low), world(foot, bottom)];
