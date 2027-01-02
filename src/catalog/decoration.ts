@@ -208,6 +208,10 @@ const bedCushions =
 const RULES: Readonly<Record<string, Rule>> = {
   'dining-table': ({ width: w, depth: d, height: h }) => [...settings(w, d, h, 18), vase(0, 0, h)],
   'table-oval': ({ width: w, depth: d, height: h }) => [...settings(w - 50, d, h, 20), vase(0, 0, h)],
+  'table-slab-x': ({ width: w, depth: d, height: h }) => [...settings(w, d, h, 24), vase(0, 0, h)],
+  'table-slab-star': ({ width: w, depth: d, height: h }) => [...settings(w, d, h, 24), vase(0, 0, h)],
+  'table-slab-skid': ({ width: w, depth: d, height: h }) => [...settings(w, d, h, 22), vase(0, 0, h)],
+  'table-slab-large': ({ width: w, depth: d, height: h }) => [...settings(w, d, h, 26), vase(0, 0, h)],
   'round-table': ({ depth: d, height: h }) => [...[-1, 1].map((side) => placeSetting(0, side * (d / 2 - 28), h, side)), vase(0, 0, h)],
   'coffee-table': ({ width: w, height: h }) => [books(-w * 0.11, 1, h, C.darkGrey, C.fabricRust, -8), candle(w * 0.2, -3, h)],
   'coffee-table-round': ({ width: w, height: h }) => [books(-w * 0.15, 1, h, C.darkGrey, C.fabricRust, -8), candle(w * 0.23, -3, h)],

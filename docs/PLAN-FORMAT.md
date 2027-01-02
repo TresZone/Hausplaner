@@ -589,6 +589,10 @@ Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etw
 | `sideboard` | Sideboard | 180 × 45 × 80 |  | `body` `trim` `profile` `handles` `legs` | `base` |
 | `dining-table` | Esstisch | 160 × 90 × 75 |  | `body` `top` `legs` |  |
 | `round-table` | Esstisch, rund | 110 × 110 × 75 |  | `body` `top` |  |
+| `table-slab-x` | Massivholztisch mit X-Beinen | 200 × 100 × 75 | Esstisch, Massivholz, Baumkante, Baumkantentisch, Holztisch, Industrial, Mango, Wildeiche, Kreuzgestell | `top` `trim` |  |
+| `table-slab-star` | Massivholztisch mit Sternfuß | 220 × 100 × 75 | Esstisch, Massivholz, Baumkante, Baumkantentisch, Holztisch, Industrial, Mittelfuß, Spider, Mikado, Nussbaum | `top` `trim` |  |
+| `table-slab-skid` | Massivholztisch mit Kufen | 180 × 90 × 75 | Esstisch, Massivholz, Baumkante, Baumkantentisch, Holztisch, Industrial, U-Gestell, Kufengestell, Esche | `top` `trim` |  |
+| `table-slab-large` | Massivholztisch, groß | 300 × 110 × 75 | Esstisch, Massivholz, Baumkante, Baumkantentisch, Holztisch, Industrial, XXL, Tafel, 3 m, Bohle | `top` `trim` |  |
 | `chair` | Holzstuhl, klassisch | 45 × 50 × 90 |  | `body` `textile` `legs` |  |
 | `chair-cantilever` | Schwingstuhl, gepolstert | 47 × 56 × 88 | Esszimmerstuhl, Esstischstuhl, modern, Freischwinger, Schwinger, Chrom | `textile` `trim` |  |
 | `chair-cantilever-arms` | Schwingstuhl mit Armlehnen | 57 × 60 × 89 | Esszimmerstuhl, Esstischstuhl, modern, Freischwinger, Schwinger, Leder, Armlehnstuhl | `body` `textile` `trim` |  |
@@ -597,6 +601,8 @@ Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etw
 | `chair-armchair` | Polsterstuhl mit Armlehnen | 60 × 60 × 82 | Esszimmerstuhl, Esstischstuhl, modern, Armlehnstuhl, Schalensessel, Bouclé | `textile` `trim` `legs` |  |
 | `chair-velvet` | Samtstuhl mit runder Lehne | 54 × 55 × 78 | Esszimmerstuhl, Esstischstuhl, modern, Samt, Velvet, Messing, Glamour | `textile` `trim` `legs` |  |
 | `bench` | Sitzbank | 140 × 40 × 46 |  | `body` `top` |  |
+| `bench-slab` | Sitzbank mit Baumkante | 160 × 38 × 46 | Holzbank, Massivholz, Esszimmerbank, Baumkante | `top` `trim` |  |
+| `bench-padded` | Polsterbank mit Lehne | 170 × 62 × 87 | Esszimmerbank, Küchenbank, Sitzbank, gepolstert, modern | `textile` `trim` |  |
 | `rug` | Teppich | 200 × 140 × 1 |  | `textile` `accent` |  |
 | `rug-round` | Teppich, rund | 160 × 160 × 1 |  | `textile` `accent` |  |
 | `fireplace-stove` | Kaminofen | 55 × 45 × 110 |  | `trim` |  |

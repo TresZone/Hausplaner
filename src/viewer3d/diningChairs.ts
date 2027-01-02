@@ -40,7 +40,7 @@ interface Curve {
 }
 
 /** Cushion or shell that follows a side view from the front edge of the seat (or the foot of a back) up to its top. */
-function along(part: Part, path: readonly Side[], shape: Curve, fine: boolean): ModelPart {
+export function along(part: Part, path: readonly Side[], shape: Curve, fine: boolean): ModelPart {
   return { ...part, mesh: () => {
     const line = new THREE.CatmullRomCurve3(path.map(([y, z]) => new THREE.Vector3(0, y, z)));
     const length = line.getLength(), { half, thick, bowl, corner, seams, square = 0.5 } = shape;
@@ -111,10 +111,21 @@ function leg(foot: readonly [number, number], head: readonly [number, number], h
 const cap = (x: number, y: number, z: number, radius: number, color: string): Part => ball(x, y, z - radius, radius * 2, radius * 2, radius * 2, color, shiny(color));
 const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 
+/** Tube whose rings sit where the points of the path are close together: round bends, few faces along the straight parts. */
+function bentTube(path: readonly Point[], radius: number, fine: boolean): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(path.map(([x, y, z]) => new THREE.Vector3(x * 0.01, z * 0.01, y * 0.01)));
+  curve.getPointAt = (t, target) => curve.getPoint(t, target);
+  curve.getTangentAt = (t, target) => curve.getTangent(t, target);
+  const g = new THREE.TubeGeometry(curve, (path.length - 1) * (fine ? 4 : 2), radius * 0.01, fine ? 12 : 7, false), uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * curve.getLength(), uv.getY(i) * radius * 0.06283);
+  return g;
+}
+
 /** One bent tube: down the back, along the seat, around the front to the floor and back again, on both sides. */
 function cantileverTube(side: readonly Side[], x: number, floor: number, radius: number, color: string, fine: boolean): ModelPart {
   const half = (s: number): Point[] => side.map(([y, z]) => [s * x, y, z]);
-  return tube([...half(-1), [-x + 1, floor - 2.4, radius], [-x + 4, floor - 3.4, radius], [0, floor - 3.5, radius], [x - 4, floor - 3.4, radius], [x - 1, floor - 2.4, radius], ...half(1).reverse()], radius, color, fine);
+  const path: Point[] = [...half(-1), [-x + 1, floor - 2.4, radius], [-x + 4, floor - 3.4, radius], [0, floor - 3.5, radius], [x - 4, floor - 3.4, radius], [x - 1, floor - 2.4, radius], ...half(1).reverse()];
+  return { ...tube(path, radius, color, fine), mesh: () => bentTube(path, radius, fine) };
 }
 const glides = (x: number, ys: readonly number[]): Part[] => [-x, x].flatMap((side) => ys.map((y) => rbox(side, y, 0, 3, 3.6, 1, C.black, 0.35, plastic)));
 

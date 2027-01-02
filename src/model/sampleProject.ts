@@ -426,15 +426,15 @@ function createGroundFurniture(): PlacedObject[] {
     place('pendant-lamp', 890, 230),
     place('pendant-lamp', 1010, 230),
     place('fruit-bowl', 950, 230, 0, { elevation: 92 }),
-    // Essen
-    place('dining-table', 1270, 230),
-    place('eucalyptus-vase', 1270, 230),
+    // Essen: a little to the left, so the way to the garden room stays free behind the chair
+    place('table-slab-x', 1250, 230),
+    place('eucalyptus-vase', 1250, 230),
     ...[1190,1350].map(x=>({...place('curtain',x,25),scale:{x:.36,y:1,z:.996}})),
     // Cantilever chairs, those at the ends of the table with armrests
-    ...[1230, 1310].flatMap((x) => [place('chair-cantilever', x, 160), place('chair-cantilever', x, 300, 180)].map((chair) => ({ ...chair, design: { trim: 'black' } }))),
-    place('chair-cantilever-arms', 1162, 230, 270),
-    place('chair-cantilever-arms', 1378, 230, 90),
-    place('pendant-lamp', 1270, 230),
+    ...[1184, 1250, 1316].flatMap((x) => [place('chair-cantilever', x, 156), place('chair-cantilever', x, 304, 180)].map((chair) => ({ ...chair, design: { trim: 'black' } }))),
+    place('chair-cantilever-arms', 1123, 230, 270),
+    place('chair-cantilever-arms', 1377, 230, 90),
+    place('pendant-lamp', 1250, 230),
     place('sideboard', 1459.25, 425, 90),
     // Wintergarten: two armchairs at the corner window, plants
     place('rug-round', 1690, 215),

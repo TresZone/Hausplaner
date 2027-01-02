@@ -86,7 +86,7 @@ describe('modern dining chairs', () => {
     const ids = (project: { floors: readonly { objects: readonly PlacedObject[] }[] }) => project.floors.flatMap((f) => f.objects.map((o) => o.catalogId));
     const sample = ids(createSampleProject());
     expect(sample).not.toContain('chair');
-    expect(sample.filter((id) => CHAIRS.includes(id))).toHaveLength(12);
+    expect(sample.filter((id) => CHAIRS.includes(id))).toHaveLength(14);
     expect(createSampleFurniture().map((o) => o.catalogId)).toContain('chair-cantilever');
   });
 });

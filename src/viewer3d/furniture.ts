@@ -12,7 +12,7 @@ import { foliageMaterial } from './gardenFoliage';
 import { foliage, upholstered } from './organic';
 import { findSurfaceMaterial } from '../catalog/materials';
 import { applyFinishDetail, finishResponse } from './finishDetails';
-import { finishMap, surfaceFinishes, type FabricSize } from './interior';
+import { finishMap, slabFinish, surfaceFinishes, type FabricSize } from './interior';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -654,7 +654,7 @@ export class FurnitureLibrary {
           // the mesh. Use the same attributes for every piece in a draw call.
           if (!geometry.hasAttribute('color')) paintWhite(geometry);
         }
-        if (scale && (scale.x !== 1 || scale.y !== 1 || scale.z !== 1)) correctFinishScale(geometry, part, scale);
+        if (scale && (scale.x !== 1 || scale.y !== 1 || scale.z !== 1) && !part.slab) correctFinishScale(geometry, part, scale);
       }
       entry.geometries.push(geometry);
       groups.set(key, entry);
@@ -790,7 +790,8 @@ export class FurnitureLibrary {
     }
     const finish = partFinish(part);
     if (finish === 'plant' && this.options.finishSize) material.side = THREE.DoubleSide;
-    const photo = finish === 'stone' && (part.color === C.marble || part.color === C.stone) ? surfaceFinishes.marble : finishMap(finish, part.color);
+    const photo = finish === 'stone' && (part.color === C.marble || part.color === C.stone) ? surfaceFinishes.marble
+      : part.slab && finish === 'wood' ? slabFinish : finishMap(finish, part.color);
     // The coarse brushed normal texture makes flat appliance doors look fluted.
     // Satin steel gets its highlights from the room and the bevelled edges.
     const detail = look.detail;
@@ -891,7 +892,7 @@ function plainMaterial(part: Part): THREE.MeshStandardMaterial {
 }
 
 const materialKey = (part: Part, realistic: boolean) =>
-  `${part.color}|${part.opacity ?? 1}|${part.glow ? 1 : 0}|${realistic ? partFinish(part) : ''}`;
+  `${part.color}|${part.opacity ?? 1}|${part.glow ? 1 : 0}|${realistic ? partFinish(part) : ''}${realistic && part.slab ? '|slab' : ''}`;
 
 /** Placement of one object: plan position and rotation, scale per axis (plan y → world z). */
 function objectMatrix(object: PlacedObject, target: THREE.Matrix4): THREE.Matrix4 {

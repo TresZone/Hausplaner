@@ -113,6 +113,8 @@ export interface Part {
   readonly lever?: boolean;
   /** Surface type; if missing it is derived from the color (see catalog.ts partFinish). */
   readonly finish?: Finish;
+  /** Solid board with a live edge: wood that runs over the whole part, with its own knots and cracks (viewer3d/diningTables.ts). */
+  readonly slab?: boolean;
   /** Turn around the part's own vertical axis in degrees, clockwise in the plan (steps of a spiral stair). */
   readonly rotation?: number;
   /** Tilt around the part's own x axis in degrees; positive leans the top backwards (backrests). */

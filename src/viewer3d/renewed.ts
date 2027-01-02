@@ -3,6 +3,7 @@ import type { Part } from '../catalog/types';
 import type { ModelPart } from './seating';
 import { cabinetModel } from './cabinets';
 import { diningChair } from './diningChairs';
+import { diningTable } from './diningTables';
 import { greenery } from './crowns';
 import { fixture } from './fixtures';
 import { gardenGear } from './gardenGear';
@@ -23,7 +24,7 @@ export function renewed(id: string, parts: readonly Part[], fine: boolean, mirro
   if (stair) return stair;
   // Parts of a mirrored corner unit lie on the other side already: back to the standard side first
   const cabinet = cabinetModel(id, mirrored ? parts.map(mirror) : parts, fine);
-  const model = cabinet ?? diningChair(id, parts, fine) ?? vehicle(id, fine) ?? service(id, parts, fine) ?? greenery(id, parts, fine)
+  const model = cabinet ?? diningChair(id, parts, fine) ?? diningTable(id, parts, fine) ?? vehicle(id, fine) ?? service(id, parts, fine) ?? greenery(id, parts, fine)
     ?? gardenGear(id, parts, fine) ?? gardenHouse(id, parts, fine)
     ?? household(id, parts, fine) ?? outside(id, parts, fine) ?? fixture(id, parts, fine);
   return model && mirrored ? model.map(mirror) : model;

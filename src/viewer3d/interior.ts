@@ -34,6 +34,8 @@ const finishes: Record<string, FinishMap> = {
   velvet: { name: 'velvet', repeat: 0.28, bump: 0.4, roughness: 0.8, max: 1024 },
   leather: { name: 'leather', repeat: 0.4, bump: 0.62, roughness: 0.48, max: 1024 },
 };
+/** Solid slab of the live-edge tables, one sheet for the whole board (tools/make_slab.py). */
+export const slabFinish: FinishMap = { name: 'slab', repeat: 1, bump: 0.9, roughness: 0.82, max: 1024 };
 export function finishMap(finish: Finish, color: string): FinishMap | undefined {
   if (finish === 'wood') {
     if (color === plank) return finishes.plank;

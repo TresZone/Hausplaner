@@ -1,5 +1,6 @@
 import { C, box, cabinet, cyl, disc, fireLight, fittedItem, item, lathe, legs, rbox, seat, shift, taperedLegs, woodFire } from '../parts';
 import { CHAIR_ITEMS } from './chairs';
+import { TABLE_BENCHES, TABLE_ITEMS } from './tables';
 import type { CatalogItem, Finish, FitSize, Part, Seat } from '../types';
 
 /** Living and dining: sofas with real cushions, tables, storage, TV, fireplace, piano. */
@@ -271,6 +272,7 @@ export const LIVING_ITEMS: CatalogItem[] = [
     lathe(0, 0, 0, 60, 60, 71, C.white, [[0, 0], [0.5, 0], [0.48, 0.05], [0.13, 0.3], [0.09, 0.85], [0.25, 1], [0, 1]]),
     cyl(0, 0, 71, 110, 110, 4, C.lightWood),
   ]),
+  ...TABLE_ITEMS,
   item('chair', 'Holzstuhl, klassisch', 'living', [45, 50, 90], [
     ...taperedLegs(44, 48, 42, 3.6, C.darkWood, 1),
     rbox(0, 1, 42, 45, 46, 4, C.wood, 1),
@@ -283,6 +285,7 @@ export const LIVING_ITEMS: CatalogItem[] = [
     box(62, 0, 0, 4, 36, 42, C.oak),
     rbox(0, 0, 42, 140, 40, 4, C.oak, 1),
   ], { seats: [seat(-42, 0, 46), seat(0, 0, 46), seat(42, 0, 46)] }),
+  ...TABLE_BENCHES,
   item('rug', 'Teppich', 'living', [200, 140, 1], [
     rbox(0, 0, 0, 200, 140, 0.8, C.rugEdge, 0.3),
     rbox(0, 0, 0, 186, 126, 1, C.rug, 0.3),
