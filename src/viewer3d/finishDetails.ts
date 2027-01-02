@@ -86,8 +86,9 @@ export function finishResponse(m: THREE.MeshPhysicalMaterial, kind: Finish, colo
     m.sheenRoughness = 0.57;
   } else if (kind === 'fabric') {
     // Soften the previous near-white sheen that washed out the weave.
-    m.sheen = color === C.velvet ? 0.85 : 0.49;
+    const velvet = color === C.velvet || color === C.velvetGreen;
+    m.sheen = velvet ? 0.85 : 0.49;
     m.sheenColor.set(color).lerp(new THREE.Color('#fff8eb'), 0.16);
-    m.sheenRoughness = color === C.velvet ? 0.43 : 0.72;
+    m.sheenRoughness = velvet ? 0.43 : 0.72;
   }
 }

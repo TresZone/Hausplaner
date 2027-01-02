@@ -58,7 +58,8 @@ export const CATALOG_GROUPS: readonly CatalogGroup[] = [
         'Essen',
         'dining-table',
         section('Esstische', 'dining-table', 'round-table', 'table-oval', 'wall-table'),
-        section('Stühle & Bänke', 'chair', 'bench', 'bar-stool'),
+        section('Stühle', 'chair-cantilever', 'chair-cantilever-arms', 'chair-cane', 'chair-shell', 'chair-armchair', 'chair-velvet', 'chair'),
+        section('Bänke & Hocker', 'bench', 'bar-stool'),
         section('Stauraum', 'sideboard', 'console-slats'),
       ),
       shelf(

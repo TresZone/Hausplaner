@@ -170,10 +170,10 @@ export function createSampleFurniture(): PlacedObject[] {
     place('bookshelf', 100, 35.75),
     place('plant-large', 240, 55),
     place('dining-table', 110, 385),
-    place('chair', 70, 315),
-    place('chair', 150, 315),
-    place('chair', 70, 455, 180),
-    place('chair', 150, 455, 180),
+    place('chair-cantilever', 70, 315),
+    place('chair-cantilever', 150, 315),
+    place('chair-cantilever', 70, 455, 180),
+    place('chair-cantilever', 150, 455, 180),
     place('pendant-lamp', 110, 385, 0, 160),
     // Treppe ins Obergeschoss: along the middle wall, bottom step in the north
     // (in front of the bedroom door), arrives in the south part of the gallery

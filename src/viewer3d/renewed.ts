@@ -1,6 +1,8 @@
 import type * as THREE from 'three';
 import type { Part } from '../catalog/types';
 import type { ModelPart } from './seating';
+import { cabinetModel } from './cabinets';
+import { diningChair } from './diningChairs';
 import { greenery } from './crowns';
 import { fixture } from './fixtures';
 import { gardenGear } from './gardenGear';
@@ -19,7 +21,9 @@ export function renewed(id: string, parts: readonly Part[], fine: boolean, mirro
   // Built from the steps of the item itself, which are mirrored already
   const stair = staircase(id, parts, fine, paintedBody);
   if (stair) return stair;
-  const model = vehicle(id, fine) ?? service(id, parts, fine) ?? greenery(id, parts, fine)
+  // Parts of a mirrored corner unit lie on the other side already: back to the standard side first
+  const cabinet = cabinetModel(id, mirrored ? parts.map(mirror) : parts, fine);
+  const model = cabinet ?? diningChair(id, parts, fine) ?? vehicle(id, fine) ?? service(id, parts, fine) ?? greenery(id, parts, fine)
     ?? gardenGear(id, parts, fine) ?? gardenHouse(id, parts, fine)
     ?? household(id, parts, fine) ?? outside(id, parts, fine) ?? fixture(id, parts, fine);
   return model && mirrored ? model.map(mirror) : model;

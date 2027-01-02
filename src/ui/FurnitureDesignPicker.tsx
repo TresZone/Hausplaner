@@ -125,7 +125,7 @@ function Palette({ item, style }: { item: CatalogItem; style?: FurnitureStyle })
           )}
           {appliance && <rect x="54" y="12" width="14" height="5" rx="1" fill="#202327" />}
         </>
-      ) : item.id === 'chair' || item.id === 'bar-stool' ? (
+      ) : (item.id.startsWith('chair') && item.id !== 'chair-wrap') || item.id === 'bar-stool' ? (
         <g stroke={list.includes('body') ? wood : edge} strokeWidth="3" strokeLinejoin="round">
           <path d="M29 24l-3 17m29-17 3 17M33 25v10m18-10v10" />
           <path fill={fabric} d="M27 21h30l3 5H24z" />

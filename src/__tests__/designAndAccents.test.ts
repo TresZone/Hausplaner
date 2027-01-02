@@ -44,22 +44,22 @@ const geometry = (id: string, design: FurnitureDesign) => {
 describe('Reusable designs and independent details', () => {
   it('names, renames and removes saved collections independently from live items and supports undo', () => {
     const s = setup();
-    const chairs = [piece('chair', { design: { style: 'loft' } }), piece('chair', { design: { style: 'coast' } })];
+    const chairs = [piece('chair-cantilever', { design: { style: 'loft' } }), piece('chair-cantilever', { design: { style: 'coast' } })];
     expect(changeLibrary(s, '  Wohnen  ', chairs)).toBe(true);
     expect(changeLibrary(s, 'Wohnen', chairs)).toBe(false);
     expect(changeLibrary(s, 'Abend', undefined, 'Wohnen')).toBe(true);
     const saved = parseProject(serializeProject(s.project.project)).designs!;
     expect(saved[0]!.name).toBe('Abend');
     expect(saved[0]!.entries).toEqual(captureDesign(chairs));
-    const targets = activeFloor(s).objects.filter((o) => o.catalogId === 'chair');
+    const targets = activeFloor(s).objects.filter((o) => o.catalogId === 'chair-cantilever');
     expect(applyCaptured(s, targets, saved[0]!.entries)).toBe(targets.length);
     expect(
       activeFloor(s)
-        .objects.filter((o) => o.catalogId === 'chair')
+        .objects.filter((o) => o.catalogId === 'chair-cantilever')
         .map((o) => o.design?.style),
     ).toEqual(targets.map((_, i) => (i % 2 ? 'coast' : 'loft')));
     s.project.undo();
-    expect(activeFloor(s).objects.filter((o) => o.catalogId === 'chair')).toEqual(targets);
+    expect(activeFloor(s).objects.filter((o) => o.catalogId === 'chair-cantilever')).toEqual(targets);
     changeLibrary(s, 'Abend', undefined, 'Abend', true);
     expect(s.project.project.designs).toBeUndefined();
     s.project.undo();

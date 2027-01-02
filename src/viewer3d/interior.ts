@@ -49,8 +49,8 @@ export function finishMap(finish: Finish, color: string): FinishMap | undefined 
   if (color === C.rug) return finishes.woolRug;
   if (color === C.rugBlue) return surfaceFinishes['carpet-grey'];
   if (color === C.rugEdge) return finishes.tweed;
-  if (color === C.velvet) return finishes.velvet;
-  if (color === C.fabricBlue || color === '#8aa0b9' || color === C.canvas) return finishes.twill;
+  if (color === C.velvet || color === C.velvetGreen) return finishes.velvet;
+  if (color === C.fabricBlue || color === '#8aa0b9' || color === C.fabricSlate || color === C.canvas) return finishes.twill;
   if (color === C.pillow || color === C.blanket) return finishes.cotton;
   if (color === C.towel || color === C.towelBlue) return finishes.waffle;
   if (color === C.fabricRust || color === C.fabricGreen || color === '#93a68c') return finishes.suede;

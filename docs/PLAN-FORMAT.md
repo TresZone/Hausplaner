@@ -589,7 +589,13 @@ Die Spalten `design` und `indirect` nennen die Felder, die bei diesem Möbel etw
 | `sideboard` | Sideboard | 180 × 45 × 80 |  | `body` `trim` `profile` `handles` `legs` | `base` |
 | `dining-table` | Esstisch | 160 × 90 × 75 |  | `body` `top` `legs` |  |
 | `round-table` | Esstisch, rund | 110 × 110 × 75 |  | `body` `top` |  |
-| `chair` | Stuhl | 45 × 50 × 90 |  | `body` `textile` `legs` |  |
+| `chair` | Holzstuhl, klassisch | 45 × 50 × 90 |  | `body` `textile` `legs` |  |
+| `chair-cantilever` | Schwingstuhl, gepolstert | 47 × 56 × 88 | Esszimmerstuhl, Esstischstuhl, modern, Freischwinger, Schwinger, Chrom | `textile` `trim` |  |
+| `chair-cantilever-arms` | Schwingstuhl mit Armlehnen | 57 × 60 × 89 | Esszimmerstuhl, Esstischstuhl, modern, Freischwinger, Schwinger, Leder, Armlehnstuhl | `body` `textile` `trim` |  |
+| `chair-cane` | Schwingstuhl mit Geflecht | 47 × 54 × 82 | Esszimmerstuhl, Esstischstuhl, modern, Freischwinger, Schwinger, Wiener Geflecht, Rattan, Bauhaus | `body` `trim` |  |
+| `chair-shell` | Schalenstuhl mit Holzbeinen | 47 × 54 × 82 | Esszimmerstuhl, Esstischstuhl, modern, Schale, skandinavisch, Kunststoff | `body` `textile` `legs` |  |
+| `chair-armchair` | Polsterstuhl mit Armlehnen | 60 × 60 × 82 | Esszimmerstuhl, Esstischstuhl, modern, Armlehnstuhl, Schalensessel, Bouclé | `textile` `trim` `legs` |  |
+| `chair-velvet` | Samtstuhl mit runder Lehne | 54 × 55 × 78 | Esszimmerstuhl, Esstischstuhl, modern, Samt, Velvet, Messing, Glamour | `textile` `trim` `legs` |  |
 | `bench` | Sitzbank | 140 × 40 × 46 |  | `body` `top` |  |
 | `rug` | Teppich | 200 × 140 × 1 |  | `textile` `accent` |  |
 | `rug-round` | Teppich, rund | 160 × 160 × 1 |  | `textile` `accent` |  |

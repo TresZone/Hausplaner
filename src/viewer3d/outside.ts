@@ -281,8 +281,9 @@ function thermostat(parts: readonly Part[], fine: boolean): Part[] {
   ];
 }
 
-/** Items that people pull to any length: boards, posts and stones keep their real size and get more in number. */
-const PULLED = new Set(['balcony', 'balcony-posts', 'roof-terrace', 'fence-boards', 'fence-picket', 'garden-wall', 'canopy-flat', 'downlight-row']);
+/** Items that people pull to any length: boards, posts and doors keep their real size. */
+const PULLED = new Set(['balcony', 'balcony-posts', 'roof-terrace', 'fence-boards', 'fence-picket', 'garden-wall', 'canopy-flat', 'downlight-row',
+  'kitchen-corner', 'kitchen-corner-carousel', 'wall-cabinet-corner']);
 
 /**
  * The parts of a fitted item are stored divided by the scale of the object, which stretches them again in the scene.

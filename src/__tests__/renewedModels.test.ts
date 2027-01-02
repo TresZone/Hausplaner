@@ -42,8 +42,8 @@ function drawn(id: string, detailed: boolean, mirrored = false) {
 describe('renewed catalog models', () => {
   it('covers every group of the catalog that looked plain', () => {
     const ids = RENEWED.map((item) => item.id);
-    expect(ids.length).toBeGreaterThanOrEqual(80);
-    for (const id of ['car-suv', 'carport-double', 'heat-pump', 'washing-machine', 'tree', 'garden-shed', 'piano', 'wall-clock', 'ceiling-lamp', 'wall-cabinet-glass', 'balcony', 'fence-picket', 'mailbox-stand', 'bathtub', 'monitor', 'spot-rail'])
+    expect(ids.length).toBeGreaterThanOrEqual(92);
+    for (const id of ['car-suv', 'carport-double', 'heat-pump', 'washing-machine', 'tree', 'garden-shed', 'piano', 'wall-clock', 'ceiling-lamp', 'wall-cabinet-glass', 'balcony', 'fence-picket', 'mailbox-stand', 'bathtub', 'monitor', 'spot-rail', 'chair-cantilever', 'wardrobe', 'rack-19', 'kitchen-corner'])
       expect(ids).toContain(id);
   });
 
